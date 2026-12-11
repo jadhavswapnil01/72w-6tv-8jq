@@ -35,7 +35,7 @@ Work arrives from a phone: open a branch, make the change, open a pull request. 
     checks `/health` and rolls back by itself when the new version is unhealthy;
   - app changes start `app-release`: it builds the signed APK, publishes it to the server, and phones
     offer it in the app ("Update available"). Release notes are `title :: detail :: icon` lines.
-- Manual controls (GitHub app > Actions): `deploy` (deploy, force, restart, rollback, status),
+- Manual controls (GitHub app > Actions): `deploy` (deploy, force, restart, rollback, status, logs),
   `app-release` (notes, minimum build to force an update), `provision` (settings, weights, database),
   `settings` (changed keys from the secrets SERVER_ENV_UPDATES, FIREBASE_KEY_JSON, GOOGLE_SEARCH_KEY_JSON).
 

@@ -12,11 +12,11 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: "deploy = this version; force = rebuild everything even if unchanged; restart; rollback = the version before; status"
+        description: "deploy = this version; force = rebuild everything even if unchanged; restart; rollback = the version before; status; logs = health report with recent problems (details hidden)"
         required: true
         default: deploy
         type: choice
-        options: [deploy, force, restart, rollback, status]
+        options: [deploy, force, restart, rollback, status, logs]
 
 permissions:
   contents: read
@@ -49,6 +49,7 @@ jobs:
             restart)  c="sudo $base --restart";;
             rollback) c="sudo $base --rollback";;
             status)   c="sudo $base --status";;
+            logs)     c="sudo $base --logs";;
             *) echo "::error::unknown action"; exit 1;;
           esac
           echo "command=$c" >> "$GITHUB_OUTPUT"
