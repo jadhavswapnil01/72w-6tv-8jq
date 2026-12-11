@@ -51,3 +51,9 @@ Work arrives from a phone: open a branch, make the change, open a pull request. 
 - After significant work, finish with how to test it and what should happen.
 - Keep model weights, databases and keys out of git; settings come from GitHub secrets and the server.
 - Never print or echo a secret value in logs, commits or messages.
+
+## Looking at the running server
+- Actions > `diagnose` (no approval; read-only): pick a service, minutes, a line limit and an optional search
+  pattern, then read the run's log. Personal details and keys are hidden because the log is public.
+- Actions > `deploy` > `status` or `logs`: versions, containers, memory, disk, recent problems.
+- If a cloud session cannot start or read workflows, ask the owner to run `diagnose` and paste the output.
