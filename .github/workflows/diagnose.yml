@@ -1,0 +1,67 @@
+name: diagnose
+
+# Read-only look at the running server, for debugging from the phone or from a cloud session (no approval needed,
+# nothing is changed). Run it, then open the run to read the output. The log of a public repository is public, so
+# emails, phone numbers, tokens, keys and long random strings are hidden before anything is printed.
+#   service  which container (all = backend, worker, scheduler, nginx)
+#   minutes  how far back to look
+#   lines    most lines to show per service
+#   filter   optional search (case-insensitive regular expression), e.g.  /groups/join|status=500
+#            empty = only error-like lines
+on:
+  workflow_dispatch:
+    inputs:
+      service:
+        description: "Which container"
+        required: true
+        default: all
+        type: choice
+        options: [all, backend, worker, scheduler, nginx, db, redis, postgres, ganache, ipfs]
+      minutes:
+        description: "How many minutes back (1 to 1440)"
+        required: true
+        default: "60"
+      lines:
+        description: "Most lines per service (1 to 300)"
+        required: true
+        default: "100"
+      filter:
+        description: "Search for (regular expression); empty = error-like lines only"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: diagnose
+  cancel-in-progress: false
+
+jobs:
+  look:
+    if: vars.GCP_CONFIG != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the inputs
+        id: args
+        env:
+          SERVICE: ${{ inputs.service }}
+          MINUTES: ${{ inputs.minutes }}
+          LINES: ${{ inputs.lines }}
+          FILTER: ${{ inputs.filter }}
+        run: |
+          [[ "$MINUTES" =~ ^[0-9]+$ ]] || { echo "::error::minutes must be a number"; exit 1; }
+          [[ "$LINES" =~ ^[0-9]+$ ]] || { echo "::error::lines must be a number"; exit 1; }
+          [ "${#FILTER}" -le 200 ] || { echo "::error::the filter is longer than 200 characters"; exit 1; }
+          case "$FILTER" in *$'\n'*) echo "::error::the filter must be one line"; exit 1;; esac
+          enc="$(printf '%s' "$FILTER" | base64 -w0)"
+          echo "command=sudo /opt/saarthi/repo/ops/deploy/diagnose.sh $SERVICE $MINUTES $LINES $enc" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/vm-run
+        with:
+          config: ${{ vars.GCP_CONFIG }}
+          command: ${{ steps.args.outputs.command }}

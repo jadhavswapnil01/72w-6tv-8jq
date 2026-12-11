@@ -1,0 +1,69 @@
+name: settings
+
+# Changes keys and settings on the server from the phone, with the laptop closed.
+# 1. In the repository's Settings > Secrets and variables > Actions, add or edit any of these secrets:
+#      SERVER_ENV_UPDATES       only the lines that changed, one per line, e.g.   GEMINI_API_KEY=the-new-value
+#      FIREBASE_KEY_JSON        the whole new Firebase service-account file
+#      GOOGLE_SEARCH_KEY_JSON   the whole new search service-account file
+#    (the app's own build settings, such as the Places key, live in APP_DART_DEFINES: edit that secret, then run app-release)
+# 2. Actions > settings > Run workflow, and approve the `production` run.
+# MASTER_KEY and MOBILE_HASH_PEPPER can never be changed here (data encrypted or hashed with them would be lost).
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "Restart the server's containers afterwards so the new values are used"
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  send:
+    if: vars.GCP_CONFIG != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pack the changed values (never printed)
+        env:
+          UPDATES: ${{ secrets.SERVER_ENV_UPDATES }}
+          FIREBASE: ${{ secrets.FIREBASE_KEY_JSON }}
+          SEARCH: ${{ secrets.GOOGLE_SEARCH_KEY_JSON }}
+        run: |
+          set +x
+          mkdir pack
+          printf '%s\n' "$UPDATES" > pack/env-updates.txt
+          printf '%s' "$FIREBASE" > pack/firebase-key.json
+          printf '%s' "$SEARCH" > pack/google-search-key.json
+          if [ -z "$UPDATES$FIREBASE$SEARCH" ]; then
+            echo "::error::Nothing to send: add SERVER_ENV_UPDATES, FIREBASE_KEY_JSON or GOOGLE_SEARCH_KEY_JSON as a secret first."; exit 1
+          fi
+          # Every non-empty line of the updates must look like KEY=value.
+          if grep -vE '^[A-Za-z_][A-Za-z0-9_]*=|^[[:space:]]*(#.*)?$' pack/env-updates.txt > /dev/null; then
+            echo "::error::SERVER_ENV_UPDATES has a line that is not KEY=value (the line is not shown)."; exit 1
+          fi
+          tar -czf settings.tar.gz -C pack .
+          rm -rf pack
+      - name: Send to the server
+        uses: ./.github/actions/vm-run
+        with:
+          config: ${{ vars.GCP_CONFIG }}
+          upload: ${{ github.workspace }}/settings.tar.gz
+          command: sudo /opt/saarthi/repo/ops/deploy/provision.sh settings
+      - name: Restart the containers with the new values
+        if: inputs.apply
+        uses: ./.github/actions/vm-run
+        with:
+          config: ${{ vars.GCP_CONFIG }}
+          command: sudo /opt/saarthi/repo/ops/deploy/deploy.sh --reload-settings

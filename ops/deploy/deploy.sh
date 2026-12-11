@@ -20,7 +20,7 @@ PY="${PYTHON:-python3}"
 CURL="${CURL:-curl}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MODE=deploy
-case "${1:-}" in --rollback|--restart|--status) MODE="${1#--}"; shift;; esac
+case "${1:-}" in --rollback|--restart|--status|--logs|--reload-settings) MODE="${1#--}"; shift;; esac
 TARGET="${1:-origin/main}"
 
 say() { printf '[deploy %s] %s\n' "$(date -u +%H:%M:%S)" "$*"; }
@@ -37,6 +37,25 @@ if [ "$MODE" = status ]; then
   say "Before that:     $(cat "$STATE/previous_sha" 2>/dev/null || echo none)"
   (cd "$REPO/Backend" && docker compose -f docker-compose.prod.yml --env-file "$DATA/env/compose.env" ps)
   say "Newest backups: $(ls "$DATA/backups" 2>/dev/null | sort | tail -2 | tr '\n' ' ')"
+  exit 0
+fi
+
+if [ "$MODE" = logs ]; then
+  # A health report for diagnosing from a phone. The workflow log of a public repository is public, so only
+  # error-like lines are shown and anything that looks like a person or a credential is hidden first.
+  # shellcheck source=ops/deploy/scrub.sh
+  . "$HERE/scrub.sh"
+  say "Running version: $(cat "$STATE/deployed_sha" 2>/dev/null || echo none)   before: $(cat "$STATE/previous_sha" 2>/dev/null || echo none)"
+  say "Containers"; compose ps
+  say "Memory and CPU per container"; docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}' 2>&1 | head -20
+  say "Memory and swap"; free -m 2>&1 | head -3
+  say "Disk"; df -h / "$DATA" 2>&1 | awk '!seen[$0]++'
+  say "Newest backups: $(ls "$DATA/backups" 2>/dev/null | sort | tail -3 | tr '\n' ' ')"
+  say "Health: $("$CURL" -s -o /dev/null -w '%{http_code}' --max-time 5 "$HEALTH_URL" 2>/dev/null || echo unreachable)"
+  for svc in backend worker scheduler nginx; do
+    say "Recent problems in $svc (last 60 error-like lines, personal details and keys hidden)"
+    compose logs --no-color --tail 2000 "$svc" 2>&1 | grep -iE 'error|exception|traceback|critical|warn|fail|unhealthy|refused|timeout' | tail -60 | scrub || true
+  done
   exit 0
 fi
 
@@ -61,6 +80,15 @@ healthy() {
   done
   return 1
 }
+
+if [ "$MODE" = reload-settings ]; then
+  say "Recreating backend, worker and scheduler so they read the new settings"
+  install_env
+  compose up -d --force-recreate --no-deps backend worker scheduler
+  healthy || { say "The server did not become healthy with the new settings. Check the values and run provision (settings) again."; exit 1; }
+  say "New settings are live."
+  exit 0
+fi
 
 if [ "$MODE" = restart ]; then
   say "Restarting backend, worker and scheduler"
