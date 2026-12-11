@@ -65,7 +65,11 @@ case "$what" in
     read_pass
     tables="$(docker exec dtid_mysql sh -c "mysql -uroot -p\"\$MYSQL_ROOT_PASSWORD\" -N -e \"select count(*) from information_schema.tables where table_schema='dtid_db'\"" | tr -d '[:space:]')"
     if [ "${tables:-0}" != 0 ] && [ -z "${FORCE_DB:-}" ]; then
-      die "The database already has $tables tables; restoring over it is refused (set FORCE_DB=1 to take a backup and do it anyway)."
+      # A new server creates the empty structure by itself: that does not count. Rows in `tourists` do.
+      rows="$(docker exec dtid_mysql sh -c "mysql -uroot -p\"\$MYSQL_ROOT_PASSWORD\" -N -e \"select count(*) from dtid_db.tourists\"" 2>/dev/null | tr -d '[:space:]')"
+      if [ "${rows:-unknown}" != 0 ]; then
+        die "The database already has data ($tables tables); restoring over it is refused (set FORCE_DB=1 to take a backup and do it anyway)."
+      fi
     fi
     if [ "${tables:-0}" != 0 ]; then SAARTHI_DATA="$DATA" "$HERE/backup.sh" "before-restore-$(date -u +%Y%m%dT%H%M%S)"; fi
     decrypt "$UP/db_dump.sql.gz.enc" | gunzip | docker exec -i dtid_mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" dtid_db' \

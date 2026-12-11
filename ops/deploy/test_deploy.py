@@ -68,6 +68,7 @@ class Box:
             (self.data / "secrets" / key).write_text("{}")
         for name, body in (("docker", FAKE_DOCKER), ("curl", FAKE_CURL)):
             (self.fake / name).write_text(body, newline="\n")
+            (self.fake / name).chmod(0o755)
         self.log.write_text("")
         self.commit({"Backend/docker-compose.prod.yml": "v1", "Backend/server/main.py": "v1", "docs/a.md": "v1"})
         subprocess.run(["git", "clone", "-q", str(self.origin), str(self.repo)], check=True)
