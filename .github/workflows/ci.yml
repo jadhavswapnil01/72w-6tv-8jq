@@ -50,7 +50,11 @@ jobs:
           docker compose logs --tail 80 backend
           exit 1
       - name: Test
-        run: docker exec dtid_backend sh -c 'pip install -q -r requirements-dev.txt && python -m pytest test -q'
+        # Some tests read tourists that already exist in a developer's database: give the empty CI database three.
+        run: |
+          docker exec dtid_backend sh -c 'pip install -q -r requirements-dev.txt'
+          docker exec -w /app/test -e PYTHONPATH=/app dtid_backend python -c "import asyncio; from helpers import make_tourists; print('seeded', len(asyncio.run(make_tourists(3))))"
+          docker exec dtid_backend python -m pytest test -q
       - name: Logs on failure
         if: failure()
         run: docker compose logs --tail 150 backend db redis postgres
