@@ -48,6 +48,38 @@ def failures(machine_output: str) -> set[str]:
     return failed
 
 
+def messages(machine_output: str) -> dict[str, str]:
+    """First error line of every failed test, keyed like failures() so new failures can say why they failed."""
+    suites: dict[int, str] = {}
+    tests: dict[int, tuple[str, int]] = {}
+    out: dict[str, str] = {}
+    printed: dict[int, list[str]] = {}
+    for line in machine_output.splitlines():
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(e, dict):
+            continue
+        kind = e.get("type")
+        if kind == "suite":
+            suites[e["suite"]["id"]] = relative(e["suite"]["path"])
+        elif kind == "testStart":
+            t = e["test"]
+            tests[t["id"]] = (t["name"], t.get("suiteID", -1))
+        elif kind == "print":
+            # The framework writes the real exception (what was expected, what was found) as print events.
+            for l in str(e.get("message", "")).splitlines():
+                if re.search(r"Expected|Actual|Which|following|Could not|Bad state|Exception|Error|overflow|No element|Too many|found \d", l):
+                    printed.setdefault(e.get("testID"), []).append(l.strip())
+        elif kind == "error":
+            name, suite = tests.get(e["testID"], ("?", -1))
+            key = f"{suites.get(suite, '?')}: {norm(name)}"
+            detail = [l.strip() for l in str(e.get("error", "")).splitlines() if l.strip()] + printed.get(e["testID"], [])[:8]
+            out.setdefault(key, " | ".join(detail)[:900])
+    return out
+
+
 def baseline(path: Path) -> set[str]:
     return {norm(l) for l in path.read_text(encoding="utf-8").splitlines() if l.strip() and not l.startswith("#")}
 
@@ -61,7 +93,8 @@ def main() -> int:
     if len(sys.argv) != 3:
         print(__doc__)
         return 2
-    current = failures(Path(sys.argv[1]).read_text(encoding="utf-8", errors="ignore"))
+    raw = Path(sys.argv[1]).read_text(encoding="utf-8", errors="ignore")
+    current = failures(raw)
     base = baseline(Path(sys.argv[2]))
     new = sorted(f for f in current if not known(f, base))
     fixed = sorted(b for b in base if not any(f == b or (len(b) > 40 and f.startswith(b)) for f in current))
@@ -70,8 +103,11 @@ def main() -> int:
         print(f"{len(fixed)} baseline test(s) now pass (or did not run); consider removing them from the baseline.")
     if new:
         print(f"\n{len(new)} NEW failure(s):")
+        why = messages(raw)
         for f in new:
             print(f"  {f}")
+            if f in why:
+                print(f"      because: {why[f]}")
         return 1
     print("No new failures.")
     return 0

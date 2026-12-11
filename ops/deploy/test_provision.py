@@ -56,6 +56,7 @@ class Vm:
             '*"exec"*"dtid_mysql"*) [ -f "$FAKE_DIR/backup_fail" ] && exit 1; echo "-- mysql dump";;',
             '*"count(*)"*) cat "$FAKE_DIR/tables" 2>/dev/null || echo 0;;\n  *"exec"*"dtid_mysql"*) [ -f "$FAKE_DIR/backup_fail" ] && exit 1; cat > "$FAKE_DIR/restored.sql" 2>/dev/null; echo "-- mysql dump";;'),
             newline="\n")
+        (self.fake / "docker").chmod(0o755)
         self.log.write_text("")
 
     def run(self, what, stdin="", env=None):

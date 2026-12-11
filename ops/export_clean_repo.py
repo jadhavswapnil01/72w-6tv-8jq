@@ -47,7 +47,7 @@ DENY = [
     "Backend/tourist_safety_chatbot/setup_bot.py",
 ]
 # Kept even though a DENY pattern matches (the example files hold names, not values).
-KEEP = [".env.example", "Backend/build/contracts/*"]
+KEEP = [".env.example", "Backend/build/contracts/*", "Backend/db/dtid_schema.sql"]
 
 # Files that legitimately carry a placeholder where a key goes: the key is swapped for the
 # placeholder in the exported copy (the source working tree is untouched).
@@ -247,6 +247,10 @@ def main() -> int:
     run("git", "init", "-b", "main")
     run("git", "config", "core.autocrlf", "false")
     run("git", "add", "-A")
+    # Windows does not record the executable bit; the server runs these scripts directly.
+    scripts = [l for l in subprocess.run(["git", "ls-files", "*.sh"], cwd=target, capture_output=True, text=True).stdout.splitlines() if l]
+    if scripts:
+        run("git", "update-index", "--chmod=+x", *scripts)
     run("git", "commit", "-m", "Initial import")
     size = sum(f.stat().st_size for f in target.rglob("*") if f.is_file() and ".git" not in f.parts)
     print(f"\nClean export written to {target}")

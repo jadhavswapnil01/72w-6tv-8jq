@@ -25,20 +25,36 @@ jobs:
         run: |
           cp ../ops/ci/ci.settings .env.docker
           mkdir -p secrets logs storage
+          # The dev compose file loads dtid_db.sql on first start: use the structure-only schema (no data).
+          cp db/dtid_schema.sql dtid_db.sql
           for f in $(grep -oE '\./secrets/[^:]+' docker-compose.yml); do echo '{}' > "$f"; done
-      - name: Start the stack
-        run: docker compose up -d --build db redis postgres ganache backend
-      - name: Wait until the backend is healthy
+      - name: Start the databases and the test blockchain
         run: |
+          docker compose up -d --build db redis postgres ganache
+          for i in $(seq 1 40); do
+            curl -fsS -X POST -H 'content-type: application/json' --data '{"jsonrpc":"2.0","method":"eth_chainId","params":[],"id":1}' http://localhost:8545 > /dev/null 2>&1 && break
+            sleep 2
+          done
+      - name: Deploy the contracts (test chain)
+        run: docker compose run --rm --no-deps --build backend python scripts/deploy_contracts.py
+      - name: Start the backend
+        run: docker compose up -d backend
+      - name: Wait until the backend answers
+        run: |
+          # 200 = everything healthy; 503 = the API is up but IPFS and the model weights are not part of CI.
           for i in $(seq 1 100); do
-            s=$(docker inspect -f '{{.State.Health.Status}}' dtid_backend 2>/dev/null || echo none)
-            [ "$s" = healthy ] && exit 0
+            c=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8000/health || true)
+            { [ "$c" = 200 ] || [ "$c" = 503 ]; } && exit 0
             sleep 5
           done
           docker compose logs --tail 80 backend
           exit 1
       - name: Test
-        run: docker exec dtid_backend sh -c 'pip install -q -r requirements-dev.txt && python -m pytest test -q'
+        # Some tests read tourists that already exist in a developer's database: give the empty CI database three.
+        run: |
+          docker exec dtid_backend sh -c 'pip install -q -r requirements-dev.txt'
+          docker exec -w /app/test -e PYTHONPATH=/app dtid_backend python -c "import asyncio; from helpers import make_tourists; print('seeded', len(asyncio.run(make_tourists(3))))"
+          docker exec dtid_backend python -m pytest test -q
       - name: Logs on failure
         if: failure()
         run: docker compose logs --tail 150 backend db redis postgres
