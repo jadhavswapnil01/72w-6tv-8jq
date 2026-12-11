@@ -47,7 +47,7 @@ DENY = [
     "Backend/tourist_safety_chatbot/setup_bot.py",
 ]
 # Kept even though a DENY pattern matches (the example files hold names, not values).
-KEEP = [".env.example", "Backend/build/contracts/*"]
+KEEP = [".env.example", "Backend/build/contracts/*", "Backend/db/dtid_schema.sql"]
 
 # Files that legitimately carry a placeholder where a key goes: the key is swapped for the
 # placeholder in the exported copy (the source working tree is untouched).

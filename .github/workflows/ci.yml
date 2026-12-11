@@ -25,8 +25,8 @@ jobs:
         run: |
           cp ../ops/ci/ci.settings .env.docker
           mkdir -p secrets logs storage
-          # The database dump is not in the repository; the app creates its tables itself.
-          touch dtid_db.sql
+          # The dev compose file loads dtid_db.sql on first start: use the structure-only schema (no data).
+          cp db/dtid_schema.sql dtid_db.sql
           for f in $(grep -oE '\./secrets/[^:]+' docker-compose.yml); do echo '{}' > "$f"; done
       - name: Start the databases and the test blockchain
         run: |
@@ -39,11 +39,12 @@ jobs:
         run: docker compose run --rm --no-deps --build backend python scripts/deploy_contracts.py
       - name: Start the backend
         run: docker compose up -d backend
-      - name: Wait until the backend is healthy
+      - name: Wait until the backend answers
         run: |
+          # 200 = everything healthy; 503 = the API is up but IPFS and the model weights are not part of CI.
           for i in $(seq 1 100); do
-            s=$(docker inspect -f '{{.State.Health.Status}}' dtid_backend 2>/dev/null || echo none)
-            [ "$s" = healthy ] && exit 0
+            c=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8000/health || true)
+            { [ "$c" = 200 ] || [ "$c" = 503 ]; } && exit 0
             sleep 5
           done
           docker compose logs --tail 80 backend

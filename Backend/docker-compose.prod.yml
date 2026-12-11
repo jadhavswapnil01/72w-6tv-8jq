@@ -43,6 +43,8 @@ services:
     volumes:
       - mysql_data:/var/lib/mysql
       - ${DATA_DIR:-/opt/saarthi/data}/backups:/backups
+      # Creates the core tables on a brand-new database (structure only, no data); ignored once the database exists.
+      - ./db/dtid_schema.sql:/docker-entrypoint-initdb.d/00-schema.sql:ro
     networks: [dtid_network]
     logging: *logging
     healthcheck:
