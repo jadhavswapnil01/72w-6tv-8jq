@@ -19,6 +19,15 @@ You need: the one-time laptop session already done (see ops/handoff/one_time_che
  7. Actions > deploy > Run workflow > action "status" shows the running version and the containers.
  8. (If you have an old database to carry over) Actions > provision > "database", then deploy > "restart".
 
+CHANGING A KEY OR SETTING LATER (phone only, no laptop)
+ - GitHub (browser) > the repo > Settings > Secrets and variables > Actions > New repository secret:
+       SERVER_ENV_UPDATES       only the lines that changed, one per line, e.g.   GEMINI_API_KEY=the-new-value
+       FIREBASE_KEY_JSON        the whole new Firebase service-account file (optional)
+       GOOGLE_SEARCH_KEY_JSON   the whole new search key file (optional)
+   Then Actions > settings > Run workflow > approve. The containers restart with the new values (about a minute).
+   MASTER_KEY and MOBILE_HASH_PEPPER are refused on purpose. Keys inside the app (Places, Hugging Face) live in the
+   secret APP_DART_DEFINES: edit it, then run app-release so phones get an update with the new values.
+
 AFTER THAT
  - Every merge that changes the backend offers a deploy; you approve it with one tap.
  - Something wrong after a deploy? deploy > "rollback". It also rolls back by itself if /health stays red.

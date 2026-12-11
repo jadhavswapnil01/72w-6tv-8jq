@@ -20,7 +20,7 @@ PY="${PYTHON:-python3}"
 CURL="${CURL:-curl}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MODE=deploy
-case "${1:-}" in --rollback|--restart|--status) MODE="${1#--}"; shift;; esac
+case "${1:-}" in --rollback|--restart|--status|--reload-settings) MODE="${1#--}"; shift;; esac
 TARGET="${1:-origin/main}"
 
 say() { printf '[deploy %s] %s\n' "$(date -u +%H:%M:%S)" "$*"; }
@@ -61,6 +61,15 @@ healthy() {
   done
   return 1
 }
+
+if [ "$MODE" = reload-settings ]; then
+  say "Recreating backend, worker and scheduler so they read the new settings"
+  install_env
+  compose up -d --force-recreate --no-deps backend worker scheduler
+  healthy || { say "The server did not become healthy with the new settings. Check the values and run provision (settings) again."; exit 1; }
+  say "New settings are live."
+  exit 0
+fi
 
 if [ "$MODE" = restart ]; then
   say "Restarting backend, worker and scheduler"

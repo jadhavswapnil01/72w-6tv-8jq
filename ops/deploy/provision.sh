@@ -4,6 +4,7 @@
 #   provision.sh env       env.enc       -> $DATA/env, $DATA/secrets   (settings, Firebase / search keys, ngrok details)
 #   provision.sh weights   weights.tar   -> $REPO/Backend              (the geofence models; baked in by the next deploy)
 #   provision.sh database  db_dump.sql.gz.enc -> MySQL                (refuses when the database already has tables)
+#   provision.sh settings  settings.tar.gz -> $DATA/env, $DATA/secrets (changed keys only; MASTER_KEY and MOBILE_HASH_PEPPER can never change)
 # env.enc / db_dump.sql.gz.enc: `openssl enc -aes-256-cbc -pbkdf2 -iter 600000` of a .tar.gz / .sql.gz (see make_storage_bundle.py).
 set -euo pipefail
 
@@ -72,7 +73,37 @@ case "$what" in
     rm -f "$UP/db_dump.sql.gz.enc"
     say "Database restored."
     ;;
+  settings)
+    # Changed values only, sent straight from GitHub secrets over the encrypted IAP connection (no passphrase needed):
+    #   env-updates.txt (KEY=value lines merged into .env.docker), firebase-key.json, google-search-key.json (replaced).
+    [ -f "$UP/settings.tar.gz" ] || die "$UP/settings.tar.gz is missing."
+    [ -f "$DATA/env/.env.docker" ] || die "No $DATA/env/.env.docker yet: run provision (env) first."
+    work="$(mktemp -d)"
+    trap 'rm -rf "$work"' EXIT
+    tar -xzf "$UP/settings.tar.gz" -C "$work" || die "The settings archive is not readable."
+    changed=0
+    if [ -s "$work/env-updates.txt" ]; then
+      # These two protect data that is encrypted or hashed with them: they must stay as they are.
+      for key in MASTER_KEY MOBILE_HASH_PEPPER; do
+        new="$(grep -m1 "^${key}=" "$work/env-updates.txt" || true)"
+        [ -n "$new" ] || continue
+        old="$(grep -m1 "^${key}=" "$DATA/env/.env.docker" || true)"
+        [ "$new" = "$old" ] || die "Refusing to change $key: data encrypted with it would become unreadable."
+      done
+      merge_settings "$work/env-updates.txt" "$DATA/env/.env.docker"
+      changed=1
+    fi
+    for key in firebase-key.json google-search-key.json; do
+      if [ -s "$work/$key" ]; then
+        python3 -c 'import json,sys; json.load(open(sys.argv[1]))' "$work/$key" || die "$key is not valid JSON; nothing was changed."
+        install -m 644 "$work/$key" "$DATA/secrets/$key"
+        changed=1
+      fi
+    done
+    [ "$changed" = 1 ] || die "The settings archive held nothing to change."
+    say "Settings updated (values not shown). Reload them with deploy.sh --reload-settings."
+    ;;
   *)
-    die "usage: provision.sh env|weights|database"
+    die "usage: provision.sh env|weights|database|settings"
     ;;
 esac
