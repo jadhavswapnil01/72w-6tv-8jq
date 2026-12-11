@@ -37,3 +37,16 @@ Work arrives from a phone: open a branch, make the change, open a pull request. 
     offer it in the app ("Update available"). Release notes are `title :: detail :: icon` lines.
 - Manual controls (GitHub app > Actions): `deploy` (deploy, force, restart, rollback, status),
   `app-release` (notes, minimum build to force an update), `provision` (settings, weights, database).
+
+## Working preferences
+- Read the surrounding code and research first, then implement. Add new tests only for risky changes;
+  quality of the change itself does not drop.
+- UI: every screen is polished to a high bar, Home first; chat behaves like a modern messenger.
+  Prefer small, illustrated, card-style explanations over walls of text.
+- The phone used for on-device testing is also the development machine's internet connection:
+  never turn on airplane mode, switch mobile data off or turn Wi-Fi off on it. Leave Location and
+  Bluetooth as found. On-device checks (Bluetooth, mesh, notifications) cannot run in the cloud: list
+  them as a short numbered checklist with the expected behaviour, for the owner to run after the update.
+- After significant work, finish with how to test it and what should happen.
+- Keep model weights, databases and keys out of git; settings come from GitHub secrets and the server.
+- Never print or echo a secret value in logs, commits or messages.

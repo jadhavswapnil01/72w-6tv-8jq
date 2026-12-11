@@ -17,9 +17,11 @@ pytestmark = pytest.mark.skipif(BASH is None, reason="needs bash")
 
 def _openssl():
     for cand in (r"C:\Program Files\Git\usr\bin\openssl.exe", "openssl"):
-        r = subprocess.run([cand, "version"], capture_output=True)
-        if r.returncode == 0:
-            return cand
+        try:
+            if subprocess.run([cand, "version"], capture_output=True).returncode == 0:
+                return cand
+        except OSError:
+            continue
     return None
 
 
