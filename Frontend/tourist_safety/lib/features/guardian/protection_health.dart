@@ -1,0 +1,55 @@
+import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:go_router/go_router.dart';
+import 'package:saarthi_core/saarthi_core.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../app/routes.dart';
+import '../../core/permissions/permission_orchestrator.dart';
+import '../../core/permissions/system_permissions.dart';
+
+abstract final class ProtectionHealth {
+  static const _key = 'protection_health_nudged_at';
+  static const _every = Duration(days: 3);
+  static const _watched = {Need.location, Need.locationServices, Need.backgroundLocation, Need.batteryOptimization};
+
+  /// What would stop protection in the background, only while the user wants it on.
+  static Future<List<Need>> problems() async {
+    final status = await SaarthiCore.getStatus();
+    if (!status.enabled) return const [];
+    final report = await permissions.report(Feature.guardian);
+    return [
+      for (final e in report.states.entries)
+        if (_watched.contains(e.key) && e.value != NeedState.granted) e.key,
+    ];
+  }
+
+  static String messageFor(Need need) => switch (need) {
+        Need.batteryOptimization => 'Battery saving may stop Saarthi protection in the background. Allow unrestricted battery use.',
+        Need.backgroundLocation => 'Allow location "all the time" so protection keeps working with the screen off.',
+        Need.locationServices => 'Location is off. Turn it on for live safety scores.',
+        _ => 'Saarthi needs location access to protect you.',
+      };
+
+  static Future<void> nudge(BuildContext context) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final last = prefs.getInt(_key);
+      final now = DateTime.now().millisecondsSinceEpoch;
+      if (last != null && now - last < _every.inMilliseconds) return;
+      final found = await problems();
+      if (found.isEmpty || !context.mounted) return;
+      await prefs.setInt(_key, now);
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(messageFor(found.first)),
+          duration: const Duration(seconds: 10),
+          action: SnackBarAction(label: 'Fix', onPressed: () => context.push(Routes.settingsPermissions)),
+        ),
+      );
+    } catch (e) {
+      debugPrint('[protection] health check failed: $e');
+    }
+  }
+}

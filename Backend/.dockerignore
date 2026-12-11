@@ -1,0 +1,72 @@
+# Backend/.dockerignore
+# Keeps build context lean — prevents .git, caches, and dev artifacts from
+# being sent to the Docker daemon and ending up in the image.
+
+# Version control
+.git
+.gitignore
+.gitattributes
+
+# Python caches
+**/__pycache__
+**/*.py[cod]
+**/*.pyo
+**/*.pyd
+**/.Python
+
+# Virtual environments
+.venv
+venv
+env
+ENV
+
+# Build / dist artifacts
+build/
+dist/
+*.egg-info/
+*.egg
+
+# Pytest / coverage
+.pytest_cache
+.coverage
+htmlcov/
+.tox/
+nosetests.xml
+coverage.xml
+
+# Logs & local data
+logs/
+*.log
+dtid_server.log
+
+# Docker itself (don't nest images)
+docker-compose*.yml
+Dockerfile*
+
+# IDE / editor
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+
+# Local env files (injected via docker-compose env_file / environment)
+.env
+.env.*
+# (.env.docker is NOT kept in the image: its secrets reach containers through env_file at run time)
+
+# Node / Flutter (not part of backend image)
+node_modules/
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+*.g.dart
+*.freezed.dart
+
+# Large generated / temp files
+storage/
+*.sql.bak
+
+# Windows scripts (not used inside container)
+*.ps1
+*.bat

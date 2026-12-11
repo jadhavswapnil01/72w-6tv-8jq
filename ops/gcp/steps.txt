@@ -1,0 +1,29 @@
+THE DAY YOU START THE GOOGLE CLOUD TRIAL (all from the phone, about 15 minutes)
+================================================================================
+You need: the one-time laptop session already done (see ops/handoff/one_time_checklist.txt).
+
+ 1. Open console.cloud.google.com in the phone browser, sign in, and activate the free trial
+    ($300 credit for 90 days; a card is asked for to verify you, it is not charged).
+    A project is created for you ("My First Project"). Keep it selected.
+ 2. Tap the Cloud Shell icon (">_", top right). Wait for the prompt.
+ 3. Paste this one line (replace OWNER/REPO with your repository, e.g. abc-xyz/qwerty):
+
+        bash <(curl -fsSL https://raw.githubusercontent.com/OWNER/REPO/main/ops/gcp/bootstrap.sh) OWNER/REPO
+
+    It prints "ok" under each step. If a step fails it prints the exact command that failed: send me that line.
+    It can be run again safely. At the end it prints a line   Value: <project-id>:<number>:<zone>
+ 4. GitHub app > the repo > Settings > Secrets and variables > Actions > Variables > New variable:
+        Name  GCP_CONFIG        Value  (the line from step 3)
+ 5. Actions > provision > Run workflow > "env + weights" > approve the run (the `production` approval).
+ 6. Actions > deploy > Run workflow > action "force" > approve. The first build takes about 15 to 25 minutes.
+ 7. Actions > deploy > Run workflow > action "status" shows the running version and the containers.
+ 8. (If you have an old database to carry over) Actions > provision > "database", then deploy > "restart".
+
+AFTER THAT
+ - Every merge that changes the backend offers a deploy; you approve it with one tap.
+ - Something wrong after a deploy? deploy > "rollback". It also rolls back by itself if /health stays red.
+ - Your app's server address: if you gave --ngrok-domain when making the bundle, the server answers on the same ngrok
+   address as before (stop the ngrok on the laptop first: one domain can have one tunnel). Otherwise tell me and we
+   switch the app to the new address in one app release.
+ - The $300 credit ends after 90 days: before that, upgrade the account (or move the server) or it stops.
+   I will remind you in the last two weeks.

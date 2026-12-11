@@ -1,0 +1,25 @@
+name: saarthi_core
+description: "Saarthi's native core: the always-on guardian service, movement-aware safety score, device stats and (Phase 5) the BLE mesh."
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+  flutter: '>=3.3.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  pigeon: ^30.0.4
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.example.saarthi_core
+        pluginClass: SaarthiCorePlugin

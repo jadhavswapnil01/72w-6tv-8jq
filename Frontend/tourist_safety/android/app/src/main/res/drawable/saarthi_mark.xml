@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Saarthi mark: Material "shield" (Apache-2.0) with a check. 24-unit grid, same as Icons.shield. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="@color/saarthi_mark"
+        android:pathData="M12,1L3,5v6c0,5.55 3.84,10.74 9,12 5.16,-1.26 9,-6.45 9,-12V5L12,1z" />
+    <path
+        android:pathData="M8.2,11.8L10.8,14.4L16,9.2"
+        android:strokeWidth="1.8"
+        android:strokeColor="@color/saarthi_on_mark"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

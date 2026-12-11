@@ -1,0 +1,152 @@
+import 'dart:math' as math;
+
+import '../rag/kb_chunker.dart';
+import 'assistant_prefs.dart';
+import 'assistant_router.dart';
+
+/// Rough characters per token for English prose; Indian-language text costs more, so it is
+/// budgeted with [charsPerTokenIndic].
+const _charsPerToken = 3.6;
+const charsPerTokenIndic = 1.6;
+
+/// Kept for code that still imports it; [PromptBudget.forContext] now decides the real budget.
+const localContextBudgetChars = 2400;
+
+/// How the room in a context window is shared. The old fixed 2400-character guide budget assumed a
+/// 2048-token window; MediaPipe `.task` models may have only 1024, so budgets follow the real window.
+class PromptBudget {
+  const PromptBudget({
+    required this.guideChars,
+    required this.historyChars,
+    required this.notesChars,
+    required this.questionChars,
+  });
+
+  final int guideChars;
+  final int historyChars;
+  final int notesChars;
+  final int questionChars;
+
+  /// Budgets for [contextTokens], keeping [answerTokens] for the answer and ~15% slack. Text in
+  /// an Indian script is costed at [charsPerTokenIndic] when [indic].
+  factory PromptBudget.forContext(
+    int contextTokens, {
+    int answerTokens = 512,
+    bool indic = false,
+  }) {
+    final promptTokens = math.max(
+      256,
+      ((contextTokens - answerTokens) * 0.85).floor(),
+    );
+    final cpt = indic ? charsPerTokenIndic : _charsPerToken;
+    final chars = (promptTokens * cpt).floor();
+    return PromptBudget(
+      guideChars: (chars * 0.40).floor(),
+      historyChars: (chars * 0.22).floor(),
+      notesChars: (chars * 0.18).floor().clamp(160, 700),
+      questionChars: (chars * 0.20).floor().clamp(200, 1000),
+    );
+  }
+
+  /// What the old code used for a 2048-token window.
+  static const standard = PromptBudget(
+    guideChars: 2400,
+    historyChars: 900,
+    notesChars: 600,
+    questionChars: 700,
+  );
+}
+
+/// Instructions for the on-device model. [notes] are private facts about the traveller (health,
+/// trip), from `UserContext.notes`; [languageInstruction] from `AssistantLanguage.instruction`.
+///
+/// The text is sized to the model: a [compact] prompt (a small context window) keeps only what a
+/// small model needs, [tools] adds the rules for using them, and [style] says how long to answer.
+String localSystemPrompt({
+  String? city,
+  String? notes,
+  String? languageInstruction,
+  bool tools = false,
+  AnswerStyle style = AnswerStyle.balanced,
+  bool compact = false,
+  bool photos = false,
+}) => [
+  'You are Saarthi, a travel safety assistant for tourists in India.',
+  if (city != null) 'The traveller is in or near $city.',
+  if (notes != null && notes.isNotEmpty) notes,
+  switch (style) {
+    AnswerStyle.brief => 'Answer in one or two short sentences.',
+    AnswerStyle.balanced =>
+      'Answer in plain language, in a few short sentences or a short list.',
+    AnswerStyle.detailed =>
+      'Answer in plain language with the useful detail, as a short list or short paragraphs.',
+  },
+  if (photos)
+    'The traveller attached photos. Look at them and answer about what they show: what it is, any text on it, and anything unsafe. Say so if the photo is unclear.',
+  if (!compact)
+    'Use the city guide notes when they help. If you are not sure, say so instead of guessing.',
+  if (!compact)
+    'Take earlier messages of the conversation into account when the question refers to them.',
+  if (tools)
+    'You can use tools. Look facts up with search_city_guide instead of guessing. Use call_emergency_number or open_directions only when the traveller asks for it. Never claim a tool did something it did not.',
+  'In an emergency, tell them to call 112, or to hold the SOS button in this app.',
+  ?languageInstruction,
+].join(' ');
+
+/// What to search the city guide for. A short follow-up ("what about at night?") says nothing on its
+/// own, so the previous question is searched with it.
+String retrievalQuery(String question, List<HistoryTurn> history) {
+  final words = question.trim().split(RegExp(r'\s+')).length;
+  if (words > 5) return question;
+  final lastUser = history
+      .lastWhere(
+        (t) => t.user,
+        orElse: () => const HistoryTurn(user: true, text: ''),
+      )
+      .text;
+  return lastUser.isEmpty ? question : '$lastUser $question';
+}
+
+/// The conversation so far, newest turns first kept, oldest dropped until it fits [maxChars]. A long
+/// answer is shortened (its start carries the point); a question is kept nearly whole.
+String historyBlock(List<HistoryTurn> history, int maxChars) {
+  if (history.isEmpty || maxChars < 80) return '';
+  final lines = <String>[];
+  var used = 0;
+  for (final t in history.reversed) {
+    final limit = t.user ? 240 : 320;
+    var text = t.text.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (text.length > limit)
+      text = '${text.substring(0, limit - 1).trimRight()}…';
+    final line = '${t.user ? 'Traveller' : 'Saarthi'}: $text';
+    if (used + line.length + 1 > maxChars) break;
+    lines.add(line);
+    used += line.length + 1;
+  }
+  if (lines.isEmpty) return '';
+  return 'Conversation so far:\n${lines.reversed.join('\n')}\n\n';
+}
+
+/// The question with the earlier conversation and the most relevant guide passages before it,
+/// whole passages only, within [budget].
+String localPrompt(
+  String question,
+  List<KbChunk> passages, {
+  List<HistoryTurn> history = const [],
+  PromptBudget budget = PromptBudget.standard,
+}) {
+  var q = question.trim();
+  if (q.length > budget.questionChars) q = q.substring(0, budget.questionChars);
+  final notes = StringBuffer();
+  var n = 0;
+  for (final p in passages) {
+    final line = '[${n + 1}] ${p.text}\n';
+    if (notes.length + line.length > budget.guideChars) break;
+    notes.write(line);
+    n++;
+  }
+  final past = historyBlock(history, budget.historyChars);
+  final guide = n == 0 ? '' : 'Notes from the city guide:\n$notes\n';
+  if (past.isEmpty && guide.isEmpty) return q;
+  return '$past${guide}Question: $q';
+}

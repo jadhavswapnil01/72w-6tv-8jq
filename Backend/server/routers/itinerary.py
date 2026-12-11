@@ -1,0 +1,567 @@
+# server/routers/itinerary.py
+from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.concurrency import run_in_threadpool
+from pydantic import BaseModel, Field, validator
+from typing import List, Optional, Dict, Any
+from sqlalchemy.orm import Session
+import time
+import logging
+
+from ..db import Tourist
+from .auth import get_current_user
+from ..crypto_utils import unwrap_dek, decrypt_json, encrypt_json, sha256_hex
+from ..utils.safety_calculator import safety_calculator
+from ..medical.health_profile_extractor import health_profile_extractor
+import json
+import binascii
+import os
+from ..async_db import get_async_db
+from sqlalchemy import select, and_
+from sqlalchemy.ext.asyncio import AsyncSession
+import httpx
+
+
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/itinerary", tags=["Itinerary Management"])
+
+# Pydantic Models
+class DestinationUpdate(BaseModel):
+    id: str
+    name: Optional[str] = None
+    latitude: Optional[float] = Field(None, ge=-90, le=90)
+    longitude: Optional[float] = Field(None, ge=-180, le=180)
+    date_range_start: Optional[str] = None
+    date_range_end: Optional[str] = None
+    city: Optional[str] = None
+    place_id: Optional[str] = None
+    order_index: Optional[int] = None
+
+class DestinationCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=255)
+    latitude: float = Field(..., ge=-90, le=90)
+    longitude: float = Field(..., ge=-180, le=180)
+    date_range_start: Optional[str] = None
+    date_range_end: Optional[str] = None
+    city: Optional[str] = None
+    place_id: Optional[str] = None
+    is_ai_suggestion: bool = False
+
+class BulkItineraryUpdate(BaseModel):
+    destinations: List[Dict[str, Any]]
+
+    @validator('destinations')
+    def validate_destinations(cls, v):
+        if not v:
+            raise ValueError("At least one destination is required")
+        for dest in v:
+            if 'id' not in dest or 'name' not in dest:
+                raise ValueError("Each destination must have 'id' and 'name'")
+        return v
+    
+class PlaceSearchResult(BaseModel):
+    place_id: str
+    name: str
+    formatted_address: str
+    latitude: float
+    longitude: float
+    types: List[str]
+
+    @validator('types')
+    def validate_types(cls, v):
+        if not v:
+            raise ValueError("types must contain at least one value")
+        if not all(isinstance(t, str) for t in v):
+            raise ValueError("each type must be a string")
+        return v
+    
+    
+    
+@router.get("/search-places")
+async def search_places(
+    query: str,
+    current_user: Tourist = Depends(get_current_user),
+):
+    """Search for places using Google Places API"""
+    try:
+        import requests
+        import os
+        
+        api_key = os.getenv("GOOGLE_MAPS_API_KEY")
+        if not api_key:
+            raise HTTPException(
+                status_code=500,
+                detail="Google Maps API key not configured"
+            )
+        
+        # Use Places API Text Search
+        url = f"https://maps.googleapis.com/maps/api/place/textsearch/json"
+        params = {
+            "query": query,
+            "key": api_key
+        }
+        
+        async with httpx.AsyncClient(timeout=10) as client:
+            response = await client.get(url, params=params)
+            data = response.json()
+        
+        if data.get("status") != "OK":
+            return {"success": True, "results": []}
+        
+        results = []
+        for place in data.get("results", [])[:10]:  # Limit to 10 results
+            results.append({
+                "place_id": place["place_id"],
+                "name": place["name"],
+                "formatted_address": place.get("formatted_address", ""),
+                "latitude": place["geometry"]["location"]["lat"],
+                "longitude": place["geometry"]["location"]["lng"],
+                "types": place.get("types", [])
+            })
+        
+        return {
+            "success": True,
+            "results": results
+        }
+        
+    except Exception as e:
+        logger.error(f"Place search failed: {e}")
+        raise HTTPException(
+            status_code=500,
+            detail=f"Place search failed: {str(e)}"
+        )
+
+async def _calculate_destination_safety(
+    latitude: float,
+    longitude: float,
+    tourist_id: str,
+    db: AsyncSession
+) -> Optional[Dict[str, Any]]:
+    try:
+        health_profile = await health_profile_extractor.get_health_profile_async(
+            tourist_id, db
+        )
+
+        if not health_profile:
+            health_profile = health_profile_extractor._get_default_profile()
+
+        result = await safety_calculator.calculate_safety_score(
+            lat=latitude,
+            lon=longitude,
+            health_profile=health_profile
+        )
+
+        return {
+            "safety_score": result["safety_score"],
+            "category": result["category"],
+            "emoji": result["emoji"],
+            "aqi": result["environmental_data"]["AQI"],
+            "temperature": result["environmental_data"]["temperature_celsius"]
+        }
+    except Exception as e:
+        logger.error(f"Safety calculation failed: {e}")
+        return None
+
+
+# Helper Functions
+async def get_and_decrypt_profile(tourist: Tourist):
+    """Decrypt tourist profile and return data"""
+    try:
+        master_key_hex = os.getenv("MASTER_KEY")
+        if not master_key_hex:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Master key not configured"
+            )
+        
+        master_key = binascii.unhexlify(master_key_hex)
+        wrapped_dek = json.loads(tourist.profile_dek_wrapped)
+        dek = await run_in_threadpool(unwrap_dek,wrapped_dek, master_key)
+        encrypted_profile = json.loads(tourist.encrypted_profile)
+        profile_data = await run_in_threadpool(
+            decrypt_json,
+            encrypted_profile,
+            dek)
+        
+        return profile_data, dek, master_key
+    except Exception as e:
+        logger.error(f"Failed to decrypt profile: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to decrypt profile data"
+        )
+
+async def update_and_encrypt_profile(tourist: Tourist, profile_data: dict, dek: bytes, master_key: bytes, db: AsyncSession):
+    """Encrypt updated profile and save to database"""
+    try:
+        # Update timestamp
+        profile_data["last_updated"] = int(time.time() * 1000)
+        
+        # Re-encrypt profile
+        encrypted_profile = await run_in_threadpool(
+            encrypt_json,
+            profile_data, 
+            dek)
+        
+        # Calculate new hash
+        profile_json = json.dumps(encrypted_profile, separators=(',', ':'), sort_keys=True)
+        new_profile_hash = await run_in_threadpool(sha256_hex,profile_json.encode('utf-8'))
+        
+        # Update database
+        tourist.encrypted_profile = json.dumps(encrypted_profile)
+        tourist.profile_hash = new_profile_hash
+        tourist.updated_at = int(time.time() * 1000)
+        
+        await db.commit()
+        
+        # Update blockchain
+        try:
+            from ..blockchain import get_blockchain_manager
+            blockchain = get_blockchain_manager()
+            await run_in_threadpool(
+            blockchain.update_data_hash,
+            tourist.id, 
+            new_profile_hash)
+        except Exception as e:
+            logger.warning(f"Failed to update blockchain: {e}")
+        
+        return new_profile_hash
+    except Exception as e:
+        await db.rollback()
+        logger.error(f"Failed to encrypt and save profile: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to save profile updates"
+        )
+
+# Endpoints
+@router.get("/destinations")
+async def get_destinations(
+    current_user: Tourist = Depends(get_current_user),
+    db: AsyncSession = Depends(get_async_db)
+):
+    """Get user's itinerary destinations WITH SAFETY SCORES"""
+    try:
+        profile_data, _, _ = await get_and_decrypt_profile(current_user)
+        
+        itinerary = profile_data.get("itinerary", {})
+        destinations = itinerary.get("destinations", [])
+        
+        # Add safety scores to each destination
+        for dest in destinations:
+            safety_info = await _calculate_destination_safety(
+                latitude=dest.get("latitude"),
+                longitude=dest.get("longitude"),
+                tourist_id=current_user.id,
+                db=db
+            )
+            
+            if safety_info:
+                dest["safety_score"] = safety_info["safety_score"]
+                dest["safety_category"] = safety_info["category"]
+                dest["safety_emoji"] = safety_info["emoji"]
+                dest["current_aqi"] = safety_info["aqi"]
+                dest["current_temperature"] = safety_info["temperature"]
+            else:
+                # Fallback if calculation fails
+                dest["safety_score"] = None
+                dest["safety_category"] = "Unknown"
+                dest["safety_emoji"] = "⚪"
+        
+        return {
+            "success": True,
+            "destinations": destinations,
+            "total_count": len(destinations)
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Failed to get destinations: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to retrieve destinations"
+        )
+
+@router.post("/destinations")
+async def add_destination(
+    destination: DestinationCreate,
+    current_user: Tourist = Depends(get_current_user),
+    db: AsyncSession = Depends(get_async_db)
+):
+    """Add a new destination to itinerary WITH SAFETY SCORE"""
+    try:
+        profile_data, dek, master_key = await get_and_decrypt_profile(current_user)
+        
+        if "itinerary" not in profile_data:
+            profile_data["itinerary"] = {"destinations": []}
+        
+        destinations = profile_data["itinerary"].get("destinations", [])
+        
+        # Create new destination
+        new_dest = {
+            "id": destination.place_id or f"dest_{int(time.time() * 1000)}",
+            "name": destination.name,
+            "latitude": destination.latitude,
+            "longitude": destination.longitude,
+            "date_range_start": destination.date_range_start,
+            "date_range_end": destination.date_range_end,
+            "city": destination.city,
+            "place_id": destination.place_id,
+            "is_ai_suggestion": destination.is_ai_suggestion,
+        }
+        
+        # CALCULATE SAFETY SCORE for new destination
+        safety_info = await _calculate_destination_safety(
+            latitude=destination.latitude,
+            longitude=destination.longitude,
+            tourist_id=current_user.id,
+            db=db
+        )
+        
+        if safety_info:
+            new_dest["safety_score"] = safety_info["safety_score"]
+            new_dest["safety_category"] = safety_info["category"]
+            new_dest["safety_emoji"] = safety_info["emoji"]
+            new_dest["calculated_at"] = int(time.time() * 1000)
+        
+        destinations.append(new_dest)
+        profile_data["itinerary"]["destinations"] = destinations
+        
+        # Save
+        new_hash = await update_and_encrypt_profile(current_user, profile_data, dek, master_key, db)
+        
+        logger.info(f"Destination added with safety score {safety_info['safety_score'] if safety_info else 'N/A'}")
+        
+        return {
+            "success": True,
+            "message": "Destination added successfully",
+            "destination": new_dest,
+            "new_data_hash": new_hash,
+            "safety_warning": _generate_safety_warning(safety_info) if safety_info else None
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Failed to add destination: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to add destination"
+        )
+        
+        
+@router.post("/recalculate-safety-scores")
+async def recalculate_all_safety_scores(
+    current_user: Tourist = Depends(get_current_user),
+    db: AsyncSession = Depends(get_async_db)
+):
+    """
+    Recalculate safety scores for all destinations in itinerary
+    Useful when health profile is updated
+    """
+    try:
+        profile_data, dek, master_key = await get_and_decrypt_profile(current_user)
+        
+        destinations = profile_data.get("itinerary", {}).get("destinations", [])
+        
+        if not destinations:
+            return {
+                "success": True,
+                "message": "No destinations to recalculate",
+                "updated_count": 0
+            }
+        
+        updated_count = 0
+        for dest in destinations:
+            safety_info = await _calculate_destination_safety(
+                latitude=dest.get("latitude"),
+                longitude=dest.get("longitude"),
+                tourist_id=current_user.id,
+                db=db
+            )
+            
+            if safety_info:
+                dest["safety_score"] = safety_info["safety_score"]
+                dest["safety_category"] = safety_info["category"]
+                dest["safety_emoji"] = safety_info["emoji"]
+                dest["current_aqi"] = safety_info["aqi"]
+                dest["current_temperature"] = safety_info["temperature"]
+                dest["calculated_at"] = int(time.time() * 1000)
+                updated_count += 1
+        
+        # Save updated profile
+        profile_data["itinerary"]["destinations"] = destinations
+        new_hash = await update_and_encrypt_profile(current_user, profile_data, dek, master_key, db)
+        
+        return {
+            "success": True,
+            "message": f"Recalculated safety scores for {updated_count} destinations",
+            "updated_count": updated_count,
+            "new_data_hash": new_hash
+        }
+        
+    except Exception as e:
+        logger.error(f"Recalculate failed: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=str(e)
+        )
+        
+def _generate_safety_warning(safety_info: Dict[str, Any]) -> Optional[str]:
+    """Generate a warning message if safety score is concerning"""
+    score = safety_info.get("safety_score", 100)
+    
+    if score < 50:
+        return "⚠️ CRITICAL: This destination has poor safety conditions for your health profile. Consider alternatives."
+    elif score < 70:
+        return "⚠️ WARNING: This destination has moderate safety concerns. Take extra precautions."
+    elif score < 85:
+        return "ℹ️ NOTE: Some environmental factors may affect your health. Monitor conditions."
+    
+    return None
+
+@router.put("/destinations/{destination_id}")
+async def update_destination(
+    destination_id: str,
+    updates: DestinationUpdate,
+    current_user: Tourist = Depends(get_current_user),
+    db: AsyncSession = Depends(get_async_db)
+):
+    """Update a specific destination"""
+    try:
+        
+        if "latitude" in update_data or "longitude" in update_data:
+            safety_info = await _calculate_destination_safety(
+                latitude=dest["latitude"],
+                longitude=dest["longitude"],
+                tourist_id=current_user.id,
+                db=db
+            )
+            if safety_info:
+                dest.update({
+                    "safety_score": safety_info["safety_score"],
+                    "safety_category": safety_info["category"],
+                    "safety_emoji": safety_info["emoji"],
+                    "current_aqi": safety_info["aqi"],
+                    "current_temperature": safety_info["temperature"],
+                    "calculated_at": int(time.time() * 1000)
+                })
+
+        profile_data, dek, master_key = await get_and_decrypt_profile(current_user)
+        
+        destinations = profile_data.get("itinerary", {}).get("destinations", [])
+        
+        # Find destination
+        dest_index = next((i for i, d in enumerate(destinations) if d.get("id") == destination_id), None)
+        if dest_index is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Destination not found"
+            )
+        
+        # Update fields - FIXED: Only update provided fields
+        dest = destinations[dest_index]
+        update_data = updates.dict(exclude_unset=True, exclude={'id'})  # FIX: exclude id and only use provided fields
+        
+        for key, value in update_data.items():
+            if value is not None:  # FIX: Only update non-None values
+                dest[key] = value
+        
+        destinations[dest_index] = dest
+        profile_data["itinerary"]["destinations"] = destinations
+        
+        # Save
+        new_hash = await update_and_encrypt_profile(current_user, profile_data, dek, master_key, db)
+        
+        return {
+            "success": True,
+            "message": "Destination updated successfully",
+            "destination": dest,
+            "new_data_hash": new_hash
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Failed to update destination: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to update destination"
+        )
+
+@router.delete("/destinations/{destination_id}")
+async def delete_destination(
+    destination_id: str,
+    current_user: Tourist = Depends(get_current_user),
+    db: AsyncSession = Depends(get_async_db)
+):
+    """Delete a destination from itinerary"""
+    try:
+        profile_data, dek, master_key = await get_and_decrypt_profile(current_user)
+        
+        destinations = profile_data.get("itinerary", {}).get("destinations", [])
+        
+        # Filter out the destination
+        new_destinations = [d for d in destinations if d.get("id") != destination_id]
+        
+        if len(new_destinations) == len(destinations):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Destination not found"
+            )
+        
+        profile_data["itinerary"]["destinations"] = new_destinations
+        
+        # Save
+        new_hash = await update_and_encrypt_profile(current_user, profile_data, dek, master_key, db)
+        
+        return {
+            "success": True,
+            "message": "Destination deleted successfully",
+            "new_data_hash": new_hash
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Failed to delete destination: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to delete destination"
+        )
+
+@router.put("/bulk-update")
+async def bulk_update_itinerary(
+    updates: BulkItineraryUpdate,
+    current_user: Tourist = Depends(get_current_user),
+    db: AsyncSession = Depends(get_async_db)
+):
+    """Bulk update entire itinerary (useful for reordering)"""
+    try:
+        profile_data, dek, master_key = await get_and_decrypt_profile(current_user)
+        
+        # Validate and update destinations
+        destinations = updates.destinations
+        
+        # Ensure all have required fields
+        for i, dest in enumerate(destinations):
+            if "id" not in dest:
+                dest["id"] = f"dest_{int(time.time() * 1000)}_{i}"
+            if "is_ai_suggestion" not in dest:
+                dest["is_ai_suggestion"] = False
+        
+        profile_data["itinerary"] = {"destinations": destinations}
+        
+        # Save
+        new_hash = await update_and_encrypt_profile(current_user, profile_data, dek, master_key, db)
+        
+        return {
+            "success": True,
+            "message": "Itinerary updated successfully",
+            "destinations": destinations,
+            "new_data_hash": new_hash
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Failed to bulk update itinerary: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to update itinerary"
+        )

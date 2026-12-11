@@ -1,0 +1,206 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    /* Premium Sathi Background: Subtle moving mesh gradient */
+    background: 
+      radial-gradient(at 0% 0%, rgba(240, 253, 250, 0.8) 0px, transparent 50%), 
+      radial-gradient(at 100% 0%, rgba(236, 253, 245, 0.8) 0px, transparent 50%), 
+      radial-gradient(at 100% 100%, rgba(248, 250, 252, 0.8) 0px, transparent 50%), 
+      radial-gradient(at 0% 100%, rgba(240, 253, 250, 0.5) 0px, transparent 50%),
+      #f8fafc; /* Fallback light gray */
+    
+    background-attachment: fixed;
+    @apply text-gray-900 font-sans antialiased;
+  }
+}
+
+@layer components {
+  /* Enhanced Glass Card - The core of the new UI */
+  .app-card {
+    @apply bg-white/80 backdrop-blur-xl border border-white/60 shadow-[0_8px_30px_rgb(0,0,0,0.04)] rounded-3xl transition-all duration-300;
+  }
+  
+  .app-card:hover {
+    @apply shadow-[0_8px_30px_rgb(0,0,0,0.08)] transform -translate-y-1;
+  }
+
+  /* Modern Inputs */
+  .app-input {
+    @apply w-full px-5 py-3 bg-white/70 border border-gray-200 rounded-2xl focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 transition-all backdrop-blur-sm text-gray-800 placeholder-gray-400;
+  }
+
+  /* Primary Button with Gradient */
+  .btn-primary {
+    @apply bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 text-white font-semibold py-2.5 px-6 rounded-2xl shadow-lg shadow-teal-500/20 transition-all active:scale-95;
+  }
+  
+  /* Sidebar Item Active State */
+  .nav-item-active {
+    @apply bg-gradient-to-r from-teal-50/80 to-emerald-50/80 text-teal-700 border border-teal-100/50 shadow-sm backdrop-blur-sm;
+  }
+
+  /* Status Badge */
+  .status-badge {
+    @apply px-3 py-1 rounded-full text-xs font-bold border backdrop-blur-md;
+  }
+
+  .pac-container {
+  @apply bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 shadow-xl rounded-xl mt-2 font-sans;
+}
+.pac-item {
+  @apply px-4 py-3 border-gray-100 dark:border-slate-700 hover:bg-gray-50 dark:hover:bg-slate-700 cursor-pointer text-gray-700 dark:text-slate-200;
+}
+.pac-item-query {
+  @apply text-gray-900 dark:text-white font-semibold;
+}
+  .modal-content-scroll {
+  max-height: 90vh;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(156, 163, 175, 0.5) transparent;
+}
+
+.modal-content-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.modal-content-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.modal-content-scroll::-webkit-scrollbar-thumb {
+  background-color: rgba(156, 163, 175, 0.5);
+  border-radius: 3px;
+}
+
+.modal-content-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(156, 163, 175, 0.7);
+}
+
+/* Dark mode scrollbar */
+.dark .modal-content-scroll {
+  scrollbar-color: rgba(100, 116, 139, 0.5) transparent;
+}
+
+.dark .modal-content-scroll::-webkit-scrollbar-thumb {
+  background-color: rgba(100, 116, 139, 0.5);
+}
+
+.dark .modal-content-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(100, 116, 139, 0.7);
+}
+
+/* 4. Smooth form transitions */
+.form-field-animate {
+  transition: all 0.2s ease-in-out;
+}
+
+.form-field-animate:focus {
+  transform: translateY(-1px);
+}
+
+/* --------------------------------------------------------------- */
+/* MAP CONTROLS POSITIONING FIX */
+/* --------------------------------------------------------------- */
+
+/* Ensure map controls don't overlap with modal */
+.map-controls-container {
+  position: relative;
+  z-index: 10; /* Lower than modal (60) */
+}
+
+/* When modal is open, slightly reduce map controls opacity */
+.map-with-modal-open .map-controls-container {
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+/* --------------------------------------------------------------- */
+/* BUTTON HOVER EFFECTS */
+/* --------------------------------------------------------------- */
+
+.btn-primary {
+  transition: all 0.2s ease-in-out;
+}
+
+.btn-primary:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+}
+
+.btn-primary:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.btn-primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* --------------------------------------------------------------- */
+/* FORM INPUT IMPROVEMENTS */
+/* --------------------------------------------------------------- */
+
+/* Add this to inputs for better visual feedback */
+input:focus,
+textarea:focus,
+select:focus {
+  box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.1);
+}
+
+.dark input:focus,
+.dark textarea:focus,
+.dark select:focus {
+  box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.2);
+}
+
+/* --------------------------------------------------------------- */
+/* LOCATION DISPLAY BAR ANIMATION */
+/* --------------------------------------------------------------- */
+
+.location-bar-enter {
+  animation: slideDown 0.3s ease-out;
+}
+
+@keyframes slideDown {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+}
+
+/* 5. Better mobile responsiveness for modal */
+@media (max-width: 768px) {
+  .modal-container {
+    margin: 1rem;
+    max-width: calc(100vw - 2rem);
+  }
+}
+
+/* Sleek Scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 100vh;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}

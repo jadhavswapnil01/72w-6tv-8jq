@@ -1,0 +1,304 @@
+# Backend/docker-compose.yml
+# Complete production stack for Smart Tourist Safety App
+
+version: '3.8'
+
+services:
+  # ============================================
+  # 1. MySQL Database
+  # ============================================
+  db:
+    image: mysql:8.0
+    container_name: dtid_mysql
+    restart: unless-stopped
+    env_file:
+      - .env.docker
+    environment:
+      MYSQL_ROOT_PASSWORD: root123
+      MYSQL_DATABASE: dtid_db
+      MYSQL_USER: dtid_user
+      MYSQL_PASSWORD: dtid_pass123
+    volumes:
+      - mysql_data:/var/lib/mysql
+      # Mount your existing schema if you have one
+      - ./dtid_db.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      # Changed to 3307 to avoid conflict with existing MySQL
+      - "3307:3306"
+    networks:
+      - dtid_network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-proot123"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # ============================================
+  # 2. PostgreSQL (for Geofencing)
+  # ============================================
+  postgres:
+    image: postgres:15-alpine
+    container_name: dtid_postgres
+    restart: unless-stopped
+    env_file:
+      - .env.docker
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: geofencing_db
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5433:5432"
+    networks:
+      - dtid_network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ============================================
+  # 3. Redis (Cache + Message Broker)
+  # ============================================
+  redis:
+    image: redis:7-alpine
+    container_name: dtid_redis
+    restart: unless-stopped
+    env_file:
+      - .env.docker
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6379:6379"
+    networks:
+      - dtid_network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ============================================
+  # 4. Ganache (Local Blockchain)
+  # ============================================
+  ganache:
+    image: trufflesuite/ganache:latest
+    container_name: dtid_ganache
+    restart: unless-stopped
+    env_file:
+      - .env.docker
+    command: >
+      --host 0.0.0.0
+      --port 8545
+      --accounts 10
+      --mnemonic "test test test test test test test test test test test junk"
+      --gasLimit 10000000
+      --blockTime 1
+    ports:
+      - "8545:8545"
+    networks:
+      - dtid_network
+    healthcheck:
+      test: ["CMD-SHELL", "wget --spider -q http://localhost:8545 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ============================================
+  # 5. IPFS Node (Medical Records Storage)
+  # ============================================
+  ipfs:
+    image: ipfs/kubo:latest
+    container_name: dtid_ipfs
+    restart: unless-stopped
+    environment:
+      - IPFS_PROFILE=server
+    volumes:
+      - ipfs_data:/data/ipfs
+      - ipfs_staging:/export
+    ports:
+      - "4001:4001"     # Swarm
+      - "5001:5001"     # API
+      - "8081:8080"     # Gateway
+    networks:
+      - dtid_network
+    healthcheck:
+      test: ["CMD-SHELL", "ipfs swarm peers > /dev/null 2>&1 || ipfs id > /dev/null 2>&1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+  # ============================================
+  # 6. FastAPI Backend (Main API)
+  # ============================================
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: dtid_backend
+    restart: unless-stopped
+    command: uvicorn server.main:app --host 0.0.0.0 --port 8000 --workers 1 --reload --reload-dir server --reload-dir tourist_safety_chatbot --timeout-keep-alive 5 --timeout-graceful-shutdown 3
+    volumes:
+      - .:/app
+      - ./secrets/idyllic-pottery-443408-u8-64e9e2e315ea.json:/app/firebase-key.json:ro
+      - ./secrets/rosy-sky-471919-m1-9059cedbca64.json:/app/google-search-key.json:ro
+      - ./storage:/app/storage
+      - ./logs:/app/logs
+    env_file:
+      - .env.docker
+      - path: .env.local
+        required: false
+    environment:
+      # --reload polls for changes under Docker Desktop's WSL2 kernel; every 1.5 s, not 0.3 s,
+      # keeps the idle server near 0% CPU.
+      - WATCHFILES_POLL_DELAY_MS=1500
+      # Database
+      - MYSQL_URI=mysql+aiomysql://root:root123@db:3306/dtid_db
+      - GEOFENCE_DATABASE_URL=postgresql+asyncpg://postgres:postgres@postgres:5432/geofencing_db
+      # Redis
+      - REDIS_URL=redis://redis:6379/0
+      - CELERY_BROKER_URL=redis://redis:6379/1
+      - CELERY_RESULT_BACKEND=redis://redis:6379/2
+      # Blockchain
+      - RPC_URL=http://ganache:8545
+      # IPFS
+      - MEDICAL_IPFS_API_URL=http://ipfs:5001/api/v0
+      - MEDICAL_IPFS_HOST=/dns/ipfs/tcp/5001
+      - MEDICAL_GANACHE_URL=http://ganache:8545
+      # Environment
+      - ENVIRONMENT=development
+      - DEBUG=true
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+        reservations:
+          memory: 512M
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      ganache:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+    networks:
+      - dtid_network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # ============================================
+  # 7. Celery Worker (AI/ML Background Tasks)
+  # ============================================
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    container_name: dtid_worker
+    restart: unless-stopped
+    volumes:
+      - .:/app
+      - ./storage:/app/storage
+    env_file:
+      - .env.docker
+      - path: .env.local
+        required: false
+    environment:
+      - MYSQL_URI=mysql+aiomysql://root:root123@db:3306/dtid_db
+      - REDIS_URL=redis://redis:6379/0
+      - CELERY_BROKER_URL=redis://redis:6379/1
+      - CELERY_RESULT_BACKEND=redis://redis:6379/2
+      - MEDICAL_IPFS_API_URL=http://ipfs:5001/api/v0
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - dtid_network
+
+  # ============================================
+  # 8. Celery Beat (Scheduled Tasks)
+  # ============================================
+  scheduler:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    container_name: dtid_scheduler
+    restart: unless-stopped
+    command: celery -A server.worker.celery_app beat --loglevel=info
+    volumes:
+      - .:/app
+    env_file:
+      - .env.docker
+      - path: .env.local
+        required: false
+    environment:
+      - CELERY_BROKER_URL=redis://redis:6379/1
+      - CELERY_RESULT_BACKEND=redis://redis:6379/2
+    depends_on:
+      - redis
+      - worker
+    networks:
+      - dtid_network
+
+  # ============================================
+  # 9. Nginx (Reverse Proxy / Load Balancer)
+  # ============================================
+  nginx:
+    image: nginx:alpine
+    container_name: dtid_nginx
+    restart: unless-stopped
+    env_file:
+      - .env.docker
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
+    networks:
+      - dtid_network
+    healthcheck:
+      test: ["CMD", "nginx", "-t"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+# ============================================
+# Volumes (Persistent Storage)
+# ============================================
+volumes:
+  mysql_data:
+    driver: local
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
+  ipfs_data:
+    driver: local
+  ipfs_staging:
+    driver: local
+
+# ============================================
+# Network
+# ============================================
+networks:
+  dtid_network:
+    driver: bridge

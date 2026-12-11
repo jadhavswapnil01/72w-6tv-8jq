@@ -1,0 +1,358 @@
+import 'dart:async';
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_edge_ai/flutter_edge_ai.dart';
+
+import '../engine/active_model.dart';
+import '../engine/backend_policy.dart';
+import '../engine/model_lifecycle.dart';
+import '../engine/model_stats.dart';
+import '../models/model_download_manager.dart';
+import '../models/model_entry.dart';
+import '../models/model_presets.dart';
+import '../rag/city_guides_service.dart';
+import '../rag/kb_chunker.dart';
+import 'assistant_language.dart';
+import 'assistant_prompt.dart';
+import 'assistant_router.dart';
+import 'city_context.dart';
+import 'assistant_prefs.dart';
+import 'assistant_tools.dart';
+import 'think_filter.dart';
+import 'user_context.dart';
+
+/// What goes to the model. LiteRT-LM and llama.cpp take a system instruction;
+/// MediaPipe has none, so there the system text leads the prompt.
+({String? system, String text}) modelInput(
+  ModelFileType type,
+  String prompt,
+  String? system,
+) => type == ModelFileType.task && system != null
+    ? (system: null, text: '$system\n\n$prompt')
+    : (system: system, text: prompt);
+
+/// Room kept for the question (instructions, guide passages, chat lines) when sizing an answer.
+const _promptRoom = 640;
+
+/// How a turn is run with [entry] in a context of [contextTokens].
+///
+/// A model that reasons before it answers needs room for both: with the short budget DeepSeek R1
+/// ran out mid-reasoning, so no answer came at all. DeepSeek always reasons, so its reasoning is
+/// streamed apart (and the app can tell when it ran out); a model that only reasons when asked
+/// (Qwen3) is asked not to, which is faster, and keeps the room in case its template reasons anyway.
+({int maxOutputTokens, bool enableThinking}) turnFor(
+  ModelEntry entry, {
+  required int contextTokens,
+}) {
+  final alwaysThinks = entry.modelType == ModelType.deepSeek;
+  final canThink =
+      alwaysThinks ||
+      entry.caps.contains(ModelCap.thinking) ||
+      entry.modelType == ModelType.qwen3;
+  if (!canThink)
+    return (
+      maxOutputTokens: presetFor(entry).answerTokens,
+      enableThinking: false,
+    );
+  final room = math.max(contextTokens - _promptRoom, contextTokens ~/ 4);
+  return (maxOutputTokens: room, enableThinking: alwaysThinks);
+}
+
+/// Whether tools can be offered to [entry]: it must say it can call functions.
+bool toolsUsable(ModelEntry entry) => entry.caps.contains(ModelCap.tools);
+
+/// The answer room for [style]: brief answers stop early, detailed ones may use half as much again. A
+/// model that reasons keeps all of [room] (its reasoning shares it).
+int answerBudget(int room, AnswerStyle style, {bool thinking = false}) {
+  if (thinking) return room;
+  return switch (style) {
+    AnswerStyle.brief => math.max(96, (room * 0.4).round()),
+    AnswerStyle.balanced => room,
+    AnswerStyle.detailed => (room * 1.5).round(),
+  };
+}
+
+const thoughtTooLongText =
+    'Saarthi thought for too long and could not finish an answer. Ask a shorter question, or choose a faster model in On-device AI.';
+
+/// What the assistant shows when an answer failed before any of it was written.
+String answerFailureText(Object error) => error is ThoughtTooLong
+    ? thoughtTooLongText
+    : isPhotoFailure(error)
+    ? 'Saarthi could not read that photo. Try a clearer or smaller one, or ask without it.'
+    : 'Saarthi could not answer that. Try again.';
+
+/// Whether [error] came from reading an attached photo (the engine words these with "image" or "vision").
+bool isPhotoFailure(Object error) {
+  final text = error.toString().toLowerCase();
+  return text.contains('image') || text.contains('vision');
+}
+
+/// The model reasoned until it ran out of room and wrote no answer.
+class ThoughtTooLong implements Exception {
+  const ThoughtTooLong();
+
+  @override
+  String toString() =>
+      'The model used all its room thinking and wrote no answer.';
+}
+
+/// The answer text of a turn: reasoning is left out, whether the engine streams it apart or the
+/// model writes it inline. Throws [ThoughtTooLong] when there was reasoning and no answer.
+Stream<String> answerOf(Stream<ModelResponse> responses) async* {
+  var thought = false;
+  var answered = false;
+  final text = responses
+      .where((r) {
+        if (r is ThinkingResponse) thought = true;
+        return r is TextResponse;
+      })
+      .map((r) {
+        final token = (r as TextResponse).token;
+        if (token.contains('<think>')) thought = true;
+        return token;
+      });
+  await for (final t in withoutSpeakerLabel(withoutThinking(text))) {
+    answered = true;
+    yield t;
+  }
+  if (thought && !answered) throw const ThoughtTooLong();
+}
+
+/// The active on-device model, one question at a time.
+///
+/// The assistant tab and the `@saarthi` chat responder share this instance. Turns run strictly one
+/// after another (a second question waits for the first), and [stop] stops the running turn and
+/// drops the ones still waiting that were started before it.
+class LocalLlm {
+  LocalLlm({ActiveModel? active}) : _active = active ?? ActiveModel.instance;
+
+  static final instance = LocalLlm();
+
+  final ActiveModel _active;
+  InferenceChat? _chat;
+  Future<void> _tail = Future.value();
+  var _epoch = 0;
+
+  /// Waits for earlier turns; the returned function lets the next one go.
+  Future<void Function()> _acquire() {
+    final previous = _tail;
+    final done = Completer<void>();
+    _tail = done.future;
+    return previous.then((_) => done.complete);
+  }
+
+  /// Streams the answer to [prompt], loading the active model first if needed.
+  /// Thinking blocks are left out. Cancelling the subscription ends the turn.
+  ///
+  /// [tools] lets a model that supports function calls use them (see [AssistantTools]); [images] go
+  /// to a model that can see; [style] sets how long the answer may run.
+  Stream<String> generate(
+    String prompt, {
+    String? system,
+    AssistantTools? tools,
+    List<Uint8List> images = const [],
+    AnswerStyle style = AnswerStyle.balanced,
+  }) async* {
+    final epoch = _epoch;
+    final release = await _acquire();
+    ModelLifecycle.instance.attach(_active.unload);
+    ModelLifecycle.instance.begin();
+    try {
+      if (epoch != _epoch) return; // stopped while waiting
+      final loaded = await _active.load();
+      if (epoch != _epoch) return;
+      final entry = _active.state.value.entry!;
+      final input = modelInput(entry.fileType, prompt, system);
+      final turn = turnFor(entry, contextTokens: loaded.maxTokens);
+      final preset = presetFor(entry);
+      final useImages =
+          images.isNotEmpty && entry.caps.contains(ModelCap.vision);
+      // A photo turn is about the photo: tool declarations would crowd it out of a small model's attention.
+      final useTools = tools != null && toolsUsable(entry) && !useImages;
+      final chat = await loaded.model.openChat(
+        systemInstruction: input.system,
+        tools: useTools ? AssistantTools.specs : const [],
+        supportsFunctionCalls: useTools ? true : null,
+        supportImage: useImages ? true : null,
+        maxOutputTokens: answerBudget(
+          turn.maxOutputTokens,
+          style,
+          thinking: turn.enableThinking,
+        ),
+        enableThinking: turn.enableThinking,
+        temperature: preset.temperature,
+        topK: preset.topK,
+        topP: preset.topP,
+      );
+      _chat = chat;
+      debugPrint(
+        '[ai] turn with ${entry.variantId}: ${useImages ? images.length : 0} photo(s), tools $useTools, style ${style.name}',
+      );
+      final watch = Stopwatch()..start();
+      int? firstMs;
+      var pieces = 0;
+      try {
+        await chat.addQueryChunk(
+          useImages
+              ? Message.withImages(
+                  text: input.text,
+                  imageBytes: images,
+                  isUser: true,
+                )
+              : Message.text(text: input.text, isUser: true),
+        );
+        final responses = useTools
+            ? chat.generateChatResponseWithTools(
+                onToolCall: tools.runShown,
+                maxToolTurns: 4,
+                isCancelled: () => epoch != _epoch,
+              )
+            : chat.generateChatResponseAsync();
+        await for (final t in answerOf(responses)) {
+          if (firstMs == null) {
+            firstMs = watch.elapsedMilliseconds;
+            // A GPU/NPU attempt that got this far has not crashed the process.
+            unawaited(BackendPolicy.instance.confirmed());
+          }
+          pieces++;
+          yield t;
+        }
+        final total = watch.elapsedMilliseconds;
+        debugPrint(
+          '[ai] answered with ${entry.variantId}: $pieces pieces in $total ms (first after ${firstMs ?? total} ms)',
+        );
+        if (firstMs != null) {
+          unawaited(
+            ModelStats.instance.record(
+              entry.variantId,
+              ttftMs: firstMs,
+              pieces: pieces,
+              writeMs: total - firstMs,
+            ),
+          );
+        }
+      } finally {
+        _chat = null;
+        await chat.close();
+      }
+    } finally {
+      ModelLifecycle.instance.end();
+      release();
+    }
+  }
+
+  /// Stops the answer being written, and any turn still waiting its turn.
+  Future<void> stop() async {
+    _epoch++;
+    await _chat?.stopGeneration();
+  }
+}
+
+/// Offline answers: the city guide passages that fit the question, the conversation so far and what
+/// the phone knows about the traveller, then the phone's model.
+class LocalAssistant implements LocalBackend {
+  LocalAssistant({LocalLlm? llm, this.tools, this.style = AnswerStyle.balanced})
+    : _llm = llm ?? LocalLlm.instance;
+
+  final LocalLlm _llm;
+
+  /// Set for the assistant tab only: a reply written into a chat never dials or opens maps.
+  AssistantTools? tools;
+  AnswerStyle style;
+
+  /// Photos for the next answer (a model that can see reads them).
+  List<Uint8List> images = const [];
+
+  @override
+  Future<bool> available() async {
+    await ActiveModel.instance.restore();
+    // The list of installed models is read on first use; without this, a question asked before the model
+    // hub was ever opened in this run found no model and got the "download a model" reply.
+    try {
+      await ModelDownloadManager.instance.initialize();
+    } catch (e) {
+      debugPrint('[assistant] downloads not ready: $e');
+    }
+    final manager = ModelDownloadManager.instance;
+    final entry = ActiveModel.instance.state.value.entry;
+    if (entry != null && manager.readyIds.contains(entry.variantId)) return true;
+    // A model is downloaded but none is chosen (or the chosen one was deleted): use a downloaded one rather than
+    // answering "no model" (a group's @saarthi offline did, 2026-12-10).
+    final ready = manager.readyEntries;
+    if (ready.isEmpty) return false;
+    try {
+      await ActiveModel.instance.select(ready.first);
+      return true;
+    } catch (e) {
+      debugPrint('[assistant] no downloaded model could be chosen: $e');
+      return false;
+    }
+  }
+
+  @override
+  Stream<String> answer(
+    String question, {
+    List<HistoryTurn> history = const [],
+    bool personal = true,
+    AssistantLanguage? replyLanguage,
+  }) async* {
+    final entry = ActiveModel.instance.state.value.entry;
+    final language = replyLanguage ?? AssistantLanguage.detect(question);
+    final budget = PromptBudget.forContext(
+      entry == null ? 2048 : contextFor(entry),
+      indic: !language.isEnglish && language.code != 'hi-Latn',
+    );
+    final where = await CityContext.instance.current();
+    // A question about a photo is about the photo: guide passages picked from words like "what is this"
+    // would only pull the model away from it.
+    final withPhotos =
+        images.isNotEmpty &&
+        entry != null &&
+        entry.caps.contains(ModelCap.vision);
+    final passages = withPhotos
+        ? const <KbChunk>[]
+        : await CityGuidesService.instance.search(
+            retrievalQuery(question, history),
+            preferCity: where.city,
+          );
+    final me = personal
+        ? await UserContextService.instance.load()
+        : UserContext.empty;
+    final notes = me.notes(
+      includeContacts: asksAboutContacts(question),
+      maxChars: budget.notesChars,
+    );
+    debugPrint(
+      '[assistant] offline answer: ${passages.length} guide passages, ${history.length} earlier turns, '
+      'notes ${notes?.length ?? 0} chars (city ${where.city ?? 'unknown'}, ${language.code})',
+    );
+    yield* _llm.generate(
+      // Earlier turns stay out of a photo question: a small model copies an earlier "please send the
+      // photo" instead of looking at the one it was given.
+      localPrompt(
+        question,
+        passages,
+        history: withPhotos ? const [] : history,
+        budget: budget,
+      ),
+      system: localSystemPrompt(
+        city: where.city,
+        notes: notes,
+        languageInstruction: language.instruction,
+        tools:
+            !withPhotos && tools != null && entry != null && toolsUsable(entry),
+        style: style,
+        compact: entry != null && contextFor(entry) < 2048,
+        photos: withPhotos,
+      ),
+      tools: tools,
+      images: withPhotos ? images : const [],
+      style: style,
+    );
+  }
+
+  Future<void> stop() => _llm.stop();
+}

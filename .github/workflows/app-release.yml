@@ -1,0 +1,148 @@
+name: app-release
+
+# Builds and signs the Android app and publishes it to the in-app updater.
+#  - automatically when app code reaches main (build number = BUILD_BASE + run number, so it only goes up);
+#  - or by hand: Actions > app-release > Run workflow (name, notes, optional minimum build to force an update).
+# The `app-release` environment holds a required reviewer: the release waits for approval in the GitHub app.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Frontend/tourist_safety/**"
+      - ".github/workflows/app-release.yml"
+  workflow_dispatch:
+    inputs:
+      notes:
+        description: "What is new: notes separated by |, each as title :: detail :: icon (detail and icon optional; icons: chat sos map bluetooth shield speed battery location notification assistant group health offline update)"
+        required: true
+        type: string
+      min_build:
+        description: "Oldest build that may keep working (0 = leave as is). Older apps must update."
+        required: false
+        default: "0"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: app-release
+    permissions:
+      contents: read
+      id-token: write   # signs in to Google Cloud without a key file (only used when GCP_CONFIG is set)
+    env:
+      APP_DIR: Frontend/tourist_safety
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Version and notes
+        id: v
+        env:
+          BASE: ${{ vars.BUILD_BASE || '100' }}
+          INPUT_NOTES: ${{ inputs.notes }}
+          BEFORE: ${{ github.event.before }}
+          MIN_BUILD: ${{ inputs.min_build }}
+        run: |
+          [[ -z "$MIN_BUILD" || "$MIN_BUILD" =~ ^[0-9]+$ ]] || { echo "::error::min_build must be a number"; exit 1; }
+          name=$(grep -m1 '^version:' "$APP_DIR/pubspec.yaml" | sed -E 's/version:[[:space:]]*([^+[:space:]]+).*/\1/')
+          build=$(( BASE + GITHUB_RUN_NUMBER ))
+          if [ -n "$INPUT_NOTES" ]; then
+            printf '%s\n' "$INPUT_NOTES" | tr '|' '\n' > "$RUNNER_TEMP/notes.txt"
+          elif [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ]; then
+            git log --no-merges --pretty='%s' "$BEFORE..$GITHUB_SHA" -- "$APP_DIR" | head -8 > "$RUNNER_TEMP/notes.txt"
+          fi
+          [ -s "$RUNNER_TEMP/notes.txt" ] || echo "Improvements and fixes" > "$RUNNER_TEMP/notes.txt"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "Releasing $name ($build)"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: "3.50.1"
+          cache: true
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Signing key and build settings (from secrets; removed again at the end)
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          DEFINES: ${{ secrets.APP_DART_DEFINES }}
+          SERVICES_B64: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
+        run: |
+          for v in KEYSTORE_B64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD DEFINES SERVICES_B64; do
+            [ -n "${!v}" ] || { echo "::error::The secret for $v is not set"; exit 1; }
+          done
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          {
+            echo "storeFile=$RUNNER_TEMP/release.jks"
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEY_PASSWORD"
+          } > "$APP_DIR/android/key.properties"
+          printf '%s' "$DEFINES" > "$APP_DIR/secrets.json"
+          python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$APP_DIR/secrets.json" || { echo "::error::APP_DART_DEFINES is not valid JSON"; exit 1; }
+          echo "$SERVICES_B64" | base64 -d > "$APP_DIR/android/app/google-services.json"
+
+      - name: Build
+        working-directory: ${{ env.APP_DIR }}
+        run: |
+          flutter pub get
+          flutter build apk --release --target-platform android-arm,android-arm64 \
+            --build-name "${{ steps.v.outputs.name }}" --build-number "${{ steps.v.outputs.build }}" \
+            --dart-define-from-file=secrets.json
+
+      - name: The APK must carry the release signature
+        env:
+          EXPECTED: ${{ vars.RELEASE_CERT_SHA256 }}
+        run: |
+          apk="$APP_DIR/build/app/outputs/flutter-apk/app-release.apk"
+          tool=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          certs=$("$tool" verify --print-certs "$apk" | grep 'SHA-256 digest' | head -1 | sed -E 's/.*: *//')
+          echo "signer certificate SHA-256: $certs"
+          if [ -z "$EXPECTED" ]; then
+            echo "::warning::Set the repository variable RELEASE_CERT_SHA256 to this value so a wrongly signed build is refused."
+          elif [ "$certs" != "$(echo "$EXPECTED" | tr 'A-F' 'a-f')" ]; then
+            echo "::error::The APK is signed with a different key than the release key."; exit 1
+          fi
+          cp "$apk" "$RUNNER_TEMP/saarthi.apk"
+
+      - name: Keep the APK (14 days)
+        uses: actions/upload-artifact@v4
+        with:
+          name: saarthi-${{ steps.v.outputs.build }}
+          path: ${{ runner.temp }}/saarthi.apk
+          retention-days: 14
+
+      - name: Publish to the update server
+        if: vars.GCP_CONFIG != ''
+        uses: ./.github/actions/vm-run
+        with:
+          config: ${{ vars.GCP_CONFIG }}
+          upload: |
+            ${{ runner.temp }}/saarthi.apk
+            ${{ runner.temp }}/notes.txt
+          command: >-
+            sudo /opt/saarthi/repo/ops/deploy/publish_release.sh
+            --name "${{ steps.v.outputs.name }}" --build "${{ steps.v.outputs.build }}"
+            ${{ inputs.min_build != '' && inputs.min_build != '0' && format('--min-build {0}', inputs.min_build) || '' }}
+
+      - name: Remove the key and settings from the runner
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/release.jks" "$APP_DIR/android/key.properties" "$APP_DIR/secrets.json" "$APP_DIR/android/app/google-services.json"

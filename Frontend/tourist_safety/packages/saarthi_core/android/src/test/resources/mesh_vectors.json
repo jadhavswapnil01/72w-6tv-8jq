@@ -1,0 +1,274 @@
+{
+ "version": 1,
+ "sos": [
+  {
+   "mesh_key": "000102030405060708090a0b0c0d0e0f",
+   "sid": "0a0b0c0d",
+   "c0": "ef6824cdf52e",
+   "mesh_id": 1223476,
+   "minutes": 29400123,
+   "lat": 18.9219841,
+   "lon": 72.8346543,
+   "kind": 1,
+   "battery_pct": 64,
+   "hop": 0,
+   "frame": "a9010a0b0c0def6824cdf52e12ab349c3b94c1b4693487fe2fad58",
+   "decoded": {
+    "lat": 18.921982581733616,
+    "lon": 72.83464985100326,
+    "battery_pct": 67
+   }
+  },
+  {
+   "mesh_key": "000102030405060708090a0b0c0d0e0f",
+   "sid": "0a0b0c0d",
+   "c0": "ef6824cdf52e",
+   "mesh_id": 1223476,
+   "minutes": 29400123,
+   "lat": 18.9219841,
+   "lon": 72.8346543,
+   "kind": 1,
+   "battery_pct": 64,
+   "hop": 9,
+   "frame": "a9910a0b0c0def6824cdf52e12ab349c3b94c1b4693487fe2fad58",
+   "decoded": {
+    "lat": 18.921982581733616,
+    "lon": 72.83464985100326,
+    "battery_pct": 67
+   }
+  },
+  {
+   "mesh_key": "ffffffffffffffffffffffffffffffff",
+   "sid": "ffffffff",
+   "c0": "a8601623d7c5",
+   "mesh_id": 16777215,
+   "minutes": 65535,
+   "lat": 90.0,
+   "lon": 180.0,
+   "kind": 6,
+   "battery_pct": 100,
+   "hop": 15,
+   "frame": "a9f1ffffffffa8601623d7c5ffffffffff5be510c1a26512cbe7a8",
+   "decoded": {
+    "lat": 90.0,
+    "lon": 180.0,
+    "battery_pct": 100
+   }
+  },
+  {
+   "mesh_key": "00000000000000000000000000000000",
+   "sid": "00000001",
+   "c0": "114c83ca6359",
+   "mesh_id": 1,
+   "minutes": 327680,
+   "lat": -90.0,
+   "lon": -180.0,
+   "kind": 0,
+   "battery_pct": 0,
+   "hop": 0,
+   "frame": "a90100000001114c83ca63590000010000dc6720080082d72defa4",
+   "decoded": {
+    "lat": -90.0,
+    "lon": -180.0,
+    "battery_pct": 0
+   }
+  },
+  {
+   "mesh_key": "8f1e2d3c4b5a69788796a5b4c3d2e1f0",
+   "sid": "deadbeef",
+   "c0": "aaa0031879f3",
+   "mesh_id": 2571,
+   "minutes": 29512777,
+   "lat": 27.1751448,
+   "lon": 78.0421422,
+   "kind": 3,
+   "battery_pct": 7,
+   "hop": 3,
+   "frame": "a931deadbeefaaa0031879f3000a0b5449098aeec027f0be125568",
+   "decoded": {
+    "lat": 27.17514021248462,
+    "lon": 78.04214823497227,
+    "battery_pct": 7
+   }
+  }
+ ],
+ "chain": [
+  {
+   "release_key": "101112131415161718191a1b1c1d1e1f",
+   "sid": "0a0b0c0d",
+   "s1": "752e3c257539d299",
+   "s2": "7b1554fe0e8062df",
+   "s3": "0d05adac4be74620",
+   "c0": "ef6824cdf52e"
+  },
+  {
+   "release_key": "101112131415161718191a1b1c1d1e1f",
+   "sid": "0a0b0c0d",
+   "s1": "752e3c257539d299",
+   "s2": "7b1554fe0e8062df",
+   "s3": "0d05adac4be74620",
+   "c0": "ef6824cdf52e"
+  },
+  {
+   "release_key": "01010101010101010101010101010101",
+   "sid": "ffffffff",
+   "s1": "c771ffe857754dec",
+   "s2": "fdd97ff3c4a6b7ac",
+   "s3": "8a6e9dab9c3a7565",
+   "c0": "a8601623d7c5"
+  },
+  {
+   "release_key": "00000000000000000000000000000000",
+   "sid": "00000001",
+   "s1": "862a95f8aaa497c9",
+   "s2": "038eea3125a5f57a",
+   "s3": "3976200dd7909939",
+   "c0": "114c83ca6359"
+  },
+  {
+   "release_key": "0123456789abcdeffedcba9876543210",
+   "sid": "deadbeef",
+   "s1": "a120bf70c1fec483",
+   "s2": "1c7cb7e1bc01392a",
+   "s3": "9bfb91f5778fbce6",
+   "c0": "aaa0031879f3"
+  }
+ ],
+ "stop": [
+  {
+   "subtype": 1,
+   "sid": "0a0b0c0d",
+   "secret": "752e3c257539d299",
+   "hop": 0,
+   "c0": "ef6824cdf52e",
+   "frame": "aa010a0b0c0d752e3c257539d299"
+  },
+  {
+   "subtype": 2,
+   "sid": "0a0b0c0d",
+   "secret": "7b1554fe0e8062df",
+   "hop": 0,
+   "c0": "ef6824cdf52e",
+   "frame": "aa020a0b0c0d7b1554fe0e8062df"
+  },
+  {
+   "subtype": 3,
+   "sid": "0a0b0c0d",
+   "secret": "0d05adac4be74620",
+   "hop": 0,
+   "c0": "ef6824cdf52e",
+   "frame": "aa030a0b0c0d0d05adac4be74620"
+  },
+  {
+   "subtype": 1,
+   "sid": "0a0b0c0d",
+   "secret": "752e3c257539d299",
+   "hop": 9,
+   "c0": "ef6824cdf52e",
+   "frame": "aa910a0b0c0d752e3c257539d299"
+  },
+  {
+   "subtype": 2,
+   "sid": "0a0b0c0d",
+   "secret": "7b1554fe0e8062df",
+   "hop": 9,
+   "c0": "ef6824cdf52e",
+   "frame": "aa920a0b0c0d7b1554fe0e8062df"
+  },
+  {
+   "subtype": 3,
+   "sid": "0a0b0c0d",
+   "secret": "0d05adac4be74620",
+   "hop": 9,
+   "c0": "ef6824cdf52e",
+   "frame": "aa930a0b0c0d0d05adac4be74620"
+  },
+  {
+   "subtype": 1,
+   "sid": "ffffffff",
+   "secret": "c771ffe857754dec",
+   "hop": 15,
+   "c0": "a8601623d7c5",
+   "frame": "aaf1ffffffffc771ffe857754dec"
+  },
+  {
+   "subtype": 2,
+   "sid": "ffffffff",
+   "secret": "fdd97ff3c4a6b7ac",
+   "hop": 15,
+   "c0": "a8601623d7c5",
+   "frame": "aaf2fffffffffdd97ff3c4a6b7ac"
+  },
+  {
+   "subtype": 3,
+   "sid": "ffffffff",
+   "secret": "8a6e9dab9c3a7565",
+   "hop": 15,
+   "c0": "a8601623d7c5",
+   "frame": "aaf3ffffffff8a6e9dab9c3a7565"
+  },
+  {
+   "subtype": 1,
+   "sid": "00000001",
+   "secret": "862a95f8aaa497c9",
+   "hop": 0,
+   "c0": "114c83ca6359",
+   "frame": "aa0100000001862a95f8aaa497c9"
+  },
+  {
+   "subtype": 2,
+   "sid": "00000001",
+   "secret": "038eea3125a5f57a",
+   "hop": 0,
+   "c0": "114c83ca6359",
+   "frame": "aa0200000001038eea3125a5f57a"
+  },
+  {
+   "subtype": 3,
+   "sid": "00000001",
+   "secret": "3976200dd7909939",
+   "hop": 0,
+   "c0": "114c83ca6359",
+   "frame": "aa03000000013976200dd7909939"
+  },
+  {
+   "subtype": 1,
+   "sid": "deadbeef",
+   "secret": "a120bf70c1fec483",
+   "hop": 3,
+   "c0": "aaa0031879f3",
+   "frame": "aa31deadbeefa120bf70c1fec483"
+  },
+  {
+   "subtype": 2,
+   "sid": "deadbeef",
+   "secret": "1c7cb7e1bc01392a",
+   "hop": 3,
+   "c0": "aaa0031879f3",
+   "frame": "aa32deadbeef1c7cb7e1bc01392a"
+  },
+  {
+   "subtype": 3,
+   "sid": "deadbeef",
+   "secret": "9bfb91f5778fbce6",
+   "hop": 3,
+   "c0": "aaa0031879f3",
+   "frame": "aa33deadbeef9bfb91f5778fbce6"
+  }
+ ],
+ "bundle": [
+  {
+   "records": [
+    "a9010a0b0c0def6824cdf52e12ab349c3b94c1b4693487fe2fad58",
+    "a9910a0b0c0def6824cdf52e12ab349c3b94c1b4693487fe2fad58",
+    "a9f1ffffffffa8601623d7c5ffffffffff5be510c1a26512cbe7a8",
+    "a90100000001114c83ca63590000010000dc6720080082d72defa4",
+    "a931deadbeefaaa0031879f3000a0b5449098aeec027f0be125568",
+    "aa010a0b0c0d752e3c257539d299",
+    "aa020a0b0c0d7b1554fe0e8062df",
+    "aa030a0b0c0d0d05adac4be74620"
+   ],
+   "frame": "ab08a9010a0b0c0def6824cdf52e12ab349c3b94c1b4693487fe2fad58a9910a0b0c0def6824cdf52e12ab349c3b94c1b4693487fe2fad58a9f1ffffffffa8601623d7c5ffffffffff5be510c1a26512cbe7a8a90100000001114c83ca63590000010000dc6720080082d72defa4a931deadbeefaaa0031879f3000a0b5449098aeec027f0be125568aa010a0b0c0d752e3c257539d299aa020a0b0c0d7b1554fe0e8062dfaa030a0b0c0d0d05adac4be74620"
+  }
+ ]
+}

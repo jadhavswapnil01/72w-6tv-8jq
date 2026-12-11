@@ -1,0 +1,1430 @@
+import '../../../core/ui/route_cover.dart';
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
+import 'package:iconsax/iconsax.dart';
+
+import '../../chat/ui/chat_sections.dart';
+import '../../../app/routes.dart';
+import '../../../app/shell/saarthi_bottom_bar.dart';
+import '../../../app/shell/saarthi_top_bar.dart';
+import '../../../app/shell/shell_tabs.dart';
+import '../../../app/theme/tokens.dart';
+import '../../../core/net/connectivity_service.dart';
+import '../../../core/ui/keyboard_intent.dart';
+import '../../../main_screen.dart';
+import '../../../utils/app_colors.dart';
+import '../engine/active_model.dart';
+import '../models/model_entry.dart' show ModelCap;
+import '../rag/city_guides_service.dart';
+import 'assistant_export.dart';
+import 'assistant_language.dart';
+import 'assistant_models.dart';
+import 'assistant_prefs.dart';
+import 'assistant_privacy.dart';
+import 'assistant_router.dart';
+import 'assistant_sheets.dart';
+import 'assistant_store.dart';
+import 'assistant_suggestions.dart';
+import 'assistant_tools.dart';
+import 'city_context.dart';
+import 'local_llm.dart';
+import 'online_assistant.dart';
+import 'photo_picker.dart';
+import 'streaming_markdown.dart';
+import 'user_context.dart';
+import 'voice_io.dart';
+
+/// Saarthi, the travel assistant: online through the backend (streamed), offline on the phone's own
+/// model with the downloaded city guides. Conversations are kept on the phone, follow-ups use the
+/// conversation so far, and answers can be regenerated, questions edited, chats exported.
+class AssistantScreen extends StatefulWidget {
+  const AssistantScreen({super.key});
+
+  @override
+  State<AssistantScreen> createState() => _AssistantScreenState();
+}
+
+class _AssistantScreenState extends State<AssistantScreen>
+    with WidgetsBindingObserver {
+  final _input = TextEditingController();
+  final _focus = FocusNode();
+  final _scroll = ScrollController();
+  final _messages = <AssistantMessage>[];
+  final _store = AssistantStore.instance;
+  final _local = LocalAssistant(tools: const AssistantTools());
+  late final _router = AssistantRouter(
+    online: OnlineAssistant(),
+    local: _local,
+    // A photo is read by the phone's own model, so a question with one stays on the phone.
+    isOnline: () =>
+        !ConnectivityService.instance.current.offline && _local.images.isEmpty,
+  );
+
+  /// Photos attached to the question being written (only with a model that can see).
+  final _images = <Uint8List>[];
+  VoidCallback? _stepsListener;
+
+  bool get _canSee =>
+      ActiveModel.instance.state.value.entry?.caps.contains(ModelCap.vision) ??
+      false;
+
+  String? _conversationId;
+  StreamSubscription<AssistantChunk>? _answer;
+  AssistantMessage? _running;
+  ChunkPump? _pump;
+  bool _preparing = false;
+  Timer? _focusTimer;
+  Timer? _suggestTimer;
+  StreamSubscription<NetState>? _netSub;
+  bool _keyboardOpen = false;
+
+  /// Follow the answer as it grows, unless the user scrolled up to read.
+  bool _follow = true;
+
+  List<String> _suggestions = const ['Emergency numbers'];
+  AssistantLanguage _voiceLanguage = AssistantLanguage.english;
+
+  /// Brings the keyboard up only when the user is likely to type (see [KeyboardIntent]).
+  final _intent = KeyboardIntent();
+  bool _onChatTab = false;
+
+  /// The keyboard as it was when the app last stopped being in front.
+  bool _keyboardOpenWhenLeft = false;
+
+  bool get _busy => _answer != null || _preparing;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    MainShell.currentTab.addListener(_onTab);
+    ChatSections.current.addListener(_onTab);
+    _scroll.addListener(_onScroll);
+    _netSub = ConnectivityService.instance.states.listen(
+      (_) => _refreshSuggestions(),
+    );
+    CityGuidesService.instance.states.addListener(_refreshSuggestions);
+    ActiveModel.instance.state.addListener(_refreshSuggestions);
+    unawaited(AssistantPrivacy.instance.load());
+    unawaited(AssistantPrefs.instance.load());
+    unawaited(_restore());
+    _refreshSuggestions();
+    _onTab();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    MainShell.currentTab.removeListener(_onTab);
+    ChatSections.current.removeListener(_onTab);
+    CityGuidesService.instance.states.removeListener(_refreshSuggestions);
+    ActiveModel.instance.state.removeListener(_refreshSuggestions);
+    _netSub?.cancel();
+    _focusTimer?.cancel();
+    _suggestTimer?.cancel();
+    _pump?.dispose();
+    _answer?.cancel();
+    unawaited(VoiceIo.instance.stopListening());
+    unawaited(VoiceIo.instance.stopSpeaking());
+    _scroll.removeListener(_onScroll);
+    _input.dispose();
+    _focus.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  // --- Conversations ------------------------------------------------------------------------
+
+  /// Reopens the conversation from the last day, if any.
+  Future<void> _restore() async {
+    try {
+      await _store.purgeOld();
+      final id = await _store.latest();
+      if (id == null ||
+          !mounted ||
+          _messages.isNotEmpty ||
+          _conversationId != null)
+        return;
+      final saved = await _store.messages(id);
+      if (!mounted || _messages.isNotEmpty || _conversationId != null) return;
+      setState(() {
+        _conversationId = id;
+        _messages.addAll(saved);
+      });
+      _follow = true;
+      _toBottom();
+    } catch (e) {
+      debugPrint('[assistant] could not restore the chat: $e');
+    }
+  }
+
+  Future<String> _ensureConversation() async =>
+      _conversationId ??= await _store.createConversation();
+
+  Future<void> _openConversation(String id) async {
+    await _stop();
+    final saved = await _store.messages(id);
+    if (!mounted) return;
+    setState(() {
+      _conversationId = id;
+      _messages
+        ..clear()
+        ..addAll(saved);
+    });
+    _follow = true;
+    _toBottom();
+  }
+
+  Future<void> _history() async {
+    final picked = await showHistorySheet(context, currentId: _conversationId);
+    if (picked == null || !mounted) return;
+    if (picked.isEmpty) {
+      _newChat();
+    } else if (picked != _conversationId) {
+      await _openConversation(picked);
+    }
+  }
+
+  /// Adds a photo for a model that can see: from the camera or the gallery.
+  Future<void> _attach() async {
+    final bytes = await pickPhotoForSaarthi(context);
+    if (bytes != null && mounted && _images.length < maxSaarthiPhotos) setState(() => _images.add(bytes));
+  }
+
+  void _newChat() {
+    unawaited(_stop());
+    setState(() {
+      _messages.clear();
+      _conversationId = null;
+    });
+    _focus.requestFocus();
+  }
+
+  Future<void> _export() async {
+    if (_messages.isEmpty) return;
+    final title =
+        (await _store.conversations())
+            .where((c) => c.id == _conversationId)
+            .firstOrNull
+            ?.title ??
+        'Saarthi chat';
+    // Copies the text; to open the share sheet instead, hand this string to share_plus.
+    await Clipboard.setData(
+      ClipboardData(text: conversationAsText(title, _messages)),
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Conversation copied')));
+  }
+
+  // --- Suggestions --------------------------------------------------------------------------
+
+  void _refreshSuggestions() {
+    _suggestTimer?.cancel();
+    _suggestTimer = Timer(const Duration(milliseconds: 400), () async {
+      try {
+        final where = await CityContext.instance.current();
+        final me = await UserContextService.instance.load();
+        final hasModel = await _local.available();
+        final next = suggestionsFor(
+          SuggestionContext(
+            online: !ConnectivityService.instance.current.offline,
+            hasLocalModel: hasModel,
+            city: where.city,
+            guideCities: CityGuidesService.instance.states.value.keys.toSet(),
+            nextStop: me.trip.isEmpty ? null : me.trip.first.split(' (').first,
+            hasHealthConditions: me.conditions.isNotEmpty,
+            hour: DateTime.now().hour,
+          ),
+        );
+        if (mounted) setState(() => _suggestions = next);
+      } catch (e) {
+        debugPrint('[assistant] suggestions: $e');
+      }
+    });
+  }
+
+  // --- Keyboard ------------------------------------------------------------------------------
+
+  /// A screen opened over the chat (offline models, an alert): closing it must not bring the
+  /// keyboard back by itself; only an unfinished message does (see [RouteCover]).
+  void _covered() {
+    _focusTimer?.cancel();
+    _intent.left(keyboardOpen: false);
+  }
+
+  /// In front: the Chat tab on its Saarthi section, no screen pushed over it, the app in the foreground.
+  bool get _inFront =>
+      _onChatTab &&
+      (ModalRoute.of(context)?.isCurrent ?? true) &&
+      switch (WidgetsBinding.instance.lifecycleState) {
+        null || AppLifecycleState.resumed => true,
+        _ => false,
+      };
+
+  /// The shell's Scaffold removes the keyboard from this page's MediaQuery, and
+  /// pages stay alive across tabs, so the keyboard is read from the window.
+  @override
+  void didChangeMetrics() {
+    final open = View.of(context).viewInsets.bottom > 0;
+    if (open == _keyboardOpen) return;
+    setState(() => _keyboardOpen = open);
+    if (!_inFront || !_focus.hasFocus) return;
+    if (open) {
+      _intent.openedByUser();
+    } else {
+      // Put away by the user (back button, dragging the messages): let go of the input too,
+      // or Android brings the keyboard back on resume or when a screen on top closes.
+      _intent.closedByUser();
+      _focus.unfocus();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!_onChatTab) return;
+    if (state == AppLifecycleState.inactive) {
+      // Before Android hides the keyboard for the background, remember whether it was up.
+      _keyboardOpenWhenLeft = _keyboardOpen && _focus.hasFocus;
+    } else if (state == AppLifecycleState.paused) {
+      _intent.left(keyboardOpen: _keyboardOpenWhenLeft);
+    } else if (state == AppLifecycleState.resumed) {
+      _keyboardOpenWhenLeft = false;
+      _arrive();
+      _refreshSuggestions();
+    }
+  }
+
+  /// Arrived at the chat (tab settled, or back in the app): keyboard up only if the user is
+  /// likely to type; otherwise make sure nothing brings it up.
+  void _arrive() {
+    if (!mounted || !_inFront) return;
+    final want = _intent.openOnArrival(
+      hasDraft: _input.text.trim().isNotEmpty,
+      answering: _busy,
+    );
+    if (!want) {
+      _focus.unfocus();
+    } else if (_focus.hasFocus) {
+      unawaited(SystemChannels.textInput.invokeMethod<void>('TextInput.show'));
+    } else {
+      _focus.requestFocus();
+    }
+  }
+
+  /// Waits for the page to settle on this tab (a swipe passing through does nothing), and
+  /// lets go of the keyboard when the user leaves.
+  void _onTab() {
+    _focusTimer?.cancel();
+    final here =
+        MainShell.currentTab.value == ShellTabs.chat &&
+        ChatSections.current.value == ChatSection.saarthi;
+    if (here == _onChatTab) return;
+    _onChatTab = here;
+    if (here) {
+      _focusTimer = Timer(AppMotion.medium, _arrive);
+    } else {
+      _intent.left(keyboardOpen: _keyboardOpen && _focus.hasFocus);
+      _focus.unfocus();
+    }
+  }
+
+  // --- Asking -------------------------------------------------------------------------------
+
+  /// What this question may carry to the server, asking the traveller when it needs details they
+  /// have not yet decided about. Nothing is shared when the phone is offline (the phone answers).
+  Future<ShareDecision> _resolveShare(String text) async {
+    if (ConnectivityService.instance.current.offline) return ShareDecision.none;
+    final privacy = AssistantPrivacy.instance;
+    await privacy.load();
+    final plan = privacy.plan(text);
+    var granted = <ShareCategory>{};
+    if (plan.toAsk.isNotEmpty && mounted) {
+      switch (await showConsentSheet(context, plan.toAsk)) {
+        case ConsentChoice.once:
+          granted = plan.toAsk;
+        case ConsentChoice.always:
+          granted = plan.toAsk;
+          for (final c in plan.toAsk) {
+            await privacy.setMode(c, ShareMode.always);
+          }
+        case ConsentChoice.no || null:
+          break;
+      }
+    }
+    return plan.decide(grantedNow: granted, ceiling: privacy.ceiling);
+  }
+
+  Future<void> _send([String? preset]) async {
+    final text = (preset ?? _input.text).trim();
+    if (text.isEmpty || _busy) return;
+    HapticFeedback.selectionClick();
+    setState(() => _preparing = true);
+    final ShareDecision share;
+    try {
+      share = await _resolveShare(text);
+    } finally {
+      if (mounted) setState(() => _preparing = false);
+    }
+    if (!mounted) return;
+    _input.clear();
+    final cid = await _ensureConversation();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final user = AssistantMessage(
+      id: AssistantStore.newId(),
+      conversationId: cid,
+      role: AssistantRole.user,
+      text: text,
+      images: List.of(_images),
+      createdAt: now,
+    );
+    setState(() => _messages.add(user));
+    unawaited(_store.save(user));
+    _start(text, userIndex: _messages.length - 1, share: share);
+  }
+
+  /// Adds an empty answer after the user message at [userIndex] and starts writing it.
+  void _start(
+    String question, {
+    required int userIndex,
+    required ShareDecision share,
+  }) {
+    final cid = _conversationId!;
+    final answer = AssistantMessage(
+      id: AssistantStore.newId(),
+      conversationId: cid,
+      role: AssistantRole.assistant,
+      streaming: true,
+      createdAt: _messages[userIndex].createdAt + 1,
+    );
+    final history = historyFor(_messages, upTo: userIndex);
+    // This answer's settings, photos and tool steps.
+    _local
+      ..images = List.of(_images)
+      ..style = AssistantPrefs.instance.style.value
+      ..tools = AssistantPrefs.instance.tools.value
+          ? const AssistantTools()
+          : null;
+    if (_images.isNotEmpty) setState(_images.clear);
+    ToolActivity.instance.begin();
+    _stepsListener = () =>
+        answer.update(steps: List.of(ToolActivity.instance.steps.value));
+    ToolActivity.instance.steps.addListener(_stepsListener!);
+    setState(() => _messages.add(answer));
+    _toBottom(force: true);
+    final pump = _pump = ChunkPump(
+      onFlush: (t) {
+        answer.append(t);
+        _toBottom();
+      },
+    );
+    _running = answer;
+    _answer = _router
+        .ask(
+          question,
+          history: history,
+          share: share,
+          replyLanguage: AssistantLanguage.detect(question),
+        )
+        .listen(
+          (chunk) {
+            if (chunk.source != answer.source)
+              answer.update(source: chunk.source);
+            if (chunk.source == AnswerSource.online && answer.shared.isEmpty)
+              answer.update(shared: share.summary);
+            pump.add(chunk.text);
+          },
+          onError: (Object e) {
+            debugPrint('[assistant] answer failed: $e');
+            pump.flush();
+            answer.update(
+              failed: true,
+              text: answer.text.isEmpty ? answerFailureText(e) : null,
+            );
+            _finish(answer);
+          },
+          onDone: () {
+            pump.flush();
+            _finish(answer);
+          },
+          cancelOnError: true,
+        );
+  }
+
+  /// The answer is complete (or failed): stop streaming and keep it.
+  void _finish(AssistantMessage answer) {
+    if (_stepsListener != null) {
+      ToolActivity.instance.steps.removeListener(_stepsListener!);
+      _stepsListener = null;
+    }
+    _local.images = const [];
+    if (_running == answer) {
+      _pump?.dispose();
+      _pump = null;
+      _running = null;
+    }
+    answer.update(streaming: false);
+    if (mounted) setState(() => _answer = null);
+    unawaited(_store.save(answer));
+    _refreshSuggestions();
+  }
+
+  Future<void> _stop() async {
+    final answer = _running;
+    final running = _answer;
+    _pump?.flush();
+    _pump?.dispose();
+    _pump = null;
+    _running = null;
+    if (mounted) setState(() => _answer = null);
+    if (answer != null) {
+      answer.update(
+        streaming: false,
+        text: answer.text.trim().isEmpty ? stoppedText : null,
+      );
+      unawaited(_store.save(answer));
+    }
+    // The screen updates at once; the model can take a moment to stop.
+    await running?.cancel();
+    await _local.stop();
+  }
+
+  /// Writes the last answer again from the same question.
+  Future<void> _regenerate() async {
+    if (_busy || _messages.length < 2) return;
+    final last = _messages.last;
+    final asked = _messages[_messages.length - 2];
+    if (last.fromUser || !asked.fromUser) return;
+    final cid = _conversationId;
+    if (cid != null) await _store.truncate(cid, last.createdAt);
+    setState(() => _messages.removeLast());
+    setState(() => _preparing = true);
+    final ShareDecision share;
+    try {
+      share = await _resolveShare(asked.text);
+    } finally {
+      if (mounted) setState(() => _preparing = false);
+    }
+    if (!mounted) return;
+    _start(asked.text, userIndex: _messages.length - 1, share: share);
+  }
+
+  /// Puts a question back in the input to change it; it and everything after it is dropped.
+  Future<void> _edit(AssistantMessage m) async {
+    if (_busy) return;
+    final i = _messages.indexOf(m);
+    if (i < 0) return;
+    final cid = _conversationId;
+    if (cid != null) await _store.truncate(cid, m.createdAt);
+    setState(() => _messages.removeRange(i, _messages.length));
+    _input.text = m.text;
+    _input.selection = TextSelection.collapsed(offset: _input.text.length);
+    _focus.requestFocus();
+  }
+
+  void _copy(String text) {
+    Clipboard.setData(ClipboardData(text: text));
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Copied')));
+  }
+
+  // --- Voice --------------------------------------------------------------------------------
+
+  Future<void> _mic() async {
+    final voice = VoiceIo.instance;
+    if (voice.listening.value) {
+      await voice.stopListening();
+      return;
+    }
+    HapticFeedback.selectionClick();
+    try {
+      await voice.listen(
+        language: _voiceLanguage,
+        offline: ConnectivityService.instance.current.offline,
+        onText: (text, isFinal) {
+          if (!mounted) return;
+          _input.text = text;
+          _input.selection = TextSelection.collapsed(offset: text.length);
+        },
+      );
+    } on VoiceUnavailable catch (e) {
+      if (mounted)
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.message)));
+    } catch (e) {
+      debugPrint('[assistant] voice input failed: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Could not listen. Check the microphone permission and, offline, the offline speech pack.',
+            ),
+          ),
+        );
+      }
+    }
+  }
+
+  static const _voiceLanguages = [
+    AssistantLanguage.english,
+    AssistantLanguage.hindi,
+    AssistantLanguage('bn', 'Bengali', speechLocale: 'bn-IN'),
+    AssistantLanguage('ta', 'Tamil', speechLocale: 'ta-IN'),
+    AssistantLanguage('te', 'Telugu', speechLocale: 'te-IN'),
+    AssistantLanguage('mr', 'Marathi', speechLocale: 'mr-IN'),
+    AssistantLanguage('gu', 'Gujarati', speechLocale: 'gu-IN'),
+    AssistantLanguage('kn', 'Kannada', speechLocale: 'kn-IN'),
+    AssistantLanguage('ml', 'Malayalam', speechLocale: 'ml-IN'),
+    AssistantLanguage('pa', 'Punjabi', speechLocale: 'pa-IN'),
+  ];
+
+  Future<void> _pickVoiceLanguage() async {
+    final picked = await showModalBottomSheet<AssistantLanguage>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                0,
+                AppSpacing.lg,
+                AppSpacing.sm,
+              ),
+              child: Text(
+                'Voice language',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+              ),
+            ),
+            for (final l in _voiceLanguages)
+              ListTile(
+                title: Text(l.name),
+                trailing: l.code == _voiceLanguage.code
+                    ? const Icon(Icons.check, size: 18)
+                    : null,
+                onTap: () => Navigator.pop(ctx, l),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (picked != null && mounted) setState(() => _voiceLanguage = picked);
+  }
+
+  // --- Scrolling ----------------------------------------------------------------------------
+
+  void _onScroll() {
+    if (!_scroll.hasClients) return;
+    final p = _scroll.position;
+    _follow = p.maxScrollExtent - p.pixels < 120;
+  }
+
+  void _toBottom({bool force = false}) {
+    if (force) _follow = true;
+    if (!_follow) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_scroll.hasClients) return;
+      final max = _scroll.position.maxScrollExtent;
+      if (force) {
+        _scroll.animateTo(
+          max,
+          duration: AppMotion.short,
+          curve: AppMotion.standard,
+        );
+      } else {
+        _scroll.jumpTo(max);
+      }
+    });
+  }
+
+  // --- Build --------------------------------------------------------------------------------
+
+  @override
+  Widget build(BuildContext context) {
+    final padding = MediaQuery.paddingOf(context);
+    // The shell hides its bottom bar while the keyboard is up.
+    final barClearance = _keyboardOpen
+        ? AppSpacing.sm
+        : padding.bottom +
+              AppBars.gap +
+              AppBars.bottomHeight +
+              SaarthiBottomBar.sosOverhang;
+    final top = padding.top + AppBars.gap + AppBars.topHeight + AppSpacing.md;
+
+    return Scaffold(
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      resizeToAvoidBottomInset: false,
+      body: Stack(
+        children: [
+          Positioned.fill(
+            child: Column(
+              children: [
+                Expanded(
+                  child: _messages.isEmpty
+                      ? _Welcome(
+                          top: top,
+                          suggestions: _suggestions,
+                          onAsk: _send,
+                        )
+                      : ListView.builder(
+                          controller: _scroll,
+                          keyboardDismissBehavior:
+                              ScrollViewKeyboardDismissBehavior.onDrag,
+                          padding: EdgeInsets.fromLTRB(
+                            AppSpacing.lg,
+                            top,
+                            AppSpacing.lg,
+                            AppSpacing.md,
+                          ),
+                          itemCount: _messages.length,
+                          itemBuilder: (context, i) {
+                            final m = _messages[i];
+                            return _Bubble(
+                              key: ValueKey(m.id),
+                              message: m,
+                              isLast: i == _messages.length - 1,
+                              busy: _busy,
+                              onCopy: () => _copy(m.text),
+                              onEdit: m.fromUser ? () => _edit(m) : null,
+                              onRegenerate: _regenerate,
+                            );
+                          },
+                        ),
+                ),
+                AnimatedPadding(
+                  duration: AppMotion.medium,
+                  curve: AppMotion.standard,
+                  padding: EdgeInsets.fromLTRB(
+                    AppSpacing.md,
+                    AppSpacing.xs,
+                    AppSpacing.md,
+                    barClearance,
+                  ),
+                  child: RouteCover(
+                    onCovered: _covered,
+                    onUncovered: _arrive,
+                    child: _InputBar(
+                      controller: _input,
+                      focus: _focus,
+                      busy: _busy,
+                      onSend: _send,
+                      onStop: _stop,
+                      onMic: _mic,
+                      onMicLong: _pickVoiceLanguage,
+                      images: _images,
+                      onAttach: _canSee ? _attach : null,
+                      onRemoveImage: (i) => setState(() => _images.removeAt(i)),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: SaarthiTopBar(
+              title: 'Saarthi',
+              titleWidget: ChatSectionSwitch(key: ChatTourKeys.saarthiSwitch),
+              actions: [
+                IconButton(
+                  key: ChatTourKeys.models,
+                  tooltip: 'On-device AI',
+                  icon: const Icon(Iconsax.cpu, size: 20),
+                  onPressed: () => context.push(Routes.models),
+                ),
+                PopupMenuButton<String>(
+                  tooltip: 'More',
+                  icon: const Icon(Icons.more_vert, size: 20),
+                  onSelected: (v) {
+                    switch (v) {
+                      case 'new':
+                        _newChat();
+                      case 'history':
+                        unawaited(_history());
+                      case 'export':
+                        unawaited(_export());
+                      case 'privacy':
+                        unawaited(showPrivacySheet(context));
+                    }
+                  },
+                  itemBuilder: (_) => [
+                    const PopupMenuItem(value: 'new', child: Text('New chat')),
+                    const PopupMenuItem(
+                      value: 'history',
+                      child: Text('Chat history'),
+                    ),
+                    PopupMenuItem(
+                      value: 'export',
+                      enabled: _messages.isNotEmpty,
+                      child: const Text('Copy conversation'),
+                    ),
+                    const PopupMenuItem(
+                      value: 'privacy',
+                      child: Text('Saarthi settings'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Welcome extends StatelessWidget {
+  const _Welcome({
+    required this.top,
+    required this.suggestions,
+    required this.onAsk,
+  });
+
+  final double top;
+  final List<String> suggestions;
+  final ValueChanged<String> onAsk;
+
+  @override
+  Widget build(BuildContext context) => ListView(
+    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+    padding: EdgeInsets.fromLTRB(
+      AppSpacing.lg,
+      top + AppSpacing.xl,
+      AppSpacing.lg,
+      AppSpacing.lg,
+    ),
+    children: [
+      Text(
+        'Ask Saarthi',
+        style: TextStyle(
+          fontSize: 22,
+          fontWeight: FontWeight.w700,
+          color: AppColors.textPrimary,
+        ),
+      ),
+      const SizedBox(height: AppSpacing.xs),
+      Text(
+        'Safety, places, transport and emergencies. With no internet, Saarthi answers on this phone '
+        'using your offline model and city guides. You can type or speak, in English, Hindi and more.',
+        style: TextStyle(
+          fontSize: 14,
+          height: 1.45,
+          color: AppColors.textSecondary,
+        ),
+      ),
+      const SizedBox(height: AppSpacing.lg),
+      AnimatedSize(
+        duration: AppMotion.short,
+        alignment: Alignment.topLeft,
+        child: Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.sm,
+          children: [
+            for (final s in suggestions)
+              ActionChip(label: Text(s), onPressed: () => onAsk(s)),
+          ],
+        ),
+      ),
+    ],
+  );
+}
+
+class _Bubble extends StatelessWidget {
+  const _Bubble({
+    super.key,
+    required this.message,
+    required this.isLast,
+    required this.busy,
+    required this.onCopy,
+    required this.onRegenerate,
+    this.onEdit,
+  });
+
+  final AssistantMessage message;
+  final bool isLast;
+  final bool busy;
+  final VoidCallback onCopy;
+  final VoidCallback onRegenerate;
+  final VoidCallback? onEdit;
+
+  @override
+  Widget build(BuildContext context) {
+    // Only this bubble rebuilds while its answer streams in.
+    return ListenableBuilder(
+      listenable: message,
+      builder: (context, _) => _content(context),
+    );
+  }
+
+  Widget _content(BuildContext context) {
+    final user = message.fromUser;
+    final waiting = message.streaming && message.text.isEmpty;
+    final bubble = Container(
+      constraints: BoxConstraints(
+        maxWidth: MediaQuery.sizeOf(context).width * 0.84,
+      ),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.sm + 2,
+      ),
+      decoration: BoxDecoration(
+        color: user ? AppColors.primary : AppColors.surface,
+        borderRadius: BorderRadius.only(
+          topLeft: const Radius.circular(18),
+          topRight: const Radius.circular(18),
+          bottomLeft: Radius.circular(user ? 18 : 4),
+          bottomRight: Radius.circular(user ? 4 : 18),
+        ),
+        border: user
+            ? null
+            : Border.all(
+                color: message.failed ? AppColors.error : AppColors.border,
+              ),
+      ),
+      child: waiting
+          ? const _Typing()
+          : user
+          ? Text(
+              message.text,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 15,
+                height: 1.45,
+              ),
+            )
+          : StreamingMarkdown(text: message.text, streaming: message.streaming),
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.md),
+      child: Column(
+        crossAxisAlignment: user
+            ? CrossAxisAlignment.end
+            : CrossAxisAlignment.start,
+        children: [
+          if (user && message.images.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                alignment: WrapAlignment.end,
+                children: [
+                  for (final bytes in message.images)
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: Image.memory(
+                        bytes,
+                        width: 56,
+                        height: 56,
+                        fit: BoxFit.cover,
+                        cacheWidth: 168,
+                        gaplessPlayback: true,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          if (!user && message.steps.isNotEmpty) _Steps(steps: message.steps),
+          GestureDetector(
+            onLongPress: waiting ? null : () => _menu(context),
+            child: bubble,
+          ),
+          if (!user && !message.streaming)
+            _Footer(
+              message: message,
+              isLast: isLast,
+              busy: busy,
+              onCopy: onCopy,
+              onRegenerate: onRegenerate,
+            ),
+        ],
+      ),
+    );
+  }
+
+  void _menu(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.copy, size: 20),
+              title: const Text('Copy'),
+              onTap: () {
+                Navigator.pop(ctx);
+                onCopy();
+              },
+            ),
+            if (onEdit != null && !busy)
+              ListTile(
+                leading: const Icon(Icons.edit_outlined, size: 20),
+                title: const Text('Edit and ask again'),
+                subtitle: const Text(
+                  'Removes this question and the answers after it',
+                ),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  onEdit!();
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// What the assistant did before answering: one quiet line per step, with a spinner while it runs.
+class _Steps extends StatelessWidget {
+  const _Steps({required this.steps});
+
+  final List<ToolStep> steps;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final s in steps)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.sm + 2,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.primary.withValues(alpha: 0.08),
+                    borderRadius: AppRadii.pillAll,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (!s.done)
+                        const SizedBox(
+                          width: 12,
+                          height: 12,
+                          child: CircularProgressIndicator(strokeWidth: 1.6),
+                        )
+                      else
+                        Icon(
+                          s.failed ? Iconsax.close_circle : Iconsax.tick_circle,
+                          size: 14,
+                          color: s.failed ? AppColors.error : AppColors.primary,
+                        ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          s.label,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppColors.textSecondary,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (s.card case final card?) _ToolCardView(card: card),
+              ],
+            ),
+          ),
+      ],
+    ),
+  );
+}
+
+/// An action Saarthi offers (call, directions, share): nothing happens until the traveller taps it.
+class _ToolCardView extends StatelessWidget {
+  const _ToolCardView({required this.card});
+
+  final ToolCard card;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: const EdgeInsets.only(top: 6),
+    padding: const EdgeInsets.fromLTRB(
+      AppSpacing.md,
+      AppSpacing.sm,
+      AppSpacing.sm,
+      AppSpacing.sm,
+    ),
+    constraints: BoxConstraints(
+      maxWidth: MediaQuery.sizeOf(context).width * 0.84,
+    ),
+    decoration: BoxDecoration(
+      color: AppColors.surface,
+      borderRadius: AppRadii.mdAll,
+      border: Border.all(color: AppColors.border),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(
+            color: AppColors.primary.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Icon(card.icon, size: 18, color: AppColors.primary),
+        ),
+        const SizedBox(width: AppSpacing.md),
+        Flexible(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                card.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+              Text(
+                card.subtitle,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: AppSpacing.sm),
+        FilledButton.tonal(
+          onPressed: () => unawaited(card.action()),
+          style: FilledButton.styleFrom(
+            visualDensity: VisualDensity.compact,
+            minimumSize: const Size(0, 34),
+          ),
+          child: Text(card.actionLabel),
+        ),
+      ],
+    ),
+  );
+}
+
+class _Footer extends StatelessWidget {
+  const _Footer({
+    required this.message,
+    required this.isLast,
+    required this.busy,
+    required this.onCopy,
+    required this.onRegenerate,
+  });
+
+  final AssistantMessage message;
+  final bool isLast;
+  final bool busy;
+  final VoidCallback onCopy;
+  final VoidCallback onRegenerate;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = TextStyle(fontSize: 11.5, color: AppColors.textSecondary);
+    final voice = VoiceIo.instance;
+    final Widget? note = switch (message.source) {
+      AnswerSource.local => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Iconsax.cpu, size: 12, color: AppColors.textSecondary),
+          const SizedBox(width: AppSpacing.xxs),
+          Text('Answered on this phone', style: style),
+        ],
+      ),
+      AnswerSource.none => TextButton.icon(
+        onPressed: () => context.push(Routes.models),
+        icon: const Icon(Iconsax.cpu, size: 16),
+        label: const Text('Open On-device AI'),
+      ),
+      AnswerSource.online when message.shared.isNotEmpty => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.privacy_tip_outlined,
+            size: 12,
+            color: AppColors.textSecondary,
+          ),
+          const SizedBox(width: AppSpacing.xxs),
+          Text('Sent to server: ${message.shared.join(', ')}', style: style),
+        ],
+      ),
+      AnswerSource.online => null,
+    };
+    Widget action(IconData icon, String tip, VoidCallback onTap) => IconButton(
+      tooltip: tip,
+      onPressed: onTap,
+      visualDensity: VisualDensity.compact,
+      iconSize: 17,
+      color: AppColors.textSecondary,
+      icon: Icon(icon),
+    );
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.xxs, left: AppSpacing.xs),
+      child: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: AppSpacing.xxs,
+        children: [
+          ?note,
+          if (message.text.isNotEmpty && message.text != stoppedText) ...[
+            action(Icons.copy, 'Copy', onCopy),
+            ValueListenableBuilder<bool>(
+              valueListenable: voice.speaking,
+              builder: (context, speaking, _) => action(
+                speaking
+                    ? Icons.stop_circle_outlined
+                    : Icons.volume_up_outlined,
+                speaking ? 'Stop reading' : 'Read aloud',
+                () => speaking
+                    ? voice.stopSpeaking()
+                    : voice.speak(plainForSpeech(message.text)),
+              ),
+            ),
+          ],
+          if (isLast && !busy)
+            action(
+              Icons.refresh,
+              message.failed ? 'Try again' : 'Write again',
+              onRegenerate,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Typing extends StatefulWidget {
+  const _Typing();
+
+  @override
+  State<_Typing> createState() => _TypingState();
+}
+
+class _TypingState extends State<_Typing> with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1200),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: 20,
+    child: AnimatedBuilder(
+      animation: _c,
+      builder: (context, _) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < 3; i++)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: Opacity(
+                opacity:
+                    0.3 + 0.7 * (1 - ((_c.value * 3 - i) % 3).clamp(0.0, 1.0)),
+                child: Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    color: AppColors.textSecondary,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _InputBar extends StatelessWidget {
+  const _InputBar({
+    required this.controller,
+    required this.focus,
+    required this.busy,
+    required this.onSend,
+    required this.onStop,
+    required this.onMic,
+    required this.onMicLong,
+    this.images = const [],
+    this.onAttach,
+    this.onRemoveImage,
+  });
+
+  final TextEditingController controller;
+  final FocusNode focus;
+  final bool busy;
+  final VoidCallback onSend;
+  final VoidCallback onStop;
+  final VoidCallback onMic;
+  final VoidCallback onMicLong;
+  final List<Uint8List> images;
+
+  /// Shown only when the chosen model can see.
+  final VoidCallback? onAttach;
+  final ValueChanged<int>? onRemoveImage;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.fromLTRB(
+      AppSpacing.md,
+      AppSpacing.xxs,
+      AppSpacing.xxs,
+      AppSpacing.xxs,
+    ),
+    decoration: BoxDecoration(
+      color: AppColors.surface,
+      borderRadius: BorderRadius.circular(AppBars.radius),
+      border: Border.all(color: AppColors.border),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (images.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.sm),
+            child: Wrap(
+              spacing: AppSpacing.sm,
+              children: [
+                for (var i = 0; i < images.length; i++)
+                  Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: Image.memory(
+                          images[i],
+                          width: 56,
+                          height: 56,
+                          fit: BoxFit.cover,
+                        ),
+                      ),
+                      Positioned(
+                        top: -6,
+                        right: -6,
+                        child: GestureDetector(
+                          onTap: () => onRemoveImage?.call(i),
+                          child: CircleAvatar(
+                            radius: 10,
+                            backgroundColor: AppColors.textPrimary,
+                            child: const Icon(
+                              Icons.close,
+                              size: 12,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+          ),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            if (onAttach != null)
+              IconButton(
+                tooltip: 'Add a photo',
+                onPressed: busy ? null : onAttach,
+                icon: Icon(
+                  Iconsax.gallery_add,
+                  size: 22,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            Expanded(
+              child: TextField(
+                controller: controller,
+                focusNode: focus,
+                minLines: 1,
+                maxLines: 5,
+                maxLength: 1000,
+                textCapitalization: TextCapitalization.sentences,
+                textInputAction: TextInputAction.send,
+                onSubmitted: (_) => onSend(),
+                style: TextStyle(fontSize: 15, color: AppColors.textPrimary),
+                decoration: InputDecoration(
+                  hintText: 'Ask Saarthi',
+                  counterText: '',
+                  filled: false,
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  hintStyle: TextStyle(color: AppColors.textSecondary),
+                  contentPadding: const EdgeInsets.symmetric(
+                    vertical: AppSpacing.md,
+                  ),
+                ),
+              ),
+            ),
+            ValueListenableBuilder<bool>(
+              valueListenable: VoiceIo.instance.listening,
+              builder: (context, listening, _) => GestureDetector(
+                onLongPress: onMicLong,
+                child: IconButton(
+                  tooltip: listening
+                      ? 'Stop listening'
+                      : 'Speak (hold to change language)',
+                  onPressed: busy ? null : onMic,
+                  icon: Icon(
+                    listening ? Icons.mic : Icons.mic_none,
+                    size: 22,
+                    color: listening
+                        ? AppColors.error
+                        : AppColors.textSecondary,
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(AppSpacing.xxs),
+              child: busy
+                  ? IconButton.filledTonal(
+                      tooltip: 'Stop',
+                      onPressed: onStop,
+                      icon: const Icon(Iconsax.stop, size: 20),
+                    )
+                  : ValueListenableBuilder<TextEditingValue>(
+                      valueListenable: controller,
+                      builder: (context, value, _) => IconButton.filled(
+                        tooltip: 'Send',
+                        onPressed: value.text.trim().isEmpty ? null : onSend,
+                        icon: const Icon(Iconsax.send_1, size: 20),
+                      ),
+                    ),
+            ),
+          ],
+        ),
+      ],
+    ),
+  );
+}

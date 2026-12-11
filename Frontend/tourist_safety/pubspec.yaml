@@ -1,0 +1,125 @@
+name: tourist_safety
+description: "Saarthi - your travel safety companion."
+publish_to: 'none'
+version: 2.0.0+20
+
+environment:
+  sdk: ^3.12.0
+  flutter: ">=3.47.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # Platform & system
+  permission_handler: ^13.0.2
+  package_info_plus: ^10.2.2
+  connectivity_plus: ^7.3.1   # 7.3.2 needs dbus 0.8; battery_plus 7.1.2 (via upower) still needs dbus 0.7
+  battery_plus: ^7.1.2
+  android_intent_plus: ^6.1.0
+  url_launcher: ^6.3.3
+  path_provider: ^2.1.6
+  path: ^1.9.1
+  saarthi_core:
+    path: packages/saarthi_core
+  shared_preferences: ^2.5.6
+  flutter_secure_storage: ^11.2.0
+  sqflite: ^2.4.6
+
+  # Firebase & notifications
+  firebase_core: ^5.2.0
+  firebase_messaging: ^17.1.0
+  flutter_local_notifications: ^23.0.4
+
+  # State & navigation
+  flutter_riverpod: ^3.5.0
+  go_router: ^18.1.5
+  app_links: ^7.2.2
+
+  # Networking
+  http: ^1.6.0
+  background_downloader: ^9.6.8
+
+  # Maps & location
+  google_maps_flutter: ^2.20.0
+  geolocator: ^14.1.2
+  geocoding: ^5.1.0
+
+  # Media
+  image_picker: ^1.2.4
+  file_picker: ^13.6.0
+  mobile_scanner: ^7.5.0
+  record: ^7.2.0
+  audioplayers: ^6.8.1
+  speech_to_text: ^7.0.0
+  flutter_tts: ^4.2.0
+  cached_network_image: ^4.1.1
+
+  # UI
+  cupertino_icons: ^2.0.0
+  iconsax: ^0.0.8
+  intl: ^0.20.2
+  phone_numbers_parser: ^9.0.15
+  country_picker: ^2.0.27
+  share_plus: ^13.3.1
+  flutter_card_swiper: ^7.2.0
+  flutter_markdown_plus: ^1.0.12
+  skeletonizer: ^3.0.0
+  animations: ^3.0.0
+
+  # Utilities
+  uuid: ^4.6.0
+  crypto: ^3.0.8
+  cryptography: ^2.9.0
+  cryptography_flutter: ^2.3.4
+  collection: ^1.18.0
+
+  # On-device AI (flutter_edge_ai, formerly flutter_gemma). Upgrade these together.
+  flutter_edge_ai: ^2.8.0
+  flutter_edge_ai_litertlm: ^1.22.1     # .litertlm, API 30+ arm64
+  flutter_edge_ai_mediapipe: ^1.3.1     # .task / .bin, every API level
+  flutter_edge_ai_llama: ^0.2.0         # GGUF via llama.cpp
+  flutter_edge_ai_builtin_ai: ^0.4.3    # Gemini Nano where the phone has it
+  flutter_edge_ai_rag: ^1.3.0
+  flutter_edge_ai_sqlite: ^2.3.0
+  flutter_edge_ai_embeddings: ^2.3.3
+
+  # Legacy - removed by later plan phases
+  http_parser: ^4.1.2
+  material_ui: ^1.13.0
+  cupertino_ui: ^1.1.8
+
+# Native build-hook settings (pub reads them only from the app's pubspec).
+  cross_file: any
+  tutorial_coach_mark: ^1.3.4
+  pretty_qr_code: ^3.6.0
+hooks:
+  user_defines:
+    llamadart:
+      llamadart_native_runtimes: [llama_cpp]  # LiteRT-LM comes from flutter_edge_ai_litertlm
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  fake_async: ^1.3.3
+  sqflite_common_ffi: ^2.4.7
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/icons/itinerary/
+    - assets/icons/
+    - assets/
+    - assets/fonts/Inter-OFL.txt
+
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-Regular.ttf
+        - asset: assets/fonts/Inter-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Inter-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Inter-Bold.ttf
+          weight: 700

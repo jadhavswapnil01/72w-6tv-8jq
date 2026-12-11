@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+ system splash: animated Saarthi mark on the app background. -->
+    <style name="LaunchTheme" parent="@android:style/Theme.Black.NoTitleBar">
+        <item name="android:windowSplashScreenBackground">@color/saarthi_splash_bg</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/saarthi_splash_avd</item>
+        <item name="android:windowSplashScreenAnimationDuration">800</item>
+        <item name="android:windowBackground">@color/saarthi_splash_bg</item>
+    </style>
+    <style name="NormalTheme" parent="@android:style/Theme.Black.NoTitleBar">
+        <item name="android:windowBackground">@color/saarthi_splash_bg</item>
+    </style>
+</resources>

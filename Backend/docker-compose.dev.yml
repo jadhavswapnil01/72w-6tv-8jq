@@ -1,0 +1,23 @@
+# Backend/docker-compose.dev.yml
+# Development overrides - use with: docker-compose -f docker-compose.yml -f docker-compose.dev.yml up
+
+version: '3.8'
+
+services:
+  backend:
+    command: uvicorn server.main:app --host 0.0.0.0 --port 8000 --reload
+    environment:
+      - DEBUG=true
+      - ENVIRONMENT=development
+    volumes:
+      - .:/app:cached  # Enable caching for better performance on Windows
+
+  worker:
+    command: celery -A server.worker.celery_app worker --loglevel=debug --concurrency=1
+    environment:
+      - DEBUG=true
+
+  # Disable nginx in development (access backend directly)
+  nginx:
+    profiles:
+      - production

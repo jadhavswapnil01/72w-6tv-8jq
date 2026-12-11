@@ -1,0 +1,71 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
+import 'package:saarthi_core/saarthi_core.dart';
+
+import '../../../services/api_service.dart';
+import '../engine/active_model.dart';
+import '../models/download_notifier.dart';
+import '../models/model_catalog_service.dart';
+import '../models/model_download_manager.dart';
+import '../models/model_entry.dart';
+import 'city_guides.dart';
+import 'guide_sync.dart';
+import 'index_policy.dart';
+import 'rag_guide_index.dart';
+
+/// The app's city guides: passages and indexes under `<documents>/rag`, guides
+/// from the backend, indexes only once the embedder is installed.
+abstract final class CityGuidesService {
+  static final CityGuides instance = CityGuides(
+    client: http.Client(),
+    baseUrl: () => ApiService().baseUrl,
+    headers: () => ApiService().getHeaders(),
+    directory: () async =>
+        Directory('${(await getApplicationDocumentsDirectory()).path}/rag'),
+    openIndex: _open,
+    policy: indexPolicy,
+  );
+
+  /// Keeps the right guides on the phone while the app is open (Wi-Fi only by default).
+  static final GuideSync sync = GuideSync(instance);
+
+  static int? _sdk;
+
+  /// Restores the guides, and indexes them whenever the embedder becomes ready
+  /// (now, or when its download finishes).
+  static Future<void> start() async {
+    await instance.restore();
+    DownloadNotifier.instance.watchGuides(instance.states);
+    sync.start();
+    // Guides are searched by keyword as soon as they download; no embedding run starts on its own (it
+    // took minutes of battery on every phone). A guide indexed earlier keeps its index.
+  }
+
+  /// Whether the guide embedder is downloaded and installed.
+  static Future<bool> embedderReady() async {
+    final entry = await embedderEntry();
+    return entry != null &&
+        ModelDownloadManager.instance.readyIds.contains(entry.variantId);
+  }
+
+  /// The embedder's catalog entry on this phone, or null below Android 11.
+  static Future<ModelEntry?> embedderEntry() async {
+    _sdk ??= (await SaarthiCore.getDeviceStats()).sdkInt;
+    return ModelCatalogService.embedderEntry(_sdk!);
+  }
+
+  static Future<GuideIndex?> _open(String location) async {
+    await ModelDownloadManager.instance.initialize();
+    if (!await embedderReady()) return null;
+    try {
+      return await RagGuideIndex.open(location, backend: modelBackend);
+    } catch (e) {
+      debugPrint('[guides] index at $location would not open: $e');
+      return null;
+    }
+  }
+}

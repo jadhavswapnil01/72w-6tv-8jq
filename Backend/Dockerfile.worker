@@ -1,0 +1,56 @@
+# Backend/Dockerfile.worker
+# ─────────────────────────────────────────────────────────────────────────────
+# Celery worker image — intentionally shares the same dep layer as Dockerfile
+# so Docker reuses the cached layer when both images are built together.
+# ─────────────────────────────────────────────────────────────────────────────
+
+# syntax=docker/dockerfile:1
+FROM python:3.11-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/app \
+    C_FORCE_ROOT=1 \
+    TORCH_HOME=/app/.torch_cache \
+    HF_HUB_DISABLE_PROGRESS_BARS=1
+
+WORKDIR /app
+
+COPY requirements.txt .
+
+# Identical dep installation to Dockerfile so Docker reuses the cached layer.
+RUN --mount=type=cache,target=/root/.cache/pip \
+    --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt,sharing=locked \
+    apt-get update && apt-get install -y --no-install-recommends \
+        gcc \
+        default-libmysqlclient-dev \
+        pkg-config \
+        tesseract-ocr \
+        tesseract-ocr-eng \
+        poppler-utils \
+        libjpeg62-turbo \
+        libpng16-16 \
+        curl \
+    && pip install --upgrade pip \
+    && pip install torch torchvision \
+        --index-url https://download.pytorch.org/whl/cpu \
+    && pip install -r requirements.txt \
+    && python -c "\
+from facenet_pytorch import MTCNN, InceptionResnetV1; \
+MTCNN(device='cpu'); InceptionResnetV1(pretrained='vggface2').eval()" \
+    && apt-get remove -y --purge \
+        gcc \
+        default-libmysqlclient-dev \
+        pkg-config \
+    && apt-get autoremove -y \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY . .
+
+RUN mkdir -p /app/storage/evidence /app/logs
+
+# Celery worker — concurrency 2 is safe for CPU-bound torch tasks per container
+CMD ["celery", "-A", "server.worker.celery_app", "worker", \
+     "--loglevel=info", "--concurrency=2", "-Q", "celery,face_tasks"]

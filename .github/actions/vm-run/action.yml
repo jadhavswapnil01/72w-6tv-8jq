@@ -1,0 +1,75 @@
+name: vm-run
+description: Signs in to Google Cloud without a key file, optionally copies files to the VM, and runs one command there over IAP (the VM has no open SSH port).
+
+inputs:
+  config:
+    description: "Repository variable GCP_CONFIG: <project-id>:<project-number>:<zone>"
+    required: true
+  instance:
+    required: false
+    default: saarthi
+  upload:
+    description: Files to copy to /tmp/saarthi-upload/ on the VM first, one path per line
+    required: false
+    default: ""
+  command:
+    description: Command to run on the VM
+    required: true
+  stdin:
+    description: Text sent to the command's standard input (used for passphrases; never echoed)
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Read the Google Cloud settings
+      id: cfg
+      shell: bash
+      env:
+        CONFIG: ${{ inputs.config }}
+      run: |
+        IFS=: read -r project number zone <<< "$CONFIG"
+        if [ -z "$project" ] || [ -z "$number" ] || [ -z "$zone" ]; then
+          echo "::error::GCP_CONFIG must look like project-id:project-number:zone"; exit 1
+        fi
+        {
+          echo "project=$project"
+          echo "zone=$zone"
+          echo "provider=projects/$number/locations/global/workloadIdentityPools/github/providers/github"
+          echo "account=deployer@$project.iam.gserviceaccount.com"
+        } >> "$GITHUB_OUTPUT"
+    - uses: google-github-actions/auth@v2
+      with:
+        workload_identity_provider: ${{ steps.cfg.outputs.provider }}
+        service_account: ${{ steps.cfg.outputs.account }}
+    - uses: google-github-actions/setup-gcloud@v2
+    - name: Copy files
+      if: inputs.upload != ''
+      shell: bash
+      env:
+        FILES: ${{ inputs.upload }}
+        INSTANCE: ${{ inputs.instance }}
+        ZONE: ${{ steps.cfg.outputs.zone }}
+        PROJECT: ${{ steps.cfg.outputs.project }}
+      run: |
+        gcloud compute ssh "$INSTANCE" --zone "$ZONE" --project "$PROJECT" --tunnel-through-iap --quiet \
+          --command 'rm -rf /tmp/saarthi-upload && mkdir -p /tmp/saarthi-upload && chmod 777 /tmp/saarthi-upload'
+        while IFS= read -r f; do
+          [ -n "$f" ] || continue
+          gcloud compute scp "$f" "$INSTANCE:/tmp/saarthi-upload/" --zone "$ZONE" --project "$PROJECT" --tunnel-through-iap --quiet
+        done <<< "$FILES"
+    - name: Run on the VM
+      shell: bash
+      env:
+        CMD: ${{ inputs.command }}
+        STDIN: ${{ inputs.stdin }}
+        INSTANCE: ${{ inputs.instance }}
+        ZONE: ${{ steps.cfg.outputs.zone }}
+        PROJECT: ${{ steps.cfg.outputs.project }}
+      run: |
+        if [ -n "$STDIN" ]; then
+          printf '%s\n' "$STDIN" | gcloud compute ssh "$INSTANCE" --zone "$ZONE" --project "$PROJECT" --tunnel-through-iap --quiet --command "$CMD"
+        else
+          gcloud compute ssh "$INSTANCE" --zone "$ZONE" --project "$PROJECT" --tunnel-through-iap --quiet --command "$CMD" < /dev/null
+        fi

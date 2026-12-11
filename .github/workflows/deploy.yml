@@ -1,0 +1,58 @@
+name: deploy
+
+# Upgrades the server. From the GitHub mobile app: Actions > deploy > Run workflow, then pick what to do.
+# Pushes to main that touch the backend start a deploy automatically; the `production` environment holds a
+# required reviewer, so every deploy waits for one tap of approval.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Backend/**"
+      - "ops/deploy/**"
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "deploy = this version; force = rebuild everything even if unchanged; restart; rollback = the version before; status"
+        required: true
+        default: deploy
+        type: choice
+        options: [deploy, force, restart, rollback, status]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  server:
+    if: vars.GCP_CONFIG != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Work out the command
+        id: cmd
+        env:
+          ACTION: ${{ inputs.action || 'deploy' }}
+          SHA: ${{ github.sha }}
+        run: |
+          base=/opt/saarthi/repo/ops/deploy/deploy.sh
+          case "$ACTION" in
+            deploy)   c="sudo $base $SHA";;
+            force)    c="sudo FORCE=1 $base $SHA";;
+            restart)  c="sudo $base --restart";;
+            rollback) c="sudo $base --rollback";;
+            status)   c="sudo $base --status";;
+            *) echo "::error::unknown action"; exit 1;;
+          esac
+          echo "command=$c" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/vm-run
+        with:
+          config: ${{ vars.GCP_CONFIG }}
+          command: ${{ steps.cmd.outputs.command }}

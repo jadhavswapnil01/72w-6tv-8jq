@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="saarthi_core_tile_bg">#1AFFFFFF</color>
+    <color name="saarthi_core_tile_text">#FFE2E8F0</color>
+    <color name="saarthi_core_pill_tonal_bg">#FF1F3B37</color>
+    <color name="saarthi_core_pill_tonal_text">#FF99E6D8</color>
+    <color name="saarthi_core_pill_neutral_bg">#FF2C3036</color>
+    <color name="saarthi_core_pill_neutral_text">#FFE2E8F0</color>
+</resources>

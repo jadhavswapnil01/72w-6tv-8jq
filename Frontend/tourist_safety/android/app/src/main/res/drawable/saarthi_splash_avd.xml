@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+ splash icon: 288dp canvas, mark 96dp centred (inside the 192dp visible circle).
+     Shield scales in and fills (0-450 ms), then the check draws (450-800 ms). -->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector
+            android:width="288dp"
+            android:height="288dp"
+            android:viewportWidth="288"
+            android:viewportHeight="288">
+            <group
+                android:scaleX="4"
+                android:scaleY="4"
+                android:translateX="96"
+                android:translateY="96">
+                <group
+                    android:name="mark"
+                    android:pivotX="12"
+                    android:pivotY="12"
+                    android:scaleX="0.7"
+                    android:scaleY="0.7">
+                    <path
+                        android:name="shield"
+                        android:fillAlpha="0"
+                        android:fillColor="@color/saarthi_mark"
+                        android:pathData="M12,1L3,5v6c0,5.55 3.84,10.74 9,12 5.16,-1.26 9,-6.45 9,-12V5L12,1z" />
+                    <path
+                        android:name="check"
+                        android:pathData="M8.2,11.8L10.8,14.4L16,9.2"
+                        android:strokeWidth="1.8"
+                        android:strokeColor="@color/saarthi_on_mark"
+                        android:strokeLineCap="round"
+                        android:strokeLineJoin="round"
+                        android:trimPathEnd="0" />
+                </group>
+            </group>
+        </vector>
+    </aapt:attr>
+    <target android:name="mark">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator
+                    android:duration="450"
+                    android:interpolator="@android:interpolator/overshoot"
+                    android:propertyName="scaleX"
+                    android:valueFrom="0.7"
+                    android:valueTo="1" />
+                <objectAnimator
+                    android:duration="450"
+                    android:interpolator="@android:interpolator/overshoot"
+                    android:propertyName="scaleY"
+                    android:valueFrom="0.7"
+                    android:valueTo="1" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="shield">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="300"
+                android:interpolator="@android:interpolator/fast_out_slow_in"
+                android:propertyName="fillAlpha"
+                android:valueFrom="0"
+                android:valueTo="1" />
+        </aapt:attr>
+    </target>
+    <target android:name="check">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="350"
+                android:interpolator="@android:interpolator/fast_out_slow_in"
+                android:propertyName="trimPathEnd"
+                android:startOffset="450"
+                android:valueFrom="0"
+                android:valueTo="1" />
+        </aapt:attr>
+    </target>
+</animated-vector>

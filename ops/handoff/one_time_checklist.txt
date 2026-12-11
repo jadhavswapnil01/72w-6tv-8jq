@@ -1,0 +1,40 @@
+ONE-TIME LAPTOP SESSION (about 45 minutes, done once; after this the laptop can stay closed)
+===========================================================================================
+Claude does the commands; you do the parts marked YOU (logins, typing passphrases, approvals).
+
+ 1. YOU   Install the GitHub CLI and sign in:      winget install GitHub.cli     then     gh auth login
+          (choose GitHub.com, HTTPS, log in with the browser).
+ 2. YOU   Create a new free GitHub organisation with a random-looking name (so your username is not in the URL).
+ 3. Claude Creates two repositories in that organisation:
+            - the PUBLIC repo (random name, no README, no description)           <- the code
+            - a PRIVATE repo (any random name)                                   <- weights, encrypted settings
+ 4. Claude Runs ops/export_clean_repo.py -> a history-free copy of the project with no secrets, and pushes it as `main`.
+ 5. YOU   Rotate every key that was ever in the old repository's history (it is compromised). New values go into
+          Backend/.env.docker (and Backend/.env.local) BEFORE step 6:
+            Google: Maps, Places, Translate, Search (API key + engine id), Gemini, the Firebase service-account key
+            OpenWeather, NewsAPI, NewsData, HuggingFace token (make a READ-ONLY one), OpenCelliD token,
+            SMTP password, ngrok authtoken, JWT secret.
+          Do NOT rotate MASTER_KEY or MOBILE_HASH_PEPPER if you restore the old database (data is encrypted with them).
+ 6. Claude Runs ops/handoff/make_storage_bundle.py (you type a passphrase twice; add --db to include the database and
+          --ngrok-domain <your domain> to keep your current ngrok address) and uploads weights.tar, env.enc
+          (and db_dump.sql.gz.enc) as a release called `bundle` in the PRIVATE repo.
+ 7. YOU   Create a fine-grained personal access token with READ access to Contents of the PRIVATE repo only
+          (GitHub > Settings > Developer settings > Fine-grained tokens). Claude stores it as a secret; it is never shown.
+ 8. Claude Creates the release signing key once (ops/ci/make_keystore.ps1). YOU: back up the folder it prints
+          (keystore + github-secrets.txt) in TWO places (e.g. a password manager and a USB stick). Losing it means
+          every phone must uninstall and reinstall the app.
+ 9. Claude Sets these GitHub secrets on the public repo (values never printed):
+            ANDROID_KEYSTORE_B64  ANDROID_KEYSTORE_PASSWORD  ANDROID_KEY_ALIAS  ANDROID_KEY_PASSWORD
+            APP_DART_DEFINES (the app's secrets.json)   GOOGLE_SERVICES_JSON_B64
+            STORAGE_REPO  STORAGE_TOKEN  BUNDLE_PASSPHRASE
+          and the variable RELEASE_CERT_SHA256 (so a wrongly signed build is refused).
+10. YOU   In the public repo: Settings > Environments: create `production` and `app-release`; in each add yourself as
+          Required reviewer. Settings > Actions > General: "Require approval for all outside collaborators".
+          Settings > Branches: protect `main` (require the `ci` checks, no direct pushes).
+11. YOU   Install the Claude GitHub app on the public repo only (so Claude sessions started from the phone can open
+          pull requests): github.com/apps/claude  (or the link shown in Claude Code on the web when you pick the repo).
+12. Claude Builds and installs the first release app on your phones (it carries the new signing key and the updater).
+          From then on updates arrive inside the app.
+13. YOU   Make the old repository private (or delete it) once the new one works.
+
+Before the 14th nothing is run on Google Cloud. Phones keep using the laptop backend as today.

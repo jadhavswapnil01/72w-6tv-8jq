@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- RELEASE: https only for the native (Java/Kotlin) HTTP stacks, e.g. the saarthi_core module.
+     Dart's dart:io sockets are not governed by this file. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Must match AppColors.darkBackground -->
+    <color name="saarthi_splash_bg">#FF0B1120</color>
+</resources>

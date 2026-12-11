@@ -1,0 +1,95 @@
+/// Every route of the app (design D6). Deep links (`saarthi://<route>`), FCM `data.route`
+/// and notification payloads are validated against [Routes.isKnown].
+abstract final class Routes {
+  static const splash = '/splash';
+  static const welcome = '/welcome';
+  static const login = '/login';
+  static const register = '/register';
+
+  static const home = '/home';
+  static const map = '/map';
+  static const groups = '/groups';
+  static const chat = '/chat';
+  static const assistant = '/assistant';
+  static const sos = '/sos';
+
+  /// Home, with its share-location choices open (the notification's "Share location").
+  static const shareLocation = '/share-location';
+  static const sosCountdown = '/sos/countdown';
+
+  /// SOS heard nearby over Bluetooth, and the scanner's state.
+  static const mesh = '/sos/mesh';
+  static const models = '/models';
+  static const saarthiSettings = '/settings/saarthi';
+  static const settings = '/settings';
+  static const settingsStorage = '/settings/storage';
+  static const settingsDeveloper = '/settings/developer';
+  static const settingsSafety = '/settings/safety';
+  static const settingsPermissions = '/settings/permissions';
+  static const settingsPrivacy = '/settings/privacy';
+  static const settingsEmergencyProfile = '/settings/emergency-profile';
+  static const profile = '/profile';
+  static const medical = '/medical';
+
+  /// Edit the user's own profile (nested under [profile]; opened with `extra: EditProfileArgs`,
+  /// so it is not a deep link and is not listed in [isKnown]).
+  static const profileEdit = '/profile/edit';
+  static const join = '/join';
+
+  /// First-run protection setup (not a deep link).
+  static const protectionSetup = '/setup';
+
+  static String group(String id) => '/groups/${_seg(id)}';
+  static String groupLive(String groupId, String sessionId) =>
+      '/groups/${_seg(groupId)}/live/${_seg(sessionId)}';
+
+  /// The group's live map: everyone sharing with the group, and the way to share your own.
+  static String groupMap(String groupId) => '/groups/${_seg(groupId)}/map';
+  static String conversation(String id) => '/chat/${_seg(id)}';
+  static String meshSos(String sidHex) => '/sos/mesh/${_seg(sidHex)}';
+  static String alert(String id) => '/alerts/${_seg(id)}';
+
+  /// Another person's profile. [name] and [conversation] are hints from where the user came
+  /// from (the chat title, the direct conversation); the page works without them.
+  static String person(String id, {String? name, String? conversation}) {
+    final query = <String, String>{
+      if (name != null && name.isNotEmpty) 'name': name,
+      if (conversation != null && conversation.isNotEmpty) 'c': conversation,
+    };
+    final base = '/people/${_seg(id)}';
+    return query.isEmpty ? base : '$base?${Uri(queryParameters: query).query}';
+  }
+
+  static String groupSettings(String groupId) =>
+      '/groups/${_seg(groupId)}/settings';
+
+  /// Bottom-bar tabs, in order.
+  static const tabs = [home, chat, groups, map];
+
+  /// Routes reachable while signed out.
+  static const public = {welcome, login, register};
+
+  static int tabIndexOf(String path) => tabs.indexOf(path);
+  static bool isPublic(String path) => public.contains(path);
+
+  static final List<RegExp> _patterns = [
+    RegExp(
+      r'^/(home|map|groups|chat|assistant|sos|models|settings|profile|medical|welcome|login|register|join|share-location)$',
+    ),
+    RegExp(
+      r'^/settings/(storage|safety|permissions|privacy|emergency-profile)$',
+    ),
+    RegExp(r'^/groups/[^/]+$'),
+    RegExp(r'^/groups/[^/]+/live/[^/]+$'),
+    RegExp(r'^/groups/[^/]+/map$'),
+    RegExp(r'^/groups/[^/]+/settings$'),
+    RegExp(r'^/people/[^/]+$'),
+    RegExp(r'^/chat/[^/]+$'),
+    RegExp(r'^/alerts/[^/]+$'),
+    RegExp(r'^/sos/(countdown|mesh(/[0-9a-fA-F]{8})?)$'),
+  ];
+
+  static bool isKnown(String path) => _patterns.any((p) => p.hasMatch(path));
+
+  static String _seg(String s) => Uri.encodeComponent(s);
+}

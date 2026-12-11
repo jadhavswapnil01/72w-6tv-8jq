@@ -1,0 +1,36 @@
+test/ai/active_model_test.dart: a failed load shows an error and the next load tries again
+test/ai/active_model_test.dart: choosing another model closes the loaded one
+test/ai/active_model_test.dart: clear forgets the model
+test/ai/active_model_test.dart: load opens the model once for concurrent callers and reports where it runs
+test/ai/active_model_test.dart: load without a chosen model fails plainly
+test/ai/active_model_test.dart: nothing chosen yet
+test/ai/active_model_test.dart: select activates and remembers the model; restore brings it back unloaded
+test/ai/assistant/assistant_screen_test.dart: the assistant never asks for GPS (it reuses the guardian estimate)
+test/ai/hf_model_type_test.dart: HfSearchService ggufFiles lists single-file models with their hash, pinned to the commit
+test/ai/model_recommender_test.dart: a 6 GB API 31 SM7150 phone gets the models that fit, smallest first
+test/ai/model_recommender_test.dart: a model needs size x 1.2 + 300 MB within half the RAM
+test/app/shell_test.dart: top bar shows the Offline chip only when offline
+test/app/theme_test.dart: buildTheme(Brightness.dark) uses Inter, the AppColors palette and shared-axis pages
+test/app/theme_test.dart: buildTheme(Brightness.light) uses Inter, the AppColors palette and shared-axis pages
+test/core/connectivity_test.dart: ConnectivityService reportUnreachable invalidates and re-probes; reportReachable validates without probing
+test/core/permission_orchestrator_test.dart: orchestrator battery and location services open their system screens
+test/core/push_test.dart: PushChannels channel set follows D6 importances
+test/features/chat/chat_session_test.dart: new keys tell the radio which conversations to fetch
+test/features/chat/mesh_transport_test.dart: keys: the group, and a direct conversation with every member who has a key
+test/features/chat/mesh_transport_test.dart: no keys for a conversation, or a voice note too big for Bluetooth: it waits for the internet
+test/features/chat/mesh_transport_test.dart: routing online goes to the backend; offline goes to phones nearby once, then waits for the internet
+test/features/chat/online_transport_test.dart: the backend refusing stops the retries; anything else retries later
+test/features/chat/ui/chat_screens_test.dart: conversations each shows what was said last, when, and how many are unread
+test/features/mesh/mesh_screens_test.dart: mesh SOS detail a cancelled SOS can stop being relayed
+test/features/mesh/mesh_screens_test.dart: mesh SOS detail a group member: who, what, where, and a way to get there
+test/features/mesh/mesh_screens_test.dart: mesh SOS detail a stranger stays anonymous and has no location
+test/features/mesh/mesh_screens_test.dart: mesh SOS detail an SOS that is gone says so
+test/features/mesh/mesh_screens_test.dart: mesh status a paused scanner can be resumed here
+test/features/mesh/mesh_screens_test.dart: mesh status lists who nearby asked for help, members by name
+test/features/mesh/mesh_screens_test.dart: mesh status new SOS appear as they are heard
+test/features/mesh/mesh_screens_test.dart: mesh status says what is missing when it cannot listen
+test/features/mesh/mesh_screens_test.dart: mesh status scans at full speed only while open
+test/features/mesh/mesh_screens_test.dart: mesh status, Bluetooth off says SOS relay needs it, and turns it on from here
+test/features/people/person_photos_test.dart: a failed fetch is tried again next time it is asked for
+test/features/people/person_photos_test.dart: each person has their own photo, fetched once
+test/features/settings/settings_screens_test.dart: safety & tracking a moved slider is saved as a custom setting

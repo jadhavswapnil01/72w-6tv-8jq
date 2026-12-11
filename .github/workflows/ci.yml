@@ -1,0 +1,121 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: Backend
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test settings (placeholders, no real credentials)
+        run: |
+          cp ../ops/ci/ci.env .env.docker
+          mkdir -p secrets logs storage
+          for f in $(grep -oE '\./secrets/[^:]+' docker-compose.yml); do echo '{}' > "$f"; done
+      - name: Start the stack
+        run: docker compose up -d --build db redis postgres ganache backend
+      - name: Wait until the backend is healthy
+        run: |
+          for i in $(seq 1 100); do
+            s=$(docker inspect -f '{{.State.Health.Status}}' dtid_backend 2>/dev/null || echo none)
+            [ "$s" = healthy ] && exit 0
+            sleep 5
+          done
+          docker compose logs --tail 80 backend
+          exit 1
+      - name: Test
+        run: docker exec dtid_backend sh -c 'pip install -q -r requirements-dev.txt && python -m pytest test -q'
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs --tail 150 backend db redis postgres
+      - name: Stop
+        if: always()
+        run: docker compose down -v
+
+  flutter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: Frontend/tourist_safety
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: "3.50.1"
+          cache: true
+      - name: Placeholder build settings (no real values)
+        run: |
+          printf '{"API_BASE_URL":"https://example.invalid","PLACES_API_KEY":"ci","HUGGINGFACE_TOKEN":""}' > secrets.json
+      - run: flutter pub get
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Test
+        run: |
+          set +e
+          flutter test --machine --dart-define-from-file=secrets.json > "$RUNNER_TEMP/flutter-machine.jsonl"
+          python3 "$GITHUB_WORKSPACE/ops/ci/flutter_check.py" "$RUNNER_TEMP/flutter-machine.jsonl" "$GITHUB_WORKSPACE/ops/ci/baseline-flutter-failures.txt"
+
+  kotlin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: Frontend/tourist_safety
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: "3.50.1"
+          cache: true
+      - name: Placeholder build settings (no real values)
+        run: printf '{"API_BASE_URL":"https://example.invalid","PLACES_API_KEY":"ci","HUGGINGFACE_TOKEN":""}' > secrets.json
+      - run: flutter pub get
+      - name: Accept Android licences
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+      - name: Kotlin unit tests
+        working-directory: Frontend/tourist_safety/android
+        run: ./gradlew :saarthi_core:testDebugUnitTest --no-daemon
+
+  ops:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install pytest
+      - name: Shell scripts are clean
+        run: shellcheck -S warning ops/deploy/*.sh ops/gcp/*.sh
+      - name: The Google Cloud bootstrap, rehearsed without touching Google Cloud
+        run: DRY_RUN=1 bash ops/gcp/bootstrap.sh example/example > /dev/null
+      - name: The production compose file is valid
+        run: touch Backend/.env.docker && DB_ROOT_PASSWORD=x PG_PASSWORD=y docker compose -f Backend/docker-compose.prod.yml config --quiet
+      - name: Deploy and CI helper tests
+        run: python -m pytest ops -q

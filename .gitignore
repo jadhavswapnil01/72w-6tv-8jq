@@ -1,0 +1,29 @@
+# Python
+venv/
+__pycache__/
+*.pyd
+*.dll
+
+# Node
+node_modules/
+dist/
+build/
+
+
+# OS
+.DS_Store
+Thumbs.db
+authority-dashboard/.env
+authority-dashboard/.env.local
+
+# Real service-account keys (placeholders firebase-key.json/google-search-key.json stay tracked)
+Backend/secrets/*
+Backend/firebase-key.json
+Backend/google-search-key.json
+
+# Local secrets (never commit)
+Backend/.env.local
+Frontend/tourist_safety/secrets.json
+
+# Downloaded OpenCelliD files
+Backend/data/

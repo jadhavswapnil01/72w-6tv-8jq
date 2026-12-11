@@ -1,0 +1,131 @@
+/// Home's quick actions, chosen afresh from what needs the user right now, most urgent first;
+/// free places go to the tools a traveller reaches for most.
+library;
+
+/// What each action does, in order of priority.
+enum HomeActionKind {
+  /// The user's own SOS is going out: see it, or cancel it.
+  sosActive,
+
+  /// Someone nearby sent an SOS this phone heard.
+  sosNearby,
+
+  /// A high-level danger alert where the user is.
+  dangerAlert,
+
+  /// New messages in one conversation: open it.
+  replyChat,
+
+  /// New messages in several conversations: the Messages list.
+  openMessages,
+
+  turnOnLocation,
+  resumeProtection,
+
+  /// Bluetooth is off, so SOS from phones nearby is not heard or passed on.
+  turnOnBluetooth,
+
+  call112,
+  shareLocation,
+  askSaarthi,
+
+  /// The latest group chat.
+  groupChat,
+}
+
+class HomeAction {
+  const HomeAction(this.kind, this.label, {this.target, this.badge = 0});
+
+  final HomeActionKind kind;
+  final String label;
+
+  /// The conversation, alert or SOS it opens; null for a list or a tool.
+  final String? target;
+
+  /// How many (messages, alerts, SOS); 0 shows none.
+  final int badge;
+
+  /// Someone may be in danger.
+  bool get urgent => kind.index <= HomeActionKind.dangerAlert.index;
+
+  /// Something is waiting for the user (anything but the everyday tools).
+  bool get attention => kind.index <= HomeActionKind.turnOnBluetooth.index;
+}
+
+typedef UnreadChat = ({String id, String title, int count, bool group});
+
+/// What Home knows right now.
+class HomeSignals {
+  const HomeSignals({
+    this.sosOn = false,
+    this.nearbySos = const [],
+    this.dangerAlerts = const [],
+    this.unread = const [],
+    this.locationOn = true,
+    this.protectionOn = true,
+    this.bluetoothOff = false,
+    this.latestGroup,
+  });
+
+  /// The user's own SOS is on.
+  final bool sosOn;
+
+  /// SOS from others heard nearby and still on.
+  final List<({String sid, String? name})> nearbySos;
+
+  /// High-level alerts in force.
+  final List<({String id, String title})> dangerAlerts;
+
+  /// Conversations with unread messages.
+  final List<UnreadChat> unread;
+
+  final bool locationOn;
+  final bool protectionOn;
+
+  /// Bluetooth is off while the SOS scanner wants it.
+  final bool bluetoothOff;
+
+  final ({String id, String title})? latestGroup;
+}
+
+/// The actions for [s], at most [max].
+List<HomeAction> homeActions(HomeSignals s, {int max = 4, String emergencyNumber = '112'}) {
+  final attention = <HomeAction>[
+    if (s.sosOn) const HomeAction(HomeActionKind.sosActive, 'SOS is on'),
+    if (s.nearbySos case [final one])
+      HomeAction(HomeActionKind.sosNearby, one.name == null ? 'SOS nearby' : 'Help ${_first(one.name!)}',
+          target: one.sid, badge: 1)
+    else if (s.nearbySos.isNotEmpty)
+      HomeAction(HomeActionKind.sosNearby, 'SOS nearby', badge: s.nearbySos.length),
+    if (s.dangerAlerts case [final one])
+      HomeAction(HomeActionKind.dangerAlert, 'Danger alert', target: one.id, badge: 1)
+    else if (s.dangerAlerts.isNotEmpty)
+      HomeAction(HomeActionKind.dangerAlert, 'Danger alerts', badge: s.dangerAlerts.length),
+    if (s.unread case [final one])
+      HomeAction(HomeActionKind.replyChat, one.group ? one.title : 'Reply to ${_first(one.title)}',
+          target: one.id, badge: one.count)
+    else if (s.unread.isNotEmpty)
+      HomeAction(HomeActionKind.openMessages, 'New messages', badge: s.unread.fold(0, (n, c) => n + c.count)),
+    if (!s.locationOn) const HomeAction(HomeActionKind.turnOnLocation, 'Turn on location'),
+    if (!s.protectionOn) const HomeAction(HomeActionKind.resumeProtection, 'Resume protection'),
+    if (s.bluetoothOff) const HomeAction(HomeActionKind.turnOnBluetooth, 'Turn on Bluetooth'),
+  ];
+  final call = HomeAction(HomeActionKind.call112, 'Call $emergencyNumber');
+  // Whoever may be in danger, calling for help stays one tap away.
+  if (attention.length >= max && attention.any((a) => a.urgent)) return [...attention.take(max - 1), call];
+
+  final unreadIds = {for (final c in s.unread) c.id};
+  final tools = <HomeAction>[
+    call,
+    const HomeAction(HomeActionKind.shareLocation, 'Share location'),
+    const HomeAction(HomeActionKind.askSaarthi, 'Ask Saarthi'),
+    if (s.latestGroup case final g? when !unreadIds.contains(g.id))
+      HomeAction(HomeActionKind.groupChat, g.title, target: g.id),
+  ];
+  return [...attention, ...tools].take(max).toList();
+}
+
+String _first(String name) {
+  final words = name.trim().split(RegExp(r'\s+'));
+  return words.first.isEmpty ? name : words.first;
+}

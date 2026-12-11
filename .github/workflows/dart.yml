@@ -1,0 +1,178 @@
+name: iOS-ipa-build
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    name: 🎉 iOS Build (simulator debug + device debug & release)
+    runs-on: macos-latest
+    env:
+      IOS_DIR: Frontend/tourist_safety/ios
+      APP_ROOT: Frontend/tourist_safety
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v3
+        with:
+          fetch-depth: 0
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          architecture: x64
+
+      - name: Install dependencies (flutter pub get)
+        run: |
+          flutter clean
+          flutter pub get
+        working-directory: ${{ env.APP_ROOT }}
+
+      - name: Ensure Podfile platform and Xcode target use iOS 15.0
+        run: |
+          set -e
+          echo "Updating Podfile platform + xcode project deployment targets to 15.0"
+          IOS_DIR="${{ env.IOS_DIR }}"
+
+          if [ -f "$IOS_DIR/Podfile" ]; then
+            sed -i '' "s/platform :ios, '13.0'/platform :ios, '15.0'/g" "$IOS_DIR/Podfile" || true
+            sed -i '' "s/platform :ios, '14.0'/platform :ios, '15.0'/g" "$IOS_DIR/Podfile" || true
+            sed -i '' "s/platform :ios, \"13.0\"/platform :ios, '15.0'/g" "$IOS_DIR/Podfile" || true
+          fi
+
+          if [ -f "$IOS_DIR/Runner.xcodeproj/project.pbxproj" ]; then
+            sed -i '' "s/IPHONEOS_DEPLOYMENT_TARGET = 13.0;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g" "$IOS_DIR/Runner.xcodeproj/project.pbxproj" || true
+            sed -i '' "s/IPHONEOS_DEPLOYMENT_TARGET = 14.0;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g" "$IOS_DIR/Runner.xcodeproj/project.pbxproj" || true
+            sed -i '' "s/IPHONEOS_DEPLOYMENT_TARGET = 13;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g" "$IOS_DIR/Runner.xcodeproj/project.pbxproj" || true
+          fi
+
+          if [ -f "$IOS_DIR/Flutter/AppFrameworkInfo.plist" ]; then
+            /usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" "$IOS_DIR/Flutter/AppFrameworkInfo.plist" >/dev/null 2>&1 \
+              && /usr/libexec/PlistBuddy -c "Set :MinimumOSVersion 15.0" "$IOS_DIR/Flutter/AppFrameworkInfo.plist" \
+              || /usr/libexec/PlistBuddy -c "Add :MinimumOSVersion string 15.0" "$IOS_DIR/Flutter/AppFrameworkInfo.plist" || true
+          fi
+
+          echo "Files updated. Show a quick diff:"
+          git --no-pager diff -- "$IOS_DIR/Podfile" || true
+          git --no-pager diff -- "$IOS_DIR/Runner.xcodeproj/project.pbxproj" | sed -n '1,120p' || true
+        shell: bash
+
+      - name: Clean old CocoaPods artifacts
+        run: |
+          IOS_DIR="${{ env.IOS_DIR }}"
+          echo "Removing Pods and Podfile.lock to avoid old targets"
+          rm -rf "$IOS_DIR/Pods" "$IOS_DIR/Podfile.lock" "$IOS_DIR/.symlinks" || true
+        shell: bash
+
+      - name: Update CocoaPods master repo
+        run: |
+          cd "${{ env.IOS_DIR }}"
+          pod repo update --silent || pod repo update
+        shell: bash
+
+      - name: Install CocoaPods dependencies
+        run: |
+          cd "${{ env.IOS_DIR }}"
+          pod install --repo-update --verbose
+        shell: bash
+
+      # ------------------------------------------------------------------
+      # CLEAN STEP: Ensures Release build is actually fresh
+      # ------------------------------------------------------------------
+      - name: Clean Build Folder before Release
+        run: |
+          echo "Cleaning previous debug build artifacts..."
+          rm -rf ${{ env.APP_ROOT }}/build/ios/iphoneos
+          rm -rf ${{ env.APP_ROOT }}/build/ios/archive
+        shell: bash
+
+      - name: Build iOS (Device Release, no code sign)
+        run: flutter build ios --release --no-codesign
+        working-directory: ${{ env.APP_ROOT }}
+
+      # ------------------------------------------------------------------
+      # FIX: Use $(pwd) to force ABSOLUTE PATHS to prevent 'cd' errors
+      # ------------------------------------------------------------------
+      - name: Locate built Runner.app (device release)
+        id: find_runner_release
+        run: |
+          APP_ROOT="${{ env.APP_ROOT }}"
+          # We use $(pwd) here to ensure find returns the FULL ABSOLUTE PATH
+          # e.g. /Users/runner/work/repo/repo/Frontend/...
+          FULL_SEARCH_PATH="$(pwd)/$APP_ROOT/build/ios"
+          
+          echo "Searching for Runner.app under $FULL_SEARCH_PATH ..."
+          RUNNER_APP_PATH=$(find "$FULL_SEARCH_PATH" -type d -name "Runner.app" -print -quit || true)
+          
+          if [ -z "$RUNNER_APP_PATH" ]; then
+            echo "❌ Runner.app not found. Listing directory for debugging:"
+            ls -la "$FULL_SEARCH_PATH" || true
+            exit 1
+          fi
+          
+          echo "✅ Runner.app found at: $RUNNER_APP_PATH"
+          echo "runner_app_path=$RUNNER_APP_PATH" >> $GITHUB_OUTPUT
+        shell: bash
+
+      - name: Prepare Payload & create Device Release IPA
+        run: |
+          # Retrieve the ABSOLUTE path from the previous step
+          RUNNER_APP_PATH="${{ steps.find_runner_release.outputs.runner_app_path }}"
+          APP_ROOT="${{ env.APP_ROOT }}"
+          
+          echo "Processing Runner.app at: $RUNNER_APP_PATH"
+          
+          # specific directory where Runner.app sits
+          RUNNER_APP_DIR=$(dirname "$RUNNER_APP_PATH")
+          
+          # Navigate there using the absolute path
+          cd "$RUNNER_APP_DIR"
+          
+          # Create Payload logic
+          if [[ "$RUNNER_APP_DIR" == */Payload ]]; then
+             echo "Already in Payload structure."
+             cd ..
+          else
+             echo "Creating Payload directory..."
+             rm -rf Payload || true
+             mkdir -p Payload
+             mv Runner.app Payload/ || true
+          fi
+          
+          # Zip it up
+          echo "Zipping IPA..."
+          zip -qq -r -9 TouristSafety-release.ipa Payload
+          
+          # Move to a stable location for upload
+          # We use the full path logic again to be safe
+          DEST_DIR="$(cd ../../../.. && pwd)/$APP_ROOT/build/ios/iphoneos"
+          mkdir -p "$DEST_DIR"
+          cp -f TouristSafety-release.ipa "$DEST_DIR/TouristSafety-release.ipa" || true
+          
+          echo "✅ Created Release IPA at: $DEST_DIR/TouristSafety-release.ipa"
+        shell: bash
+
+      - name: Upload Device Release IPA to Release
+        uses: svenstaro/upload-release-action@v2
+        with:
+          repo_token: ${{ secrets.GITHUB_TOKEN }}
+          file: ${{ env.APP_ROOT }}/build/ios/iphoneos/TouristSafety-release.ipa
+          tag: v1.0
+          overwrite: true
+          body: "Device Release IPA (no-codesign) - release"
+
+      - name: Upload Device Release IPA as artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-device-release-ipa
+          path: ${{ env.APP_ROOT }}/build/ios/iphoneos/TouristSafety-release.ipa
+
+      - name: Show build artifacts summary
+        run: |
+          echo "Artifacts produced (simulator):"
+          ls -la ${{ env.APP_ROOT }}/build/ios/iphonesimulator || true
+          echo "Artifacts produced (device):"
+          ls -la ${{ env.APP_ROOT }}/build/ios || true
+          find ${{ env.APP_ROOT }}/build/ios -maxdepth 4 -type f -print || true
+        shell: bash

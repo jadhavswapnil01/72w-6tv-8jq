@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="saarthi_core_mark">#FF2DD4BF</color>
+    <color name="saarthi_core_ring_track">#332DD4BF</color>
+    <color name="saarthi_core_risk_low">#FF10B981</color>
+    <color name="saarthi_core_risk_medium">#FFF59E0B</color>
+    <color name="saarthi_core_risk_high">#FFEF4444</color>
+</resources>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pre-Android-12 launch screen: same background and mark as the Flutter splash. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/saarthi_splash_bg" />
+    <item
+        android:width="96dp"
+        android:height="96dp"
+        android:drawable="@drawable/saarthi_mark"
+        android:gravity="center" />
+</layer-list>

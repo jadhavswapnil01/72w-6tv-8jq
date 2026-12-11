@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "fastest": ["qwen3-0.6b", "lfm2.5-230m", "gemma-3-270m-it"],
+  "gpu_deny": [
+    {"model": "M2007J20C.*"}
+  ],
+  "extra_models": [],
+  "mirrors": {}
+}

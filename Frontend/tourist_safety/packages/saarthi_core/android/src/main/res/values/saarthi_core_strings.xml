@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="saarthi_core_channel_guardian">Safety guardian</string>
+    <string name="saarthi_core_channel_guardian_desc">Your live safety score. Silent; it stays while Saarthi is protecting you.</string>
+    <string name="saarthi_core_channel_alerts">Safety alerts</string>
+    <string name="saarthi_core_channel_alerts_desc">A short heads-up when your area gets riskier. The details stay in the safety notification.</string>
+    <string name="saarthi_core_action_refresh">Refresh</string>
+    <string name="saarthi_core_action_pause_scanner">Pause scanner</string>
+    <string name="saarthi_core_action_resume_scanner">Resume scanner</string>
+    <string name="saarthi_core_action_stop">Stop</string>
+    <string name="saarthi_core_action_im_safe">I\'m safe</string>
+    <string name="saarthi_core_view_map">View on map</string>
+    <string name="saarthi_core_sos">SOS</string>
+</resources>

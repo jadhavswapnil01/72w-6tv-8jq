@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Must match AppColors.lightBackground / lightPrimary (Flutter splash takes over seamlessly) -->
+    <color name="saarthi_splash_bg">#FFF0F2F5</color>
+    <color name="saarthi_mark">#FF2DD4BF</color>
+    <color name="saarthi_on_mark">#FF042F2E</color>
+    <!-- Launcher icon background (always dark; not night-qualified) -->
+    <color name="saarthi_icon_bg">#FF0B1120</color>
+</resources>

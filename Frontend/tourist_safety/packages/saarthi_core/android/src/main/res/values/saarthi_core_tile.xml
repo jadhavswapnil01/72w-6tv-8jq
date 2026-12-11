@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="saarthi_core_tile_label">Saarthi SOS</string>
+    <string name="saarthi_core_tile_idle">Tap to send</string>
+    <string name="saarthi_core_tile_on">SOS is on</string>
+</resources>

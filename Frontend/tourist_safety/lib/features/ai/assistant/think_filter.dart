@@ -1,0 +1,98 @@
+/// Drops `<think>...</think>` blocks from a token stream (Qwen3 and DeepSeek R1
+/// GGUF builds write their reasoning inline), even when a tag is split across
+/// tokens, and trims the blank lines that follow one.
+Stream<String> withoutThinking(Stream<String> tokens) async* {
+  const open = '<think>', close = '</think>';
+  var pending = '';
+  var thinking = false;
+  var atStart = true;
+
+  String? take(String text) {
+    final out = atStart ? text.trimLeft() : text;
+    if (out.isEmpty) return null;
+    atStart = false;
+    return out;
+  }
+
+  await for (final token in tokens) {
+    pending += token;
+    while (true) {
+      if (thinking) {
+        final end = pending.indexOf(close);
+        if (end < 0) {
+          // Keep enough to spot a closing tag split across tokens.
+          if (pending.length > close.length)
+            pending = pending.substring(pending.length - close.length);
+          break;
+        }
+        pending = pending.substring(end + close.length);
+        thinking = false;
+        atStart = true;
+        continue;
+      }
+      final start = pending.indexOf(open);
+      if (start >= 0) {
+        if (take(pending.substring(0, start)) case final out?) yield out;
+        pending = pending.substring(start + open.length);
+        thinking = true;
+        continue;
+      }
+      final keep = _partialTagAtEnd(pending, open);
+      if (take(pending.substring(0, pending.length - keep)) case final out?)
+        yield out;
+      pending = pending.substring(pending.length - keep);
+      break;
+    }
+  }
+  if (!thinking) {
+    if (take(pending) case final out?) yield out;
+  }
+}
+
+/// How many trailing characters of [text] could begin [tag].
+int _partialTagAtEnd(String text, String tag) {
+  for (var k = tag.length - 1; k > 0; k--) {
+    if (text.endsWith(tag.substring(0, k))) return k;
+  }
+  return 0;
+}
+
+final _speakerLabel = RegExp(
+  r'^\s*\**\s*(saarthi|assistant|answer)\s*\**\s*:\s*\**\s*',
+  caseSensitive: false,
+);
+
+/// Drops a leading "Saarthi:" (or "Assistant:") the model wrote before its answer, even when it arrives
+/// split across tokens. Text is held back only while it could still turn out to be such a label.
+Stream<String> withoutSpeakerLabel(Stream<String> tokens) async* {
+  var head = '';
+  var decided = false;
+  await for (final token in tokens) {
+    if (decided) {
+      yield token;
+      continue;
+    }
+    head += token;
+    final label = _speakerLabel.firstMatch(head);
+    if (label != null) {
+      decided = true;
+      final rest = head.substring(label.end);
+      if (rest.isNotEmpty) yield rest;
+    } else if (head.length >= 18 || !_couldBeLabel(head)) {
+      decided = true;
+      yield head;
+    }
+  }
+  if (!decided && head.isNotEmpty) yield head.replaceFirst(_speakerLabel, '');
+}
+
+bool _couldBeLabel(String head) {
+  final t = head.trimLeft().replaceAll('*', '').toLowerCase();
+  if (t.isEmpty) return true;
+  for (final name in const ['saarthi', 'assistant', 'answer']) {
+    if (name.startsWith(t) ||
+        (t.startsWith(name) && t.substring(name.length).trim().isEmpty))
+      return true;
+  }
+  return false;
+}

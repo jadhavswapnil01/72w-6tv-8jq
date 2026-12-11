@@ -1,0 +1,76 @@
+name: provision
+
+# Sends what the repository must not hold to the server: settings and keys (env), model weights, an old database.
+# The files live in a private repository's release called `bundle` and are encrypted with a passphrase that only
+# exists as a GitHub secret. Run it once after the server is created, and again whenever a key changes.
+# After env or weights, run `deploy` with action=force so the containers pick them up.
+on:
+  workflow_dispatch:
+    inputs:
+      what:
+        description: "env (settings and keys), weights (geofence models), database (restore an old dump into an empty database)"
+        required: true
+        type: choice
+        options: [env, weights, database, env + weights]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  send:
+    if: vars.GCP_CONFIG != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      WHAT: ${{ inputs.what }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download from the private storage repository
+        env:
+          GH_TOKEN: ${{ secrets.STORAGE_TOKEN }}
+          STORAGE_REPO: ${{ secrets.STORAGE_REPO }}
+        run: |
+          for v in GH_TOKEN STORAGE_REPO; do [ -n "${!v}" ] || { echo "::error::The secret for $v is not set"; exit 1; }; done
+          mkdir bundle
+          case "$WHAT" in
+            env)             patterns=(env.enc);;
+            weights)         patterns=(weights.tar);;
+            database)        patterns=(db_dump.sql.gz.enc);;
+            "env + weights") patterns=(env.enc weights.tar);;
+          esac
+          for p in "${patterns[@]}"; do gh release download bundle --repo "$STORAGE_REPO" --dir bundle --pattern "$p"; done
+          ls -l bundle
+
+      - name: Settings and keys
+        if: inputs.what == 'env' || inputs.what == 'env + weights'
+        uses: ./.github/actions/vm-run
+        with:
+          config: ${{ vars.GCP_CONFIG }}
+          upload: ${{ github.workspace }}/bundle/env.enc
+          command: sudo /opt/saarthi/repo/ops/deploy/provision.sh env
+          stdin: ${{ secrets.BUNDLE_PASSPHRASE }}
+
+      - name: Model weights
+        if: inputs.what == 'weights' || inputs.what == 'env + weights'
+        uses: ./.github/actions/vm-run
+        with:
+          config: ${{ vars.GCP_CONFIG }}
+          upload: ${{ github.workspace }}/bundle/weights.tar
+          command: sudo /opt/saarthi/repo/ops/deploy/provision.sh weights
+
+      - name: Database
+        if: inputs.what == 'database'
+        uses: ./.github/actions/vm-run
+        with:
+          config: ${{ vars.GCP_CONFIG }}
+          upload: ${{ github.workspace }}/bundle/db_dump.sql.gz.enc
+          command: sudo /opt/saarthi/repo/ops/deploy/provision.sh database
+          stdin: ${{ secrets.BUNDLE_PASSPHRASE }}

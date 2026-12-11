@@ -1,0 +1,89 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Movement signals for the guardian's score refresh (Android 10+ / play services below). -->
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+    <uses-permission android:name="com.google.android.gms.permission.ACTIVITY_RECOGNITION" android:maxSdkVersion="28" />
+
+    <!-- Guardian foreground service (types applied at runtime only when their permission is granted). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- The watchdog's way back when Android stopped protection and a background start is not allowed. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Position without GPS: cached Wi-Fi scan results (need fine location + location on) and the
+         approximate/precise grants. Android 12+ requires COARSE to be declared whenever FINE is. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- SOS hold feedback -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- SOS mesh (Android 12+); never used for location, so no location needed to scan. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+    <!-- Chat between phones nearby: the mailbox GATT server and fetches (Android 12+). -->
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- SOS mesh on Android 8-11 (scanning there also needs location, which the guardian holds). -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+
+    <application>
+        <service
+            android:name="com.example.saarthi_core.guardian.GuardianService"
+            android:exported="false"
+            android:foregroundServiceType="location|connectedDevice" />
+
+        <receiver
+            android:name="com.example.saarthi_core.guardian.BootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name="com.example.saarthi_core.guardian.GuardianRestartReceiver"
+            android:exported="false" />
+
+        <service
+            android:name="com.example.saarthi_core.SosTileService"
+            android:exported="true"
+            android:icon="@drawable/saarthi_core_ic_stat"
+            android:label="@string/saarthi_core_tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!-- The in-app "Turn on location" dialog host: transparent, gone as soon as the answer is in. -->
+        <activity
+            android:name="com.example.saarthi_core.LocationOnActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- Notification pills that need the owner (stop protection, cancel SOS): an activity, so a locked phone asks to unlock. -->
+        <activity
+            android:name="com.example.saarthi_core.guardian.NotiActionActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- Debug builds only (checked at run time): previews every notification design. Only adb (which holds DUMP) can send it; does nothing in release. -->
+        <receiver
+            android:name="com.example.saarthi_core.guardian.NotiPreviewReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
+
+        <receiver
+            android:name="com.example.saarthi_core.guardian.ActivityTransitionReceiver"
+            android:exported="false" />
+    </application>
+</manifest>
