@@ -28,8 +28,17 @@ jobs:
           # The database dump is not in the repository; the app creates its tables itself.
           touch dtid_db.sql
           for f in $(grep -oE '\./secrets/[^:]+' docker-compose.yml); do echo '{}' > "$f"; done
-      - name: Start the stack
-        run: docker compose up -d --build db redis postgres ganache backend
+      - name: Start the databases and the test blockchain
+        run: |
+          docker compose up -d --build db redis postgres ganache
+          for i in $(seq 1 40); do
+            curl -fsS -X POST -H 'content-type: application/json' --data '{"jsonrpc":"2.0","method":"eth_chainId","params":[],"id":1}' http://localhost:8545 > /dev/null 2>&1 && break
+            sleep 2
+          done
+      - name: Deploy the contracts (test chain)
+        run: docker compose run --rm --no-deps --build backend python scripts/deploy_contracts.py
+      - name: Start the backend
+        run: docker compose up -d backend
       - name: Wait until the backend is healthy
         run: |
           for i in $(seq 1 100); do

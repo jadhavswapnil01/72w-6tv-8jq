@@ -53,6 +53,7 @@ def messages(machine_output: str) -> dict[str, str]:
     suites: dict[int, str] = {}
     tests: dict[int, tuple[str, int]] = {}
     out: dict[str, str] = {}
+    printed: dict[int, list[str]] = {}
     for line in machine_output.splitlines():
         try:
             e = json.loads(line)
@@ -66,10 +67,16 @@ def messages(machine_output: str) -> dict[str, str]:
         elif kind == "testStart":
             t = e["test"]
             tests[t["id"]] = (t["name"], t.get("suiteID", -1))
+        elif kind == "print":
+            # The framework writes the real exception (what was expected, what was found) as print events.
+            for l in str(e.get("message", "")).splitlines():
+                if re.search(r"Expected|Actual|Which|following|Could not|Bad state|Exception|Error|overflow|No element|Too many|found \d", l):
+                    printed.setdefault(e.get("testID"), []).append(l.strip())
         elif kind == "error":
             name, suite = tests.get(e["testID"], ("?", -1))
             key = f"{suites.get(suite, '?')}: {norm(name)}"
-            out.setdefault(key, " | ".join(l.strip() for l in str(e.get("error", "")).splitlines() if l.strip())[:700])
+            detail = [l.strip() for l in str(e.get("error", "")).splitlines() if l.strip()] + printed.get(e["testID"], [])[:8]
+            out.setdefault(key, " | ".join(detail)[:900])
     return out
 
 
