@@ -12,8 +12,11 @@ SCRIPT = Path(__file__).with_name("make_storage_bundle.py")
 
 def _openssl():
     for cand in (r"C:\Program Files\Git\usr\bin\openssl.exe", "openssl"):
-        if subprocess.run([cand, "version"], capture_output=True).returncode == 0:
-            return cand
+        try:
+            if subprocess.run([cand, "version"], capture_output=True).returncode == 0:
+                return cand
+        except OSError:
+            continue
 
 
 OPENSSL = _openssl()

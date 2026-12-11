@@ -13,6 +13,7 @@ analyzer:
     - android/**
     - ios/**
     - web/**
+    - packages/**/pigeon/**
 include: package:flutter_lints/flutter.yaml
 
 linter:
