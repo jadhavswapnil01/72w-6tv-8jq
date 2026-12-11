@@ -49,12 +49,18 @@ void main() {
       expect(find.text('Allowed'), findsOneWidget);
       expect(find.text('Offline assistant'), findsOneWidget);
       expect(find.text('LFM2.5 230M'), findsOneWidget);
-      await t.scrollUntilVisible(find.text('About Saarthi'), 300);
-      expect(find.text('Storage & data'), findsOneWidget);
-      expect(find.text('351 MB used'), findsOneWidget);
-      expect(find.text('Permissions & battery'), findsOneWidget);
-      await t.scrollUntilVisible(find.text('Version 1.2.3 (45)'), 300);
-      expect(find.text('Version 1.2.3 (45)'), findsOneWidget);
+      // The list builds only what is near the screen, so each row below the fold is scrolled to, from either side.
+      for (final text in ['Storage & data', '351 MB used', 'Permissions & battery', 'Version 1.2.3 (45)']) {
+        final f = find.text(text);
+        if (f.evaluate().isEmpty) {
+          try {
+            await t.scrollUntilVisible(f, 300);
+          } catch (_) {
+            await t.scrollUntilVisible(f, -300);
+          }
+        }
+        expect(f, findsOneWidget, reason: text);
+      }
     });
 
     testWidgets('a tap opens the area; notifications open the phone settings', (t) async {

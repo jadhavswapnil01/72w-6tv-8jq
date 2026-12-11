@@ -8,6 +8,9 @@ __pycache__/
 node_modules/
 dist/
 build/
+# The compiled contracts are source here: the backend deploys them to the chain.
+!Backend/build/
+!Backend/build/contracts/
 
 
 # OS
