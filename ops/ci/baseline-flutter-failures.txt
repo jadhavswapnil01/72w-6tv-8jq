@@ -34,3 +34,4 @@ test/features/mesh/mesh_screens_test.dart: mesh status, Bluetooth off says SOS r
 test/features/people/person_photos_test.dart: a failed fetch is tried again next time it is asked for
 test/features/people/person_photos_test.dart: each person has their own photo, fetched once
 test/features/settings/settings_screens_test.dart: safety & tracking a moved slider is saved as a custom setting
+test/app/screen_tour_test.dart: a step below the fold is scrolled into view before it is shown

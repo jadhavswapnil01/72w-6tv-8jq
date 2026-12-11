@@ -25,6 +25,8 @@ jobs:
         run: |
           cp ../ops/ci/ci.settings .env.docker
           mkdir -p secrets logs storage
+          # The database dump is not in the repository; the app creates its tables itself.
+          touch dtid_db.sql
           for f in $(grep -oE '\./secrets/[^:]+' docker-compose.yml); do echo '{}' > "$f"; done
       - name: Start the stack
         run: docker compose up -d --build db redis postgres ganache backend

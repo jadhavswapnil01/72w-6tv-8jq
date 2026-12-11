@@ -53,6 +53,7 @@ void main() {
       expect(find.text('Storage & data'), findsOneWidget);
       expect(find.text('351 MB used'), findsOneWidget);
       expect(find.text('Permissions & battery'), findsOneWidget);
+      await t.scrollUntilVisible(find.text('Version 1.2.3 (45)'), 300);
       expect(find.text('Version 1.2.3 (45)'), findsOneWidget);
     });
 
