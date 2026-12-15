@@ -241,8 +241,17 @@ def main() -> int:
         return 1
     print(f"Checked {len(values)} real secret values against every exported file: none found.")
 
-    env = {**os.environ, "GIT_AUTHOR_NAME": "dev", "GIT_AUTHOR_EMAIL": "dev@users.noreply.github.com",
-           "GIT_COMMITTER_NAME": "dev", "GIT_COMMITTER_EMAIL": "dev@users.noreply.github.com"}
+    # The commit is the owner's: git's own identity on this machine (user.name / user.email). An invented name is
+    # never used: GitHub links "<name>@users.noreply.github.com" to whichever real account has that name.
+    who = {k: subprocess.run(["git", "config", "--get", k], capture_output=True, text=True).stdout.strip()
+           for k in ("user.name", "user.email")}
+    if not all(who.values()):
+        print("\nSTOPPED: set your git identity first, e.g. git config --global user.name \"Your Name\" and")
+        print("         git config --global user.email \"<id>+<username>@users.noreply.github.com\" (GitHub > Settings > Emails).")
+        rmtree(target)
+        return 1
+    env = {**os.environ, "GIT_AUTHOR_NAME": who["user.name"], "GIT_AUTHOR_EMAIL": who["user.email"],
+           "GIT_COMMITTER_NAME": who["user.name"], "GIT_COMMITTER_EMAIL": who["user.email"]}
     run = lambda *a: subprocess.run(a, cwd=target, env=env, check=True, capture_output=True)
     run("git", "init", "-b", "main")
     run("git", "config", "core.autocrlf", "false")
