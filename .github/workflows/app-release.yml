@@ -84,6 +84,9 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           DEFINES: ${{ secrets.APP_DART_DEFINES }}
           SERVICES_B64: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
+          # Google Maps SDK key for the map screens (the release build refuses to run without one, so the map is
+          # never blank on phones). Either its own secret MAPS_API_KEY, or a "MAPS_API_KEY" entry in APP_DART_DEFINES.
+          MAPS_KEY: ${{ secrets.MAPS_API_KEY }}
         run: |
           for v in KEYSTORE_B64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD DEFINES SERVICES_B64; do
             [ -n "${!v}" ] || { echo "::error::The secret for $v is not set"; exit 1; }
@@ -98,6 +101,18 @@ jobs:
           printf '%s' "$DEFINES" > "$APP_DIR/secrets.json"
           python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$APP_DIR/secrets.json" || { echo "::error::APP_DART_DEFINES is not valid JSON"; exit 1; }
           echo "$SERVICES_B64" | base64 -d > "$APP_DIR/android/app/google-services.json"
+
+          maps=$(printf '%s' "$MAPS_KEY" | tr -d '[:space:]')
+          if [ -z "$maps" ]; then
+            maps=$(python3 -c "import json,sys; print(str(json.load(open(sys.argv[1])).get('MAPS_API_KEY') or '').strip())" "$APP_DIR/secrets.json")
+          fi
+          if [ -z "$maps" ]; then
+            echo "::error::No Google Maps key. Add the repository secret MAPS_API_KEY (Settings > Secrets and variables > Actions > New repository secret) with the app's Maps SDK for Android key, then re-run this workflow."
+            exit 1
+          fi
+          echo "::add-mask::$maps"
+          # Read by android/app/build.gradle.kts; only the Gradle build sees it, and the last step deletes it.
+          printf '\nMAPS_API_KEY=%s\n' "$maps" >> "$APP_DIR/android/local.properties"
 
       - name: Build
         working-directory: ${{ env.APP_DIR }}
@@ -145,4 +160,5 @@ jobs:
       - name: Remove the key and settings from the runner
         if: always()
         run: |
-          rm -f "$RUNNER_TEMP/release.jks" "$APP_DIR/android/key.properties" "$APP_DIR/secrets.json" "$APP_DIR/android/app/google-services.json"
+          rm -f "$RUNNER_TEMP/release.jks" "$APP_DIR/android/key.properties" "$APP_DIR/secrets.json" "$APP_DIR/android/app/google-services.json" \
+            "$APP_DIR/android/local.properties"
