@@ -44,6 +44,8 @@ runs:
         workload_identity_provider: ${{ steps.cfg.outputs.provider }}
         service_account: ${{ steps.cfg.outputs.account }}
     - uses: google-github-actions/setup-gcloud@v2
+    # Each run is a fresh machine with a new SSH key, which Google stores on the deployer's login profile. Keys expire
+    # after 2 hours, so they do not pile up until the profile is full (32 KiB) and every later deploy is refused.
     - name: Copy files
       if: inputs.upload != ''
       shell: bash
@@ -53,11 +55,11 @@ runs:
         ZONE: ${{ steps.cfg.outputs.zone }}
         PROJECT: ${{ steps.cfg.outputs.project }}
       run: |
-        gcloud compute ssh "$INSTANCE" --zone "$ZONE" --project "$PROJECT" --tunnel-through-iap --quiet \
+        gcloud compute ssh "$INSTANCE" --zone "$ZONE" --project "$PROJECT" --tunnel-through-iap --quiet --ssh-key-expire-after 2h \
           --command 'rm -rf /tmp/saarthi-upload && mkdir -p /tmp/saarthi-upload && chmod 777 /tmp/saarthi-upload'
         while IFS= read -r f; do
           [ -n "$f" ] || continue
-          gcloud compute scp "$f" "$INSTANCE:/tmp/saarthi-upload/" --zone "$ZONE" --project "$PROJECT" --tunnel-through-iap --quiet
+          gcloud compute scp "$f" "$INSTANCE:/tmp/saarthi-upload/" --zone "$ZONE" --project "$PROJECT" --tunnel-through-iap --quiet --ssh-key-expire-after 2h
         done <<< "$FILES"
     - name: Run on the VM
       shell: bash
@@ -69,7 +71,7 @@ runs:
         PROJECT: ${{ steps.cfg.outputs.project }}
       run: |
         if [ -n "$STDIN" ]; then
-          printf '%s\n' "$STDIN" | gcloud compute ssh "$INSTANCE" --zone "$ZONE" --project "$PROJECT" --tunnel-through-iap --quiet --command "$CMD"
+          printf '%s\n' "$STDIN" | gcloud compute ssh "$INSTANCE" --zone "$ZONE" --project "$PROJECT" --tunnel-through-iap --quiet --ssh-key-expire-after 2h --command "$CMD"
         else
-          gcloud compute ssh "$INSTANCE" --zone "$ZONE" --project "$PROJECT" --tunnel-through-iap --quiet --command "$CMD" < /dev/null
+          gcloud compute ssh "$INSTANCE" --zone "$ZONE" --project "$PROJECT" --tunnel-through-iap --quiet --ssh-key-expire-after 2h --command "$CMD" < /dev/null
         fi
