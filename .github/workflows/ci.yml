@@ -13,14 +13,44 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Works out which of the slow jobs the change needs (ops/ci/changed_areas.py). A job that is not needed is
+  # shown as "skipped", which counts as passing. `ops` is quick and always runs.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      backend: ${{ steps.areas.outputs.backend }}
+      flutter: ${{ steps.areas.outputs.flutter }}
+      kotlin: ${{ steps.areas.outputs.kotlin }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: areas
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            git diff --name-only "$BASE" HEAD | python3 ops/ci/changed_areas.py | tee -a "$GITHUB_OUTPUT"
+          else
+            python3 ops/ci/changed_areas.py --all | tee -a "$GITHUB_OUTPUT"
+          fi
+
   backend:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    env:
+      # Keeps the built layers between runs (the backend image takes minutes to build from nothing).
+      COMPOSE_FILE: docker-compose.yml:../ops/ci/compose.cache.yml
     defaults:
       run:
         working-directory: Backend
     steps:
       - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: crazy-max/ghaction-github-runtime@v3
       - name: Test settings (placeholders, no real credentials)
         run: |
           cp ../ops/ci/ci.settings .env.docker
@@ -63,6 +93,8 @@ jobs:
         run: docker compose down -v
 
   flutter:
+    needs: changes
+    if: needs.changes.outputs.flutter == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     defaults:
@@ -92,6 +124,8 @@ jobs:
           python3 "$GITHUB_WORKSPACE/ops/ci/flutter_check.py" "$RUNNER_TEMP/flutter-machine.jsonl" "$GITHUB_WORKSPACE/ops/ci/baseline-flutter-failures.txt"
 
   kotlin:
+    needs: changes
+    if: needs.changes.outputs.kotlin == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     defaults:
