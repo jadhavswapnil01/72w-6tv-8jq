@@ -13,7 +13,7 @@ set -euo pipefail
 REPO="${SAARTHI_REPO:-/opt/saarthi/repo}"
 DATA="${SAARTHI_DATA:-/opt/saarthi/data}"
 STATE="${SAARTHI_STATE:-/opt/saarthi/state}"
-HEALTH_URL="${HEALTH_URL:-http://localhost/health}"
+HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:8080/health}"
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-300}"
 HEALTH_INTERVAL="${HEALTH_INTERVAL:-5}"
 PY="${PYTHON:-python3}"

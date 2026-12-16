@@ -183,8 +183,24 @@ services:
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
     ports:
-      - "80:80"
+      - "127.0.0.1:8080:80"   # this machine only (health checks); the internet comes in through caddy
     depends_on: [backend]
+    networks: [dtid_network]
+    logging: *logging
+
+  # HTTPS for the domain: gets and renews a free Let's Encrypt certificate by itself, then hands requests to nginx.
+  # Needs the domain's A record to point at this server and ports 80 and 443 open (bootstrap.sh with OPEN_WEB=1).
+  caddy:
+    image: caddy:2-alpine
+    container_name: dtid_caddy
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${API_DOMAIN:-api.backendservice.online} --to nginx:80
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy_data:/data
+    depends_on: [nginx]
     networks: [dtid_network]
     logging: *logging
 
@@ -203,6 +219,7 @@ services:
     logging: *logging
 
 volumes:
+  caddy_data:
   mysql_data:
   postgres_data:
   redis_data:
