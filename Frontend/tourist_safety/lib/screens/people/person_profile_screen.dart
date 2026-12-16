@@ -9,6 +9,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:tourist_safety/core/ui/motion.dart';
 import 'package:go_router/go_router.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:intl/intl.dart';
@@ -259,7 +260,8 @@ class _PersonProfileScreenState extends State<PersonProfileScreen> {
       body: Stack(
         children: [
           OverscrollBackdrop(controller: _scroll, color: tint),
-          CustomScrollView(
+          EntranceScope(
+            child: CustomScrollView(
             controller: _scroll,
             physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
             slivers: [
@@ -296,7 +298,7 @@ class _PersonProfileScreenState extends State<PersonProfileScreen> {
               SliverPadding(
                 padding: EdgeInsets.fromLTRB(AppSpacing.lg, 0, AppSpacing.lg, bottomPad + AppSpacing.xxl),
                 sliver: SliverList(
-                  delegate: SliverChildListDelegate([
+                  delegate: SliverChildListDelegate(staggered([
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -334,10 +336,11 @@ class _PersonProfileScreenState extends State<PersonProfileScreen> {
                         ),
                       ],
                     ),
-                  ]),
+                  ])),
                 ),
               ),
             ],
+          ),
           ),
         ],
       ),

@@ -11,6 +11,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:tourist_safety/core/ui/motion.dart';
 import 'package:go_router/go_router.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -220,7 +221,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
       body: Stack(
         children: [
           OverscrollBackdrop(controller: _scroll, color: tint),
-          CustomScrollView(
+          EntranceScope(
+            child: CustomScrollView(
             controller: _scroll,
             physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
             slivers: [
@@ -279,7 +281,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               SliverPadding(
                 padding: EdgeInsets.fromLTRB(20, 0, 20, bottomPad + 40),
                 sliver: SliverList(
-                  delegate: SliverChildListDelegate([
+                  delegate: SliverChildListDelegate(staggered([
                     if (_offline && _status == _Status.ready) const _Notice('Offline. Showing the details saved on this phone.'),
                     if (_status == _Status.unavailable) _Unavailable(onRetry: _load),
                     if (_status == _Status.loading && _data == null) _details(skeleton: true),
@@ -296,10 +298,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ),
                       child: const Text('Log out', style: TextStyle(fontWeight: FontWeight.w700)),
                     ),
-                  ]),
+                  ])),
                 ),
               ),
             ],
+          ),
           ),
         ],
       ),

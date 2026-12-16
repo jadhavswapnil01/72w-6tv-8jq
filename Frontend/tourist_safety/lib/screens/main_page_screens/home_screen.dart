@@ -3,6 +3,7 @@
 import 'package:share_plus/share_plus.dart';
 import '../../features/location/share_location.dart';
 import '../../features/location/location_switch.dart';
+import 'package:tourist_safety/core/ui/motion.dart';
 import 'package:tourist_safety/app/prompt_coordinator.dart';
 import 'package:tourist_safety/app/shell/shell_tabs.dart';
 import 'package:tourist_safety/core/net/resync_bus.dart';
@@ -387,12 +388,15 @@ Future<void> _refreshAll() async {
                       key: _tourScore,
                       // Scrolls away like the rest (fading it left a blank gap); the header
                       // shows the score once the ring is under it.
-                      child: _buildSafetyCard(),
+                      child: Entrance(child: _buildSafetyCard()),
                     ),
-                    _sectionTitle('Quick actions', Iconsax.flash_1),
+                    Entrance(order: 1, child: _sectionTitle('Quick actions', Iconsax.flash_1)),
                     KeyedSubtree(
                       key: _tourSOS,
-                      child: HomeActionsSection(alerts: _urgentAlerts, onAction: _onHomeAction),
+                      child: Entrance(
+                        order: 2,
+                        child: HomeActionsSection(alerts: _urgentAlerts, onAction: _onHomeAction),
+                      ),
                     ),
                     // Only while there are alerts: an empty "no alerts" card is noise.
                     AnimatedSize(
@@ -415,35 +419,46 @@ Future<void> _refreshAll() async {
                             )
                           : const SizedBox(width: double.infinity),
                     ),
-                    _sectionTitle('Your trip', Iconsax.routing_2),
-                    TripTodayCard(destinations: _trip, onOpen: () => context.go(Routes.map)),
+                    Entrance(order: 3, child: _sectionTitle('Your trip', Iconsax.routing_2)),
+                    Entrance(
+                      order: 4,
+                      child: PressScale(
+                        child: TripTodayCard(destinations: _trip, onOpen: () => context.go(Routes.map)),
+                      ),
+                    ),
                     const SizedBox(height: AppSpacing.xl),
                     // The latest group and direct chats (nothing before the first one).
-                    RecentChats(
-                      onSeeAll: () {
-                        ChatSections.current.value = ChatSection.messages;
-                        context.go(Routes.chat);
-                      },
+                    Entrance(
+                      order: 5,
+                      child: RecentChats(
+                        onSeeAll: () {
+                          ChatSections.current.value = ChatSection.messages;
+                          context.go(Routes.chat);
+                        },
+                      ),
                     ),
                     const SizedBox(height: AppSpacing.xl),
                     KeyedSubtree(
                       key: _tourChatbot,
-                      child: _buildAssistantCard(),
+                      child: Entrance(order: 6, child: PressScale(child: _buildAssistantCard())),
                     ),
                     const SizedBox(height: AppSpacing.md),
                     KeyedSubtree(
                       key: _medicalAnchor,
                       child: KeyedSubtree(
                         key: _tourMedical,
-                        child: ValueListenableBuilder<MedicalRecordsState>(
-                          valueListenable: _medicalStore,
-                          builder: (context, state, _) => MedicalCard(
-                            state: state,
-                            onOpen: _navigateToMedicalRecords,
-                            onAdd: _uploadMedicalDocument,
-                            onShare: _showShareDialog,
-                            onRetry: () => _medicalStore.refresh(),
-                            onOpenId: _openMedicalId,
+                        child: Entrance(
+                          order: 7,
+                          child: ValueListenableBuilder<MedicalRecordsState>(
+                            valueListenable: _medicalStore,
+                            builder: (context, state, _) => MedicalCard(
+                              state: state,
+                              onOpen: _navigateToMedicalRecords,
+                              onAdd: _uploadMedicalDocument,
+                              onShare: _showShareDialog,
+                              onRetry: () => _medicalStore.refresh(),
+                              onOpenId: _openMedicalId,
+                            ),
                           ),
                         ),
                       ),
