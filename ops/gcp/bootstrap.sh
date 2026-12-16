@@ -36,7 +36,10 @@ else
   PROJECT="${PROJECT:-$(gcloud config get-value project 2>/dev/null)}"
   [ -n "$PROJECT" ] || { echo "No project selected. Run: gcloud config set project <project-id>"; exit 1; }
   NUMBER="$(gcloud projects describe "$PROJECT" --format='value(projectNumber)')" || exit 1
-  if [ "$(gcloud billing projects describe "$PROJECT" --format='value(billingEnabled)' 2>/dev/null)" != "True" ]; then
+  err="$(mktemp)"
+  billing="$(gcloud billing projects describe "$PROJECT" --format='value(billingEnabled)' 2>"$err")" \
+    || { echo "Could not check billing on project $PROJECT:"; tail -3 "$err"; exit 1; }
+  if [ "$billing" != "True" ]; then
     echo "Billing is not active on project $PROJECT. Finish activating the free trial first, then run this again."; exit 1
   fi
 fi
@@ -49,6 +52,12 @@ step "Turn on the Google Cloud services"
 run gcloud services enable compute.googleapis.com iam.googleapis.com iamcredentials.googleapis.com sts.googleapis.com \
   cloudresourcemanager.googleapis.com serviceusage.googleapis.com oslogin.googleapis.com iap.googleapis.com \
   storage.googleapis.com aiplatform.googleapis.com logging.googleapis.com monitoring.googleapis.com --project "$PROJECT"
+if [ -z "$DRY_RUN" ]; then
+  # A new project's default network can appear a little after Compute Engine is turned on; the steps below need it.
+  for _ in $(seq 1 30); do have gcloud compute networks describe default --project "$PROJECT" && break; sleep 10; done
+  have gcloud compute networks describe default --project "$PROJECT" \
+    || { echo "    The project has no network called default yet. Wait a few minutes, then run this again."; exit 1; }
+fi
 ok
 
 step "Service accounts: deployer (used by GitHub) and saarthi-vm (the VM's own identity)"
@@ -95,9 +104,14 @@ run gcloud iam service-accounts add-iam-policy-binding "$DEPLOYER" --role roles/
 ok
 
 step "Firewall: no SSH from the internet (only through Google's IAP), web ports only if asked"
-for rule in default-allow-ssh default-allow-rdp; do
-  have gcloud compute firewall-rules describe "$rule" --project "$PROJECT" && run gcloud compute firewall-rules delete "$rule" --project "$PROJECT" --quiet
-done
+# Google's default rules open SSH and RDP to the whole internet. Run again at the end, in case they appeared late.
+close_default_ports() {
+  for rule in default-allow-ssh default-allow-rdp; do
+    have gcloud compute firewall-rules describe "$rule" --project "$PROJECT" && run gcloud compute firewall-rules delete "$rule" --project "$PROJECT" --quiet
+  done
+  return 0
+}
+close_default_ports
 have gcloud compute firewall-rules describe saarthi-allow-iap-ssh --project "$PROJECT" \
   || run gcloud compute firewall-rules create saarthi-allow-iap-ssh --network default --direction INGRESS --action allow \
        --rules tcp:22 --source-ranges 35.235.240.0/20 --target-tags saarthi --project "$PROJECT"
@@ -151,6 +165,8 @@ else
   done
   [ -n "$ready" ] && ok || echo "    not ready yet; look again in a few minutes with: gcloud compute instances get-serial-port-output $VM --zone $ZONE | tail -30"
 fi
+
+close_default_ports
 
 IP="$( [ -n "$DRY_RUN" ] && echo 203.0.113.10 || gcloud compute addresses describe saarthi-ip --region "$REGION" --project "$PROJECT" --format 'value(address)')"
 cat <<DONE

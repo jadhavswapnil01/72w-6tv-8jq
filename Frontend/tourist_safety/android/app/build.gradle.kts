@@ -138,6 +138,6 @@ flutter {
 
 gradle.taskGraph.whenReady {
     if (allTasks.any { it.name.contains("Release", ignoreCase = true) } && secret("MAPS_API_KEY").isEmpty()) {
-        throw GradleException("MAPS_API_KEY is not set (android/local.properties or environment).")
+        throw GradleException("MAPS_API_KEY is not set (android/local.properties or environment; in CI the MAPS_API_KEY secret).")
     }
 }

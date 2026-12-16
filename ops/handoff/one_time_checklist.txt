@@ -26,6 +26,7 @@ Claude does the commands; you do the parts marked YOU (logins, typing passphrase
  9. Claude Sets these GitHub secrets on the public repo (values never printed):
             ANDROID_KEYSTORE_B64  ANDROID_KEYSTORE_PASSWORD  ANDROID_KEY_ALIAS  ANDROID_KEY_PASSWORD
             APP_DART_DEFINES (the app's secrets.json)   GOOGLE_SERVICES_JSON_B64
+            MAPS_API_KEY (the Maps SDK for Android key; the release build refuses to run without it)
             STORAGE_REPO  STORAGE_TOKEN  BUNDLE_PASSPHRASE
           and the variable RELEASE_CERT_SHA256 (so a wrongly signed build is refused).
 10. YOU   In the public repo: Settings > Environments: create `production` and `app-release`; in each add yourself as

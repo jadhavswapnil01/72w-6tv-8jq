@@ -26,7 +26,8 @@ CHANGING A KEY OR SETTING LATER (phone only, no laptop)
        GOOGLE_SEARCH_KEY_JSON   the whole new search key file (optional)
    Then Actions > settings > Run workflow > approve. The containers restart with the new values (about a minute).
    MASTER_KEY and MOBILE_HASH_PEPPER are refused on purpose. Keys inside the app (Places, Hugging Face) live in the
-   secret APP_DART_DEFINES: edit it, then run app-release so phones get an update with the new values.
+   secret APP_DART_DEFINES, the Maps key in the secret MAPS_API_KEY: edit it, then run app-release so phones get an
+   update with the new values.
 
 AFTER THAT
  - Every merge that changes the backend offers a deploy; you approve it with one tap.

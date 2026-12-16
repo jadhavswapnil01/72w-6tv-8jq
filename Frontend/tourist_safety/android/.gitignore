@@ -12,3 +12,6 @@ GeneratedPluginRegistrant.java
 key.properties
 **/*.keystore
 **/*.jks
+
+# Firebase settings: written by the app-release workflow from a secret, never committed.
+app/google-services.json
