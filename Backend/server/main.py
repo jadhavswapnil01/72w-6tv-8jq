@@ -71,7 +71,7 @@ from .blockchain import init_blockchain
 from .routers import issuance, access, auth, groups, alerts, tracking, users, cells
 from .routers.auth import verify_access_token
 from tourist_safety_chatbot.api.routes import router as chatbot_router
-from .routers import entities, reports, models_catalog, app_update
+from .routers import entities, reports, models_catalog, app_update, app_logs
 from .routers import dashboard
 from .routers import chat as chat_router
 from .routers import medical
@@ -415,6 +415,7 @@ app.include_router(authority_alerts.router)
 app.include_router(knowledge_base.router)
 app.include_router(models_catalog.router)
 app.include_router(app_update.router)  # app version check and APK download
+app.include_router(app_logs.router)  # developer-switch diagnostic logs from the app
 app.include_router(vector_db_generation.router)
 # ADD THIS LINE
 app.include_router(sse_stream.router)  # SSE streaming for real-time updates
