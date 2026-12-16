@@ -42,7 +42,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
-      # Keeps the built layers between runs (the backend image takes minutes to build from nothing).
+      # Keeps the built layers between runs (the backend image takes about 4 minutes to build from nothing).
       COMPOSE_FILE: docker-compose.yml:../ops/ci/compose.cache.yml
     defaults:
       run:
