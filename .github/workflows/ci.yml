@@ -135,5 +135,7 @@ jobs:
         run: DRY_RUN=1 bash ops/gcp/bootstrap.sh example/example > /dev/null
       - name: The production compose file is valid
         run: touch Backend/.env.docker && DB_ROOT_PASSWORD=x PG_PASSWORD=y docker compose -f Backend/docker-compose.prod.yml config --quiet
+      - name: The nginx configuration is valid
+        run: docker run --rm --add-host backend:127.0.0.1 -v "$PWD/Backend/nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro" nginx:alpine nginx -t
       - name: Deploy and CI helper tests
         run: python -m pytest ops -q
