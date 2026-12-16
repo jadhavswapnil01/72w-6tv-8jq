@@ -1,0 +1,10 @@
+# Added to the development compose file by ci only (COMPOSE_FILE): the backend image is built with a layer cache
+# that lives in GitHub, so a run that did not change the Dockerfile or the requirements reuses the packages.
+# ignore-error: a cache problem must never fail the tests.
+services:
+  backend:
+    build:
+      cache_from:
+        - type=gha,scope=backend
+      cache_to:
+        - type=gha,scope=backend,mode=max,ignore-error=true
