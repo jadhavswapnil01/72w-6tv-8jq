@@ -99,10 +99,12 @@ services:
     networks: [dtid_network]
     logging: *logging
     healthcheck:
-      # Ganache answers a plain GET with 404, so ask it a real question (the chain id) instead.
-      test: ["CMD-SHELL", "wget -q -O- --header='Content-Type: application/json' --post-data='{\"jsonrpc\":\"2.0\",\"method\":\"eth_chainId\",\"params\":[],\"id\":1}' http://127.0.0.1:8545 | grep -q result"]
+      # Ganache answers a plain GET with 404, so ask it a real question (the chain id). Node is always in this image
+      # (busybox wget there did not work for this). The backend only waits for ganache to start, like the
+      # development setup; this check is for `docker ps` and the status report.
+      test: ["CMD", "node", "-e", "const h=require('http');const q=h.request({host:'127.0.0.1',port:8545,method:'POST',headers:{'content-type':'application/json'}},r=>{let d='';r.on('data',c=>d+=c);r.on('end',()=>process.exit(d.includes('result')?0:1))});q.on('error',()=>process.exit(1));q.setTimeout(4000,()=>process.exit(1));q.end(JSON.stringify({jsonrpc:'2.0',method:'eth_chainId',params:[],id:1}))"]
       interval: 10s
-      timeout: 5s
+      timeout: 6s
       retries: 6
       start_period: 30s
 
@@ -142,7 +144,7 @@ services:
       db: {condition: service_healthy}
       redis: {condition: service_healthy}
       postgres: {condition: service_healthy}
-      ganache: {condition: service_healthy}
+      ganache: {condition: service_started}
     networks: [dtid_network]
     logging: *logging
     healthcheck:
