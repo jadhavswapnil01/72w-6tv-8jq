@@ -25,6 +25,7 @@ import '../features/mesh/mesh_status_screen.dart';
 import '../features/sos/mesh_sos_detail_screen.dart';
 import '../features/sos/sos_screen.dart';
 import '../features/onboarding/protection_setup_screen.dart';
+import '../features/update/update_screen.dart';
 import '../screens/medical/medical_records_screen.dart';
 import '../screens/people/person_profile_screen.dart';
 import '../screens/profile/edit_profile_screen.dart';
@@ -408,6 +409,7 @@ GoRouter buildRouter(AuthState auth) {
         (state) => const ProtectionSetupScreen(firstRun: true),
       ),
       screen(Routes.medical, (state) => const MedicalRecordsScreen()),
+      screen(Routes.update, (state) => const UpdateScreen()),
     ],
   );
 }

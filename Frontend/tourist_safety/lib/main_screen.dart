@@ -176,6 +176,18 @@ class MainShellState extends ConsumerState<MainShell>
   /// Offers the one-tap offline setup once, when nothing offline is set up yet.
   /// Asks the server for a newer build (at most every 6 hours) and, if there is one, queues the update sheet.
   Future<void> _checkForUpdate() async {
+    // The first start on a new build: what it brought, once.
+    final brought = await UpdateService.instance.justUpdated();
+    if (brought.isNotEmpty && mounted) {
+      PromptCoordinator.instance.enqueue(PromptTask(
+        id: 'whats-new-${brought.first.build}',
+        priority: 6,
+        ready: () => mounted && (ModalRoute.of(context)?.isCurrent ?? true),
+        run: () async {
+          if (mounted) await showWhatsNew(context, brought);
+        },
+      ));
+    }
     final offer = await UpdateService.instance.checkIfDue();
     if (offer == null) {
       unawaited(tidyUpdates());

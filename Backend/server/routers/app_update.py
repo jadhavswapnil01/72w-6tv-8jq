@@ -29,6 +29,12 @@ RELEASES_DIR = Path(os.getenv("APP_RELEASES_DIR", "storage/app_releases"))
 APK_MIME = "application/vnd.android.package-archive"
 
 
+class ReleaseNotes(BaseModel):
+    build: int
+    name: str
+    notes: List[str] = []
+
+
 class VersionInfo(BaseModel):
     update_available: bool
     required: bool
@@ -39,6 +45,8 @@ class VersionInfo(BaseModel):
     size: Optional[int] = None
     sha256: Optional[str] = None
     url: Optional[str] = None  # a path on this server, `/app/download/<token>`
+    # Every release newer than the asking build, newest first (the latest included): what the user gains.
+    releases: List[ReleaseNotes] = []
 
 
 def _manifest() -> Optional[dict]:
@@ -72,7 +80,22 @@ def app_version(platform: str = Query("android"), build: int = Query(0, ge=0)) -
         size=int(latest["size"]),
         sha256=str(latest["sha256"]),
         url=f"/app/download/{latest['token']}",
+        releases=_releases_since(data, build),
     )
+
+
+def _releases_since(data: dict, build: int) -> List[ReleaseNotes]:
+    latest = data["latest"]
+    out = [ReleaseNotes(build=int(latest["build"]), name=str(latest["name"]),
+                        notes=[str(n) for n in (latest.get("notes") or [])])]
+    for h in data.get("history") or []:
+        try:
+            b = int(h["build"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if b > build:
+            out.append(ReleaseNotes(build=b, name=str(h.get("name") or ""), notes=[str(n) for n in (h.get("notes") or [])]))
+    return out if build < int(latest["build"]) else []
 
 
 @router.get("/download/{token}")

@@ -31,3 +31,10 @@ rm -f "$upload/saarthi.apk" "$upload/notes.txt"
 # keep the three newest APKs (phones only ever download the one in the manifest)
 ls "$out"/saarthi-*.apk 2>/dev/null | sort -V | head -n -3 | xargs -r rm -f
 echo "published $name ($build)"
+
+# Tell phones (a push that opens the update page). A failure here never fails the release: the app still
+# finds the update on its own next check.
+if [ "${SAARTHI_SKIP_ANNOUNCE:-}" != "1" ] && command -v docker >/dev/null 2>&1 \
+   && docker ps --format '{{.Names}}' 2>/dev/null | grep -qx dtid_backend; then
+  docker exec dtid_backend python -m server.release_notify || echo "announcement not sent (the release is published)"
+fi

@@ -40,6 +40,33 @@ String _pickIcon(String explicit, String text) {
   return 'star';
 }
 
+/// One release's notes (the server lists every release newer than the installed build).
+class ReleaseNotes {
+  const ReleaseNotes({required this.build, required this.name, required this.notes});
+
+  final int build;
+  final String name;
+  final List<String> notes;
+
+  List<UpdateNote> get highlights => [
+        for (final raw in notes)
+          if (raw.split('::').first.trim().isNotEmpty) UpdateOffer._note(raw),
+      ];
+
+  Map<String, dynamic> toJson() => {'build': build, 'name': name, 'notes': notes};
+
+  static ReleaseNotes? tryParse(Object? j) {
+    if (j is! Map) return null;
+    final b = j['build'];
+    if (b is! int) return null;
+    return ReleaseNotes(
+      build: b,
+      name: (j['name'] as String?) ?? '',
+      notes: [for (final n in (j['notes'] as List? ?? const [])) n.toString()],
+    );
+  }
+}
+
 /// A newer build the server offers (`GET /app/version`).
 class UpdateOffer {
   const UpdateOffer({
@@ -50,6 +77,7 @@ class UpdateOffer {
     required this.size,
     required this.sha256,
     required this.url,
+    this.releases = const [],
   });
 
   final int build;
@@ -63,6 +91,14 @@ class UpdateOffer {
 
   /// A path on the server, `/app/download/<token>`.
   final String url;
+
+  /// Every release newer than this phone's build, newest first (this one included). One entry when the
+  /// phone is one build behind; more when it skipped some. Only the newest is downloaded.
+  final List<ReleaseNotes> releases;
+
+  /// [releases], or this offer's own notes when the server sent no list (an older server).
+  List<ReleaseNotes> get timeline =>
+      releases.isNotEmpty ? releases : [ReleaseNotes(build: build, name: name, notes: notes)];
 
   /// The notes as cards. Blank notes are dropped.
   List<UpdateNote> get highlights => [
@@ -93,6 +129,10 @@ class UpdateOffer {
       size: size,
       sha256: sha.toLowerCase(),
       url: url,
+      releases: [
+        for (final r in (j['releases'] as List? ?? const []))
+          if (ReleaseNotes.tryParse(r) case final notes?) notes,
+      ],
     );
   }
 }

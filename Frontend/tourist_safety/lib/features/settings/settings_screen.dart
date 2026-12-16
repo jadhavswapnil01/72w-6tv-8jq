@@ -13,8 +13,6 @@ import '../../utils/app_colors.dart';
 import '../../utils/theme_manager.dart';
 import '../ai/ui/model_hub_logic.dart' show sizeLabel;
 import '../guardian/guardian_providers.dart';
-import '../update/update_service.dart';
-import '../update/update_sheet.dart';
 import 'settings_device.dart';
 import 'settings_page.dart';
 import 'tracking_presets.dart';
@@ -313,18 +311,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
             ListTile(
               leading: const SettingsIcon(Iconsax.refresh),
               title: const Text('Check for updates'),
-              subtitle: const Text('Looks for a newer version of Saarthi'),
-              onTap: () async {
+              subtitle: const Text('A newer version, and what is new in it'),
+              trailing: const Icon(Iconsax.arrow_right_3, size: 18),
+              onTap: () {
                 HapticFeedback.selectionClick();
-                final offer = await UpdateService.instance.checkIfDue(force: true);
-                if (!context.mounted) return;
-                if (offer == null) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Saarthi is up to date.')),
-                  );
-                  return;
-                }
-                await showUpdateFlow(context, offer);
+                context.push(Routes.update);
               },
             ),
             ListTile(
