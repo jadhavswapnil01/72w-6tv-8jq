@@ -565,7 +565,7 @@ class _RegistrationStep1ScreenState extends State<RegistrationStep1Screen>
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              'Select Profile Photo',
+              'Choose a profile photo',
               style: TextStyle(
                 fontSize: 20,
                 fontWeight: FontWeight.bold,

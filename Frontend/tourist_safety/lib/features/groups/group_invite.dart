@@ -59,6 +59,6 @@ abstract final class GroupInvite {
     if (e.contains('SocketException') || e.contains('TimeoutException') || e.contains('ClientException')) {
       return 'No connection. Check your internet and try again.';
     }
-    return 'Could not join the group: $e';
+    return 'Could not join the group. Try again in a moment.';
   }
 }

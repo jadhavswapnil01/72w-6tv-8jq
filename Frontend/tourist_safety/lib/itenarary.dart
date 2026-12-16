@@ -228,7 +228,7 @@ class _TripItineraryScreenState extends State<TripItineraryScreen>
           'When this is on, Saarthi suggests hidden gems, '
           'must-see spots, and local tips along your route — '
           'tailored to your trip.\n\n'
-          'Keep it ON for a richer travel experience!',
+          'Keep it on for a richer travel experience.',
     ),
     TourStep(
       _tourNextBtn,
@@ -414,7 +414,7 @@ class _TripItineraryScreenState extends State<TripItineraryScreen>
       _placesSession = const Uuid().v4(); // a session ends with a details call
       if (!mounted) return;
       if (place == null) {
-        _showSnackBar('Failed to fetch place details', isError: true);
+        _showSnackBar('Could not load that place. Try another result.', isError: true);
         return;
       }
 
@@ -474,7 +474,7 @@ class _TripItineraryScreenState extends State<TripItineraryScreen>
       _saveDestinations();
     } catch (e, st) {
       debugPrint('Error adding location: $e\n$st');
-      _showSnackBar('Failed to add location. Please try again.', isError: true);
+      _showSnackBar('Could not add the place. Try again.', isError: true);
     } finally {
       if (mounted) setState(() => _isAddingLocation = false);
     }
@@ -1132,6 +1132,7 @@ class _DestinationsList extends StatelessWidget {
                     ),
                   ),
                   trailing: IconButton(
+                    tooltip: 'Remove',
                     icon: Icon(
                       Icons.remove_circle,
                       color: isEditing ? Colors.white70 : AppColors.border,
@@ -1207,7 +1208,7 @@ class _AISuggestionsToggle extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'AI Suggestions',
+                'Suggestions',
                 style: TextStyle(
                   fontWeight: FontWeight.bold,
                   fontSize: 16,

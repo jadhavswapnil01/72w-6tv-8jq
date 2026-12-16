@@ -92,6 +92,7 @@ abstract final class AppFeedback {
     if (s.contains('SocketException') || s.contains('Failed host lookup') || s.contains('ClientException')) {
       return 'No connection. Check your internet and try again.';
     }
+    if (s.contains('TimeoutException')) return 'The server is taking too long. Try again.';
     if (s.isEmpty || s.length > 140 || s.contains('{') || s.contains('\n')) return fallback;
     return s;
   }

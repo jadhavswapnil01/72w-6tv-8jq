@@ -216,7 +216,7 @@ class _MedicalRecordsScreenState extends State<MedicalRecordsScreen> {
             ),
             const SizedBox(height: 24),
             Text(
-              'No Medical Records',
+              'No medical records yet',
               style: TextStyle(
                 fontSize: 20,
                 fontWeight: FontWeight.bold,
@@ -233,7 +233,7 @@ class _MedicalRecordsScreenState extends State<MedicalRecordsScreen> {
             ElevatedButton.icon(
               onPressed: _uploading ? null : _uploadDocument,
               icon: const Icon(Icons.upload_file),
-              label: const Text('Upload First Document'),
+              label: const Text('Upload your first document'),
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.primary,
                 padding: const EdgeInsets.symmetric(
@@ -371,7 +371,7 @@ class _MedicalRecordsScreenState extends State<MedicalRecordsScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'AI-Powered Analysis',
+                  'Analysis',
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 15,
@@ -478,7 +478,7 @@ class _MedicalRecordsScreenState extends State<MedicalRecordsScreen> {
                     size: 14,
                     color: AppColors.success,
                   ),
-                  label: 'AI Analyzed',
+                  label: 'Analyzed',
                 )
               else if (analysisStatus == 'processing')
                 _statusChip(
@@ -491,14 +491,14 @@ class _MedicalRecordsScreenState extends State<MedicalRecordsScreen> {
                       valueColor: AlwaysStoppedAnimation(AppColors.warning),
                     ),
                   ),
-                  label: 'Analyzing...',
+                  label: 'Analyzing',
                 )
               else
                 TextButton.icon(
                   onPressed: () => _reanalyzeDocument(record),
                   icon: const Icon(Icons.refresh, size: 16),
                   label: const Text(
-                    'Analyze Now',
+                    'Analyze now',
                     style: TextStyle(fontSize: 12),
                   ),
                   style: TextButton.styleFrom(
@@ -517,7 +517,7 @@ class _MedicalRecordsScreenState extends State<MedicalRecordsScreen> {
                   if (hasAnalysis)
                     _buildActionButton(
                       icon: Icons.visibility_outlined,
-                      label: 'View Analysis',
+                      label: 'View analysis',
                       onPressed: () => _openAnalysis(record),
                     ),
                   _buildActionButton(

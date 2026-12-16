@@ -79,7 +79,7 @@ Future<bool> confirmOpenSettings(BuildContext context, Need need) async {
       content: Text(blockedGuide(need)),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Not now')),
-        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Open Settings')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Open settings')),
       ],
     ),
   );

@@ -167,7 +167,7 @@ class ApiService {
           final first = detail.first as Map<String, dynamic>;
           errorMessage = '${(first['loc'] as List).last}: ${first['msg']}';
         } catch (_) {
-          errorMessage = 'Invalid input. Please check the fields.';
+          errorMessage = 'Some details need another look. Check them and try again.';
         }
       } else {
         errorMessage = (data['message'] as String?) ?? errorMessage;

@@ -123,7 +123,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              'Update Profile Photo',
+              'Change profile photo',
               style: TextStyle(
                 fontSize: 20,
                 fontWeight: FontWeight.bold,
@@ -401,7 +401,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             // Name Field
             _buildTextField(
               controller: _nameController,
-              label: 'Full Name',
+              label: 'Full name',
               icon: Iconsax.user,
               validator: (value) {
                 if (value == null || value.isEmpty) {
@@ -416,7 +416,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             // Email: the sign-in identity, so it is fixed once set (spec §5.16)
             _buildTextField(
               controller: _emailController,
-              label: 'Email Address',
+              label: 'Email address',
               icon: Iconsax.sms,
               keyboardType: TextInputType.emailAddress,
               readOnly: _signInEmailSet,

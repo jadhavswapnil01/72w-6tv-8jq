@@ -8,6 +8,7 @@ import 'package:tourist_safety/screens/auth/registration_chrome.dart';
 import 'package:tourist_safety/services/draft_file_store.dart';
 import 'package:tourist_safety/utils/app_colors.dart';
 import 'package:tourist_safety/utils/app_snack.dart';
+import 'package:tourist_safety/widgets/app_feedback.dart';
 import 'package:tourist_safety/utils/phone_utils.dart';
 import 'package:tourist_safety/utils/validators.dart';
 import 'package:tourist_safety/widgets/phone_input_field.dart';
@@ -226,7 +227,7 @@ Future<void> _pickMedicalDocument() async {
     AppSnack.show(context, 'Medical document added');
   } catch (e) {
     if (!mounted) return;
-    AppSnack.show(context, 'Failed to add document: $e', isError: true);
+    AppSnack.show(context, 'Could not add the document. ${AppFeedback.friendly(e, fallback: 'Try again.')}', isError: true);
   }
 }
 
@@ -313,6 +314,7 @@ void _removeMedicalDocument(int index) {
                 ),
               ),
               IconButton(
+                tooltip: 'Remove contact',
                 icon: const Icon(Icons.delete_outline, color: AppColors.error),
                 onPressed: () => _removeContact(index),
               ),
@@ -358,7 +360,7 @@ void _removeMedicalDocument(int index) {
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           backgroundColor: AppColors.surface,
           title:  Text(
-            'Add Custom Condition',
+            'Add another condition',
             style: TextStyle(color: AppColors.textPrimary),
           ),
           content: TextField(
@@ -521,6 +523,7 @@ void _removeMedicalDocument(int index) {
                     ),
                   ),
                   trailing: IconButton(
+                    tooltip: 'Remove document',
                     icon: const Icon(Icons.delete_outline, color: AppColors.error),
                     onPressed: () => _removeMedicalDocument(index),
                   ),
@@ -569,7 +572,7 @@ void _removeMedicalDocument(int index) {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   _buildSection(
-                    title: 'Emergency Contacts',
+                    title: 'Emergency contacts',
                     child: Column(
                       children: [
                         AnimatedList(
@@ -590,7 +593,7 @@ void _removeMedicalDocument(int index) {
                           width: double.infinity,
                           child: OutlinedButton.icon(
                             icon: const Icon(Icons.add),
-                            label: const Text('Add New Contact'),
+                            label: const Text('Add a contact'),
                             onPressed: _showAddContactDialog,
                             style: OutlinedButton.styleFrom(
                               foregroundColor: AppColors.primary,
@@ -611,7 +614,7 @@ void _removeMedicalDocument(int index) {
                   ],
                   const SizedBox(height: 32),
                   _buildSection(
-                    title: 'Medical Conditions',
+                    title: 'Medical conditions',
                     child: _buildMedicalGrid(),
                   ),
                   if (!widget.editMode) ...[
@@ -723,7 +726,7 @@ class _AddContactDialogState extends State<_AddContactDialog> {
     return AlertDialog(
       backgroundColor: AppColors.surface,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      title: Text('Add New Contact', style: TextStyle(color: AppColors.textPrimary)),
+      title: Text('Add a contact', style: TextStyle(color: AppColors.textPrimary)),
       content: SingleChildScrollView(
         child: Form(
           key: _formKey,
@@ -788,6 +791,7 @@ class _EditHeader extends StatelessWidget {
       child: Row(
         children: [
           IconButton(
+            tooltip: 'Back',
             icon: Icon(Icons.arrow_back_ios_new, size: 18, color: AppColors.textPrimary),
             onPressed: () => Navigator.of(context).maybePop(),
           ),
@@ -926,7 +930,7 @@ class _AddCustomConditionCard extends StatelessWidget {
             Icon(Icons.add, size: 28, color: AppColors.textSecondary),
             SizedBox(height: 8),
             Text(
-              'Add Custom',
+              'Add another',
               style: TextStyle(
                 fontWeight: FontWeight.w600,
                 fontSize: 14,

@@ -91,7 +91,7 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
               'landmark, or attraction.\n\n'
               'Choose your visit dates and the stop gets '
               'added to your personal trip route on the '
-              'map — with a safety score too!',
+              'map, with a safety score too.',
         ),
         TourStep(
           _tourFilter,
@@ -453,7 +453,7 @@ Future<void> _refreshSafetyScores() async {
       _showSnackBar('Safety scores updated for ${response['updated_count'] ?? _itinerary.length} destinations', isError: false);
     }
   } catch (e) {
-    _showSnackBar('Failed to refresh safety scores: $e', isError: true);
+    _showSnackBar('Could not refresh the safety scores. ${AppFeedback.friendly(e, fallback: 'Try again.')}', isError: true);
   } finally {
     if (mounted) setState(() => _isRefreshingSafety = false);
   }
@@ -786,7 +786,7 @@ void _zoomToFitAll() {
       final place = await _places.details(suggestion.placeId, sessionToken: _placesSession);
       _placesSession = const Uuid().v4(); // a session ends with a details call
       if (place == null || !mounted) {
-        _showSnackBar('Failed to fetch place details', isError: true);
+        _showSnackBar('Could not load that place. Try another result.', isError: true);
         return;
       }
       final name = place.name.isNotEmpty ? place.name : suggestion.primaryText;
@@ -809,7 +809,7 @@ void _zoomToFitAll() {
         });
       }
     } catch (e) {
-      _showSnackBar('Failed to add location: $e', isError: true);
+      _showSnackBar('Could not add the place. ${AppFeedback.friendly(e, fallback: 'Try again.')}', isError: true);
     }
   }
 
@@ -997,7 +997,7 @@ Future<void> _addDestination({
       _showSnackBar('Destination added successfully', isError: false);
     }
   } catch (e) {
-    _showSnackBar('Failed to add: $e', isError: true);
+    _showSnackBar('Could not add it. ${AppFeedback.friendly(e, fallback: 'Try again.')}', isError: true);
   } finally {
     MainShell.isNavBarVisible.value = true; // the bar stayed hidden after adding via search
     if (mounted) setState(() => _isAddingDestination = false);
@@ -1104,7 +1104,7 @@ void _showSafetyWarningDialog(String warning) {
       unawaited(_syncItinerary());
       _showSnackBar('Updated successfully', isError: false);
     } catch (e) {
-      _showSnackBar('Update failed: $e', isError: true);
+      _showSnackBar('Could not save the change. ${AppFeedback.friendly(e, fallback: 'Try again.')}', isError: true);
     }
   }
 
@@ -1113,7 +1113,7 @@ Future<void> _deleteDestination(int index) async {
     final String? destinationId = destination['id'];
 
     if (destinationId == null) {
-      _showSnackBar('Error: Invalid destination ID', isError: true);
+      _showSnackBar('This place is not saved yet. Pull to refresh and try again.', isError: true);
       return;
     }
 
@@ -1177,7 +1177,7 @@ if (confirmed == true) {
       _showSnackBar('Destination removed successfully', isError: false);
     }
   } catch (e) {
-    if (mounted) _showSnackBar('Failed to delete: $e', isError: true);
+    if (mounted) _showSnackBar('Could not delete it. ${AppFeedback.friendly(e, fallback: 'Try again.')}', isError: true);
   }
 }
 }
@@ -1783,6 +1783,7 @@ Widget _buildDestinationDetailCard({
               ),
             ),
             IconButton(
+              tooltip: 'Close',
               onPressed: onClose,
               style: IconButton.styleFrom(
                 backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest,
@@ -1834,9 +1835,9 @@ Widget _buildDestinationDetailCard({
                           ? switch (tripPhaseOf(destination['date_range_start'], destination['date_range_end'])) {
                               TripPhase.current => 'Happening now',
                               TripPhase.past => 'Past visit',
-                              _ => 'Scheduled Visit',
+                              _ => 'Scheduled visit',
                             }
-                          : 'Planning Pending',
+                          : 'Dates not set',
                       style: TextStyle(
                         color: hasDate ? AppColors.primary : AppColors.warning,
                         fontSize: 11,
@@ -2000,7 +2001,7 @@ Widget _buildSafetyScoreSection({
                   Row(
                     children: [
                       Text(
-                        'Safety Score',
+                        'Safety score',
                         style: TextStyle(
                           fontSize: 12,
                           color: AppColors.textSecondary,
@@ -2055,7 +2056,7 @@ Widget _buildSafetyScoreSection({
                 Expanded(
                   child: _buildEnvironmentalStat(
                     icon: Iconsax.wind_2,
-                    label: 'Air Quality',
+                    label: 'Air quality',
                     value: 'AQI $aqi',
                     color: _getAqiColor(aqi),
                   ),
@@ -2188,6 +2189,7 @@ class _SearchBar extends StatelessWidget {
                   children: [
                     // 1. BACK BUTTON TO CANCEL SEARCH
                     IconButton(
+                      tooltip: 'Back',
                       icon:  Icon(Icons.arrow_back, color: AppColors.textPrimary),
                       onPressed: onCancel,
                     ),
@@ -2225,6 +2227,7 @@ class _SearchBar extends StatelessWidget {
                       )
                     else if (controller.text.isNotEmpty)
                       IconButton(
+                        tooltip: 'Clear search',
                         icon:  Icon(Icons.close, color: AppColors.textSecondary),
                         onPressed: () {
                           controller.clear();
@@ -2462,7 +2465,7 @@ class _ItineraryListCard extends StatelessWidget {
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
                           : Icon(Icons.refresh, color: AppColors.primary),
-                      tooltip: 'Refresh Safety Scores',
+                      tooltip: 'Refresh safety scores',
                     ),
                   ),
               ],
@@ -2786,7 +2789,7 @@ class _PlaceDetailCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                IconButton(onPressed: onClose, icon: const Icon(Icons.close)),
+                IconButton(tooltip: 'Close', onPressed: onClose, icon: const Icon(Icons.close)),
               ],
             ),
             const SizedBox(height: 12),
@@ -2966,7 +2969,7 @@ class _PlaceDetailCard extends StatelessWidget {
 //                   crossAxisAlignment: CrossAxisAlignment.start,
 //                   children: [
 //                     Text(
-//                       hasDate ? 'Scheduled Visit' : 'Planning Pending',
+//                       hasDate ? 'Scheduled visit' : 'Dates not set',
 //                       style: TextStyle(
 //                         color: hasDate ? AppColors.primary : AppColors.warning,
 //                         fontSize: 11,
@@ -3126,7 +3129,7 @@ class _PlaceDetailCard extends StatelessWidget {
 //                   Row(
 //                     children: [
 //                       Text(
-//                         'Safety Score',
+//                         'Safety score',
 //                         style: TextStyle(
 //                           fontSize: 12,
 //                           color: AppColors.textSecondary,
@@ -3181,7 +3184,7 @@ class _PlaceDetailCard extends StatelessWidget {
 //                 Expanded(
 //                   child: _buildEnvironmentalStat(
 //                     icon: Iconsax.wind_2,
-//                     label: 'Air Quality',
+//                     label: 'Air quality',
 //                     value: 'AQI $aqi',
 //                     color: _getAqiColor(aqi),
 //                   ),
@@ -3489,14 +3492,14 @@ class _EditDestinationSheetState extends State<_EditDestinationSheet> {
           ),
           const SizedBox(height: 20),
           const Text(
-            'Edit Destination',
+            'Edit destination',
             style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 20),
           TextField(
   controller: _nameController,
   decoration: InputDecoration(
-    labelText: 'Destination Name',
+    labelText: 'Destination name',
     labelStyle: TextStyle(color: AppColors.textSecondary), // ADDED
     prefixIcon: const Icon(Iconsax.location),
     border: OutlineInputBorder(
@@ -3625,6 +3628,7 @@ class _GeofenceDetailCard extends StatelessWidget {
                 ),
               ),
               IconButton(
+                tooltip: 'Close',
                 onPressed: onClose,
                 icon: const Icon(Icons.close),
                 style: IconButton.styleFrom(backgroundColor: AppColors.surfaceVariant),

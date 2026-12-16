@@ -5,11 +5,11 @@ class AppConstants {
 
   // Registration Steps
   static const List<String> registrationSteps = [
-    'Personal Info',
-    'Trip Itinerary',
-    'AI Suggestions',
-    'Emergency Info',
-    'Complete Setup'
+    'Personal details',
+    'Trip plan',
+    'Suggestions',
+    'Emergency details',
+    'Finish'
   ];
 
   // API Configuration
@@ -46,9 +46,9 @@ class AppConstants {
   static const String validationErrorMessage = 'Please check your input and try again.';
   
   // Success Messages
-  static const String registrationSuccessMessage = 'Account created successfully!';
-  static const String loginSuccessMessage = 'Welcome back!';
-  static const String profileUpdateSuccessMessage = 'Profile updated successfully!';
+  static const String registrationSuccessMessage = 'Account created';
+  static const String loginSuccessMessage = 'Welcome back';
+  static const String profileUpdateSuccessMessage = 'Profile saved';
   
   // File Paths
   static const String mapStylePath = 'assets/map_style.json';

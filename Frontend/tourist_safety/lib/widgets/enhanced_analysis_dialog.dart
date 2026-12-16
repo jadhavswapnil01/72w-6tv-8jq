@@ -1,5 +1,6 @@
 // lib/widgets/enhanced_analysis_dialog.dart
 import 'package:material_ui/material_ui.dart';
+import 'package:tourist_safety/widgets/app_feedback.dart';
 import 'package:tourist_safety/utils/app_colors.dart';
 import 'package:tourist_safety/services/medical_service.dart';
 import 'package:tourist_safety/widgets/app_page.dart';
@@ -53,7 +54,7 @@ class _EnhancedAnalysisScreenState extends State<EnhancedAnalysisScreen>
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = e.toString();
+          _error = AppFeedback.friendly(e, fallback: 'The analysis did not load. Try again.');
           _isLoading = false;
         });
       }
@@ -139,14 +140,20 @@ class _EnhancedAnalysisScreenState extends State<EnhancedAnalysisScreen>
                           ),
                           const SizedBox(height: 16),
                           Text(
-                            'Error: $_error',
+                            'Could not load the analysis',
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '$_error',
                             textAlign: TextAlign.center,
                             style: TextStyle(color: AppColors.textSecondary),
                           ),
                           const SizedBox(height: 16),
                           ElevatedButton(
                             onPressed: _loadAnalysis,
-                            child: const Text('Retry'),
+                            child: const Text('Try again'),
                           ),
                         ],
                       ),

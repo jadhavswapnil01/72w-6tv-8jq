@@ -132,11 +132,11 @@ class MedicalService {
         ..headers.addAll(_headers(token))
         ..files.add(await http.MultipartFile.fromPath('file', file.path));
       if (recordType != null) request.fields['record_type'] = recordType;
-      onProgress?.call('Analyzing with AI...');
+      onProgress?.call('Analyzing');
       return http.Response.fromStream(await request.send());
     }, timeout: _uploadTimeout);
     if (res.statusCode != 200) throw _failure(res, 'Upload failed. Try again.');
-    onProgress?.call('Analysis complete!');
+    onProgress?.call('Analysis ready');
     return _map(res);
   }
 
@@ -184,7 +184,7 @@ class MedicalService {
       timeout: _writeTimeout,
     );
     if (res.statusCode != 200) throw _failure(res, 'Analysis failed. Try again.');
-    onProgress?.call('Analysis complete!');
+    onProgress?.call('Analysis ready');
     return _map(res);
   }
 

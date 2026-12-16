@@ -1,6 +1,7 @@
 // lib/screens/groups/create_group_screen.dart
 
 import 'package:material_ui/material_ui.dart';
+import 'package:tourist_safety/widgets/app_feedback.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:tourist_safety/utils/app_colors.dart';
 import 'package:tourist_safety/widgets/custom_button.dart';
@@ -58,13 +59,13 @@ class _CreateGroupScreenState extends State<CreateGroupScreen> {
       ); // The server returns the group object on success (201).
       // Check for a key that must exist in a successful response, like 'group_id'.
       if (response.containsKey('group_id')) {
-        _showSnackBar('Group created successfully!', isError: false);
+        _showSnackBar('Group created', isError: false);
         Navigator.pop(context, true); // Return true to indicate success
       } else {
         throw Exception('Failed to create group');
       }
     } catch (e) {
-      _showSnackBar('Failed to create group: $e', isError: true);
+      _showSnackBar('Could not create the group. ${AppFeedback.friendly(e, fallback: 'Try again.')}', isError: true);
     } finally {
       setState(() {
         _isLoading = false;
@@ -160,7 +161,7 @@ class _CreateGroupScreenState extends State<CreateGroupScreen> {
 
               // Create Button
               CustomButton(
-                text: 'Create Group',
+                text: 'Create group',
                 onPressed: _createGroup,
                 isLoading: _isLoading,
                 isEnabled: true,
@@ -249,7 +250,7 @@ class _CreateGroupScreenState extends State<CreateGroupScreen> {
           children: [
             RadioListTile<String>(
               value: 'INVITE_ONLY',
-              title: const Text('Invite Only'),
+              title: const Text('Invite only'),
               subtitle: const Text('Members can only join via invitation'),
               activeColor: AppColors.primary,
             ),
@@ -287,7 +288,7 @@ class _CreateGroupScreenState extends State<CreateGroupScreen> {
             value: _locationSharingEnabled,
             onChanged: (value) =>
                 setState(() => _locationSharingEnabled = value),
-            title: const Text('Location Sharing'),
+            title: const Text('Location sharing'),
             subtitle: const Text('Enable live location sharing features'),
           ),
 
