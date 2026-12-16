@@ -13,14 +13,14 @@ void main() {
     // Out from under the floating top bar, which sits over the list.
     await Scrollable.ensureVisible(t.element(find.text('Private')), alignment: 0.5);
     await t.pumpAndSettle();
-    expect(t.getSemantics(find.text('Invite Only')), isSemantics(isChecked: true));
+    expect(t.getSemantics(find.text('Invite only')), isSemantics(isChecked: true));
     expect(t.getSemantics(find.text('Private')), isSemantics(isChecked: false));
 
     await t.tap(find.text('Private'));
     await t.pumpAndSettle();
 
     expect(t.getSemantics(find.text('Private')), isSemantics(isChecked: true));
-    expect(t.getSemantics(find.text('Invite Only')), isSemantics(isChecked: false));
+    expect(t.getSemantics(find.text('Invite only')), isSemantics(isChecked: false));
     semantics.dispose();
   });
 }

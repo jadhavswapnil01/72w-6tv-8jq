@@ -77,19 +77,16 @@ class _EntranceState extends State<Entrance> with SingleTickerProviderStateMixin
     if (_c != null) return;
     final window = context.getInheritedWidgetOfExactType<_EntranceWindow>();
     final still = MediaQuery.disableAnimationsOf(context) || (window != null && !window.open());
-    final c = AnimationController(vsync: this, duration: AppMotion.long, value: still ? 1 : 0);
+    // The stagger is the start of an Interval, not a timer: nothing is left pending when the screen goes.
+    final delay = _step * widget.order.clamp(0, _maxOrder);
+    final total = delay + AppMotion.long;
+    final c = AnimationController(vsync: this, duration: total, value: still ? 1 : 0);
     _c = c;
-    _t = CurvedAnimation(parent: c, curve: AppMotion.enter);
-    if (!still) {
-      final delay = _step * widget.order.clamp(0, _maxOrder);
-      if (delay == Duration.zero) {
-        c.forward();
-      } else {
-        Future<void>.delayed(delay, () {
-          if (mounted) c.forward();
-        });
-      }
-    }
+    _t = CurvedAnimation(
+      parent: c,
+      curve: Interval(delay.inMicroseconds / total.inMicroseconds, 1, curve: AppMotion.enter),
+    );
+    if (!still) c.forward();
   }
 
   @override
