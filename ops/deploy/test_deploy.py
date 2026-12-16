@@ -141,6 +141,8 @@ def test_a_code_change_rebuilds_and_recreates_only_the_app_containers(box):
     assert "build backend worker" in calls
     assert "up -d --no-deps backend worker scheduler" in calls
     assert "--remove-orphans" not in calls and "dtid_mysql" not in calls
+    # nginx must look the recreated backend up again, or the health check never reaches it.
+    assert calls.index("nginx -s reload") > calls.index("up -d --no-deps backend worker scheduler")
 
 
 def test_a_schema_change_takes_a_backup_before_anything_is_rebuilt(box):
@@ -259,6 +261,7 @@ def test_restart_restarts_only_the_app_containers_and_waits_for_health(box):
     assert r.returncode == 0, r.stdout + r.stderr
     calls = "\n".join(box.calls())
     assert "restart backend worker scheduler" in calls and " build " not in calls
+    assert calls.index("nginx -s reload") > calls.index("restart backend worker scheduler")
 
 
 def test_status_reports_the_running_version_and_changes_nothing(box):
