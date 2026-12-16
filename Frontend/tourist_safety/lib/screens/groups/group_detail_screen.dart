@@ -711,6 +711,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
               SliverToBoxAdapter(
                 child: HeaderIdentity(
                   nameKey: _fade.anchor,
+                  boxKey: _fade.identity,
                   name: _group.name,
                   caption: caption,
                   tint: tint,

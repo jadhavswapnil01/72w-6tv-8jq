@@ -55,7 +55,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool _offline = false;
   UserModel? _user;
   Map<String, dynamic>? _data;
-  String? _photoPath;
+  /// Start with what Home already shows (no placeholder name or initial during the hero flight).
+  String? _photoPath = MeLook.current.value.photoPath;
   String? _version;
 
   @override
@@ -63,11 +64,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
     super.initState();
     unawaited(_load());
     unawaited(_loadVersion());
+    MeLook.current.addListener(_onProfileChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) => _fade.refresh());
   }
 
   @override
   void dispose() {
+    MeLook.current.removeListener(_onProfileChanged);
     _fade.dispose();
     _scroll.dispose();
     super.dispose();
@@ -78,7 +81,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return (s == null || s.isEmpty) ? null : s;
   }
 
-  String? get _name => _text(_data?['name']) ?? _text(_user?.fullName);
+  String? get _name => _text(_data?['name']) ?? _text(_user?.fullName) ?? _text(MeLook.current.value.name);
   String get _email => _text(_data?['email']) ?? _text(_user?.email) ?? '';
 
   Future<void> _loadVersion() async {
@@ -107,6 +110,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if (id != null) {
         final path = await _photos.getCachedPhotoPath(id);
         if (mounted && path != null) setState(() => _photoPath = path);
+        MeLook.update(photoPath: path);
       }
     } catch (e) {
       debugPrint('[profile] saved details: $e');
@@ -119,6 +123,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if (profile is Map) {
         final map = Map<String, dynamic>.from(profile);
         unawaited(ProfileCache.write(map));
+        MeLook.update(name: _text(map['name']));
         if (!mounted) return;
         setState(() {
           _data = map;
@@ -134,6 +139,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         // At most one conditional request a day; a full download only when the photo changed.
         final path = await _photos.fetchAndCacheProfilePhoto(tokenId);
         if (mounted && path != null && path != _photoPath) setState(() => _photoPath = path);
+        MeLook.update(photoPath: path);
       }
     } catch (e) {
       debugPrint('[profile] server: $e');
@@ -151,7 +157,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
       Routes.profileEdit,
       extra: EditProfileArgs(data: _data ?? const {}, photoPath: _photoPath),
     );
-    if (changed == true && mounted) unawaited(_load());
+    if (changed != true || !mounted) return;
+    // The change shows at once (the edit page saved it on this phone); the server's copy follows.
+    final cached = await ProfileCache.read();
+    if (!mounted) return;
+    setState(() {
+      if (cached != null) _data = {...?_data, ...cached};
+      _photoPath = MeLook.current.value.photoPath ?? _photoPath;
+    });
+  }
+
+  /// The edit page's background save finished (or a photo landed): read the server's copy.
+  void _onProfileChanged() {
+    if (!mounted) return;
+    final p = MeLook.current.value.photoPath;
+    if (p != null && p != _photoPath) setState(() => _photoPath = p);
   }
 
   Future<void> _logout() async {
@@ -174,6 +194,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (!ok || !mounted) return;
     PendingLocation.clear();
     await ProfileCache.clear();
+    MeLook.clear();
     await _photos.clearCache();
     await PersonSafety.instance.clear();
     await SessionManager.instance.signOut();
@@ -226,13 +247,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   avatar: (size) => SharedAvatar(
                     tag: AvatarTags.me,
                     size: size,
-                    builder: (s) => ProfileAvatar(name: shownName, photoPath: _photoPath, size: s),
+                    builder: (s) => ProfileAvatar(name: name, photoPath: _photoPath, size: s),
                   ),
                 ),
               ),
               SliverToBoxAdapter(
                 child: HeaderIdentity(
                   nameKey: _fade.anchor,
+                  boxKey: _fade.identity,
                   name: shownName,
                   caption: _email.isEmpty ? null : _email,
                   tint: tint,

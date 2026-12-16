@@ -44,6 +44,23 @@ class ProfilePhotoService {
     }).whenComplete(() => _inflight.remove(key));
   }
 
+  /// Makes [file] (just uploaded by the user) the photo on this phone for [touristId] at once, without
+  /// waiting to download it back. Returns its path.
+  Future<String?> adoptLocal(String touristId, File file) async {
+    try {
+      final dir = Directory(await _getPhotoDirectory());
+      final copy = await file.copy('${dir.path}/${_safe(touristId)}_${DateTime.now().millisecondsSinceEpoch}.jpg');
+      _missing.remove(touristId);
+      await _writeEtag(dir, touristId, null); // the next check downloads the server's copy
+      await _dropOthers(dir, touristId, keep: copy);
+      DatabaseService.profileChanges.value++;
+      return copy.path;
+    } catch (e) {
+      debugPrint('[photo] not adopted: $e');
+      return null;
+    }
+  }
+
   /// The photo already on the phone (never asks the server).
   Future<String?> getCachedPhotoPath(String touristId) async {
     try {

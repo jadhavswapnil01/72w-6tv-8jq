@@ -286,6 +286,7 @@ class _PersonProfileScreenState extends State<PersonProfileScreen> {
               SliverToBoxAdapter(
                 child: HeaderIdentity(
                   nameKey: _fade.anchor,
+                  boxKey: _fade.identity,
                   name: _shownName,
                   caption: caption,
                   tint: tint,

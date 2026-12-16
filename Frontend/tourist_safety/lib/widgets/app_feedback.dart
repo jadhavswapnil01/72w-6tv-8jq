@@ -31,6 +31,19 @@ abstract final class AppFeedback {
   }) {
     final messenger = ScaffoldMessenger.maybeOf(context);
     if (messenger == null) return;
+    showOn(messenger, message, kind: kind, action: action, duration: duration, haptic: haptic);
+  }
+
+  /// The same, on a messenger held from before (a result that arrives after its screen has closed).
+  static void showOn(
+    ScaffoldMessengerState messenger,
+    String message, {
+    FeedbackKind kind = FeedbackKind.info,
+    SnackBarAction? action,
+    Duration? duration,
+    bool haptic = true,
+  }) {
+    if (!messenger.mounted) return;
     final (IconData icon, Color color) = switch (kind) {
       FeedbackKind.success => (Iconsax.tick_circle, AppColors.success),
       FeedbackKind.error => (Iconsax.close_circle, AppColors.error),
@@ -40,7 +53,7 @@ abstract final class AppFeedback {
     if (haptic) {
       switch (kind) {
         case FeedbackKind.error:
-          unawaited(HapticFeedback.heavyImpact());
+          unawaited(HapticFeedback.lightImpact());
         case FeedbackKind.success:
           unawaited(HapticFeedback.lightImpact());
         case FeedbackKind.warning || FeedbackKind.info:

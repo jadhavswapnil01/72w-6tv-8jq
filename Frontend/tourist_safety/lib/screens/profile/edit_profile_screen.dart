@@ -1,6 +1,7 @@
 // lib/screens/profile/edit_profile_screen.dart
 
 import 'package:tourist_safety/utils/validators.dart';
+import 'dart:async';
 import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:iconsax/iconsax.dart';
@@ -13,6 +14,8 @@ import 'package:tourist_safety/services/profile_photo_service.dart';
 import 'package:tourist_safety/features/people/person_photos.dart';
 import 'package:tourist_safety/widgets/app_feedback.dart';
 import 'package:tourist_safety/widgets/app_page.dart';
+import 'package:tourist_safety/screens/profile/profile_cache.dart';
+import 'package:tourist_safety/screens/profile/profile_header.dart';
 
 class EditProfileScreen extends StatefulWidget {
   final Map<String, dynamic> currentData;
@@ -174,91 +177,107 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     );
   }
 
+  /// What the save button says while it works ("Uploading photo"), null when idle.
+  String? _stage;
+
+  /// Saving waits only for what the user must not lose: the new photo reaching the server. Then the
+  /// change shows at once on this phone, the page closes, and a message says when the server has it all.
+  /// Text changes go through the offline queue, so they are kept even with no internet.
   Future<void> _saveProfile() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (!_formKey.currentState!.validate() || _isSaving) return;
+    FocusScope.of(context).unfocus();
+    final messenger = ScaffoldMessenger.of(context);
 
-    setState(() => _isSaving = true);
+    final updates = <String, dynamic>{};
+    if (_nameController.text.trim() != (widget.currentData['name'] ?? '')) {
+      updates['name'] = _nameController.text.trim();
+    }
+    if (!_signInEmailSet && _emailController.text.trim() != (widget.currentData['email'] ?? '')) {
+      updates['email'] = _emailController.text.trim();
+    }
+    if (_nationalityController.text.trim() != (widget.currentData['nationality'] ?? '')) {
+      updates['nationality'] = _nationalityController.text.trim();
+    }
+    if (_selectedGender != widget.currentData['gender']) {
+      updates['gender'] = _selectedGender;
+    }
+    final photo = _photoChanged ? _newProfilePhoto : null;
+    if (updates.isEmpty && photo == null) {
+      Navigator.pop(context, false);
+      return;
+    }
 
+    setState(() {
+      _isSaving = true;
+      _stage = photo != null ? 'Uploading photo' : 'Saving';
+    });
+    String? id;
     try {
-      // Upload new photo if changed
-      if (_photoChanged && _newProfilePhoto != null) {
-        final photoResponse = await _apiService.uploadProfilePhoto(
-          _newProfilePhoto!,
-        );
-
-        if (photoResponse['success'] != true) {
-          throw Exception('Failed to upload photo');
-        }
-
-        // ✅ ADD: Fetch and cache the new photo
-        try {
-          final user = await _dbService.getUserProfile();
-          if (user?.id != null) {
-            await _photoService.fetchAndCacheProfilePhoto(
-              user!.id!,
-              forceRefresh: true,
-            );
-            debugPrint('✅ Profile photo cached after upload');
-            await PersonPhotos.instance.invalidate(user.id!);
-          }
-        } catch (photoError) {
-          debugPrint('⚠️ Failed to cache photo: $photoError');
-          // Don't block save if caching fails
+      id = (await _dbService.getUserProfile())?.id;
+      if (photo != null) {
+        final response = await _apiService.uploadProfilePhoto(photo).timeout(const Duration(seconds: 60));
+        if (response['success'] != true) throw Exception('The server did not take the photo.');
+        // Shown at once from the file the user picked: no waiting to download it back.
+        if (id != null) {
+          final path = await _photoService.adoptLocal(id, photo);
+          MeLook.update(photoPath: path);
+          unawaited(PersonPhotos.instance.invalidate(id));
         }
       }
-
-      // Update profile data
-      final updates = <String, dynamic>{};
-
-      if (_nameController.text != widget.currentData['name']) {
-        updates['name'] = _nameController.text;
-      }
-
-      if (!_signInEmailSet &&
-          _emailController.text.trim() != (widget.currentData['email'] ?? '')) {
-        updates['email'] = _emailController.text.trim();
-      }
-
-      if (_nationalityController.text != widget.currentData['nationality']) {
-        updates['nationality'] = _nationalityController.text;
-      }
-
-      if (_selectedGender != widget.currentData['gender']) {
-        updates['gender'] = _selectedGender;
-      }
-
       if (updates.isNotEmpty) {
-        await PendingOps.instance.enqueue(
-          'profile.update',
-          payload: updates,
-          merge: true,
-        );
-        await PendingOps.instance.flush().timeout(
-          const Duration(seconds: 10),
-          onTimeout: () {},
-        );
-        if (mounted) _showSnackBar('Profile updated');
-      } else if (_photoChanged) {
-        if (mounted) _showSnackBar('Profile photo updated');
-      } else {
-        if (mounted) _showSnackBar('No changes to save');
+        await PendingOps.instance.enqueue('profile.update', payload: updates, merge: true);
+        await ProfileCache.write({...widget.currentData, ...updates});
+        MeLook.update(name: updates['name'] as String?);
+        DatabaseService.profileChanges.value++;
       }
-
-      // Sync local database
-      await _apiService.syncUserDataFromServer();
-
+    } on TimeoutException {
       if (mounted) {
-        Navigator.pop(context, true);
+        setState(() {
+          _isSaving = false;
+          _stage = null;
+        });
+        _showSnackBar('The photo is taking too long to upload. Check your connection and try again.', isError: true);
       }
+      return;
     } catch (e) {
       if (mounted) {
-        _showSnackBar('Failed to update profile: $e', isError: true);
+        setState(() {
+          _isSaving = false;
+          _stage = null;
+        });
+        _showSnackBar(AppFeedback.friendly(e, fallback: 'Could not save. Try again.'), isError: true);
       }
-    } finally {
-      if (mounted) {
-        setState(() => _isSaving = false);
-      }
+      return;
     }
+    if (mounted) Navigator.pop(context, true);
+    unawaited(_confirm(messenger, hasUpdates: updates.isNotEmpty, photoFor: photo != null ? id : null));
+  }
+
+  /// After the page has closed: waits for the server and says how it went.
+  static Future<void> _confirm(ScaffoldMessengerState messenger, {required bool hasUpdates, String? photoFor}) async {
+    final api = ApiService();
+    var delivered = true;
+    try {
+      if (hasUpdates) {
+        await PendingOps.instance.flush().timeout(const Duration(seconds: 20));
+        delivered = (await PendingOps.instance.keysOf(['profile.update'])).isEmpty;
+      }
+      if (delivered) {
+        await api.syncUserDataFromServer().timeout(const Duration(seconds: 20));
+        if (photoFor != null) {
+          await ProfilePhotoService().fetchAndCacheProfilePhoto(photoFor, forceRefresh: true).timeout(const Duration(seconds: 20));
+        }
+        DatabaseService.profileChanges.value++;
+      }
+    } catch (e) {
+      debugPrint('[edit-profile] confirm: $e');
+      delivered = !hasUpdates || (await PendingOps.instance.keysOf(['profile.update'])).isEmpty;
+    }
+    AppFeedback.showOn(
+      messenger,
+      delivered ? 'Profile saved' : 'Saved on this phone. It reaches the server when you are back online.',
+      kind: delivered ? FeedbackKind.success : FeedbackKind.info,
+    );
   }
 
   void _showSnackBar(String message, {bool isError = false}) =>
@@ -450,22 +469,27 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                     borderRadius: BorderRadius.circular(12),
                   ),
                 ),
-                child: _isSaving
-                    ? const SizedBox(
-                        height: 20,
-                        width: 20,
-                        child: CircularProgressIndicator(
-                          color: Colors.white,
-                          strokeWidth: 2,
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 200),
+                  child: _isSaving
+                      ? Row(
+                          key: const ValueKey('saving'),
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            SizedBox.square(
+                              dimension: 18,
+                              child: CircularProgressIndicator(color: AppColors.onPrimary, strokeWidth: 2),
+                            ),
+                            const SizedBox(width: 12),
+                            Text(_stage ?? 'Saving', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                          ],
+                        )
+                      : const Text(
+                          'Save changes',
+                          key: ValueKey('idle'),
+                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
                         ),
-                      )
-                    : const Text(
-                        'Save Changes',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
+                ),
               ),
             ),
 
@@ -475,7 +499,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             SizedBox(
               width: double.infinity,
               child: OutlinedButton(
-                onPressed: () => Navigator.pop(context),
+                onPressed: _isSaving ? null : () => Navigator.pop(context),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: AppColors.textSecondary,
                   side: BorderSide(color: AppColors.border),
