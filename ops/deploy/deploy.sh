@@ -66,6 +66,11 @@ fi
 
 compose() { (cd "$REPO/Backend" && docker compose -f docker-compose.prod.yml --env-file "$DATA/env/compose.env" "$@"); }
 
+# nginx looks up "backend" once, when it loads its config. A recreated (or restarted) backend container can come
+# back on another address, and nginx would keep sending every request, the health check included, to the old one.
+# A reload makes it look the name up again; call it after anything that recreates or restarts the backend.
+refresh_proxy() { compose exec -T nginx nginx -s reload >/dev/null 2>&1 || true; }
+
 install_env() {
   [ -f "$DATA/env/.env.docker" ] && install -m 600 "$DATA/env/.env.docker" "$REPO/Backend/.env.docker"
   [ -f "$DATA/env/.env.local" ] && install -m 600 "$DATA/env/.env.local" "$REPO/Backend/.env.local"
@@ -85,6 +90,7 @@ if [ "$MODE" = reload-settings ]; then
   say "Recreating backend, worker and scheduler so they read the new settings"
   install_env
   compose up -d --force-recreate --no-deps backend worker scheduler
+  refresh_proxy
   healthy || { say "The server did not become healthy with the new settings. Check the values and run provision (settings) again."; exit 1; }
   say "New settings are live."
   exit 0
@@ -93,6 +99,7 @@ fi
 if [ "$MODE" = restart ]; then
   say "Restarting backend, worker and scheduler"
   compose restart backend worker scheduler
+  refresh_proxy
   healthy || { say "The server did not become healthy after the restart."; exit 1; }
   say "Restarted."
   exit 0
@@ -162,7 +169,7 @@ rollback() {
   git -C "$REPO" checkout --quiet --force --detach "$OLD"
   install_env
   compose up -d --no-build --remove-orphans
-  compose exec -T nginx nginx -s reload >/dev/null 2>&1 || true
+  refresh_proxy
   if healthy; then say "Rolled back to ${OLD:0:7}; the server is healthy again."; else say "Rolled back, but the server is still not healthy: look at the logs."; fi
   return 1
 }
@@ -178,8 +185,9 @@ elif [ "$backend" != none ]; then
   say "Recreating backend, worker and scheduler"
   compose up -d --no-deps backend worker scheduler
 fi
-if [ "$nginx" = 1 ] || [ "$stack" = 1 ]; then
-  compose exec -T nginx nginx -s reload >/dev/null 2>&1 || true
+# Always after a backend recreate (see refresh_proxy), and for an nginx config change.
+if [ "$nginx" = 1 ] || [ "$stack" = 1 ] || [ "$backend" != none ]; then
+  refresh_proxy
 fi
 
 # ---- 7. health
