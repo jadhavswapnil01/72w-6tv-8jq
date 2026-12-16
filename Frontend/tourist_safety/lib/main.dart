@@ -15,6 +15,7 @@ import 'features/chat/chat_push.dart';
 import 'features/chat/chat_reply.dart';
 import 'features/chat/chat_service.dart';
 import 'features/dev/dev_flags.dart';
+import 'core/logging/diag_log.dart';
 import 'core/logging/release_logging.dart';
 import 'core/net/connectivity_service.dart';
 import 'core/net/restore_hub.dart';
@@ -41,6 +42,7 @@ Future<void> chatHeadlessMain() => http.runWithClient(() async {
 /// else starts after the first frame (see app/bootstrap.dart).
 Future<void> _main() async {
   installReleaseLogging();
+  DiagLog.instance.install();
   WidgetsFlutterBinding.ensureInitialized();
   // Phones are portrait-only (the floating bars are designed for it). On tablets/foldables Android 16
   // overrides this; appChrome's 640 dp column and scrollable screens keep that case usable.
@@ -51,6 +53,7 @@ Future<void> _main() async {
     _guard('theme', () => ThemeManager().initialize()),
     // Developer switches (Act offline) apply before anything talks to the server or starts chat.
     _guard('dev flags', () => DevFlagsService.instance.load()),
+    _guard('diag log', () => DiagLog.instance.load()),
   ]);
   FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
   registerFontLicenses();

@@ -5,14 +5,18 @@ import 'package:saarthi_core/saarthi_core.dart';
 
 import '../../app/theme/tokens.dart';
 import '../settings/settings_page.dart';
+import '../../core/logging/diag_log.dart';
 import 'dev_flags.dart';
 
 /// Hidden developer options (spec §5.10): Settings → About → tap the version 7 times;
 /// always listed in debug builds.
 class DeveloperPage extends StatefulWidget {
-  const DeveloperPage({super.key, this.service, this.lastEstimate});
+  const DeveloperPage({super.key, this.service, this.lastEstimate, this.diag});
 
   final DevFlagsService? service;
+
+  /// The diagnostic log (default: the app's one).
+  final DiagLog? diag;
 
   /// Where the cell read-out comes from (default: the native core's last estimate).
   final Future<LocationEstimate?> Function()? lastEstimate;
@@ -23,6 +27,7 @@ class DeveloperPage extends StatefulWidget {
 
 class _DeveloperPageState extends State<DeveloperPage> {
   late final DevFlagsService _service = widget.service ?? DevFlagsService.instance;
+  late final DiagLog _diag = widget.diag ?? DiagLog.instance;
   LocationEstimate? _estimate;
   bool _estimateLoaded = false;
 
@@ -107,6 +112,34 @@ class _DeveloperPageState extends State<DeveloperPage> {
                 onChanged: (v) => _update((f) => _copy(f, radioOverlay: v)),
               ),
             ]),
+          SettingsGroup(title: 'Diagnostics', children: [
+            ValueListenableBuilder<bool>(
+              valueListenable: _diag.enabled,
+              builder: (context, on, _) => SwitchListTile(
+                secondary: const Icon(Iconsax.document_text),
+                title: const Text('Send diagnostic logs'),
+                subtitle: const Text('Sends this app\'s recent log lines and system warnings (such as a map '
+                    'key problem) to the Saarthi server so a developer can read them. Keys, numbers and '
+                    'e-mail addresses are removed first. Off by default.'),
+                value: on,
+                onChanged: _diag.setEnabled,
+              ),
+            ),
+            ValueListenableBuilder<bool>(
+              valueListenable: _diag.enabled,
+              builder: (context, on, _) => on
+                  ? ValueListenableBuilder<String>(
+                      valueListenable: _diag.status,
+                      builder: (context, text, _) => ListTile(
+                        leading: const Icon(Iconsax.send_2),
+                        title: const Text('Send now'),
+                        subtitle: Text(text.isEmpty ? 'Lines also go every two minutes.' : text),
+                        onTap: _diag.sendNow,
+                      ),
+                    )
+                  : const SizedBox.shrink(),
+            ),
+          ]),
           SettingsGroup(
             title: 'Cell estimate',
             trailing: IconButton(

@@ -27,6 +27,17 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 if (call.method == "get") result.success(identity()) else result.notImplemented()
             }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "saarthi/diag")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "info" -> result.success(mapOf("os" to "Android ${Build.VERSION.RELEASE}", "model" to "${Build.MANUFACTURER} ${Build.MODEL}"))
+                    "logcat" -> Thread {
+                        val lines = ownLogLines()
+                        runOnUiThread { result.success(lines) }
+                    }.start()
+                    else -> result.notImplemented()
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "saarthi/update")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -42,6 +53,22 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    /**
+     * Warnings and errors the system logged for this app's own process, newest last. Google Maps reports a
+     * rejected key or a disabled API only there (tag "Google Android Maps SDK"). Only called while the
+     * developer switch "Send diagnostic logs" is on; an app can read no other app's log.
+     */
+    private fun ownLogLines(): List<String> = try {
+        val proc = ProcessBuilder("logcat", "-d", "-v", "brief", "-t", "600", "--pid=${android.os.Process.myPid()}", "*:W")
+            .redirectErrorStream(true)
+            .start()
+        val out = proc.inputStream.bufferedReader().useLines { seq -> seq.filter { it.isNotBlank() && !it.startsWith("---") }.toList() }
+        proc.destroy()
+        out.takeLast(200).map { it.take(500) }
+    } catch (e: Exception) {
+        emptyList()
     }
 
     private fun certificates(info: PackageInfo): Set<String> {
