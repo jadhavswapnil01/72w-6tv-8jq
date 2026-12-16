@@ -20,14 +20,13 @@ import 'package:tourist_safety/screens/main_page_screens/home_screen.dart';
 import 'package:tourist_safety/screens/main_page_screens/enhanced_map_view_screen.dart';
 import 'package:tourist_safety/screens/main_page_screens/groups_screen.dart';
 import 'package:tourist_safety/features/chat/ui/chat_tab.dart';
-import 'package:tourist_safety/utils/app_colors.dart';
 import 'package:tourist_safety/features/guardian/protection_health.dart';
 import 'package:tourist_safety/features/mesh/mesh_radio_status.dart';
 import 'package:tourist_safety/features/sos/sos_controller.dart';
 import 'package:tourist_safety/utils/theme_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tourist_safety/features/ai/offline_setup.dart';
-import 'package:tourist_safety/features/ai/ui/model_hub_logic.dart' show sizeLabel;
+import 'package:tourist_safety/features/ai/ui/offline_setup_sheet.dart';
 
 class MainShell extends ConsumerStatefulWidget {
   const MainShell({super.key, this.tab = ShellTabs.home});
@@ -211,61 +210,7 @@ class MainShellState extends ConsumerState<MainShell>
       await Future<void>.delayed(const Duration(seconds: 1));
     }
     if (!mounted) return;
-    final model = await OfflineSetup.instance.preview();
-    if (!mounted) return;
-    if (model == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('This phone does not have room for an offline model right now.')),
-      );
-      return;
-    }
-    var wifiOnly = model.sizeBytes > 250 * 1000 * 1000;
-    final yes = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          scrollable: true,
-          icon: Icon(Iconsax.cpu, color: AppColors.primary),
-          title: const Text('Answer without internet?'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Saarthi can download ${model.displayName} (${sizeLabel(model.sizeBytes)}) and the guides for '
-                'where you are and where you are going, so it still answers when there is no signal. '
-                'It downloads in the background and continues after you close the app.',
-              ),
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                controlAffinity: ListTileControlAffinity.leading,
-                value: wifiOnly,
-                onChanged: (v) => setLocal(() => wifiOnly = v ?? false),
-                title: const Text('Only on Wi-Fi'),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Not now')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Download')),
-          ],
-        ),
-      ),
-    );
-    if (yes != true) {
-      await OfflineSetup.instance.decline();
-      return;
-    }
-    final started = await OfflineSetup.instance.start(wifiOnly: wifiOnly);
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(started == null
-            ? 'This phone does not have room for an offline model right now.'
-            : 'Downloading ${started.displayName} in the background.'),
-        action: SnackBarAction(label: 'View', onPressed: () => context.push(Routes.models)),
-      ),
-    );
+    await showOfflineSetupSheet(context, firstOffer: true);
   }
 
   @override

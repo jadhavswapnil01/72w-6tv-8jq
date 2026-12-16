@@ -22,6 +22,7 @@ import 'active_model_card.dart';
 import 'city_guides_tab.dart';
 import 'model_hub_logic.dart';
 import 'model_tile.dart';
+import 'tier_card.dart';
 import 'package:tourist_safety/widgets/app_page.dart';
 
 /// On-device AI: the active model, models picked for this phone, the full catalog,
@@ -149,6 +150,7 @@ class _ForThisPhone extends StatefulWidget {
 class _ForThisPhoneState extends State<_ForThisPhone>
     with AutomaticKeepAliveClientMixin {
   bool _showAll = false;
+  ModelTier _tier = ModelTier.moderate;
   String _query = '';
   final Set<ModelCap> _caps = {};
 
@@ -204,8 +206,7 @@ class _ForThisPhoneState extends State<_ForThisPhone>
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             children: [
               Text(
-                'Picked for this phone (${sizeLabel(stats.totalRamBytes)} memory, ${sizeLabel(stats.freeStorageBytes)} free). '
-                'Moderate is what Saarthi sets up for offline use.',
+                'Picked for this phone: ${sizeLabel(stats.totalRamBytes)} memory, ${sizeLabel(stats.freeStorageBytes)} free.',
                 style: TextStyle(
                   fontSize: 12.5,
                   height: 1.4,
@@ -243,22 +244,42 @@ class _ForThisPhoneState extends State<_ForThisPhone>
                   );
                 },
               ),
-              for (final tier in ModelTier.values) ...[
-                _TierHeading(
-                  icon: switch (tier) {
-                    ModelTier.fastest => Iconsax.flash_1,
-                    ModelTier.moderate => Iconsax.speedometer,
-                    ModelTier.accurate => Iconsax.verify,
-                    ModelTier.best => Iconsax.crown_1,
-                  },
-                  title: tier.label,
-                  body: tier.tagline,
+              const _TierHeading(
+                icon: Iconsax.cpu,
+                title: 'Choose how it answers',
+                body: 'Faster or smarter: tap a card to see its models.',
+              ),
+              _TierChooser(
+                plan: plan,
+                selected: _tier,
+                onSelect: (t) => setState(() => _tier = t),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              AnimatedSwitcher(
+                duration: AppMotion.medium,
+                switchInCurve: AppMotion.enter,
+                switchOutCurve: AppMotion.exit,
+                layoutBuilder: (current, previous) => Stack(
+                  alignment: Alignment.topCenter,
+                  children: [...previous, ?current],
                 ),
-                if (plan.listOf(tier).isEmpty)
-                  _TierEmpty(tier)
-                else
-                  _TierModels(tier: tier, picks: plan.listOf(tier)),
-              ],
+                transitionBuilder: (child, a) => FadeTransition(
+                  opacity: a,
+                  child: SlideTransition(
+                    position: Tween(
+                      begin: const Offset(0, 0.03),
+                      end: Offset.zero,
+                    ).animate(a),
+                    child: child,
+                  ),
+                ),
+                child: KeyedSubtree(
+                  key: ValueKey(_tier),
+                  child: plan.listOf(_tier).isEmpty
+                      ? _TierEmpty(_tier)
+                      : _TierModels(tier: _tier, picks: plan.listOf(_tier)),
+                ),
+              ),
               const SizedBox(height: AppSpacing.xs),
               _AllModelsHeader(
                 open: _showAll,
@@ -312,6 +333,43 @@ class _ForThisPhoneState extends State<_ForThisPhone>
       ),
     );
   }
+}
+
+/// The four tiers side by side. Moderate carries the "Pick" badge: it is what Saarthi sets up.
+class _TierChooser extends StatelessWidget {
+  const _TierChooser({
+    required this.plan,
+    required this.selected,
+    required this.onSelect,
+  });
+
+  final TierPlan plan;
+  final ModelTier selected;
+  final ValueChanged<ModelTier> onSelect;
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<ModelDownloadState>(
+    stream: ModelDownloadManager.instance.changes,
+    builder: (context, _) {
+      final ready = ModelDownloadManager.instance.readyIds;
+      return TierGrid(
+        children: [
+          for (final tier in ModelTier.values)
+            TierCard(
+              tier: tier,
+              selected: tier == selected,
+              recommended: tier == ModelTier.moderate,
+              caption: switch (plan.pick(tier)) {
+                null => 'None fits here',
+                final p when ready.contains(p.entry.variantId) => 'Installed',
+                final p => sizeLabel(p.entry.sizeBytes),
+              },
+              onTap: () => onSelect(tier),
+            ),
+        ],
+      );
+    },
+  );
 }
 
 /// One tier's models: the best fit first, the others folded under "View more".

@@ -96,6 +96,10 @@ class OfflineSetup {
         ModelDownloadManager.instance.readyIds.isEmpty;
   }
 
+  /// The downloads setting: true when models wait for Wi-Fi.
+  Future<bool> wifiOnly() async =>
+      (await SharedPreferences.getInstance()).getBool(wifiOnlyDownloadsKey) ?? false;
+
   Future<void> decline() async =>
       (await SharedPreferences.getInstance()).setBool(_offeredKey, true);
 
@@ -120,14 +124,29 @@ class OfflineSetup {
   Future<ModelEntry?> preview() async =>
       starterFromPlan(await _plan(await SaarthiCore.getDeviceStats()));
 
-  /// Queues the downloads. Returns the starter model, or null when none fits.
-  Future<ModelEntry?> start({bool wifiOnly = false}) async {
+  /// Every tier's model for this phone, and the phone's numbers, for the setup sheet.
+  Future<({TierPlan plan, DeviceStats stats})> options() async {
+    final stats = await SaarthiCore.getDeviceStats();
+    await ModelDownloadManager.instance.initialize();
+    return (plan: await _plan(stats), stats: stats);
+  }
+
+  /// Queues the downloads: [model] when the traveller chose one, else the starter.
+  /// Returns the model, or null when none fits. An installed model is chosen at once.
+  /// [wifiOnly], when given, becomes the downloads setting (Settings shows the same switch).
+  Future<ModelEntry?> start({bool? wifiOnly, ModelEntry? model}) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_offeredKey, true);
-    if (wifiOnly) await prefs.setBool(wifiOnlyDownloadsKey, true);
-    final stats = await SaarthiCore.getDeviceStats();
-    final model = starterFromPlan(await _plan(stats));
+    if (wifiOnly != null) await prefs.setBool(wifiOnlyDownloadsKey, wifiOnly);
+    model ??= starterFromPlan(await _plan(await SaarthiCore.getDeviceStats()));
     if (model == null) return null;
+    await ModelDownloadManager.instance.initialize();
+    if (ModelDownloadManager.instance.readyIds.contains(model.variantId)) {
+      await ActiveModel.instance.select(model);
+      await prefs.setBool(_guidesPendingKey, true);
+      unawaited(ensureGuides());
+      return model;
+    }
     DownloadEvents.instance.mute(
       model.variantId,
     ); // announced by _useWhenReady below

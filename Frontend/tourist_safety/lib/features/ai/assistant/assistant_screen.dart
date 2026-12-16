@@ -20,6 +20,7 @@ import '../../../utils/app_colors.dart';
 import '../engine/active_model.dart';
 import '../models/model_entry.dart' show ModelCap;
 import '../rag/city_guides_service.dart';
+import '../ui/offline_setup_sheet.dart';
 import 'assistant_export.dart';
 import 'assistant_language.dart';
 import 'assistant_models.dart';
@@ -756,23 +757,17 @@ class _AssistantScreenState extends State<AssistantScreen>
                         unawaited(_export());
                       case 'privacy':
                         unawaited(showPrivacySheet(context));
+                      case 'offline':
+                        unawaited(showOfflineSetupSheet(context));
                     }
                   },
                   itemBuilder: (_) => [
-                    const PopupMenuItem(value: 'new', child: Text('New chat')),
-                    const PopupMenuItem(
-                      value: 'history',
-                      child: Text('Chat history'),
-                    ),
-                    PopupMenuItem(
-                      value: 'export',
-                      enabled: _messages.isNotEmpty,
-                      child: const Text('Copy conversation'),
-                    ),
-                    const PopupMenuItem(
-                      value: 'privacy',
-                      child: Text('Saarthi settings'),
-                    ),
+                    _menuItem('new', Iconsax.message_add_1, 'New chat'),
+                    _menuItem('history', Iconsax.clock, 'Chat history'),
+                    _menuItem('export', Iconsax.copy, 'Copy conversation', enabled: _messages.isNotEmpty),
+                    const PopupMenuDivider(),
+                    _menuItem('offline', Iconsax.cpu_charge, 'Set up offline answers'),
+                    _menuItem('privacy', Iconsax.setting_2, 'Saarthi settings'),
                   ],
                 ),
               ],
@@ -1428,3 +1423,15 @@ class _InputBar extends StatelessWidget {
     ),
   );
 }
+
+PopupMenuItem<String> _menuItem(String value, IconData icon, String label, {bool enabled = true}) => PopupMenuItem(
+      value: value,
+      enabled: enabled,
+      child: Row(
+        children: [
+          Icon(icon, size: 18),
+          const SizedBox(width: AppSpacing.md),
+          Text(label),
+        ],
+      ),
+    );
