@@ -30,6 +30,8 @@ runs:
         CONFIG: ${{ inputs.config }}
       run: |
         IFS=: read -r project number zone <<< "$CONFIG"
+        # A pasted value often carries a space or a line break at an end or around a colon: drop all of them.
+        project="${project//[[:space:]]/}"; number="${number//[[:space:]]/}"; zone="${zone//[[:space:]]/}"
         if [ -z "$project" ] || [ -z "$number" ] || [ -z "$zone" ]; then
           echo "::error::GCP_CONFIG must look like project-id:project-number:zone"; exit 1
         fi
