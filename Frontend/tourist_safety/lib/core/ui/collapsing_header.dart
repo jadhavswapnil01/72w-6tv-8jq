@@ -74,6 +74,13 @@ class HeaderTitleFade extends ValueNotifier<double> {
   /// Put this key on the big name (see [HeaderIdentity.nameKey]).
   final GlobalKey anchor = GlobalKey();
 
+  /// Put this key on the identity block ([HeaderIdentity.boxKey]): the header takes the colour of the part of
+  /// it that is right under the header's edge, so header and page never show a seam between them.
+  final GlobalKey identity = GlobalKey();
+
+  /// 0: the header is the full tint; 1: the page colour (the tinted block has gone under it).
+  final ValueNotifier<double> blend = ValueNotifier(0);
+
   /// Bottom edge of the bar in screen coordinates (status bar + bar row). Set on every build.
   double barBottom = 0;
 
@@ -86,6 +93,13 @@ class HeaderTitleFade extends ValueNotifier<double> {
   }
 
   void _measure() {
+    final id = identity.currentContext?.findRenderObject();
+    if (id is RenderBox && id.attached && id.hasSize && id.size.height > 0) {
+      final top = id.localToGlobal(Offset.zero).dy;
+      final edge = barBottom + AppBars.shadowRoom; // the pinned header's bottom once collapsed
+      final b = ((edge - top) / id.size.height).clamp(0.0, 1.0);
+      if (b != blend.value) blend.value = b;
+    }
     final box = anchor.currentContext?.findRenderObject();
     if (box is! RenderBox || !box.attached || !box.hasSize) return;
     final bottom = box.localToGlobal(Offset(0, box.size.height)).dy;
@@ -96,6 +110,7 @@ class HeaderTitleFade extends ValueNotifier<double> {
   @override
   void dispose() {
     _scroll.removeListener(refresh);
+    blend.dispose();
     super.dispose();
   }
 }
@@ -166,10 +181,13 @@ class CollapsingAvatarHeader extends SliverPersistentHeaderDelegate {
       );
     }
 
+    // The colour right under the header's bottom edge: the tint while the identity block below it is still
+    // at its top, then the block's own gradient as it slides under. Matching it means no seam between
+    // the photo and the name at any scroll position.
+    final fade = titleFade;
+    final blend = fade is HeaderTitleFade ? fade.blend : null;
     // A Material (not a ColoredBox) so the back button's and actions' ink shows on the tint.
-    return Material(
-      color: Color.lerp(tint, theme.scaffoldBackgroundColor, surface),
-      child: Stack(
+    final content = Stack(
         fit: StackFit.expand,
         children: [
           if (surface > 0)
@@ -251,7 +269,14 @@ class CollapsingAvatarHeader extends SliverPersistentHeaderDelegate {
           ),
           Positioned(left: left, top: top, width: size, height: size, child: picture),
         ],
-      ),
+      );
+    if (blend == null) {
+      return Material(color: Color.lerp(tint, theme.scaffoldBackgroundColor, surface), child: content);
+    }
+    return ValueListenableBuilder<double>(
+      valueListenable: blend,
+      builder: (context, b, child) => Material(color: Color.lerp(tint, theme.scaffoldBackgroundColor, b), child: child),
+      child: content,
     );
   }
 
@@ -266,6 +291,7 @@ class HeaderIdentity extends StatelessWidget {
     required this.nameKey,
     required this.name,
     required this.tint,
+    this.boxKey,
     this.caption,
     this.loading = false,
     this.children = const [],
@@ -273,6 +299,9 @@ class HeaderIdentity extends StatelessWidget {
 
   /// [HeaderTitleFade.anchor].
   final Key nameKey;
+
+  /// [HeaderTitleFade.identity].
+  final Key? boxKey;
   final String name;
   final String? caption;
   final Color tint;
@@ -311,6 +340,7 @@ class HeaderIdentity extends StatelessWidget {
     );
     if (loading) content = LoadingSkeleton(child: content);
     return DecoratedBox(
+      key: boxKey,
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,

@@ -69,6 +69,40 @@ class UpdateService {
     }
   }
 
+  static const _kInstalling = 'update.installing_notes';
+  static const _kWelcomed = 'update.welcomed_build';
+
+  /// Keeps what [offer] brings, so the first start on the new build can say what is new.
+  Future<void> rememberInstalling(UpdateOffer offer) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kInstalling, jsonEncode([for (final r in offer.timeline) r.toJson()]));
+  }
+
+  /// Once, on the first start after an update was installed: the releases it brought (newest first).
+  /// Empty otherwise.
+  Future<List<ReleaseNotes>> justUpdated() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_kInstalling);
+      if (raw == null) return const [];
+      final build = await _currentBuild();
+      final list = [
+        for (final r in (jsonDecode(raw) as List)) ?ReleaseNotes.tryParse(r),
+      ];
+      if (list.isEmpty || list.first.build != build) {
+        if (list.isNotEmpty && list.first.build < build) await prefs.remove(_kInstalling); // stale
+        return const [];
+      }
+      if (prefs.getInt(_kWelcomed) == build) return const [];
+      await prefs.setInt(_kWelcomed, build);
+      await prefs.remove(_kInstalling);
+      return list;
+    } catch (e) {
+      debugPrint('[update] what is new skipped: $e');
+      return const [];
+    }
+  }
+
   /// "Later": this build is not offered again for 24 hours (a newer build, or a required one, still is).
   Future<void> postpone(UpdateOffer offer) async {
     final prefs = await SharedPreferences.getInstance();

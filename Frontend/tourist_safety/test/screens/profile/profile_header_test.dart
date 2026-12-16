@@ -84,7 +84,7 @@ void main() {
     final avatar = t.getRect(find.byType(ProfileAvatar));
     expect(avatar.width, closeTo(HeaderMetrics.bigAvatar, 0.5));
     expect(avatar.top, greaterThanOrEqualTo(statusBar + HeaderMetrics.bar));
-    expect(find.text('A'), findsOneWidget);
+    expect(find.text('AR'), findsOneWidget);
   });
 
   testWidgets('scrolled: the small avatar sits after the back button, below the status bar, and titleFade is 1', (t) async {

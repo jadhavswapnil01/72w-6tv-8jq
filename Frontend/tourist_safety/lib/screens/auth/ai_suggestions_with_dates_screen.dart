@@ -104,7 +104,7 @@ class _AiSuggestionsWithDatesScreenState extends State<AiSuggestionsWithDatesScr
       });
     } catch (e) {
       setState(() {
-        _errorMessage = 'Failed to load suggestions. Please check your connection.';
+        _errorMessage = 'Suggestions did not load. Check your connection and try again.';
         _suggestions = _getFallbackSuggestions();
         _isLoading = false;
       });
@@ -297,12 +297,12 @@ class _AiSuggestionsWithDatesScreenState extends State<AiSuggestionsWithDatesScr
       _addedSuggestions.add(suggestion);
     });
 
-    AppFeedback.success(context, '${suggestion.title} added to your itinerary!');
+    AppFeedback.success(context, '${suggestion.title} added to your trip');
   }
 
 
   void _onEnd() {
-    AppFeedback.info(context, 'All suggestions viewed!');
+    AppFeedback.info(context, 'That is every suggestion');
 
     Future.delayed(const Duration(milliseconds: 500), () {
       if (mounted) _next();

@@ -35,11 +35,17 @@ abstract final class ChatTourKeys {
   static final saarthiSwitch = GlobalKey(debugLabel: 'tour-chat-saarthi-switch');
   static final messagesSwitch = GlobalKey(debugLabel: 'tour-chat-messages-switch');
   static final models = GlobalKey(debugLabel: 'tour-chat-models');
+
+  /// The Messages side of the switch on the Messages section (the tour points at the word, not the pill).
+  static final messagesSegment = GlobalKey(debugLabel: 'tour-chat-messages-segment');
 }
 
 /// "Saarthi | Messages" in the Chat tab's top bar.
 class ChatSectionSwitch extends StatelessWidget {
-  const ChatSectionSwitch({super.key});
+  const ChatSectionSwitch({super.key, this.messagesKey});
+
+  /// On the Messages side, for a tour step to point at.
+  final GlobalKey? messagesKey;
 
   @override
   Widget build(BuildContext context) {
@@ -68,6 +74,7 @@ class ChatSectionSwitch extends StatelessWidget {
             ValueListenableBuilder<int>(
               valueListenable: ChatSections.unread,
               builder: (context, unread, _) => _Segment(
+                key: messagesKey,
                 label: 'Messages',
                 selected: section == ChatSection.messages,
                 section: ChatSection.messages,
@@ -83,6 +90,7 @@ class ChatSectionSwitch extends StatelessWidget {
 
 class _Segment extends StatelessWidget {
   const _Segment({
+    super.key,
     required this.label,
     required this.selected,
     required this.section,

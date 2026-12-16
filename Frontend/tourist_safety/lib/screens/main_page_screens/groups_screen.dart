@@ -17,6 +17,7 @@ import 'package:tourist_safety/widgets/loading_skeleton.dart';
 import 'dart:async';
 import '../../widgets/app_qr_code.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:tourist_safety/core/ui/motion.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:tourist_safety/services/tour_service.dart';
 import 'package:tourist_safety/utils/app_colors.dart';
@@ -392,24 +393,30 @@ void _onThemeChanged() {
                         else ...[
                           if (_activeGroups.isNotEmpty) ...[
                             _buildSectionTitle(
-                                'Active Groups (${_activeGroups.length})'),
-                            ..._activeGroups.map(
-                              (group) => Padding(
-                                padding: const EdgeInsets.only(bottom: 12),
-                                child: _buildActiveGroupCard(group),
+                                'Active groups (${_activeGroups.length})'),
+                            for (final (i, group) in _activeGroups.indexed)
+                              Entrance(
+                                key: ValueKey('active-${group.groupId}'),
+                                order: 0 + i,
+                                child: Padding(
+                                  padding: const EdgeInsets.only(bottom: 12),
+                                  child: PressScale(child: _buildActiveGroupCard(group)),
+                                ),
                               ),
-                            ),
                             const SizedBox(height: 24),
                           ],
                           if (_pastGroups.isNotEmpty) ...[
                             _buildSectionTitle(
-                                'Past Groups (${_pastGroups.length})'),
-                            ..._pastGroups.map(
-                              (group) => Padding(
-                                padding: const EdgeInsets.only(bottom: 12),
-                                child: _buildPastGroupCard(group),
+                                'Past groups (${_pastGroups.length})'),
+                            for (final (i, group) in _pastGroups.indexed)
+                              Entrance(
+                                key: ValueKey('past-${group.groupId}'),
+                                order: _activeGroups.length + i,
+                                child: Padding(
+                                  padding: const EdgeInsets.only(bottom: 12),
+                                  child: PressScale(child: _buildPastGroupCard(group)),
+                                ),
                               ),
-                            ),
                           ],
                           if (_activeGroups.isEmpty &&
                               _pastGroups.isEmpty)
@@ -474,7 +481,7 @@ Widget _buildFloatingHeader() {
                         IconButton(
                           onPressed: _createGroup,
                           icon:  Icon(Iconsax.add_square, color: AppColors.primary),
-                          tooltip: 'Create Group',
+                          tooltip: 'Create group',
                           padding: EdgeInsets.zero,
                           constraints: const BoxConstraints(),
                         ),
@@ -495,6 +502,7 @@ Widget _buildFloatingHeader() {
                       mainAxisSize: MainAxisSize.min, // Important for alignment
                       children: [
                         IconButton(
+                          tooltip: 'Refresh groups',
                           onPressed: _loadGroups,
                           icon: Icon(
                             Iconsax.refresh, 
@@ -682,7 +690,7 @@ Widget _buildFloatingHeader() {
             Icon(blocked ? Iconsax.cloud_cross : Iconsax.people, size: 64, color: AppColors.textHint),
             const SizedBox(height: 16),
             Text(
-              blocked ? 'Groups will appear when you are back online' : 'No Groups Yet',
+              blocked ? 'Groups will appear when you are back online' : 'No groups yet',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 18,
@@ -709,12 +717,13 @@ Widget _buildFloatingHeader() {
     final now = DateTime.now();
     final difference = now.difference(date);
 
+    String ago(int n, String unit) => '$n $unit${n == 1 ? '' : 's'} ago';
     if (difference.inDays > 0) {
-      return '${difference.inDays} days ago';
+      return ago(difference.inDays, 'day');
     } else if (difference.inHours > 0) {
-      return '${difference.inHours} hours ago';
+      return ago(difference.inHours, 'hour');
     } else if (difference.inMinutes > 0) {
-      return '${difference.inMinutes} minutes ago';
+      return ago(difference.inMinutes, 'minute');
     } else {
       return 'Just now';
     }

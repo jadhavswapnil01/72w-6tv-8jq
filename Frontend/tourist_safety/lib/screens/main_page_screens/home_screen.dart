@@ -3,12 +3,12 @@
 import 'package:share_plus/share_plus.dart';
 import '../../features/location/share_location.dart';
 import '../../features/location/location_switch.dart';
+import 'package:tourist_safety/core/ui/motion.dart';
 import 'package:tourist_safety/app/prompt_coordinator.dart';
 import 'package:tourist_safety/app/shell/shell_tabs.dart';
 import 'package:tourist_safety/core/net/resync_bus.dart';
 import 'package:tourist_safety/core/net/restore_hub.dart';
 import 'package:tourist_safety/main_screen.dart' show MainShell;
-import 'package:tourist_safety/features/people/group_photos.dart';
 import 'package:tourist_safety/app/shell/saarthi_top_bar.dart';
 import 'package:tourist_safety/app/theme/app_layout.dart';
 import 'package:tourist_safety/core/ui/shared_avatar.dart';
@@ -19,7 +19,6 @@ import 'package:tourist_safety/app/routes.dart';
 import 'package:tourist_safety/app/theme/tokens.dart';
 import 'package:tourist_safety/features/chat/ui/messages_section.dart';
 import 'package:tourist_safety/features/home/alerts_carousel.dart';
-import 'package:tourist_safety/features/groups/groups_loader.dart';
 import 'package:tourist_safety/features/home/home_actions_section.dart';
 import 'package:tourist_safety/features/home/smart_actions.dart';
 import 'package:tourist_safety/features/chat/ui/chat_sections.dart';
@@ -29,11 +28,10 @@ import 'package:tourist_safety/models/group_model.dart';
 import 'package:tourist_safety/features/guardian/risk_label.dart';
 import 'package:tourist_safety/features/home/safety_card.dart';
 import 'package:tourist_safety/features/home/medical_card.dart';
-import 'package:tourist_safety/features/home/quick_actions.dart';
 import 'package:tourist_safety/core/location/app_location.dart';
 import 'package:tourist_safety/features/guardian/area_name.dart';
+import 'package:tourist_safety/screens/profile/profile_header.dart';
 import 'package:tourist_safety/features/guardian/zone_sync.dart';
-import 'package:android_intent_plus/android_intent.dart';
 import 'package:tourist_safety/features/emergency/emergency_numbers.dart';
 import 'package:tourist_safety/features/medical/medical_documents.dart';
 import 'package:tourist_safety/features/medical/medical_id_screen.dart';
@@ -41,7 +39,6 @@ import 'package:tourist_safety/features/medical/medical_records_store.dart';
 import 'package:tourist_safety/features/medical/share_medical_records_sheet.dart';
 import 'package:tourist_safety/services/sse_manager.dart';
 import 'package:saarthi_core/saarthi_core.dart';
-import 'dart:io';
 import 'package:tourist_safety/features/groups/group_repository.dart';
 import 'package:tourist_safety/features/tracking/live_share_consent_sheet.dart';
 import 'package:tourist_safety/features/tracking/live_share_controller.dart';
@@ -59,8 +56,6 @@ import 'package:tourist_safety/utils/app_colors.dart';
 import 'package:tourist_safety/services/database_service.dart';
 import 'package:tourist_safety/services/profile_photo_service.dart';
 import 'package:tourist_safety/app/screen_tour.dart';
-import 'package:tourist_safety/features/groups/group_invite.dart';
-import 'package:tourist_safety/features/groups/ui/group_exit.dart';
 
 
 class HomeScreen extends StatefulWidget {
@@ -146,7 +141,6 @@ class _HomeScreenState extends State<HomeScreen> with OnNetworkRestored<HomeScre
   /// How far below the screen's bottom edge the card may be before we start the request.
   static const double _medicalPrefetchDistance = 600;
   String _userName = 'Tourist';
-  String? _userInitials;
   final DatabaseService _dbService = DatabaseService();
 
 
@@ -291,8 +285,8 @@ Future<void> _loadUserInfo() async {
     }
     setState(() {
       _userName = user.fullName ?? 'Tourist';
-      _userInitials = _getInitials(_userName);
     });
+    MeLook.update(name: user.fullName);
     final id = user.id;
     if (id == null) return;
     final photoPath = await _photoService.getCachedPhotoPath(id);
@@ -303,6 +297,7 @@ Future<void> _loadUserInfo() async {
       _profilePhotoPath = photoPath;
       _trip = trip;
     });
+    MeLook.update(photoPath: photoPath);
   } catch (e) {
     debugPrint('[home] user info not loaded: $e');
     if (mounted) setState(() => _trip ??= const []);
@@ -322,12 +317,6 @@ Future<void> _refreshAll() async {
   ]);
 }
 
-  String _getInitials(String name) {
-    final parts = name.trim().split(' ');
-    if (parts.isEmpty) return 'T';
-    if (parts.length == 1) return parts[0][0].toUpperCase();
-    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-  }
 
 
 
@@ -399,12 +388,15 @@ Future<void> _refreshAll() async {
                       key: _tourScore,
                       // Scrolls away like the rest (fading it left a blank gap); the header
                       // shows the score once the ring is under it.
-                      child: _buildSafetyCard(),
+                      child: Entrance(child: _buildSafetyCard()),
                     ),
-                    _sectionTitle('Quick actions', Iconsax.flash_1),
+                    Entrance(order: 1, child: _sectionTitle('Quick actions', Iconsax.flash_1)),
                     KeyedSubtree(
                       key: _tourSOS,
-                      child: HomeActionsSection(alerts: _urgentAlerts, onAction: _onHomeAction),
+                      child: Entrance(
+                        order: 2,
+                        child: HomeActionsSection(alerts: _urgentAlerts, onAction: _onHomeAction),
+                      ),
                     ),
                     // Only while there are alerts: an empty "no alerts" card is noise.
                     AnimatedSize(
@@ -427,35 +419,46 @@ Future<void> _refreshAll() async {
                             )
                           : const SizedBox(width: double.infinity),
                     ),
-                    _sectionTitle('Your trip', Iconsax.routing_2),
-                    TripTodayCard(destinations: _trip, onOpen: () => context.go(Routes.map)),
+                    Entrance(order: 3, child: _sectionTitle('Your trip', Iconsax.routing_2)),
+                    Entrance(
+                      order: 4,
+                      child: PressScale(
+                        child: TripTodayCard(destinations: _trip, onOpen: () => context.go(Routes.map)),
+                      ),
+                    ),
                     const SizedBox(height: AppSpacing.xl),
                     // The latest group and direct chats (nothing before the first one).
-                    RecentChats(
-                      onSeeAll: () {
-                        ChatSections.current.value = ChatSection.messages;
-                        context.go(Routes.chat);
-                      },
+                    Entrance(
+                      order: 5,
+                      child: RecentChats(
+                        onSeeAll: () {
+                          ChatSections.current.value = ChatSection.messages;
+                          context.go(Routes.chat);
+                        },
+                      ),
                     ),
                     const SizedBox(height: AppSpacing.xl),
                     KeyedSubtree(
                       key: _tourChatbot,
-                      child: _buildAssistantCard(),
+                      child: Entrance(order: 6, child: PressScale(child: _buildAssistantCard())),
                     ),
                     const SizedBox(height: AppSpacing.md),
                     KeyedSubtree(
                       key: _medicalAnchor,
                       child: KeyedSubtree(
                         key: _tourMedical,
-                        child: ValueListenableBuilder<MedicalRecordsState>(
-                          valueListenable: _medicalStore,
-                          builder: (context, state, _) => MedicalCard(
-                            state: state,
-                            onOpen: _navigateToMedicalRecords,
-                            onAdd: _uploadMedicalDocument,
-                            onShare: _showShareDialog,
-                            onRetry: () => _medicalStore.refresh(),
-                            onOpenId: _openMedicalId,
+                        child: Entrance(
+                          order: 7,
+                          child: ValueListenableBuilder<MedicalRecordsState>(
+                            valueListenable: _medicalStore,
+                            builder: (context, state, _) => MedicalCard(
+                              state: state,
+                              onOpen: _navigateToMedicalRecords,
+                              onAdd: _uploadMedicalDocument,
+                              onShare: _showShareDialog,
+                              onRetry: () => _medicalStore.refresh(),
+                              onOpenId: _openMedicalId,
+                            ),
                           ),
                         ),
                       ),
@@ -609,36 +612,50 @@ Widget _buildHeader() {
   );
 }
 
+/// The way to "me": the photo inside a ring, with a chevron, on a pill. Reads as an account button
+/// (where Android apps keep the account), not as a decoration.
 Widget _buildProfileButton() {
-  return Semantics(
-    button: true,
-    label: 'Profile',
-    excludeSemantics: true,
-    child: InkWell(
-      onTap: _navigateToProfile,
-      customBorder: const CircleBorder(),
+  final scheme = Theme.of(context).colorScheme;
+  return Tooltip(
+    message: 'Your profile',
+    child: Semantics(
+      button: true,
+      label: 'Your profile',
+      excludeSemantics: true,
       child: Padding(
-        padding: const EdgeInsets.all(6), // 36 dp avatar + 6 = 48 dp touch target
-        child: SharedAvatar(
-          tag: AvatarTags.me,
-          size: 36,
-          builder: (s) => Container(
-            width: s,
-            height: s,
-            decoration: BoxDecoration(
-              color: AppColors.primary,
-              shape: BoxShape.circle,
-              border: Border.all(color: AppColors.border),
-            ),
-            child: ClipOval(
-              child: _profilePhotoPath != null
-                  ? Image.file(
-                      File(_profilePhotoPath!),
-                      fit: BoxFit.cover,
-                      cacheWidth: 320,
-                      errorBuilder: (context, error, stackTrace) => _buildInitialsWidget(),
-                    )
-                  : _buildInitialsWidget(),
+        padding: const EdgeInsets.only(left: AppSpacing.xs),
+        child: Material(
+          color: scheme.primary.withValues(alpha: 0.10),
+          shape: StadiumBorder(side: BorderSide(color: scheme.primary.withValues(alpha: 0.35))),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () {
+              HapticFeedback.selectionClick();
+              _navigateToProfile();
+            },
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(3, 3, 6, 3),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // A ring in the brand colour round the photo: tappable, and it is you.
+                  Container(
+                    padding: const EdgeInsets.all(2),
+                    decoration: BoxDecoration(shape: BoxShape.circle, color: scheme.primary),
+                    child: Container(
+                      padding: const EdgeInsets.all(1.5),
+                      decoration: BoxDecoration(shape: BoxShape.circle, color: scheme.surface),
+                      child: SharedAvatar(
+                        tag: AvatarTags.me,
+                        size: 30,
+                        builder: (s) => ProfileAvatar(name: _userName == 'Tourist' ? null : _userName, photoPath: _profilePhotoPath, size: s),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 2),
+                  Icon(Icons.chevron_right_rounded, size: 18, color: scheme.primary),
+                ],
+              ),
             ),
           ),
         ),
@@ -646,21 +663,6 @@ Widget _buildProfileButton() {
     ),
   );
 }
-
-// ADD this helper method:
-Widget _buildInitialsWidget() {
-  return Center(
-    child: Text(
-      _userInitials ?? 'T',
-      style: TextStyle(
-        color: AppColors.onPrimary,
-        fontSize: 12,
-        fontWeight: FontWeight.bold,
-      ),
-    ),
-  );
-}
-
 
   /// Expanded header: the greeting for the time of day and the user's name.
   Widget _buildUserGreetingHeader() {

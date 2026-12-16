@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Publishes a release into a releases folder: copies the APK as saarthi-<build>.apk and writes manifest.json
-(the format `Backend/server/routers/app_update.py` serves).
+(the format `Backend/server/routers/app_update.py` serves). The release it replaces moves to `history`.
 
     write_manifest.py --apk app-release.apk --name 2.1.0 --build 25 --notes notes.txt --min-build 0 --out-dir DIR
 
@@ -14,6 +14,8 @@ import secrets
 import shutil
 import sys
 from pathlib import Path
+
+MAX_HISTORY = 20
 
 
 def main() -> int:
@@ -29,9 +31,14 @@ def main() -> int:
     out = Path(a.out_dir)
     manifest = out / "manifest.json"
     min_build = a.min_build if a.min_build is not None else 0
+    history = []
     if manifest.exists():
         try:
             published = json.loads(manifest.read_text(encoding="utf-8"))
+            prev = published.get("latest") or {}
+            history = [h for h in (published.get("history") or []) if isinstance(h, dict)]
+            if prev.get("build") is not None:
+                history.insert(0, {"build": int(prev["build"]), "name": prev.get("name", ""), "notes": prev.get("notes") or []})
             current = int(published["latest"]["build"])
             if a.min_build is None:
                 min_build = int(published.get("min_build") or 0)
@@ -51,6 +58,9 @@ def main() -> int:
         "min_build": min_build,
         "latest": {"build": a.build, "name": a.name, "notes": notes, "sha256": hashlib.sha256(data).hexdigest(),
                    "size": len(data), "file": name, "token": secrets.token_urlsafe(32)},
+        # Earlier releases' notes (newest first, no files): a phone several builds behind is told everything
+        # it gains, while it still downloads only the latest build.
+        "history": history[:MAX_HISTORY],
     }, indent=2), encoding="utf-8")
     print(f"published build {a.build} ({a.name}), {len(data)} bytes")
     return 0

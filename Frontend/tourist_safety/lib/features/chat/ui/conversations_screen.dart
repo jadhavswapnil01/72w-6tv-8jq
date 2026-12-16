@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:tourist_safety/core/ui/motion.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 
 import '../../../widgets/loading_skeleton.dart';
@@ -70,7 +71,7 @@ class ConversationsScreen extends StatelessWidget {
             right: 0,
             child: SaarthiTopBar(
               title: 'Messages',
-              titleWidget: ChatSectionSwitch(key: ChatTourKeys.messagesSwitch),
+              titleWidget: ChatSectionSwitch(key: ChatTourKeys.messagesSwitch, messagesKey: ChatTourKeys.messagesSegment),
             ),
           ),
         ],
@@ -266,7 +267,8 @@ class _ListState extends State<_List> {
           builder: (context, answering) => RefreshIndicator(
             edgeOffset: top,
             onRefresh: view.refresh,
-            child: CustomScrollView(
+            child: EntranceScope(
+              child: CustomScrollView(
               physics: const AlwaysScrollableScrollPhysics(),
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               slivers: [
@@ -318,8 +320,10 @@ class _ListState extends State<_List> {
                       itemCount: shown.length,
                       separatorBuilder: (_, _) =>
                           const SizedBox(height: AppSpacing.sm),
-                      itemBuilder: (context, i) => ConversationTyping(
+                      itemBuilder: (context, i) => Entrance(
                         key: ValueKey('conversation-${shown[i].id}'),
+                        order: i,
+                        child: ConversationTyping(
                         typists: view.typingChanges,
                         now: view.typingNow,
                         conversation: shown[i],
@@ -333,6 +337,7 @@ class _ListState extends State<_List> {
                           boxed: true,
                           onTap: () => _open(shown[i].id),
                         ),
+                      ),
                       ),
                     ),
                   ),
@@ -362,6 +367,7 @@ class _ListState extends State<_List> {
                   ),
                 ],
               ],
+            ),
             ),
           ),
         );

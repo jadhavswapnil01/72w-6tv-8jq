@@ -18,6 +18,7 @@ import 'dart:io';
 import '../../widgets/app_qr_code.dart';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:tourist_safety/core/ui/motion.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
@@ -671,7 +672,8 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
       body: Stack(
         children: [
           OverscrollBackdrop(controller: _scroll, color: tint),
-          CustomScrollView(
+          EntranceScope(
+            child: CustomScrollView(
             controller: _scroll,
             physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
             slivers: [
@@ -711,6 +713,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
               SliverToBoxAdapter(
                 child: HeaderIdentity(
                   nameKey: _fade.anchor,
+                  boxKey: _fade.identity,
                   name: _group.name,
                   caption: caption,
                   tint: tint,
@@ -732,7 +735,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
               SliverPadding(
                 padding: EdgeInsets.fromLTRB(AppSpacing.lg, 0, AppSpacing.lg, padding.bottom + AppSpacing.xxl),
                 sliver: SliverList(
-                  delegate: SliverChildListDelegate([
+                  delegate: SliverChildListDelegate(staggered([
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -859,10 +862,11 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
                           ),
                       ],
                     ),
-                  ]),
+                  ])),
                 ),
               ),
             ],
+          ),
           ),
         ],
       ),

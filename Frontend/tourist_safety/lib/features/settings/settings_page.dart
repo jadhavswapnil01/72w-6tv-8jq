@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/shell/saarthi_top_bar.dart';
 import '../../app/theme/tokens.dart';
+import '../../core/ui/motion.dart';
 
 /// A settings page: the app's floating top bar with a back button over a scrolling list.
 class SettingsPage extends StatelessWidget {
@@ -18,14 +19,16 @@ class SettingsPage extends StatelessWidget {
       body: Stack(
         children: [
           Positioned.fill(
-            child: ListView(
-              padding: EdgeInsets.fromLTRB(
-                AppSpacing.lg,
-                top,
-                AppSpacing.lg,
-                padding.bottom + AppSpacing.xxl,
+            child: EntranceScope(
+              child: ListView(
+                padding: EdgeInsets.fromLTRB(
+                  AppSpacing.lg,
+                  top,
+                  AppSpacing.lg,
+                  padding.bottom + AppSpacing.xxl,
+                ),
+                children: staggered(children),
               ),
-              children: children,
             ),
           ),
           Positioned(

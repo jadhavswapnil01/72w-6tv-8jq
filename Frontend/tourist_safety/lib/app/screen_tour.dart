@@ -74,35 +74,50 @@ mixin ScreenTour<T extends StatefulWidget> on State<T> {
     ];
     if (shown.isEmpty) return false;
     _coach?.removeOverlayEntry(); // a tour already up gives way
+    final coach = _build(shown);
+    _coach = coach;
+    _steps = shown;
+    _seenKey = seenKey;
+    _promptId = promptId;
+    _showWhenStill(coach, shown.first.target);
+    return true;
+  }
+
+  List<TourStep> _steps = const [];
+
+  /// Where [key]'s widget really is on screen: through every transform on the way (a title scaled down
+  /// to fit its bar, a section sliding in). The coach mark's own measure takes the unscaled size.
+  static Rect? _visibleRect(GlobalKey key) {
+    final box = key.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) return null;
+    return MatrixUtils.transformRect(box.getTransformTo(null), Offset.zero & box.size);
+  }
+
+  /// A target outside any scroll view is pinned to the rectangle measured once it is still; one in a
+  /// scroll view keeps its key, so it is measured again after it is scrolled into view.
+  TargetFocus _focus(TourStep step, int i, int count, {bool measured = false}) {
+    final rect = measured && Scrollable.maybeOf(step.target.currentContext!) == null ? _visibleRect(step.target) : null;
+    return TargetFocus(
+      identify: i,
+      keyTarget: rect == null ? step.target : null,
+      targetPosition: rect == null ? null : TargetPosition(rect.size, rect.topLeft),
+      shape: step.circle ? ShapeLightFocus.Circle : ShapeLightFocus.RRect,
+      radius: AppRadii.lg,
+      contents: [
+        TargetContent(
+          align: _contentAlignFor(step.target),
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: AppSpacing.md),
+          builder: (context, controller) => _TourCard(step: step, index: i, count: count, controller: controller),
+        ),
+      ],
+    );
+  }
+
+  TutorialCoachMark _build(List<TourStep> shown, {bool measured = false}) {
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     late final TutorialCoachMark coach;
     coach = TutorialCoachMark(
-      targets: [
-        for (var i = 0; i < shown.length; i++)
-          TargetFocus(
-            identify: i,
-            keyTarget: shown[i].target,
-            shape: shown[i].circle
-                ? ShapeLightFocus.Circle
-                : ShapeLightFocus.RRect,
-            radius: AppRadii.lg,
-            contents: [
-              TargetContent(
-                align: _contentAlignFor(shown[i].target),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.lg,
-                  vertical: AppSpacing.md,
-                ),
-                builder: (context, controller) => _TourCard(
-                  step: shown[i],
-                  index: i,
-                  count: shown.length,
-                  controller: controller,
-                ),
-              ),
-            ],
-          ),
-      ],
+      targets: [for (var i = 0; i < shown.length; i++) _focus(shown[i], i, shown.length, measured: measured)],
       hideSkip: true, // the card has its own
       pulseEnable: false,
       colorShadow: Colors.black,
@@ -110,18 +125,38 @@ mixin ScreenTour<T extends StatefulWidget> on State<T> {
       paddingFocus: AppSpacing.sm,
       focusAnimationDuration: reduceMotion ? Duration.zero : AppMotion.long,
       unFocusAnimationDuration: reduceMotion ? Duration.zero : AppMotion.medium,
-      beforeFocus: (target) => _reveal(target.keyTarget!, reduceMotion),
+      beforeFocus: (target) async {
+        final key = target.keyTarget;
+        if (key != null) await _reveal(key, reduceMotion);
+      },
       onFinish: () => _ended(coach),
       onSkip: () {
         _ended(coach);
         return true;
       },
     );
-    _coach = coach;
-    _seenKey = seenKey;
-    _promptId = promptId;
-    _showWhenStill(coach, shown.first.target);
-    return true;
+    return coach;
+  }
+
+  /// Waits until [key]'s widget has stopped moving and sits wholly on screen on the top route (a tab
+  /// that has finished sliding in, a section that has faded in). False when the user moved on first.
+  Future<bool> settledOnScreen(GlobalKey key, {int maxFrames = 120}) async {
+    Rect? last;
+    var still = 0;
+    for (var i = 0; i < maxFrames && still < 4; i++) {
+      await SchedulerBinding.instance.endOfFrame;
+      if (!mounted) return false;
+      final r = _visibleRect(key);
+      if (r == null) {
+        still = 0;
+        continue;
+      }
+      final same = last != null && (r.topLeft - last.topLeft).distance < 0.5 && r.size == last.size;
+      still = same ? still + 1 : 0;
+      last = r;
+    }
+    final r = _visibleRect(key);
+    return mounted && still >= 4 && r != null && _onScreen(r);
   }
 
   /// The tour could not be shown: nothing is marked seen, and the queue is released at once.
@@ -136,11 +171,11 @@ mixin ScreenTour<T extends StatefulWidget> on State<T> {
   /// or covered) and its route is the top one.
   bool _onScreen(Rect r) {
     final size = MediaQuery.sizeOf(context);
-    final c = r.center;
-    return c.dx >= 0 &&
-        c.dx <= size.width &&
-        c.dy >= 0 &&
-        c.dy <= size.height &&
+    // Wholly inside the screen sideways: a tab still sliding in is not "there" yet.
+    return r.left >= -1 &&
+        r.right <= size.width + 1 &&
+        r.center.dy >= 0 &&
+        r.center.dy <= size.height &&
         (ModalRoute.of(context)?.isCurrent ?? true) &&
         TickerMode.valuesOf(context).enabled;
   }
@@ -154,12 +189,11 @@ mixin ScreenTour<T extends StatefulWidget> on State<T> {
       await SchedulerBinding.instance.endOfFrame;
       if (!mounted) return;
       if (!identical(_coach, coach)) return;
-      final box = first.currentContext?.findRenderObject();
-      if (box is! RenderBox || !box.attached || !box.hasSize) {
+      final r = _visibleRect(first);
+      if (r == null) {
         still = 0;
         continue;
       }
-      final r = _globalRect(box);
       final same =
           last != null &&
           (r.topLeft - last.topLeft).distance < 0.5 &&
@@ -168,19 +202,19 @@ mixin ScreenTour<T extends StatefulWidget> on State<T> {
       last = r;
     }
     if (!mounted || !identical(_coach, coach)) return;
-    final box = first.currentContext?.findRenderObject();
-    if (box is! RenderBox ||
-        !box.attached ||
-        !box.hasSize ||
-        !_onScreen(_globalRect(box))) {
+    final rect = _visibleRect(first);
+    if (rect == null || !_onScreen(rect) || !_steps.every((s) => _laidOut(s.target))) {
       _abandon(
         coach,
       ); // the user moved on before it could show: try again next visit
       return;
     }
+    // Measured now that everything is still, through any scaling on the way.
+    final ready = _build(_steps, measured: true);
+    _coach = ready;
     final key = _seenKey;
     if (key != null) unawaited(TourService().markSeen(key));
-    coach.show(context: context, rootOverlay: true);
+    ready.show(context: context, rootOverlay: true);
   }
 
   void _ended(TutorialCoachMark coach) {

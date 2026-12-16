@@ -52,7 +52,7 @@ class _QRScannerScreenState extends State<QRScannerScreen> {
       if (response['success'] == true) {
         _showSuccessDialog(
           response['group_name'] ?? 'Unknown Group',
-          response['message'] ?? 'Successfully joined group!',
+          response['message'] ?? 'You joined the group',
         );
         return; // stays "processing": the success dialog leaves the screen
       }
@@ -174,7 +174,7 @@ class _QRScannerScreenState extends State<QRScannerScreen> {
               ),
               const SizedBox(height: 16),
               Text(
-                'Welcome to $groupName!',
+                'Welcome to $groupName',
                 style:  TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.bold,

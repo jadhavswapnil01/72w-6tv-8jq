@@ -225,7 +225,7 @@ class _MedicalUploadProgressDialogState extends State<MedicalUploadProgressDialo
                     children: [
                       Text(
                         _isComplete 
-                          ? (_error == null ? 'Upload Complete!' : 'Upload Finished')
+                          ? (_error == null ? 'Upload complete' : 'Upload finished')
                           : 'Uploading Medical Documents',
                         style:  TextStyle(
                           fontSize: 18,
@@ -248,6 +248,7 @@ class _MedicalUploadProgressDialogState extends State<MedicalUploadProgressDialo
                 ),
                 if (_isComplete && _error == null)
                   IconButton(
+                    tooltip: 'Close',
                     onPressed: () => Navigator.of(context).pop(_failedDocuments),
                     icon: const Icon(Icons.close),
                   ),

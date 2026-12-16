@@ -29,6 +29,9 @@ abstract final class Routes {
   static const settingsPrivacy = '/settings/privacy';
   static const settingsEmergencyProfile = '/settings/emergency-profile';
   static const profile = '/profile';
+
+  /// The update page ("new version" notification, Settings > Check for updates).
+  static const update = '/update';
   static const medical = '/medical';
 
   /// Edit the user's own profile (nested under [profile]; opened with `extra: EditProfileArgs`,
@@ -74,7 +77,7 @@ abstract final class Routes {
 
   static final List<RegExp> _patterns = [
     RegExp(
-      r'^/(home|map|groups|chat|assistant|sos|models|settings|profile|medical|welcome|login|register|join|share-location)$',
+      r'^/(home|map|groups|chat|assistant|sos|models|settings|profile|medical|welcome|login|register|join|share-location|update)$',
     ),
     RegExp(
       r'^/settings/(storage|safety|permissions|privacy|emergency-profile)$',

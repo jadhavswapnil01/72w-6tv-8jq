@@ -4,7 +4,9 @@ import 'package:go_router/go_router.dart';
 import 'package:saarthi_core/saarthi_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../app/prompt_coordinator.dart';
 import '../../app/routes.dart';
+import '../onboarding/protection_setup_screen.dart';
 import '../../core/permissions/permission_orchestrator.dart';
 import '../../core/permissions/system_permissions.dart';
 
@@ -31,21 +33,33 @@ abstract final class ProtectionHealth {
         _ => 'Saarthi needs location access to protect you.',
       };
 
+  /// The permissions page is on screen (first-run setup or Settings): a snackbar sending the user to it
+  /// would open it a second time.
+  static bool pageOpen = false;
+
   static Future<void> nudge(BuildContext context) async {
     try {
+      // The first-run setup asks for all of this itself: never race it with a snackbar. Nor talk over
+      // another prompt (a tour, the setup page queued or showing).
+      if (pageOpen || !await protectionSetupOffered() || PromptCoordinator.instance.isBusy) return;
       final prefs = await SharedPreferences.getInstance();
       final last = prefs.getInt(_key);
       final now = DateTime.now().millisecondsSinceEpoch;
       if (last != null && now - last < _every.inMilliseconds) return;
       final found = await problems();
-      if (found.isEmpty || !context.mounted) return;
+      if (found.isEmpty || !context.mounted || pageOpen || PromptCoordinator.instance.isBusy) return;
       await prefs.setInt(_key, now);
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(messageFor(found.first)),
           duration: const Duration(seconds: 10),
-          action: SnackBarAction(label: 'Fix', onPressed: () => context.push(Routes.settingsPermissions)),
+          action: SnackBarAction(
+            label: 'Fix',
+            onPressed: () {
+              if (!pageOpen) context.push(Routes.settingsPermissions);
+            },
+          ),
         ),
       );
     } catch (e) {

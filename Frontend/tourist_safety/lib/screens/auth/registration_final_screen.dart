@@ -564,7 +564,7 @@ class _RegistrationFinalScreenState extends State<RegistrationFinalScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('OK'),
+            child: const Text('Got it'),
           ),
         ],
       ),

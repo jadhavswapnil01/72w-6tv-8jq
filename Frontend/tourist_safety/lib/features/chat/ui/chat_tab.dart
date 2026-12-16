@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../../../app/prompt_coordinator.dart';
 import '../../../app/screen_tour.dart';
+import '../../../app/swipe_hint.dart';
 import '../../../main_screen.dart' show MainShell;
 import '../../../app/shell/shell_tabs.dart';
 import '../../../services/tour_service.dart';
@@ -72,17 +73,11 @@ class _ChatTabState extends State<ChatTab> with SingleTickerProviderStateMixin, 
     }
   }
 
-  /// The first visit after signing in: what the two sections are, how to move between them, and the
-  /// on-device AI. Steps whose target is not on screen (the other section) are left out.
+  /// The whole tab: the hint waits for it to finish sliding in before it shows.
+  final GlobalKey _anchor = GlobalKey(debugLabel: 'chat-tab');
+
+  /// After the swipe hint: the on-device AI button, on Saarthi only.
   List<TourStep> get _tourSteps => [
-        // Points at the real switch; the card shows the swipe, which works anywhere on the screen.
-        TourStep(
-          _shown == ChatSection.saarthi ? ChatTourKeys.saarthiSwitch : ChatTourKeys.messagesSwitch,
-          title: 'Saarthi and Messages',
-          body: 'Saarthi answers your safety questions; Messages holds your chats. '
-              'Tap a side here, or swipe anywhere on the screen, to switch.',
-          illustration: const SwipeIllustration(),
-        ),
         if (_shown == ChatSection.saarthi)
           TourStep(
             ChatTourKeys.models,
@@ -91,6 +86,41 @@ class _ChatTabState extends State<ChatTab> with SingleTickerProviderStateMixin, 
             circle: true,
           ),
       ];
+
+  /// The first visit: a full-screen hint that shows the swipe between Saarthi and Messages (no
+  /// spotlight on the switch), then the on-device AI button.
+  Future<void> _runChatTour() async {
+    if (!mounted || !await TourService().shouldShow(TourService.chatTour)) {
+      _tour.finished();
+      return;
+    }
+    if (!await settledOnScreen(_anchor) || MainShell.currentTab.value != ShellTabs.chat || !mounted) {
+      PromptCoordinator.instance.forget((p) => p == 'tour:chat'); // left before it could show: next visit
+      _tour.finished();
+      return;
+    }
+    await TourService().markSeen(TourService.chatTour);
+    if (!mounted) {
+      _tour.finished();
+      return;
+    }
+    await showSwipeHint(
+      context,
+      left: 'Saarthi',
+      right: 'Messages',
+      title: 'Swipe to switch',
+      body: 'Saarthi answers your safety questions. Messages holds your group and personal chats. '
+          'Swipe left or right anywhere on this screen to move between them.',
+      onSwiped: (towardsRight) => _select(towardsRight ? ChatSection.messages : ChatSection.saarthi),
+    );
+    if (!mounted) {
+      _tour.finished();
+      return;
+    }
+    if (_tourSteps.isEmpty || !await settledOnScreen(ChatTourKeys.models) || !startTour(_tourSteps)) {
+      _tour.finished();
+    }
+  }
 
   void _onTabForTour() {
     if (MainShell.currentTab.value == ShellTabs.chat) _scheduleChatTour();
@@ -102,13 +132,7 @@ class _ChatTabState extends State<ChatTab> with SingleTickerProviderStateMixin, 
       priority: 43,
       maxWait: const Duration(hours: 1), // waits for the user to open this tab
       ready: () => mounted && MainShell.currentTab.value == ShellTabs.chat,
-      run: () => _tour.run(() async {
-        if (!mounted || !await TourService().shouldShow(TourService.chatTour)) {
-          _tour.finished();
-          return;
-        }
-        if (!startTour(_tourSteps, seenKey: TourService.chatTour, promptId: 'tour:chat')) _tour.finished();
-      }),
+      run: () => _tour.run(_runChatTour),
     ));
   }
 
@@ -125,10 +149,15 @@ class _ChatTabState extends State<ChatTab> with SingleTickerProviderStateMixin, 
           _tour.finished();
           return;
         }
+        if (!await settledOnScreen(_anchor) || _shown != ChatSection.messages || !mounted) {
+          PromptCoordinator.instance.forget((p) => p == 'tour:messages');
+          _tour.finished();
+          return;
+        }
         final shown = startTour(
           [
             TourStep(
-              ChatTourKeys.messagesSwitch,
+              ChatTourKeys.messagesSegment,
               title: 'Chats that work offline',
               body: 'Your group and personal chats. With no internet, messages still reach group members '
                   'nearby over Bluetooth, and they stay private.',
@@ -203,6 +232,7 @@ class _ChatTabState extends State<ChatTab> with SingleTickerProviderStateMixin, 
       widget.messages ?? const ConversationsScreen(),
     ];
     return GestureDetector(
+      key: _anchor,
       // Free space counts too, and anything inside that scrolls sideways keeps its own drag.
       behavior: HitTestBehavior.translucent,
       onHorizontalDragStart: (_) => _dragged = 0,

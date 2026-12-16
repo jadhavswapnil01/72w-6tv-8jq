@@ -60,6 +60,7 @@ class VoiceBubble extends StatelessWidget {
               : 'Play voice message, ${spokenLength(length)}',
           excludeSemantics: true,
           child: IconButton.filledTonal(
+            tooltip: playing ? 'Pause' : 'Play',
             onPressed: onToggle,
             icon: Icon(
               playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
