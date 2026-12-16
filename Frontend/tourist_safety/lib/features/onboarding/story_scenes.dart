@@ -78,7 +78,8 @@ class _Stage extends StatelessWidget {
           shape: BoxShape.circle,
           gradient: RadialGradient(colors: [c.withValues(alpha: 0.20), c.withValues(alpha: 0.0)], stops: const [0.2, 1]),
         ),
-        child: LayoutBuilder(builder: (context, box) => child),
+        // A picture, not text to read: its labels keep their size so they cannot overflow it.
+        child: MediaQuery.withNoTextScaling(child: child),
       ),
     );
   }
@@ -775,7 +776,14 @@ class AiScene extends StatelessWidget {
                           children: [
                             SaarthiMark(size: s * 0.07, color: scheme.primary, checkColor: scheme.onPrimary),
                             SizedBox(width: s * 0.02),
-                            Text('Saarthi', style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w800)),
+                            Flexible(
+                              child: Text(
+                                'Saarthi',
+                                maxLines: 1,
+                                overflow: TextOverflow.clip,
+                                style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w800),
+                              ),
+                            ),
                             const Spacer(),
                             Icon(Iconsax.wifi_square, size: s * 0.055, color: scheme.onSurfaceVariant),
                             const SizedBox(width: 2),

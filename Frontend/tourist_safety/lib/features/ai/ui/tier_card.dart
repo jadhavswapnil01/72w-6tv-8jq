@@ -45,12 +45,17 @@ class TierMeter extends StatelessWidget {
       label: '$label $value of 4',
       excludeSemantics: true,
       child: Row(
-        mainAxisSize: MainAxisSize.min,
         children: [
-          SizedBox(
-            width: 46,
-            child: Text(label, style: Theme.of(context).textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant)),
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.fade,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
+            ),
           ),
+          const SizedBox(width: 4),
           for (var i = 0; i < 4; i++)
             Container(
               width: 9,
@@ -100,7 +105,10 @@ class TierCard extends StatelessWidget {
       enabled: enabled,
       label: '${tier.label}. ${style.short}.${caption == null ? '' : ' $caption.'}${recommended ? ' Recommended.' : ''}',
       excludeSemantics: true,
-      child: AnimatedContainer(
+      // Four cards side by side: past 1.2x the words would break mid-word.
+      child: MediaQuery.withClampedTextScaling(
+        maxScaleFactor: 1.2,
+        child: AnimatedContainer(
         duration: AppMotion.medium,
         curve: AppMotion.standard,
         decoration: BoxDecoration(
@@ -137,9 +145,9 @@ class TierCard extends StatelessWidget {
                         Expanded(
                           child: Text(
                             tier.label,
-                            maxLines: 1,
+                            maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                            style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700, height: 1.15),
                           ),
                         ),
                         AnimatedSwitcher(
@@ -188,6 +196,7 @@ class TierCard extends StatelessWidget {
             ),
           ),
         ),
+      ),
       ),
     );
   }

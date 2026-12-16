@@ -112,11 +112,14 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                     children: [
                       SaarthiMark(size: 26, color: scheme.primary, checkColor: scheme.onPrimary),
                       const SizedBox(width: AppSpacing.sm),
-                      Text(
-                        AppConstants.appName,
-                        style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+                      Expanded(
+                        child: Text(
+                          AppConstants.appName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+                        ),
                       ),
-                      const Spacer(),
                       AnimatedOpacity(
                         duration: AppMotion.medium,
                         opacity: _last ? 0 : 1,
@@ -234,7 +237,10 @@ class _IntroPage extends StatelessWidget {
     final fade = (1 - t.abs()).clamp(0.0, 1.0);
     return LayoutBuilder(
       builder: (context, box) {
-        final art = math.min(260.0, box.maxHeight * 0.52);
+        // Large text or a short screen: the picture gives up room first, so the words fit.
+        final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+        final share = (0.52 - (scale - 1) * 0.35 - (box.maxHeight < 460 ? 0.08 : 0)).clamp(0.3, 0.52);
+        final art = math.min(260.0, math.max(120.0, box.maxHeight * share));
         return SingleChildScrollView(
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
           child: ConstrainedBox(
