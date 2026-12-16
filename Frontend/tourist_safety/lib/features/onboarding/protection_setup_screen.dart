@@ -12,6 +12,8 @@ import '../../core/permissions/permission_orchestrator.dart';
 import '../../core/permissions/system_permissions.dart';
 import '../../utils/app_colors.dart';
 import '../guardian/guardian_session.dart';
+import '../guardian/protection_health.dart';
+import 'permission_story.dart';
 import 'protection_items.dart';
 
 const _offeredKey = 'protection_setup_offered';
@@ -43,12 +45,17 @@ class _ProtectionSetupScreenState extends State<ProtectionSetupScreen> with Widg
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    ProtectionHealth.pageOpen = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar(); // a "Fix" already up is moot here
+    });
     if (widget.firstRun) markProtectionSetupOffered(); // offered once, whatever the user does
     _refresh();
   }
 
   @override
   void dispose() {
+    ProtectionHealth.pageOpen = false;
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -105,6 +112,48 @@ class _ProtectionSetupScreenState extends State<ProtectionSetupScreen> with Widg
     final locationGranted = report?.states[Need.location] == NeedState.granted;
 
     final bottom = MediaQuery.paddingOf(context).bottom;
+    // First run: one idea per step, each with its own Allow, then this checklist as the last step.
+    if (widget.firstRun && report != null) {
+      return AppPage(
+        title: 'Set up protection',
+        showBack: false,
+        bodyBuilder: (context, inset) => Padding(
+          padding: EdgeInsets.only(top: inset.top),
+          child: PermissionStory(
+            report: report,
+            busy: _busy,
+            onFix: (need) => _run(() => permissions.fixAll(ProtectionSetupScreen.features, need)),
+            onFinish: _finish,
+            summary: ListView(
+              padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.md, AppSpacing.lg, AppSpacing.xl),
+              children: [
+                Text(
+                  report.missing.isEmpty ? 'You are protected' : 'Almost there',
+                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  report.missing.isEmpty
+                      ? 'Everything Saarthi needs is on. You can change any of it in Settings, Permissions.'
+                      : 'Anything left off can be turned on here now, or later in Settings, Permissions.',
+                  style: TextStyle(fontSize: 14, height: 1.4, color: AppColors.textSecondary),
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                for (final entry in report.states.entries)
+                  _NeedRow(
+                    need: entry.key,
+                    state: entry.value,
+                    required: report.required.contains(entry.key),
+                    action: actionFor(entry.key, entry.value, locationGranted: locationGranted),
+                    busy: _busy,
+                    onTap: () => _tapRow(entry.key, entry.value, locationGranted),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     return AppPage(
       title: widget.firstRun ? 'Set up protection' : 'Permissions & battery',
       // The first run is a step of getting started: it moves on with its own button, never back.

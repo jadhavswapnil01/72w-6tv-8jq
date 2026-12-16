@@ -70,7 +70,7 @@ class ConversationsScreen extends StatelessWidget {
             right: 0,
             child: SaarthiTopBar(
               title: 'Messages',
-              titleWidget: ChatSectionSwitch(key: ChatTourKeys.messagesSwitch),
+              titleWidget: ChatSectionSwitch(key: ChatTourKeys.messagesSwitch, messagesKey: ChatTourKeys.messagesSegment),
             ),
           ),
         ],
