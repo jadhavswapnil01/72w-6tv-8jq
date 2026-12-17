@@ -188,7 +188,9 @@ class _ZoneDetailsState extends State<ZoneDetails> {
                             child: Text(
                               [
                                 z.categoryLabel,
-                                z.checking ? 'being checked' : 'confirmed',
+                                z.checking
+                                    ? 'being checked'
+                                    : (z.history ? 'from past news' : 'confirmed'),
                               ].join('  ·  '),
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(

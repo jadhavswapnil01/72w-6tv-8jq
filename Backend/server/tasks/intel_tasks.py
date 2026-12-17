@@ -168,3 +168,13 @@ def alerts_run():
             from server.intel import alerts
             return await alerts.run()
     return _run(go())
+
+
+@celery_app.task(name="intel.history.refresh", ignore_result=True, time_limit=2400, soft_time_limit=2300)
+def history_refresh(force: bool = False):
+    """Ten years of news events per city from GDELT on BigQuery: baselines, month profiles and history zones."""
+    async def go():
+        if await _ready():
+            from server.intel.signals import history
+            return await history.refresh(force=bool(force))
+    return _run(go())

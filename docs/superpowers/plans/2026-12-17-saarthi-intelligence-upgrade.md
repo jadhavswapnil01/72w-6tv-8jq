@@ -823,6 +823,8 @@ with level, time and what to do, and the chat answers first in one line with car
 | Backend RAM | Ganache and IPFS run all the time for the digital ID and medical records; measure their memory (deploy > status) before adding PostGIS, workers and a local model | phase 0 |
 | Guardian notification (always on) | Calm state now leads with the trip's next step ("Next: Bus to Coonoor · 10:15 am"), then the journey under way ("arrives 11:30 am"); the score's reasons move to tiles. The app hands the native service the next day and a half of timed steps, each with its window, so the line moves on with the app closed. During a tour it says "Guiding at X" and its middle button opens the tour. The stay tip at a sight with a written tour says "You are at X" with Guide me | done |
 | Cell towers (audited, kept) | The serving-cell change is the guardian's free movement signal and the phone's own learned map works, so both stay. The server directory was empty (nothing imported it on the server, and the crowd needs three travellers per tower), so phones' cell packs had nothing in them. Now `server/cells/seed.py` fills it from OpenCelliD's free area API around pilot and trip cities (section 24, step 16b) | done |
+| Offline assistant tools | The phone's own model reads the kept trip plan (times, way of travel, what is next), finds the nearest hospital, police, pharmacy or ATM in the city guide with Go and Call, guides at a sight by name or by where the traveller stands (from tours kept on the phone), opens app screens, calls an emergency contact, sets reminders and reads the safety score here. Each question is offered only the few tools it needs (five on a small model), and every action is a button the traveller taps | done |
+| Risk history (section 6.2) | `server/intel/signals/history.py`: one BigQuery read of GDELT events since 2016 for every city that matters (about once a month, at most once in six days, dry-run sized first and capped at 200 GB billed). Counts are days with reports per locality, category and month. They fill the baselines and month profiles, and make diffuse zones where a locality is reported at least 1.8 times more than its news coverage predicts: capped at caution, only at the category's hours, never pushed, labelled "from past news" | done |
 
 ---
 
@@ -1215,7 +1217,9 @@ Steps are in order. Never paste a key into a chat; keys go into GitHub secrets a
     towers in their cell packs. Without the token nothing breaks: phones place themselves by cell only where
     they have been before.
 17. **Optional, for risk history (section 6.2):** Console > IAM & Admin > IAM > the VM's service account > Grant
-    access > role "BigQuery Job User". Without it, history zones wait until our own signals build up.
+    access > role "BigQuery Job User". Without it, history zones wait until our own signals build up. The first read
+    runs at 3:41 am after the deploy; Actions > `diagnose` with service `worker` and pattern `history:` shows the
+    result (gigabytes read, zones per city) or the reason it failed.
 18. **Google News RSS:** used for headlines with links back to the publishers. If you ever want it off, add
     `NEWS_GOOGLE_RSS=0` to `SERVER_ENV_UPDATES` and run `settings`; GDELT and official feeds keep working.
 

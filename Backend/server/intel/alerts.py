@@ -169,6 +169,8 @@ def _when_text(z: Zone, now: datetime) -> str:
 
 def score(z: Zone, w: dict, now: datetime, weight: float = 1.0) -> Optional[dict]:
     """How much zone `z` matters to the traveller behind watch `w` (None: not at all)."""
+    if z.kind == "diffuse":
+        return None          # history zones are drawn on the map and checked on the phone, never pushed
     peak, at = _peak(z, now)
     if peak is None:
         return None

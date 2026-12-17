@@ -50,6 +50,9 @@ class ZoneV2 {
   /// "confirmed" or "checking" (reported, still being verified).
   String get kind => '${json['kind'] ?? 'confirmed'}';
   bool get checking => kind == 'checking';
+
+  /// Drawn from years of past news (GDELT), not from a live report: always "caution" at most.
+  bool get history => kind == 'diffuse';
   ZoneLevel get level => ZoneLevel.parse(json['level']) ?? ZoneLevel.caution;
   String get title => '${json['title'] ?? 'Risk zone'}';
   String? get summary => _s(json['summary']);
