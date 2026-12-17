@@ -90,6 +90,7 @@ from .routers import vector_db_generation
 from .routers import sse_stream  # NEW - SSE streaming endpoints
 from .routers import intel_v2  # zones v2, cities, events, authority reports
 from .routers import trip_v2  # trips v2: legs, stays, visits, import
+from .routers import decisions_v2  # Saarthi asks before it changes the traveller's plan
 import subprocess
 import atexit
 from server.redis_client import check_redis_connection
@@ -249,6 +250,12 @@ async def lifespan(app: FastAPI):
         await init_intel_db()
     except Exception as e:
         logger.error(f"Intelligence tables failed to initialise: {e}")
+    try:
+        # Saarthi's questions: defaults at their deadlines, the morning's swap questions (one worker acts a minute).
+        from server.intel import decide
+        decide.start()
+    except Exception as e:
+        logger.error(f"Decisions loop failed to start: {e}")
     
     try:
         logger.info("Initializing medical records system...")
@@ -426,6 +433,7 @@ app.add_exception_handler(ValidationError, validation_exception_handler)
 app.include_router(safety_scores.router)
 app.include_router(intel_v2.router)  # /v2: zones with shapes and schedules, cities, events
 app.include_router(trip_v2.router)  # /v2/trip
+app.include_router(decisions_v2.router)  # /v2/decisions
 # Health check endpoints
 @app.get("/")
 async def root():

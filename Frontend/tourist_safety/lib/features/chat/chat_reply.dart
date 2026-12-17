@@ -10,6 +10,7 @@ import 'package:http/http.dart' as http;
 import '../../core/net/connectivity_service.dart';
 import '../../core/net/saarthi_http_client.dart';
 import '../../services/database_service.dart';
+import '../decisions/decisions.dart';
 import '../dev/dev_flags.dart';
 import 'chat_service.dart';
 
@@ -76,6 +77,11 @@ class ChatReply {
 /// The background handler for notification actions (registered in AppNotifications).
 @pragma('vm:entry-point')
 void notificationActionInBackground(NotificationResponse r) {
+  // Yes / No / Undo on a notification about a change Saarthi suggests or made.
+  if (r.actionId?.startsWith('decision:') ?? false) {
+    unawaited(DecisionNotes.act(r));
+    return;
+  }
   if (r.actionId != ChatReply.actionId) return;
   final cid = ChatReply.conversationOf(r.payload);
   final text = r.input?.trim() ?? '';

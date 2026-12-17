@@ -17,6 +17,7 @@ import '../core/push/push_channels.dart';
 import '../core/storage/prefs_string_store.dart';
 import '../features/chat/chat_push.dart';
 import '../features/chat/chat_service.dart';
+import '../features/decisions/decisions.dart';
 import '../features/chat/ui/chat_screen.dart';
 import 'api_service.dart';
 import 'sse_manager.dart';
@@ -112,6 +113,12 @@ class FirebaseService {
       return;
     }
 
+    // A change Saarthi suggests (Yes / No) or made (Undo): Home's card and a notification with buttons.
+    if (type == 'decision' || type == 'decision_done') {
+      unawaited(Decisions.instance.onPush(data));
+      return;
+    }
+
     final route = data['route'] as String?;
     // The morning brief: Home's "Right now" card shows the same items, fresh.
     if (type == 'daily_brief') NowCard.reload.value++;
@@ -157,7 +164,11 @@ class FirebaseService {
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   await Firebase.initializeApp();
-  if (message.data['type'] == 'chat' && message.notification == null) {
+  final type = message.data['type'];
+  if (type == 'chat' && message.notification == null) {
     await ChatPush.showInBackground(message.data);
+  } else if ((type == 'decision' || type == 'decision_done') && message.notification == null) {
+    await DecisionNotes.show(message.data);
+    Decisions.tellApp(plan: type == 'decision_done');
   }
 }

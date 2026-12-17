@@ -356,6 +356,11 @@ async def morning() -> dict:
                 at = (w.get("lat"), w.get("lng")) if w.get("lat") is not None else \
                     ((stops[0]["lat"], stops[0]["lng"]) if stops else None)
                 city = await city_at(s, *at) if at else None
+            # A swap question about a closed stop went out already: the brief does not repeat it as Plan B.
+            from .decide import asked_about
+            iso = t.date().isoformat()
+            data["items"] = [it for it in data["items"] if not (
+                it.get("kind") == "plan_b" and it.get("place") and await asked_about(uid, iso, it["place"]))]
             if not data["items"] and not data["stops_today"]:
                 stats["skipped"] += 1
                 continue

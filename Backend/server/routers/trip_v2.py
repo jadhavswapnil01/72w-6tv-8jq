@@ -25,7 +25,7 @@ from ..intel import db as intel_db
 from ..intel.common import cache
 from ..intel.trips import advice, extract, places
 from ..intel.trips import plan as plan_mod
-from ..intel.trips.plan import Item, Plan, Spot
+from ..intel.trips.plan import Plan, Spot
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/v2/trip", tags=["Trips v2"])
@@ -65,6 +65,20 @@ async def load_for(uid: str) -> Optional[Plan]:
             return None
         plan, *_ = await load(user)
         return plan
+
+
+async def change_for(uid: str, change) -> Optional[Plan]:
+    """Loads [uid]'s plan, applies [change] (a function of the plan that returns it changed, or None to leave it)
+    and keeps the result, outside a request (Saarthi's decisions). None when nothing was kept."""
+    async with AsyncSessionLocal() as db:
+        user = (await db.execute(select(Tourist).where(Tourist.id == uid))).scalars().first()
+        if user is None:
+            return None
+        plan, profile, dek, master = await load(user)
+        new = change(plan.model_copy(deep=True))
+        if new is None:
+            return None
+        return await save(user, db, profile, dek, master, new)
 
 
 def _tips_soon(plan: Plan) -> None:

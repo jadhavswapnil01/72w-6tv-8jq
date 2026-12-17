@@ -45,6 +45,8 @@ CHANNEL_FOR_TYPE = {
     "zone_alert": "saarthi_alerts",
     "chat": "saarthi_chat",
     "live_share": "saarthi_alerts",
+    "decision": "saarthi_trip",
+    "decision_done": "saarthi_trip",
 }
 
 

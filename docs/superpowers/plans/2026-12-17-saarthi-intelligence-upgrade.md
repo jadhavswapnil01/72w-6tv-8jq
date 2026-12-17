@@ -942,6 +942,13 @@ Cloud Run (the VM has room; Cloud Run jobs are a later option for bursty knowled
   PDF tickets, screenshots, photos, notes, voice) starts a reading job and `GET /import/{job}` returns its steps,
   then the merged plan, the changes, questions and suggestions. The legacy destinations list is projected from the
   plan, so the map, geofences and Home keep working. Saarthi proposes trip changes in chat as a `trip_change` card.
+- `/v2/decisions` (built): changes Saarthi wants to make on its own (today: swapping a stop that is closed or hit
+  for its Plan B). Each is asked in a notification with two buttons; unanswered, the Home card asks; with no
+  answer by the deadline (at most 2 hours, and 45 minutes before the stop) Saarthi does its default and sends
+  "Done" with Undo. It acts alone only on reversible changes to the traveller's own plan, never on anything that
+  contacts others or shares location. `GET` lists open questions and the last day's answers, `POST /{id}
+  {answer}` answers, `POST /{id}/undo` reverts (409-free: a plan changed meanwhile is reported, not overwritten).
+  The morning brief leaves out a Plan B that is already a question.
 - `GET /v2/risk/point?lat&lng&at` (explained score and 6-hour forecast)
 - `POST /v2/route/safety` (alternatives scored)
 - `POST /v2/reports` (text, photo, voice), `POST /v2/crowd/{question_id}/answer`

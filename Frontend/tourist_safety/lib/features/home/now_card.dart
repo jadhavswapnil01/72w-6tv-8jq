@@ -14,6 +14,7 @@ import '../../core/ui/glance.dart';
 import '../../utils/app_colors.dart';
 import '../ai/assistant/chat_cards.dart' show cardIcon;
 import '../ai/assistant/chat_v2_api.dart';
+import '../decisions/decisions.dart';
 import '../map/zone_sheet.dart' show zoneColor;
 import '../map/zones_v2.dart' show ZoneLevel;
 
@@ -122,6 +123,8 @@ class _NowCardState extends State<NowCard> {
   void initState() {
     super.initState();
     NowCard.reload.addListener(_load);
+    // A swap Saarthi made or undid changes today's stops.
+    Decisions.instance.planChanged.addListener(_load);
     _life = AppLifecycleListener(
       onResume: () {
         if (_asked == null || DateTime.now().difference(_asked!) > _stale) _load();
@@ -151,6 +154,7 @@ class _NowCardState extends State<NowCard> {
   @override
   void dispose() {
     NowCard.reload.removeListener(_load);
+    Decisions.instance.planChanged.removeListener(_load);
     _life.dispose();
     super.dispose();
   }
