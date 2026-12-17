@@ -29,9 +29,20 @@ class SaarthiTopBar extends ConsumerWidget {
     this.onTitleTap,
     this.compactStatus = false,
     this.statusChip,
+    this.stretchTitle = false,
+    this.tray = const [],
   });
 
   static const Key barKey = Key('saarthi-top-bar');
+
+  /// How far the [tray] reaches below the bar: content under a bar with a tray starts this much lower.
+  static const double trayDrop = 40;
+
+  /// [titleWidget] takes the bar's whole width (the Chat tab's switch).
+  final bool stretchTitle;
+
+  /// The page's own buttons, on a tab hanging from the bar's bottom edge (right side). Empty: no tab.
+  final List<Widget> tray;
 
   final String title;
 
@@ -165,7 +176,9 @@ class SaarthiTopBar extends ConsumerWidget {
           builder: (context, box) => Row(
             children: [
               if (lead != null) ...[lead, const SizedBox(width: AppSpacing.md)],
-              if (titleWidget != null)
+              if (titleWidget != null && stretchTitle)
+                Expanded(child: titleWidget!)
+              else if (titleWidget != null)
                 Expanded(
                   child: Align(
                     alignment: Alignment.centerLeft,
@@ -218,11 +231,54 @@ class SaarthiTopBar extends ConsumerWidget {
       ),
     );
 
+    Widget body = bar;
+    if (tray.isNotEmpty) {
+      // The tab starts under the bar (its top is hidden there), so it seems to come out of the bar's edge.
+      const tuck = 16.0;
+      final tab = Material(
+        color: background,
+        elevation: AppBars.topElevation(theme.brightness) * 0.6,
+        shadowColor: AppBars.topShadowColor(theme.brightness),
+        shape: RoundedRectangleBorder(
+          borderRadius: const BorderRadius.vertical(bottom: Radius.circular(18)),
+          side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.6)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(AppSpacing.xs, tuck, AppSpacing.xs, 0),
+          child: SizedBox(
+            height: trayDrop - 2,
+            child: IconButtonTheme(
+              data: IconButtonThemeData(
+                style: IconButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  iconSize: 19,
+                  foregroundColor: scheme.onSurfaceVariant,
+                ),
+              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: tray),
+            ),
+          ),
+        ),
+      );
+      body = SizedBox(
+        height: AppBars.topHeight + trayDrop,
+        child: Stack(
+          children: [
+            Positioned(top: AppBars.topHeight - tuck, right: AppSpacing.lg, child: tab),
+            Positioned(top: 0, left: 0, right: 0, height: AppBars.topHeight, child: bar),
+          ],
+        ),
+      );
+    }
+
+    final drop = tray.isEmpty ? 0.0 : trayDrop;
     return AppLayout.clampBar(
       SizedBox(
-        height: topScrimExtent(
-          padding,
-        ).clamp(barTop + AppBars.topHeight, double.infinity),
+        height: (topScrimExtent(padding) + drop).clamp(
+          barTop + AppBars.topHeight + drop + AppBars.shadowRoom,
+          double.infinity,
+        ),
         child: Stack(
           children: [
             if (scrim)
@@ -240,7 +296,7 @@ class SaarthiTopBar extends ConsumerWidget {
                     AppBars.horizontalMargin,
                     AppBars.shadowRoom,
                   ),
-                  child: Semantics(header: true, child: bar),
+                  child: Semantics(header: true, child: body),
                 ),
               ),
             ),
