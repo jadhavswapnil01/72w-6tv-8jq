@@ -129,7 +129,10 @@ class StoryChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Container(
+    // Scales down, never overflows, when its scene is drawn small (a short screen, large text).
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Container(
       padding: const EdgeInsets.fromLTRB(8, 6, 10, 6),
       decoration: BoxDecoration(
         color: scheme.surface,
@@ -145,6 +148,7 @@ class StoryChip extends StatelessWidget {
           Text(label, style: Theme.of(context).textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w700)),
         ],
       ),
+      ),
     );
   }
 }
@@ -157,85 +161,181 @@ Widget _pop(double v, Widget child) => Opacity(
 
 // ------------------------------------------------------------------------------------------ the whole app
 
-/// The mark in the middle, the four things it does around it, each picked out in turn with its name.
+/// A phone with Saarthi open (the score filling in, the SOS button), and the four things it does coming out of
+/// it one after another, each tied to the phone by a line: "all of this, in your pocket".
 class AppScene extends StatelessWidget {
   const AppScene({super.key});
 
   static const _items = [
-    (Iconsax.shield_tick, 'Safety score'),
-    (Iconsax.danger, 'SOS'),
-    (Iconsax.people, 'Your group'),
-    (Iconsax.cpu, 'Offline AI'),
+    (Iconsax.shield_tick, 'Safety score', Alignment(-1, -0.62)),
+    (Iconsax.danger, 'SOS offline', Alignment(1, -0.30)),
+    (Iconsax.people, 'Your group', Alignment(-1, 0.42)),
+    (Iconsax.cpu, 'Offline answers', Alignment(1, 0.74)),
   ];
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     return _Stage(
       child: StoryLoop(
-        duration: const Duration(seconds: 10),
-        stillAt: 0.05,
+        duration: const Duration(milliseconds: 8000),
+        stillAt: 0.8,
         builder: (context, t) => LayoutBuilder(
           builder: (context, box) {
             final s = box.maxWidth;
-            final turn = t * math.pi * 2 * 0.25; // a slow quarter turn per loop
-            final step = (t * _items.length).floor() % _items.length;
-            final local = (t * _items.length) % 1;
-            final pulse = math.sin(local * math.pi);
-            return Stack(
-              alignment: Alignment.center,
-              children: [
-                for (final (f, a) in [(0.94, 0.10), (0.74, 0.18), (0.54, 0.26)])
-                  Container(
-                    width: s * f,
-                    height: s * f,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(color: scheme.primary.withValues(alpha: a), width: 1.5),
-                    ),
-                  ),
-                // A ring going out from the mark as each one is named.
-                Container(
-                  width: s * (0.34 + 0.3 * local),
-                  height: s * (0.34 + 0.3 * local),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(color: scheme.primary.withValues(alpha: 0.35 * (1 - local)), width: 2),
-                  ),
+            final out = 1 - _span(t, 0.92, 1);
+            final score = (86 * _span(t, 0.04, 0.3)).round();
+            final phoneW = s * 0.40;
+            final phoneH = s * 0.70;
+            // The phone is drawn at one design size and scaled to fit, so a short screen or large text
+            // shrinks the whole picture rather than squeezing what is on its screen.
+            const d = 400.0;
+            final phone = SizedBox(
+              width: phoneW,
+              height: phoneH,
+              child: FittedBox(
+                child: Container(
+              width: d * 0.40,
+              height: d * 0.70,
+              padding: EdgeInsets.all(d * 0.018),
+              decoration: BoxDecoration(
+                color: scheme.onSurface.withValues(alpha: 0.88),
+                borderRadius: BorderRadius.circular(d * 0.07),
+                boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.16), blurRadius: 24, offset: const Offset(0, 10))],
+              ),
+              child: Container(
+                padding: EdgeInsets.fromLTRB(d * 0.03, d * 0.035, d * 0.03, d * 0.03),
+                decoration: BoxDecoration(
+                  color: scheme.surface,
+                  borderRadius: BorderRadius.circular(d * 0.055),
                 ),
-                SaarthiMark(size: s * 0.30, color: scheme.primary, checkColor: scheme.onPrimary),
-                for (final (i, (icon, _)) in _items.indexed)
-                  Transform.translate(
-                    offset: Offset(
-                      math.cos(-math.pi / 2 + i * math.pi / 2 + turn) * s * 0.37,
-                      math.sin(-math.pi / 2 + i * math.pi / 2 + turn) * s * 0.37,
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        SaarthiMark(size: d * 0.05, color: scheme.primary, checkColor: scheme.onPrimary),
+                        SizedBox(width: d * 0.012),
+                        Expanded(
+                          child: Container(
+                            height: d * 0.016,
+                            decoration: BoxDecoration(
+                              color: scheme.outlineVariant,
+                              borderRadius: AppRadii.pillAll,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    child: StoryBubble(
-                      icon: icon,
-                      size: s * 0.17,
-                      color: i == 1 ? scheme.error : scheme.primary,
-                      lit: i == step ? pulse : 0,
+                    const Spacer(),
+                    SizedBox.square(
+                      dimension: d * 0.2,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          SizedBox.expand(
+                            child: CircularProgressIndicator(
+                              value: score / 100,
+                              strokeWidth: d * 0.018,
+                              strokeCap: StrokeCap.round,
+                              color: _good,
+                              backgroundColor: _good.withValues(alpha: 0.15),
+                            ),
+                          ),
+                          Text(
+                            '$score',
+                            style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800, fontSize: d * 0.065),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                Positioned(
-                  bottom: s * 0.02,
-                  child: AnimatedSwitcher(
-                    duration: AppMotion.medium,
-                    child: StoryChip(
-                      key: ValueKey(step),
-                      icon: _items[step].$1,
-                      label: _items[step].$2,
-                      color: step == 1 ? scheme.error : scheme.primary,
+                    SizedBox(height: d * 0.012),
+                    Text('Safe here', style: theme.textTheme.labelSmall?.copyWith(color: _good, fontWeight: FontWeight.w700)),
+                    const Spacer(),
+                    Container(
+                      height: d * 0.07,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(color: scheme.error, borderRadius: AppRadii.pillAll),
+                      child: Text(
+                        'SOS',
+                        style: theme.textTheme.labelMedium?.copyWith(color: scheme.onError, fontWeight: FontWeight.w800),
+                      ),
                     ),
-                  ),
+                  ],
                 ),
-              ],
+              ),
+                ),
+              ),
+            );
+            return Opacity(
+              opacity: out,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  CustomPaint(
+                    size: Size.square(s),
+                    painter: _Tethers(
+                      color: scheme.primary.withValues(alpha: 0.35),
+                      phone: Size(phoneW, phoneH),
+                      ends: [
+                        for (final (i, it) in _items.indexed) (it.$3, _span(t, 0.30 + i * 0.12, 0.38 + i * 0.12)),
+                      ],
+                    ),
+                  ),
+                  phone,
+                  for (final (i, (icon, label, at)) in _items.indexed)
+                    Align(
+                      alignment: at,
+                      child: _pop(
+                        _span(t, 0.33 + i * 0.12, 0.43 + i * 0.12, Curves.linear),
+                        // A small picture (short screen, large text) shrinks the chip rather than cutting it.
+                        ConstrainedBox(
+                          constraints: BoxConstraints(maxWidth: s * 0.46),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: StoryChip(icon: icon, label: label, color: i == 1 ? scheme.error : scheme.primary),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             );
           },
         ),
       ),
     );
   }
+}
+
+/// Lines from the phone's edge out to where each chip sits, drawn as far as [ends]' progress.
+class _Tethers extends CustomPainter {
+  _Tethers({required this.color, required this.phone, required this.ends});
+
+  final Color color;
+  final Size phone;
+  final List<(Alignment, double)> ends;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 1.5
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+    final c = size.center(Offset.zero);
+    for (final (at, v) in ends) {
+      if (v <= 0) continue;
+      final from = Offset(c.dx + at.x * phone.width / 2, c.dy + at.y * phone.height / 2 * 0.9);
+      final to = Offset(c.dx + at.x * size.width * 0.36, from.dy);
+      canvas.drawLine(from, Offset.lerp(from, to, v)!, paint);
+      canvas.drawCircle(from, 2.5, paint..style = PaintingStyle.fill);
+      paint.style = PaintingStyle.stroke;
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Tethers old) => true;
 }
 
 // ------------------------------------------------------------------------------------------ safety score
