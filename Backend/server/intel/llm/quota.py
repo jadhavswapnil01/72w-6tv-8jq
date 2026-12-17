@@ -1,6 +1,6 @@
 """Free-tier quotas per model, shared across processes through Redis (in-process fallback without Redis).
 
-Limits come from the project's AI Studio rate-limit page (owner's table, 2026-12-02); LLM_QUOTAS (JSON
+Limits come from the project's AI Studio rate-limit page (owner's table, checked again 2026-12-17); LLM_QUOTAS (JSON
 {"model": [rpm, rpd, tpm]}) overrides them without a code change. Background ("batch") work may use only part
 of each window so a traveller's chat always finds room.
 """
@@ -33,7 +33,6 @@ DEFAULT_QUOTAS = {
     "gemini-4-hydrogen": Quota(5, 20, 250_000),
     "gemini-3.6-flash": Quota(5, 20, 250_000),
     "gemini-3-flash-preview": Quota(5, 20, 250_000),
-    "gemini-2.5-flash": Quota(5, 20, 250_000),
     "gemini-3.5-flash-lite": Quota(15, 500, 250_000),
     "gemini-3.1-flash-lite": Quota(15, 500, 250_000),
     "gemini-2.5-flash-lite": Quota(10, 20, 250_000),

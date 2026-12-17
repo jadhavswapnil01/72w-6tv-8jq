@@ -24,7 +24,7 @@ from pydantic import BaseModel, ValidationError
 
 from ..common import cache
 from ..common.http import client
-from . import quota
+from . import catalog, quota
 from .tasks import TASKS, TaskSpec
 
 logger = logging.getLogger(__name__)
@@ -221,7 +221,8 @@ async def _call(model: str, payload: dict, timeout: float) -> tuple[int, dict]:
     if not key:
         return 401, {"error": {"message": "GEMINI_API_KEY is not set"}}
     try:
-        resp = await client().post(f"{API_ROOT}/{model}:generateContent", json=payload, timeout=timeout,
+        rid = await catalog.real_id(model, key)
+        resp = await client().post(f"{API_ROOT}/{rid}:generateContent", json=payload, timeout=timeout,
                                    headers={"x-goog-api-key": key})
     except (httpx.HTTPError, OSError) as exc:
         return 599, {"error": {"message": f"network: {exc}"}}
