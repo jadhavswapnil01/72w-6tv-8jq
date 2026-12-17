@@ -915,6 +915,10 @@ Cloud Run (the VM has room; Cloud Run jobs are a later option for bursty knowled
 - `POST /v2/route/safety` (alternatives scored)
 - `POST /v2/reports` (text, photo, voice), `POST /v2/crowd/{question_id}/answer`
 - `GET /v2/cities`, `GET /v2/cities/{id}/kb/pack` (ETag, delta), `GET /v2/kb/search`, `GET /v2/places/{id}`
+- `POST /v2/kb/prefetch` (built): which guides a phone should hold. The next itinerary stop comes on any network
+  once the traveller is within 150 km or 3 days of it, the current city at the latest on arrival, later stops on
+  Wi-Fi. The guardian service asks the same while the app is closed and leaves the guides for the app to take in.
+  Guides are also merged into the existing `/knowledge-base` JSON, so app versions without this get them by name.
 - `POST /v2/chat/stream` (blocks and actions), `POST /v2/chat/block-event`
 - `GET/PUT/DELETE /v2/me/memory`
 - `POST /v2/events` (consented telemetry)
@@ -924,9 +928,10 @@ Cloud Run (the VM has room; Cloud Run jobs are a later option for bursty knowled
 
 ## 19. Infrastructure changes
 
-- **Postgres image:** from `postgres:15-alpine` to a small Dockerfile on `postgis/postgis:16-3.5` that adds
-  `pgvector` and `h3-pg`. Migration: `deploy.sh` already backs up before schema changes; dump and restore
-  `geofencing_db` (small today), then run migrations. Test the restore with `deploy rollback` on a copy first.
+- **Postgres image (as built):** `postgis/postgis:15-3.5-alpine` plus pgvector 0.8.1, the same major version as
+  today's `postgres:15-alpine`, so the existing data directory is used as it is (no dump and restore). h3-pg is not
+  needed yet (zones are polygons with a schedule). Extensions are created at start; the intelligence tables are
+  created if missing.
 - **Workers:** new Celery queues `ingest`, `llm`, `geo`, `kb` in the existing worker container first (concurrency
   tuned), split into separate containers only if memory allows.
 - **OSM import:** a one-off `provision` action downloads the India extract and imports the needed layers; weekly
@@ -1127,6 +1132,13 @@ Steps are in order. Never paste a key into a chat; keys go into GitHub secrets a
     are on the development phone.
 15. **Before phase 4 ships:** publish the updated privacy policy text (drafted in PR 4.2) wherever the current policy
     lives.
+16. **Gemini key (done: `GEMINI_API_KEY` secret).** The `settings` workflow now sends it to the server. After this
+    pull request merges: GitHub app > Actions > settings > Run workflow > approve. Check it took: as an admin,
+    `GET /v2/admin/llm-models` lists the real model ids.
+17. **Optional, for risk history (section 6.2):** Console > IAM & Admin > IAM > the VM's service account > Grant
+    access > role "BigQuery Job User". Without it, history zones wait until our own signals build up.
+18. **Google News RSS:** used for headlines with links back to the publishers. If you ever want it off, add
+    `NEWS_GOOGLE_RSS=0` to `SERVER_ENV_UPDATES` and run `settings`; GDELT and official feeds keep working.
 
 ---
 

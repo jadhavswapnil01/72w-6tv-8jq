@@ -1,6 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:saarthi_core/saarthi_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/net/connectivity_service.dart';
@@ -65,14 +69,17 @@ List<GuideSuggestion> planGuides({
     if (!current(g) && added.add(g.city)) out.add(GuideSuggestion(g, r));
   }
 
+  bool matches(GuideInfo g, String place) =>
+      sameCity(g.city, place) || g.aliases.any((a) => sameCity(a, place));
+
   if (here != null) {
     for (final g in available) {
-      if (sameCity(g.city, here)) add(g, GuideReason.here);
+      if (matches(g, here)) add(g, GuideReason.here);
     }
   }
   for (final place in tripPlaces) {
     for (final g in available) {
-      if (sameCity(g.city, place)) add(g, GuideReason.trip);
+      if (matches(g, place)) add(g, GuideReason.trip);
     }
   }
   for (final g in available) {
@@ -81,28 +88,97 @@ List<GuideSuggestion> planGuides({
   return out;
 }
 
-/// Keeps the guides the traveller needs on the phone, while the app is open: the city they are in,
-/// the stops of their trip, and newer versions. Runs at start-up and when the server becomes
-/// reachable, on Wi-Fi unless [wifiOnly] is false, at most every [every]. Each run fetches at most
-/// [maxPerRun] guides (they are small, but it avoids a burst). A run on a closed app needs the
-/// platform's background scheduler (WorkManager), which this does not use.
+/// One city in the server's prefetch plan (POST /v2/kb/prefetch).
+@immutable
+class PlannedGuide {
+  const PlannedGuide({
+    required this.cityId,
+    required this.city,
+    required this.reason,
+    required this.download,
+    this.packVersion = 0,
+    this.packCurrent = false,
+    this.legacyName,
+    this.legacyVersion = 0,
+  });
+
+  /// The city in the server's registry (its offline pack is /v2/cities/{id}/kb/pack).
+  final int cityId;
+  final String city;
+
+  /// here: the traveller is in it. next: the next stop of the trip. trip: a later stop.
+  final String reason;
+
+  /// now: on any network. wifi: on Wi-Fi only. later: not yet.
+  final String download;
+  final int packVersion;
+  final bool packCurrent;
+
+  /// The same guide under /knowledge-base (the assistant's offline search), by name and version.
+  final String? legacyName;
+  final int legacyVersion;
+
+  static List<PlannedGuide> listFrom(Map<String, Object?> json) => [
+    for (final c
+        in ((json['cities'] as List?) ?? const []).cast<Map<String, Object?>>())
+      () {
+        final city = (c['city'] as Map?)?.cast<String, Object?>() ?? const {};
+        final kb = (c['kb'] as Map?)?.cast<String, Object?>() ?? const {};
+        final legacy = (c['legacy_guide'] as Map?)?.cast<String, Object?>();
+        return PlannedGuide(
+          cityId: (city['id'] as num?)?.toInt() ?? 0,
+          city: '${city['name'] ?? ''}',
+          reason: '${c['reason'] ?? 'trip'}',
+          download: '${c['download'] ?? 'later'}',
+          packVersion: (kb['version'] as num?)?.toInt() ?? 0,
+          packCurrent: c['current'] == true,
+          legacyName: legacy?['name'] as String?,
+          legacyVersion: (legacy?['version'] as num?)?.toInt() ?? 0,
+        );
+      }(),
+  ];
+}
+
+/// Keeps the guides the traveller needs on the phone. The server says which (the city they are in,
+/// the next stop of the trip, later stops) and when: the next stop's guide comes on any network as
+/// soon as they are within 150 km of it or 3 days before it starts, and at the latest when they
+/// arrive; later stops come on Wi-Fi. Runs at start-up, when the server becomes reachable, when the
+/// phone has moved 10 km, and when the server says to check again. While the app is closed, the
+/// guardian service fetches the same guides into [shared]'s inbox, taken in here at the next run.
+/// With a server that has no plan to give, guides are matched by city name as before (the current
+/// city on any network, the rest on Wi-Fi).
 class GuideSync {
   GuideSync(
     this.guides, {
     this.wifiOnly = true,
     this.every = const Duration(hours: 6),
     this.maxPerRun = 3,
+    this.shared,
   });
 
   final CityGuides guides;
   final bool wifiOnly;
+
+  /// How often guides already on the phone are checked for newer versions (on Wi-Fi).
   final Duration every;
   final int maxPerRun;
 
+  /// Folder shared with the guardian service: `state.json` (what the phone has, the trip) written
+  /// here, `inbox/` filled by the guardian.
+  final Future<Directory> Function()? shared;
+
   static const _lastRunKey = 'ai_guide_sync_at';
+  static const _minGap = Duration(minutes: 5);
+  static const _movedMetres = 10000.0;
   StreamSubscription<NetState>? _sub;
   bool _running = false;
   Timer? _first;
+  Timer? _next;
+  Timer? _watch;
+  DateTime? _lastRun;
+  double? _lastLat;
+  double? _lastLng;
+  String? _lastCity;
 
   void start() {
     _first?.cancel();
@@ -111,62 +187,193 @@ class GuideSync {
     _sub ??= ConnectivityService.instance.states
         .where((s) => !s.offline)
         .listen((_) => unawaited(run()));
+    // Arriving somewhere new, or coming within reach of the next stop, should not wait for the next
+    // scheduled check.
+    _watch ??= Timer.periodic(
+      const Duration(minutes: 5),
+      (_) => unawaited(_checkMoved()),
+    );
   }
 
   void stop() {
     _first?.cancel();
+    _next?.cancel();
+    _watch?.cancel();
+    _watch = null;
     unawaited(_sub?.cancel());
     _sub = null;
   }
 
-  /// One pass. [force] ignores the interval and the Wi-Fi rule (a traveller asked for it).
-  /// Returns the guides that were fetched.
-  Future<List<GuideSuggestion>> run({bool force = false}) async {
+  Future<void> _checkMoved() async {
+    final lat = _lastLat, lng = _lastLng;
+    if (lat == null || lng == null) return;
+    try {
+      final at = await SaarthiCore.getLastEstimate();
+      if (at != null &&
+          Geolocator.distanceBetween(lat, lng, at.lat, at.lon) > _movedMetres)
+        unawaited(run());
+    } catch (_) {}
+  }
+
+  void _schedule(Duration after) {
+    _next?.cancel();
+    _next = Timer(after, () => unawaited(run()));
+  }
+
+  /// One pass. [force] ignores the timing and the Wi-Fi rule (a traveller asked for it).
+  /// Returns the cities whose guides were fetched or taken in.
+  Future<List<String>> run({bool force = false}) async {
     if (_running) return const [];
     final net = ConnectivityService.instance.current;
-    if (net.offline) return const [];
-    if (!force &&
-        wifiOnly &&
-        net.transport != Transport.wifi &&
-        net.transport != Transport.ethernet)
+    final now = DateTime.now();
+    if (!force && _lastRun != null && now.difference(_lastRun!) < _minGap)
       return const [];
-    final prefs = await SharedPreferences.getInstance();
-    final last = prefs.getInt(_lastRunKey);
-    if (!force &&
-        last != null &&
-        DateTime.now().millisecondsSinceEpoch - last < every.inMilliseconds)
-      return const [];
-
     _running = true;
-    final fetched = <GuideSuggestion>[];
+    _lastRun = now;
+    final fetched = <String>[];
     try {
-      final available = await guides.available();
+      final dir = await shared?.call();
+      if (dir != null)
+        fetched.addAll(await guides.importFrom(Directory('${dir.path}/inbox')));
+      if (net.offline) return fetched;
+      final onWifi =
+          net.transport == Transport.wifi ||
+          net.transport == Transport.ethernet;
+
       final where = await CityContext.instance.current();
-      final me = await UserContextService.instance.load();
-      final plan = planGuides(
-        available: available,
-        have: guides.states.value,
-        here: where.city,
-        tripPlaces: me.tripPlaces,
-      );
-      for (final s in plan.take(maxPerRun)) {
+      double? lat = where.at?.lat, lng = where.at?.lon;
+      if (lat == null || lng == null) {
         try {
-          await guides.download(s.info);
-          fetched.add(s);
-        } catch (e) {
-          debugPrint('[guides] sync: ${s.info.city} failed: $e');
-        }
+          final last = await Geolocator.getLastKnownPosition();
+          lat = last?.latitude;
+          lng = last?.longitude;
+        } catch (_) {}
       }
-      await prefs.setInt(_lastRunKey, DateTime.now().millisecondsSinceEpoch);
-      if (fetched.isNotEmpty)
-        debugPrint(
-          '[guides] sync fetched ${fetched.map((s) => '${s.info.city} (${s.reason.name})').join(', ')}',
+      if (lat != null && lng != null) {
+        _lastLat = lat;
+        _lastLng = lng;
+      }
+      final stops = await UserContextService.instance.tripStops();
+      await _writeShared(dir, stops);
+
+      final packs = await guides.packVersions();
+      final plan = await guides.prefetchPlan(
+        lat: lat,
+        lng: lng,
+        trip: stops,
+        have: packs,
+      );
+      if (plan != null) {
+        for (final p in PlannedGuide.listFrom(plan)) {
+          final allowed =
+              force ||
+              p.download == 'now' ||
+              (p.download == 'wifi' && (onWifi || !wifiOnly));
+          if (!allowed) continue;
+          final name = p.legacyName;
+          if (name != null) {
+            final have = guides.states.value[name];
+            if (have == null ||
+                !have.usable ||
+                have.version < p.legacyVersion) {
+              try {
+                await guides.download(
+                  GuideInfo(city: name, version: p.legacyVersion, sizeBytes: 0),
+                );
+                fetched.add(name);
+              } catch (e) {
+                debugPrint('[guides] sync: $name failed: $e');
+              }
+            }
+          }
+          if (p.packVersion > 0 && !p.packCurrent) {
+            try {
+              await guides.downloadPack(p.cityId, have: packs[p.cityId] ?? 0);
+            } catch (e) {
+              debugPrint('[guides] sync: pack ${p.city} failed: $e');
+            }
+          }
+        }
+        final again = (plan['check_again_s'] as num?)?.toInt() ?? 6 * 3600;
+        _schedule(Duration(seconds: again.clamp(600, 6 * 3600)));
+      }
+
+      // By name: the current city's guide when the city changed (any network, also for guides the
+      // server's plan does not cover), newer versions of guides on the phone (Wi-Fi, every [every]),
+      // and the trip's places when the server gave no plan (Wi-Fi).
+      final prefs = await SharedPreferences.getInstance();
+      final last = prefs.getInt(_lastRunKey);
+      final due =
+          force ||
+          last == null ||
+          now.millisecondsSinceEpoch - last >= every.inMilliseconds;
+      final cityChanged = where.city != null && where.city != _lastCity;
+      _lastCity = where.city;
+      if (due || cityChanged) {
+        final me = plan == null
+            ? await UserContextService.instance.load()
+            : null;
+        final suggestions = planGuides(
+          available: await guides.available(),
+          have: guides.states.value,
+          here: where.city,
+          tripPlaces: me?.tripPlaces ?? const [],
         );
+        var taken = 0;
+        for (final s in suggestions) {
+          if (taken >= maxPerRun) break;
+          final ok =
+              force ||
+              s.reason == GuideReason.here ||
+              (due && (onWifi || !wifiOnly));
+          if (!ok || fetched.contains(s.info.city)) continue;
+          try {
+            await guides.download(s.info);
+            fetched.add(s.info.city);
+            taken++;
+          } catch (e) {
+            debugPrint('[guides] sync: ${s.info.city} failed: $e');
+          }
+        }
+        if (due && (onWifi || !wifiOnly || force))
+          await prefs.setInt(_lastRunKey, now.millisecondsSinceEpoch);
+      }
+      if (fetched.isNotEmpty) {
+        await _writeShared(dir, stops);
+        debugPrint('[guides] sync fetched ${fetched.join(', ')}');
+      }
     } catch (e) {
       debugPrint('[guides] sync failed: $e');
     } finally {
       _running = false;
     }
     return fetched;
+  }
+
+  /// Tells the guardian what the phone has and where the trip goes, so it fetches only what is
+  /// missing while the app is closed.
+  Future<void> _writeShared(
+    Directory? dir,
+    List<Map<String, Object?>> stops,
+  ) async {
+    if (dir == null) return;
+    try {
+      await dir.create(recursive: true);
+      final file = File('${dir.path}/state.json');
+      final tmp = File('${file.path}.tmp');
+      await tmp.writeAsString(
+        jsonEncode({
+          'have': {
+            for (final s in guides.states.value.values)
+              if (s.usable) s.city: s.version,
+          },
+          'trip': stops,
+          'written_at': DateTime.now().toIso8601String(),
+        }),
+      );
+      await tmp.rename(file.path);
+    } catch (e) {
+      debugPrint('[guides] shared state not written: $e');
+    }
   }
 }

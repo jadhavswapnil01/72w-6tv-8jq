@@ -17,12 +17,16 @@ class GuideInfo {
     required this.version,
     required this.sizeBytes,
     this.description,
+    this.aliases = const [],
   });
 
   final String city;
   final int version;
   final int sizeBytes;
   final String? description;
+
+  /// Other names of the city ("Bangalore" for "Bengaluru"), so the geocoder's name finds the guide.
+  final List<String> aliases;
 
   static List<GuideInfo> listFrom(Map<String, Object?> json) => [
     for (final g
@@ -33,6 +37,7 @@ class GuideInfo {
         version: (g['version'] as num?)?.toInt() ?? 1,
         sizeBytes: (g['file_size_bytes'] as num?)?.toInt() ?? 0,
         description: g['description'] as String?,
+        aliases: [for (final a in (g['aliases'] as List?) ?? const []) '$a'],
       ),
   ];
 }
@@ -242,14 +247,10 @@ class CityGuides {
       if (res.statusCode != 200)
         throw http.ClientException('guide ${res.statusCode}');
       final body = jsonDecode(res.body) as Map<String, Object?>;
-      chunks = chunkGuide((body['data']! as Map).cast<String, Object?>(), city);
-      final file = await _chunksFile(city);
-      await file.writeAsString(
-        jsonEncode({
-          'city': city,
-          'version': guide.version,
-          'chunks': [for (final c in chunks) c.toJson()],
-        }),
+      chunks = await _keep(
+        city,
+        guide.version,
+        (body['data']! as Map).cast<String, Object?>(),
       );
     } catch (e) {
       debugPrint('[guides] download $city failed: $e');
@@ -278,6 +279,162 @@ class CityGuides {
     debugPrint('[guides] $city v${guide.version}: ${chunks.length} passages');
     // No on-phone embedding run: passages are searched by keyword, which needs nothing prepared. A guide already
     // indexed on this phone keeps its index; indexing happens only when asked for ([indexCity] with force).
+  }
+
+  /// Splits a guide into passages and writes them to disk.
+  Future<List<KbChunk>> _keep(
+    String city,
+    int version,
+    Map<String, Object?> data,
+  ) async {
+    final chunks = chunkGuide(data, city);
+    final file = await _chunksFile(city);
+    final tmp = File('${file.path}.tmp');
+    await tmp.writeAsString(
+      jsonEncode({
+        'city': city,
+        'version': version,
+        'chunks': [for (final c in chunks) c.toJson()],
+      }),
+    );
+    await tmp.rename(file.path);
+    return chunks;
+  }
+
+  /// Takes in guides the guardian downloaded while the app was closed: each file in [inbox] is a
+  /// `/knowledge-base/get-kb-json` answer. A guide newer than the one on the phone replaces it; every
+  /// file is removed once read. Returns the cities taken in.
+  Future<List<String>> importFrom(Directory inbox) async {
+    if (!await inbox.exists()) return const [];
+    final taken = <String>[];
+    for (final f in inbox.listSync().whereType<File>()) {
+      if (!f.path.endsWith('.json')) continue;
+      try {
+        final body = jsonDecode(await f.readAsString()) as Map<String, Object?>;
+        final city = body['city_name'] as String?;
+        final version = (body['version'] as num?)?.toInt() ?? 1;
+        final data = body['data'];
+        final have = city == null ? null : states.value[city];
+        final newer = have == null || !have.usable || have.version < version;
+        if (city != null && data is Map && newer) {
+          _paused.remove(city);
+          await cancelIndexing(city);
+          await _indexes.remove(city)?.dispose();
+          final chunks = await _keep(
+            city,
+            version,
+            data.cast<String, Object?>(),
+          );
+          _chunks[city] = chunks;
+          _set(
+            GuideState(
+              city,
+              GuideStatus.keywordOnly,
+              version: version,
+              passages: chunks.length,
+            ),
+          );
+          taken.add(city);
+          debugPrint('[guides] $city v$version taken in from the guardian');
+        }
+      } catch (e) {
+        debugPrint('[guides] guide file ${f.path} unreadable: $e');
+      }
+      try {
+        await f.delete();
+      } catch (_) {}
+    }
+    if (taken.isNotEmpty) await _save();
+    return taken;
+  }
+
+  static const _packsKey = 'ai_city_packs';
+
+  /// The offline city packs on the phone: city id (server registry) to version.
+  Future<Map<int, int>> packVersions() async {
+    final raw = (await SharedPreferences.getInstance()).getString(_packsKey);
+    if (raw == null) return {};
+    return {
+      for (final MapEntry(:key, :value)
+          in (jsonDecode(raw) as Map<String, Object?>).entries)
+        if (int.tryParse(key) case final id?) id: (value! as num).toInt(),
+    };
+  }
+
+  /// The file of a city's offline pack (sections, places with coordinates, hospitals, police, ATMs,
+  /// toilets, facts with their sources), for the city guide screens.
+  Future<File> packFile(int cityId) async {
+    final dir = Directory('${(await _directory()).path}/packs');
+    await dir.create(recursive: true);
+    return File('${dir.path}/city-$cityId.json');
+  }
+
+  /// Downloads a city's offline pack unless the phone has version [have]. Returns the version now on
+  /// the phone, or null when the server has none yet (it is being prepared).
+  Future<int?> downloadPack(int cityId, {int have = 0}) async {
+    final res = await _client
+        .get(
+          Uri.parse('${_baseUrl()}/v2/cities/$cityId/kb/pack?have=$have'),
+          headers: await _headers(),
+        )
+        .timeout(const Duration(seconds: 45));
+    if (res.statusCode == 304) return have;
+    if (res.statusCode != 200) return null;
+    var bytes = res.bodyBytes;
+    // Normally unpacked by the HTTP client already (Content-Encoding: gzip).
+    if (bytes.length > 2 && bytes[0] == 0x1f && bytes[1] == 0x8b)
+      bytes = Uint8List.fromList(gzip.decode(bytes));
+    final pack = jsonDecode(utf8.decode(bytes)) as Map<String, Object?>;
+    final version =
+        (pack['version'] as num?)?.toInt() ??
+        int.tryParse(res.headers['x-kb-version'] ?? '') ??
+        1;
+    final file = await packFile(cityId);
+    final tmp = File('${file.path}.tmp');
+    await tmp.writeAsBytes(bytes);
+    await tmp.rename(file.path);
+    final versions = await packVersions()
+      ..[cityId] = version;
+    await (await SharedPreferences.getInstance()).setString(
+      _packsKey,
+      jsonEncode({for (final e in versions.entries) '${e.key}': e.value}),
+    );
+    debugPrint(
+      '[guides] pack for city $cityId v$version (${bytes.length} bytes)',
+    );
+    return version;
+  }
+
+  /// Which guides this phone should hold, from the server (null when it has no answer, for example
+  /// before the server has the city registry).
+  Future<Map<String, Object?>?> prefetchPlan({
+    double? lat,
+    double? lng,
+    required List<Map<String, Object?>> trip,
+    required Map<int, int> have,
+  }) async {
+    try {
+      final res = await _client
+          .post(
+            Uri.parse('${_baseUrl()}/v2/kb/prefetch'),
+            headers: {...await _headers(), 'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'lat': ?lat,
+              'lng': ?lng,
+              'trip': trip,
+              'have': {for (final e in have.entries) '${e.key}': e.value},
+            }),
+          )
+          .timeout(const Duration(seconds: 20));
+      if (res.statusCode != 200) {
+        debugPrint('[guides] prefetch plan: ${res.statusCode}');
+        return null;
+      }
+      return jsonDecode(res.body) as Map<String, Object?>;
+    } catch (e) {
+      debugPrint('[guides] prefetch plan failed: $e');
+      return null;
+    }
   }
 
   /// Builds [city]'s index if an embedder is installed; otherwise the guide stays searchable by
