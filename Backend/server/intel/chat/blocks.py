@@ -12,6 +12,7 @@ from typing import Any, Optional
 CATALOGUE = {
     "place_card": 1, "place_list": 1, "map_preview": 1, "safety_brief": 1, "weather_strip": 1,
     "day_timeline": 1, "checklist": 1, "phrase_card": 1, "source_list": 1, "trip_change": 1,
+    "profile_change": 1,
 }
 
 CATEGORY_ICONS = {
@@ -114,3 +115,13 @@ def trip_change(title: str, base_rev: int, changes: list[dict], plan: dict, note
     fb = f"{title}: " + "; ".join(f"{c['op']} {c['title']}" for c in changes[:6])
     return _block("trip_change", fb, title=title, base_rev=base_rev, changes=changes[:20], plan=plan,
                   notes=(notes or [])[:4])
+
+
+def profile_change(title: str, rows: list[dict]) -> dict:
+    """A proposed change to the emergency profile (contacts and health notes). The phone applies it to the profile
+    it holds when the traveller taps Keep, and can undo it."""
+    def line(r: dict) -> str:
+        what = f"{r['name']} {r['phone']}".strip() if r["what"] == "contact" else r["text"]
+        return f"{r['op']} {r['what']} {what}"
+    fb = f"{title}: " + "; ".join(line(r) for r in rows[:6])
+    return _block("profile_change", fb, title=title, changes=rows[:10])

@@ -7,6 +7,8 @@ import 'package:saarthi_core/saarthi_core.dart';
 
 import '../../../services/api_service.dart';
 import '../../../services/database_service.dart';
+import '../../guide/city_pack.dart';
+import '../engine/active_model.dart';
 import 'assistant_language.dart';
 import 'assistant_privacy.dart';
 import 'assistant_router.dart';
@@ -191,6 +193,21 @@ class OnlineAssistant implements OnlineBackend {
     return Uri.parse('$base/api/chatbot$path');
   }
 
+  /// What is on the phone, for Saarthi to point to: guide cities only when the trip or location is
+  /// shared (they say where the traveller goes), the offline assistant, and how many emergency contacts.
+  Future<Map<String, Object?>> _phone(String? userId, ShareDecision share) async {
+    final out = <String, Object?>{'offline_model': ActiveModel.instance.state.value.entry != null};
+    try {
+      if (share.itinerary || share.location != LocationDetail.none) {
+        out['guides'] = [for (final p in (await CityPacks.instance.onPhone()).take(12)) p.name];
+      }
+      if (userId != null) out['contacts'] = (await _db.getEmergencyContacts(userId)).length;
+    } catch (e) {
+      // best effort: the answer works without it
+    }
+    return out;
+  }
+
   @override
   Stream<String> ask(
     String question, {
@@ -250,6 +267,7 @@ class OnlineAssistant implements OnlineBackend {
                 : const [],
             history: history,
             replyLanguage: replyLanguage,
+            phone: await _phone(userId, share),
           ),
         );
         final res = await _send(

@@ -30,7 +30,33 @@ logger = logging.getLogger(__name__)
 IST = timezone(timedelta(hours=5, minutes=30))
 LEVELS = ["clear", "caution", "avoid", "danger"]
 NEARBY_KINDS = ["hospital", "police", "pharmacy", "atm", "toilets", "fuel", "information", "transport", "sight"]
-ACTIONS = ["call", "open_map", "add_to_trip", "reminder", "share_location", "show_sos"]
+ACTIONS = ["call", "open_map", "add_to_trip", "reminder", "share_location", "show_sos", "open_screen"]
+# Screens of the app a button can open (the app maps each to its route; "guide" and "arrival" take a city).
+SCREENS = {
+    "home": "Home: safety score, what matters now, the trip today",
+    "trip": "the trip day by day: journeys, stays, places, what needs a look",
+    "trip_import": "add tickets, bookings, photos, notes or a voice note to the trip",
+    "guides": "the offline city guides on the phone",
+    "guide": "one city's offline guide (give city)",
+    "arrival": "the first hour in a city: getting out, SIM, cash, help numbers (give city)",
+    "map": "the map with risk zones and the route",
+    "groups": "travel groups and their live map",
+    "chats": "conversations with people",
+    "sos": "SOS",
+    "share_location": "share live location with someone",
+    "mesh": "Bluetooth SOS between phones, without network",
+    "medical": "medical records and their summaries",
+    "emergency_profile": "emergency contacts and health notes that helpers see",
+    "safety_settings": "protection, check-ins and alerts",
+    "permissions": "location, notification and Bluetooth permissions",
+    "privacy": "what is shared and with whom",
+    "saarthi_settings": "what Saarthi remembers and what the chat may use",
+    "offline_models": "the offline assistant that works without internet",
+    "storage": "space used by guides, maps and models",
+    "profile": "the traveller's profile",
+    "update": "app update",
+}
+PROFILE_WHAT = ["contact", "health"]
 TRIP_MODES = ["flight", "train", "bus", "cab", "own_car", "own_bike", "rental", "auto", "metro", "ferry", "walk",
               "other"]
 
@@ -46,6 +72,7 @@ class Ctx:
     health: list[str] = field(default_factory=list)
     language: str = "en"
     now: datetime = field(default_factory=lambda: datetime.now(IST))
+    phone: dict = field(default_factory=dict)          # what is on the phone (guides, offline model, contacts)
     blocks: list[dict] = field(default_factory=list)
     actions: list[dict] = field(default_factory=list)
     sources: list[dict] = field(default_factory=list)
@@ -124,10 +151,25 @@ DECLARATIONS = [
                           "start": STR, "end": STR, "carrier": STR, "number": STR, "ref": STR, "notes": STR},
                           "required": ["op"]}})},
     {"name": "app_action", "description": "Offer a button the traveller can tap: call a number, open the map, add a "
-     "place to their trip, set a reminder, share live location, or open the SOS screen. Nothing happens until "
-     "they tap it.",
+     "place to their trip, set a reminder, share live location, open the SOS screen, or open any screen of the app "
+     "(open_screen with screen: " + "; ".join(f"{k} = {v}" for k, v in SCREENS.items()) + "). Nothing happens "
+     "until they tap it.",
      "parameters": _s("", kind_={**STR, "enum": ACTIONS}, label_={**STR, "description": "button text, 2-4 words"},
-                      number=STR, place=STR, date=STR, time=STR, minutes=NUM, note=STR)},
+                      number=STR, place=STR, date=STR, time=STR, minutes=NUM, note=STR,
+                      screen={**STR, "enum": list(SCREENS)}, city=STR)},
+    {"name": "profile_change", "description": "Propose changes to the traveller's emergency profile: add or remove "
+     "an emergency contact (name, phone, relation) or a health note (a condition, allergy or medicine) that "
+     "helpers and SOS responders see. The traveller sees a preview and keeps it with one tap; nothing changes "
+     "before. Only for what the traveller asked for in this conversation.",
+     "parameters": _s("", summary_={**STR, "description": "what the change does, in a few words"},
+                      changes_={"type": "array", "items": {"type": "object", "properties": {
+                          "op": {**STR, "enum": ["add", "remove"]},
+                          "what": {**STR, "enum": PROFILE_WHAT},
+                          "name": {**STR, "description": "contact: their name"},
+                          "phone": {**STR, "description": "contact: their number"},
+                          "relation": {**STR, "description": "contact: mother, friend, colleague..."},
+                          "text": {**STR, "description": "health: the note, a few words"}},
+                          "required": ["op", "what"]}})},
 ]
 
 
@@ -487,10 +529,17 @@ async def t_app_action(ctx: Ctx, kind: str, label: str, **params) -> dict:
         if len(num) < 3:
             return {"error": "No number to call."}
         params["number"] = num
+    if kind == "open_screen":
+        if params.get("screen") not in SCREENS:
+            return {"error": "screen must be one of " + ", ".join(SCREENS)}
+        if params["screen"] in ("guide", "arrival") and not params.get("city"):
+            if not ctx.city:
+                return {"error": "give the city"}
+            params["city"] = ctx.city.name
     action = {"id": f"act:{len(ctx.actions) + 1}", "kind": kind, "label": label.strip()[:40] or kind.title(),
               "params": {k: v for k, v in params.items() if v not in (None, "")},
-              # Opening a map changes nothing; everything else asks first on the phone.
-              "confirm": kind != "open_map"}
+              # Opening a map or a screen changes nothing; everything else asks first on the phone.
+              "confirm": kind not in ("open_map", "open_screen")}
     ctx.actions.append(action)
     return {"button_shown": True, "note": "Nothing happens until the traveller taps it."}
 
@@ -583,11 +632,43 @@ async def t_trip_change(ctx: Ctx, summary: str, changes: list) -> dict:
             "note": "Nothing is changed until the traveller taps Keep on the preview."}
 
 
+async def t_profile_change(ctx: Ctx, summary: str, changes: list) -> dict:
+    """The phone holds the profile: this only checks the change and shows it; Keep on the card applies it."""
+    rows, errors = [], []
+    for c in changes[:10]:
+        if not isinstance(c, dict) or c.get("op") not in ("add", "remove") or c.get("what") not in PROFILE_WHAT:
+            errors.append("each change needs op add/remove and what contact/health")
+            continue
+        if c["what"] == "contact":
+            name = re.sub(r"\s+", " ", str(c.get("name") or "")).strip()[:60]
+            phone = re.sub(r"[^\d+]", "", str(c.get("phone") or ""))[:16]
+            if c["op"] == "add" and (not name or len(re.sub(r"\D", "", phone)) < 8):
+                errors.append("a contact needs a name and a full phone number")
+                continue
+            if c["op"] == "remove" and not (name or phone):
+                errors.append("say which contact to remove")
+                continue
+            rows.append({"op": c["op"], "what": "contact", "name": name, "phone": phone,
+                         "relation": str(c.get("relation") or "").strip()[:30]})
+        else:
+            # The profile keeps health notes as one comma-separated line: no commas inside a note.
+            note = re.sub(r"\s+", " ", str(c.get("text") or "").replace(",", " ")).strip()[:60]
+            if not note:
+                errors.append("a health change needs its text")
+                continue
+            rows.append({"op": c["op"], "what": "health", "text": note})
+    if not rows:
+        return {"error": "Nothing to change. " + "; ".join(errors)}
+    ctx.add_block(blocks.profile_change(summary.strip()[:80] or "Change to your emergency profile", rows))
+    return {"preview_shown": True, "problems": errors,
+            "note": "Nothing is changed until the traveller taps Keep on the preview."}
+
+
 RUN = {
     "search_guide": t_search_guide, "place_info": t_place_info, "nearby": t_nearby, "safety_check": t_safety_check,
     "weather": t_weather, "web_search": t_web_search, "plan_day": t_plan_day, "checklist": t_checklist,
     "phrase_card": t_phrase_card, "remember": t_remember, "forget": t_forget, "app_action": t_app_action,
-    "trip_read": t_trip_read, "trip_change": t_trip_change,
+    "trip_read": t_trip_read, "trip_change": t_trip_change, "profile_change": t_profile_change,
 }
 
 LABELS = {
@@ -596,6 +677,7 @@ LABELS = {
     "plan_day": "Planning the day", "checklist": "Making a checklist", "phrase_card": "Writing it out",
     "remember": "Noting that", "forget": "Forgetting that", "app_action": "Adding a button",
     "trip_read": "Reading your trip", "trip_change": "Preparing the change",
+    "profile_change": "Preparing the change",
 }
 
 

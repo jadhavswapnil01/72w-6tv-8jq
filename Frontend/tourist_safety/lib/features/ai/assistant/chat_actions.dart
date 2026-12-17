@@ -12,6 +12,7 @@ import '../../../app/theme/tokens.dart';
 import '../../../core/notifications/app_notifications.dart';
 import '../../../core/push/push_channels.dart';
 import '../../../utils/app_colors.dart';
+import '../../guide/city_pack.dart';
 import 'chat_v2.dart';
 import 'chat_v2_api.dart';
 
@@ -23,8 +24,47 @@ IconData chatActionIcon(String kind) => switch (kind) {
   'reminder' => Iconsax.clock,
   'share_location' => Iconsax.location_tick,
   'show_sos' => Iconsax.danger,
+  'open_screen' => Iconsax.export_3,
   _ => Iconsax.arrow_right_3,
 };
+
+/// The route of a screen Saarthi can open (the server's `SCREENS`); a city guide or arrival brief
+/// for [city] when it is on the phone, else the list of guides.
+Future<String?> screenRoute(String? screen, {String? city}) async {
+  switch (screen) {
+    case 'guide' || 'arrival':
+      final packs = await CityPacks.instance.onPhone();
+      final want = (city ?? '').toLowerCase().trim();
+      final p = packs.where((p) => p.name.toLowerCase() == want).firstOrNull ??
+          (want.length >= 3 ? packs.where((p) => p.name.toLowerCase().contains(want)).firstOrNull : null);
+      if (p == null) return Routes.cityGuides;
+      return screen == 'guide' ? Routes.cityGuide(p.id) : Routes.arrival(p.id);
+  }
+  return switch (screen) {
+    'home' => Routes.home,
+    'trip' => Routes.trip,
+    'trip_import' => Routes.tripImport,
+    'guides' => Routes.cityGuides,
+    'map' => Routes.map,
+    'groups' => Routes.groups,
+    'chats' => Routes.chat,
+    'sos' => Routes.sos,
+    'share_location' => Routes.shareLocation,
+    'mesh' => Routes.mesh,
+    'medical' => Routes.medical,
+    'emergency_profile' => Routes.settingsEmergencyProfile,
+    'safety_settings' => Routes.settingsSafety,
+    'permissions' => Routes.settingsPermissions,
+    'privacy' => Routes.settingsPrivacy,
+    'saarthi_settings' => Routes.saarthiSettings,
+    'offline_models' => Routes.models,
+    'storage' => Routes.settingsStorage,
+    'profile' => Routes.profile,
+    'settings' => Routes.settings,
+    'update' => Routes.update,
+    _ => null,
+  };
+}
 
 /// A place named on the answer's cards, with where it is.
 typedef CardPlace = ({String name, double lat, double lng, String? city});
@@ -97,6 +137,16 @@ Future<void> runChatAction(
         await context.push(Routes.sos);
       case 'share_location':
         await context.push(Routes.shareLocation);
+      case 'open_screen':
+        final route = await screenRoute(a.param('screen'), city: a.param('city'));
+        if (!context.mounted) return;
+        if (route == null) {
+          tell('This version of the app does not have that screen.');
+        } else if (Routes.tabs.contains(route)) {
+          context.go(route); // a tab: switch to it rather than stacking a second copy
+        } else {
+          await context.push(route);
+        }
       case 'open_map':
         final place = a.param('place');
         final at = placeOnCards(cards, place);

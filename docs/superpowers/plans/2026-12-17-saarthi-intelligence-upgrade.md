@@ -942,6 +942,11 @@ Cloud Run (the VM has room; Cloud Run jobs are a later option for bursty knowled
   PDF tickets, screenshots, photos, notes, voice) starts a reading job and `GET /import/{job}` returns its steps,
   then the merged plan, the changes, questions and suggestions. The legacy destinations list is projected from the
   plan, so the map, geofences and Home keep working. Saarthi proposes trip changes in chat as a `trip_change` card.
+- Chat knows the whole app (built): `app_action open_screen` opens any of 22 screens (trip, ticket import, a city's
+  guide or arrival brief, emergency profile, offline assistant, permissions...), `profile_change` proposes adding or
+  removing emergency contacts and health notes as a preview card (Keep, Undo, or "Edit myself"), and each message
+  carries a small `phone` context: guide cities on the phone (only when trip or location is shared), whether the
+  offline assistant is installed, and how many emergency contacts there are.
 - `/v2/decisions` (built): changes Saarthi wants to make on its own (today: swapping a stop that is closed or hit
   for its Plan B). Each is asked in a notification with two buttons; unanswered, the Home card asks; with no
   answer by the deadline (at most 2 hours, and 45 minutes before the stop) Saarthi does its default and sends

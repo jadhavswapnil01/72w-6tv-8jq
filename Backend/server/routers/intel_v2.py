@@ -344,6 +344,13 @@ class ChatImage(BaseModel):
     data: str = Field(..., max_length=8_000_000, description="base64")
 
 
+class ChatPhone(BaseModel):
+    guides: list[str] = Field(default_factory=list, max_length=12, description="cities with a guide on the phone")
+    offline_model: Optional[bool] = None
+    contacts: Optional[int] = Field(None, ge=0, le=50, description="how many emergency contacts")
+    screen: Optional[str] = Field(None, max_length=40)
+
+
 class ChatIn(BaseModel):
     message: str = Field(..., min_length=1, max_length=2000)
     conversation_id: Optional[str] = Field(None, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
@@ -355,6 +362,7 @@ class ChatIn(BaseModel):
     language: Optional[str] = Field(None, max_length=10)
     image: Optional[ChatImage] = None
     can_render: Optional[list[str]] = Field(None, max_length=40, description="card types the app draws")
+    phone: Optional[ChatPhone] = None
 
 
 def _sse(ev: dict) -> str:
@@ -396,7 +404,11 @@ async def chat_stream(body: ChatIn, user: Tourist = Depends(get_current_user)):
             async with intel_db.session() as s:
                 ctx = tools.Ctx(s=s, user_id=uid, trip=[t.model_dump() for t in body.trip],
                                 health=[h.strip()[:80] for h in body.health if h.strip()],
-                                language=body.language or "en")
+                                language=body.language or "en",
+                                phone={"guides": [g.strip()[:60] for g in body.phone.guides if g.strip()],
+                                       "offline_model": body.phone.offline_model, "contacts": body.phone.contacts,
+                                       "screen": (body.phone.screen or "").strip()[:40] or None}
+                                if body.phone else {})
                 if body.location:
                     ctx.lat, ctx.lng = body.location.lat, body.location.lng
                     ctx.city = await prefetch.city_at(s, ctx.lat, ctx.lng, register=False)

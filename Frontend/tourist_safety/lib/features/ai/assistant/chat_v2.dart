@@ -9,6 +9,7 @@ import 'online_assistant.dart' show positionMaxAge;
 /// The cards this app version draws. The server sends only these (`can_render`); anything else
 /// arrives as its plain-text `fallback`.
 const chatCardTypes = {
+  'profile_change',
   'place_card',
   'place_list',
   'map_preview',
@@ -110,6 +111,9 @@ const chatToolDone = {
   'phrase_card': 'Wrote it out',
   'remember': 'Noted that for later',
   'forget': 'Forgot that',
+  'trip_read': 'Read your trip',
+  'trip_change': 'Prepared the change',
+  'profile_change': 'Prepared the change',
 };
 
 /// Tools that are plumbing, not something the traveller needs to see as a step.
@@ -128,6 +132,7 @@ Map<String, Object?> chatV2Request({
   List<String> health = const [],
   List<HistoryTurn> history = const [],
   AssistantLanguage? replyLanguage,
+  Map<String, Object?>? phone,
   DateTime? now,
 }) {
   final t = now ?? DateTime.now();
@@ -171,5 +176,7 @@ Map<String, Object?> chatV2Request({
     ],
     'language': replyLanguage?.code ?? 'en',
     'can_render': chatCardTypes.toList(),
+    // What is on the phone (guides, the offline assistant, how many contacts), so Saarthi can point to it.
+    'phone': ?phone,
   };
 }

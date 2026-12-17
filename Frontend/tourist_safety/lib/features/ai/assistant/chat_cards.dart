@@ -11,6 +11,7 @@ import '../../../app/theme/tokens.dart';
 import '../../../utils/app_colors.dart';
 import '../../../utils/theme_manager.dart';
 import '../../trips/trip_chat_card.dart';
+import '../../emergency/profile_change_card.dart';
 import 'assistant_language.dart';
 import 'chat_actions.dart';
 import 'chat_v2.dart';
@@ -163,6 +164,7 @@ class ChatCards extends StatelessWidget {
         'checklist' => _Checklist(card: c, onChanged: onChanged),
         'phrase_card' => _PhraseCard(card: c),
         'trip_change' => TripChangeCard(card: c, onChanged: onChanged),
+        'profile_change' => ProfileChangeCard(card: c, onChanged: onChanged),
         _ => _Shell(
           child: Text(
             _s(c['fallback']) ?? '',

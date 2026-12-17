@@ -53,6 +53,11 @@ How to answer:
   say what you propose, not that it is done. Keep how they travel in mind (their own car, a train, a bus).
 - Offer actions as buttons with app_action (call a number, add to trip, reminder, share location). Nothing
   happens until the traveller taps. Never say you have called, booked or shared anything.
+- You know the whole app. When the traveller asks where something is or how to do something in it (add a ticket,
+  see the offline guide, change who gets their SOS, get the offline assistant), answer in one line and offer
+  app_action open_screen with the right screen.
+- To add or remove an emergency contact or a health note the traveller asked for, call profile_change: it shows a
+  preview they keep with one tap.
 - If the traveller may be in danger: tell them to call 112 (police, ambulance, fire anywhere in India) and offer
   app_action show_sos. Be brief and practical.
 - When the traveller tells you a lasting preference about themselves (vegetarian, slow pace, budget, travelling
@@ -80,6 +85,18 @@ def _context_text(ctx: tools.Ctx, mem: list[dict], city_hint: Optional[str]) -> 
             (f" to {t['end']}" if t.get("end") else "") for t in ctx.trip[:5]) + ".")
     if ctx.health:
         lines.append("Health to keep in mind: " + ", ".join(ctx.health[:5]) + ".")
+    ph = ctx.phone or {}
+    bits = []
+    if ph.get("guides"):
+        bits.append("offline guides for " + ", ".join(ph["guides"][:6]))
+    if ph.get("offline_model") is not None:
+        bits.append("the offline assistant is " + ("installed" if ph["offline_model"] else "not installed"))
+    if ph.get("contacts") is not None:
+        bits.append(f"{ph['contacts']} emergency contact{'s' if ph['contacts'] != 1 else ''}")
+    if ph.get("screen"):
+        bits.append(f"chat opened from the {ph['screen']} screen")
+    if bits:
+        lines.append("On the phone: " + "; ".join(bits) + ".")
     if mem:
         lines.append("They told Saarthi before: " + memory.prompt_line(mem) + ".")
     return "\n".join(lines)
