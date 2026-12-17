@@ -259,7 +259,7 @@ class _PersonProfileScreenState extends State<PersonProfileScreen> {
       backgroundColor: theme.scaffoldBackgroundColor,
       body: Stack(
         children: [
-          OverscrollBackdrop(controller: _scroll, color: tint),
+          OverscrollBackdrop(controller: _scroll, color: tint, headerExtent: HeaderMetrics.maxExtent(topPad)),
           EntranceScope(
             child: CustomScrollView(
             controller: _scroll,

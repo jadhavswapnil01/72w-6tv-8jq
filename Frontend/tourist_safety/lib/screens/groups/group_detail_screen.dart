@@ -671,7 +671,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
       backgroundColor: theme.scaffoldBackgroundColor,
       body: Stack(
         children: [
-          OverscrollBackdrop(controller: _scroll, color: tint),
+          OverscrollBackdrop(controller: _scroll, color: tint, headerExtent: HeaderMetrics.maxExtent(padding.top)),
           EntranceScope(
             child: CustomScrollView(
             controller: _scroll,

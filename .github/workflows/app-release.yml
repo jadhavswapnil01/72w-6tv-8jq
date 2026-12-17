@@ -53,7 +53,17 @@ jobs:
           MIN_BUILD: ${{ inputs.min_build }}
         run: |
           [[ -z "$MIN_BUILD" || "$MIN_BUILD" =~ ^[0-9]+$ ]] || { echo "::error::min_build must be a number"; exit 1; }
-          name=$(grep -m1 '^version:' "$APP_DIR/pubspec.yaml" | sed -E 's/version:[[:space:]]*([^+[:space:]]+).*/\1/')
+          base_name=$(grep -m1 '^version:' "$APP_DIR/pubspec.yaml" | sed -E 's/version:[[:space:]]*([^+[:space:]]+).*/\1/')
+          # The version name goes up by itself: the patch number grows by one for every change to the app merged
+          # into main since the pubspec's "version:" line was last edited (edit it to start 2.1.0, 3.0.0, ...).
+          IFS=. read -r major minor patch <<< "$base_name"
+          since=$(git log -1 --format=%H -G '^version:' -- "$APP_DIR/pubspec.yaml")
+          if [ -n "$since" ]; then
+            steps=$(git rev-list --count --first-parent "$since..$GITHUB_SHA" -- "$APP_DIR")
+          else
+            steps=0
+          fi
+          name="${major:-1}.${minor:-0}.$(( ${patch:-0} + steps ))"
           build=$(( BASE + GITHUB_RUN_NUMBER ))
           if [ -n "$INPUT_NOTES" ]; then
             printf '%s\n' "$INPUT_NOTES" | tr '|' '\n' > "$RUNNER_TEMP/notes.txt"

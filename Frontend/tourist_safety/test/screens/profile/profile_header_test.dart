@@ -30,7 +30,7 @@ Future<({ScrollController scroll, HeaderTitleFade fade})> pump(WidgetTester t) a
           return Scaffold(
             body: Stack(
               children: [
-                OverscrollBackdrop(controller: scroll, color: tint),
+                OverscrollBackdrop(controller: scroll, color: tint, headerExtent: HeaderMetrics.maxExtent(statusBar)),
                 CustomScrollView(
                   controller: scroll,
                   physics: const BouncingScrollPhysics(),

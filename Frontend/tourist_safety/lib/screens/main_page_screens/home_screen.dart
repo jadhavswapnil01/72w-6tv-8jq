@@ -626,7 +626,7 @@ Widget _buildProfileButton() {
         padding: const EdgeInsets.only(left: AppSpacing.xs),
         child: Material(
           color: scheme.primary.withValues(alpha: 0.10),
-          shape: StadiumBorder(side: BorderSide(color: scheme.primary.withValues(alpha: 0.35))),
+          shape: const StadiumBorder(),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: () {
@@ -638,19 +638,10 @@ Widget _buildProfileButton() {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  // A ring in the brand colour round the photo: tappable, and it is you.
-                  Container(
-                    padding: const EdgeInsets.all(2),
-                    decoration: BoxDecoration(shape: BoxShape.circle, color: scheme.primary),
-                    child: Container(
-                      padding: const EdgeInsets.all(1.5),
-                      decoration: BoxDecoration(shape: BoxShape.circle, color: scheme.surface),
-                      child: SharedAvatar(
-                        tag: AvatarTags.me,
-                        size: 30,
-                        builder: (s) => ProfileAvatar(name: _userName == 'Tourist' ? null : _userName, photoPath: _profilePhotoPath, size: s),
-                      ),
-                    ),
+                  SharedAvatar(
+                    tag: AvatarTags.me,
+                    size: 32,
+                    builder: (s) => ProfileAvatar(name: _userName == 'Tourist' ? null : _userName, photoPath: _profilePhotoPath, size: s),
                   ),
                   const SizedBox(width: 2),
                   Icon(Icons.chevron_right_rounded, size: 18, color: scheme.primary),

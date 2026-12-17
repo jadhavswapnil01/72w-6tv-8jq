@@ -84,6 +84,21 @@ class HeaderTitleFade extends ValueNotifier<double> {
   /// Bottom edge of the bar in screen coordinates (status bar + bar row). Set on every build.
   double barBottom = 0;
 
+  /// The scroll position, for listeners that must follow it in the same frame.
+  Listenable get scroll => _scroll;
+
+  double _identityHeight = 0;
+
+  /// How far the identity block has gone under a header that is [maxExtent] tall when open and [minExtent]
+  /// when collapsed: 0 while its top is still below the collapsed header's edge, 1 once all of it is under.
+  /// Worked out from the scroll offset itself (not from last frame's layout), so it never lags a fast scroll.
+  double blendFor(double maxExtent, double minExtent) {
+    if (_identityHeight <= 0) return blend.value;
+    final pixels = _scroll.hasClients ? _scroll.offset : 0.0;
+    final top = maxExtent - pixels; // where the identity block starts on screen
+    return ((minExtent - top) / _identityHeight).clamp(0.0, 1.0);
+  }
+
   void refresh() {
     if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) {
       SchedulerBinding.instance.addPostFrameCallback((_) => _measure());
@@ -95,6 +110,7 @@ class HeaderTitleFade extends ValueNotifier<double> {
   void _measure() {
     final id = identity.currentContext?.findRenderObject();
     if (id is RenderBox && id.attached && id.hasSize && id.size.height > 0) {
+      _identityHeight = id.size.height;
       final top = id.localToGlobal(Offset.zero).dy;
       final edge = barBottom + AppBars.shadowRoom; // the pinned header's bottom once collapsed
       final b = ((edge - top) / id.size.height).clamp(0.0, 1.0);
@@ -273,9 +289,13 @@ class CollapsingAvatarHeader extends SliverPersistentHeaderDelegate {
     if (blend == null) {
       return Material(color: Color.lerp(tint, theme.scaffoldBackgroundColor, surface), child: content);
     }
-    return ValueListenableBuilder<double>(
-      valueListenable: blend,
-      builder: (context, b, child) => Material(color: Color.lerp(tint, theme.scaffoldBackgroundColor, b), child: child),
+    final f = fade as HeaderTitleFade;
+    return AnimatedBuilder(
+      animation: Listenable.merge([f.scroll, blend]),
+      builder: (context, child) => Material(
+        color: Color.lerp(tint, theme.scaffoldBackgroundColor, f.blendFor(maxExtent, minExtent)),
+        child: child,
+      ),
       child: content,
     );
   }
@@ -356,16 +376,18 @@ class HeaderIdentity extends StatelessWidget {
   }
 }
 
-/// When the page is pulled down past the top, the whole scroll view (header included) moves
-/// down and the gap above it would show the page colour. This fills exactly that gap with the
-/// header colour; it is nothing while the page is not being pulled.
+/// When the page is pulled down past the top, the pinned header stays where it is and the content under it
+/// (the name) moves down: the gap between them would show the page colour, a visible tear. This paints the
+/// header colour behind the header and down into that gap; it is nothing while the page is not being pulled.
 ///
-/// Put it under the scroll view in a Stack.
+/// Put it under the scroll view in a Stack. [headerExtent] is the open header's height
+/// ([HeaderMetrics.maxExtent]).
 class OverscrollBackdrop extends StatelessWidget {
-  const OverscrollBackdrop({super.key, required this.controller, required this.color});
+  const OverscrollBackdrop({super.key, required this.controller, required this.color, this.headerExtent = 0});
 
   final ScrollController controller;
   final Color color;
+  final double headerExtent;
 
   @override
   Widget build(BuildContext context) {
@@ -378,7 +400,11 @@ class OverscrollBackdrop extends StatelessWidget {
             final pull = pixels < 0 ? -pixels : 0.0;
             return Align(
               alignment: Alignment.topCenter,
-              child: SizedBox(width: double.infinity, height: pull, child: ColoredBox(color: color)),
+              child: SizedBox(
+                width: double.infinity,
+                height: pull > 0 ? headerExtent + pull : 0,
+                child: ColoredBox(color: color),
+              ),
             );
           },
         ),
