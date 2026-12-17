@@ -678,6 +678,8 @@ class ZoneFenceStatus {
     required this.count,
     this.refreshedAtMs,
     this.problem,
+    this.tips,
+    this.tipsCount,
   });
 
   bool enabled;
@@ -693,6 +695,12 @@ class ZoneFenceStatus {
   /// Why the last refresh did not work, in words for the screen; null when it did.
   String? problem;
 
+  /// Travel tips are on (arrival briefs and place tips).
+  bool? tips;
+
+  /// Arrival and place areas watched for tips.
+  int? tipsCount;
+
   List<Object?> _toList() {
     return <Object?>[
       enabled,
@@ -700,6 +708,8 @@ class ZoneFenceStatus {
       count,
       refreshedAtMs,
       problem,
+      tips,
+      tipsCount,
     ];
   }
 
@@ -714,6 +724,8 @@ class ZoneFenceStatus {
       count: result[2]! as int,
       refreshedAtMs: result[3] as int?,
       problem: result[4] as String?,
+      tips: result[5] as bool?,
+      tipsCount: result[6] as int?,
     );
   }
 
@@ -726,7 +738,7 @@ class ZoneFenceStatus {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(enabled, other.enabled) && _deepEquals(permitted, other.permitted) && _deepEquals(count, other.count) && _deepEquals(refreshedAtMs, other.refreshedAtMs) && _deepEquals(problem, other.problem);
+    return _deepEquals(enabled, other.enabled) && _deepEquals(permitted, other.permitted) && _deepEquals(count, other.count) && _deepEquals(refreshedAtMs, other.refreshedAtMs) && _deepEquals(problem, other.problem) && _deepEquals(tips, other.tips) && _deepEquals(tipsCount, other.tipsCount);
   }
 
   @override
@@ -735,7 +747,7 @@ class ZoneFenceStatus {
 
   @override
   String toString() {
-    return 'ZoneFenceStatus(enabled: $enabled, permitted: $permitted, count: $count, refreshedAtMs: $refreshedAtMs, problem: $problem)';
+    return 'ZoneFenceStatus(enabled: $enabled, permitted: $permitted, count: $count, refreshedAtMs: $refreshedAtMs, problem: $problem, tips: $tips, tipsCount: $tipsCount)';
   }
 }
 
@@ -2094,6 +2106,26 @@ class SaarthiCoreHostApi {
       binaryMessenger: pigeonVar_binaryMessenger,
     );
     final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as ZoneFenceStatus;
+  }
+
+  /// Travel tips while Saarthi is closed: the arrival brief on reaching the next trip city, and a short tip after a
+  /// stay at a known sight (quiet, at most 3 a day).
+  Future<ZoneFenceStatus> setFenceTips(bool enabled) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.saarthi_core.SaarthiCoreHostApi.setFenceTips$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[enabled]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
         pigeonVar_replyList,

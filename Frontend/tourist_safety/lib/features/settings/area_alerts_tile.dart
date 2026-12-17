@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:iconsax/iconsax.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -82,6 +84,60 @@ class _AreaAlertsTileState extends State<AreaAlertsTile> {
       ],
     ),
   );
+}
+
+/// Arrival briefs and place tips while Saarthi is closed (Android geofences): a switch, and what it watches.
+class TravelTipsTile extends StatelessWidget {
+  const TravelTipsTile({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    if (kIsWeb || !Platform.isAndroid) return const SizedBox.shrink();
+    final alerts = AreaAlerts.instance;
+    return ValueListenableBuilder<bool>(
+      valueListenable: alerts.tips,
+      builder: (context, on, _) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SwitchListTile(
+            key: const ValueKey('travel-tips-switch'),
+            value: on,
+            onChanged: (v) => unawaited(alerts.setTips(v)),
+            title: Text('Travel tips', style: TextStyle(color: AppColors.textPrimary)),
+            subtitle: Text(
+              on ? 'A welcome brief in each trip city, a tip where you stay a while' : 'Off',
+              style: TextStyle(color: AppColors.textSecondary),
+            ),
+          ),
+          if (on)
+            ValueListenableBuilder<ZoneFenceStatus?>(
+              valueListenable: alerts.fences,
+              builder: (context, status, _) {
+                if (status == null || !status.permitted) return const SizedBox.shrink();
+                final n = status.tipsCount ?? 0;
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.sm),
+                  child: Row(
+                    children: [
+                      IconDisc(Iconsax.notification_status, size: 28, iconSize: 15, color: AppColors.textSecondary),
+                      const SizedBox(width: AppSpacing.md),
+                      Expanded(
+                        child: Text(
+                          n > 0
+                              ? 'Quiet, at most 3 a day. Watching ${n == 1 ? '1 place' : '$n places'} nearby'
+                              : 'Quiet, at most 3 a day',
+                          style: TextStyle(fontSize: 13, height: 1.35, color: AppColors.textSecondary),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 /// Whether area alerts also work while Saarthi is closed (Android watching the zones), and what is missing.

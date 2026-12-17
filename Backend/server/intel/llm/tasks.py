@@ -62,6 +62,8 @@ TASKS: dict[str, TaskSpec] = {
                          version="3"),
     "kb_place_card": TaskSpec(SMALL + LITE[:1], max_tokens=900, temperature=0.3, cache_ttl=7 * 86400,
                               version="2"),
+    "kb_arrival": TaskSpec(SMALL + LITE[:1], max_tokens=1600, temperature=0.3, cache_ttl=7 * 86400,
+                           timeout_s=90, version="1"),
     "kb_answer": TaskSpec(SMALL + LITE, max_tokens=1200, temperature=0.3, priority="interactive",
                           cache_ttl=6 * 3600, timeout_s=40),
 

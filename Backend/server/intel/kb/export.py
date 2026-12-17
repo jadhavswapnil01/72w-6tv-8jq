@@ -58,6 +58,7 @@ async def pack_data(s: AsyncSession, city: City) -> dict:
         "format": 1,
         "city": {"id": city.id, "name": city.name, "state": city.state, "lat": city.lat, "lng": city.lng,
                  "bbox": city.bbox, "aliases": city.aliases, "languages": city.languages},
+        "arrival": (city.meta or {}).get("kb_arrival"),
         "sections": [{"slug": g.slug, "title": g.title, "icon": g.icon, "points": g.points or [], "body": g.body,
                       "fact_ids": g.fact_ids, "version": g.version} for g in sections],
         "places": [{"id": p.id, "name": p.name, "aliases": p.aliases, "category": p.category, "lat": p.lat,

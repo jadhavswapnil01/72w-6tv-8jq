@@ -79,8 +79,8 @@ class Glance {
   final bool wide;
 }
 
-/// Glance tiles, two to a row (one when the space is narrow); a value longer than two lines is cut,
-/// so pass short values and keep the details elsewhere.
+/// Glance tiles, two to a row (one when the space is narrow, or when a tile has no partner beside
+/// it); a value longer than two lines is cut, so pass short values and keep the details elsewhere.
 class GlanceGrid extends StatelessWidget {
   const GlanceGrid(this.items, {super.key});
 
@@ -94,13 +94,20 @@ class GlanceGrid extends StatelessWidget {
         const gap = AppSpacing.sm;
         final cols = box.maxWidth < 280 ? 1 : 2;
         final w = (box.maxWidth - gap * (cols - 1)) / cols;
+        // Two short tiles share a row; a tile with no partner beside it takes the whole row.
+        final full = <bool>[];
+        for (var i = 0; i < items.length;) {
+          final pair = cols == 2 && !items[i].wide && i + 1 < items.length && !items[i + 1].wide;
+          full.addAll(pair ? [false, false] : [true]);
+          i += pair ? 2 : 1;
+        }
         return Wrap(
           spacing: gap,
           runSpacing: gap,
           children: [
-            for (final g in items)
+            for (final (i, g) in items.indexed)
               Container(
-                width: items.length == 1 || g.wide ? box.maxWidth : w,
+                width: full[i] ? box.maxWidth : w,
                 padding: const EdgeInsets.all(AppSpacing.md),
                 decoration: BoxDecoration(
                   color: scheme.surfaceContainer,
@@ -125,7 +132,7 @@ class GlanceGrid extends StatelessWidget {
                           const SizedBox(height: 1),
                           Text(
                             g.value,
-                            maxLines: g.wide ? 3 : 2,
+                            maxLines: full[i] ? 3 : 2,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 13.5,

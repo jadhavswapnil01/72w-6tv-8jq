@@ -168,7 +168,15 @@ class TrackingPrefs {
 
 /// Zone alerts while Saarthi is closed (Android geofences): what is set up and what is missing.
 class ZoneFenceStatus {
-  ZoneFenceStatus({required this.enabled, required this.permitted, required this.count, this.refreshedAtMs, this.problem});
+  ZoneFenceStatus({
+    required this.enabled,
+    required this.permitted,
+    required this.count,
+    this.refreshedAtMs,
+    this.problem,
+    this.tips,
+    this.tipsCount,
+  });
 
   bool enabled;
 
@@ -181,6 +189,12 @@ class ZoneFenceStatus {
 
   /// Why the last refresh did not work, in words for the screen; null when it did.
   String? problem;
+
+  /// Travel tips are on (arrival briefs and place tips).
+  bool? tips;
+
+  /// Arrival and place areas watched for tips.
+  int? tipsCount;
 }
 
 class DangerZone {
@@ -483,6 +497,10 @@ abstract class SaarthiCoreHostApi {
   ZoneFenceStatus setZoneFences(bool enabled);
 
   ZoneFenceStatus getZoneFenceStatus();
+
+  /// Travel tips while Saarthi is closed: the arrival brief on reaching the next trip city, and a short tip after a
+  /// stay at a known sight (quiet, at most 3 a day).
+  ZoneFenceStatus setFenceTips(bool enabled);
 
   /// Returns false when the screen could not be opened on this device.
   bool openSystemSettings(SystemSetting setting);

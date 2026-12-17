@@ -751,7 +751,11 @@ data class ZoneFenceStatus (
   val count: Long,
   val refreshedAtMs: Long? = null,
   /** Why the last refresh did not work, in words for the screen; null when it did. */
-  val problem: String? = null
+  val problem: String? = null,
+  /** Travel tips are on (arrival briefs and place tips). */
+  val tips: Boolean? = null,
+  /** Arrival and place areas watched for tips. */
+  val tipsCount: Long? = null
 )
  {
   companion object {
@@ -761,7 +765,9 @@ data class ZoneFenceStatus (
       val count = pigeonVar_list[2] as Long
       val refreshedAtMs = pigeonVar_list[3] as Long?
       val problem = pigeonVar_list[4] as String?
-      return ZoneFenceStatus(enabled, permitted, count, refreshedAtMs, problem)
+      val tips = pigeonVar_list[5] as Boolean?
+      val tipsCount = pigeonVar_list[6] as Long?
+      return ZoneFenceStatus(enabled, permitted, count, refreshedAtMs, problem, tips, tipsCount)
     }
   }
   fun toList(): List<Any?> {
@@ -771,6 +777,8 @@ data class ZoneFenceStatus (
       count,
       refreshedAtMs,
       problem,
+      tips,
+      tipsCount,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -781,7 +789,7 @@ data class ZoneFenceStatus (
       return true
     }
     val other = other as ZoneFenceStatus
-    return MessagesPigeonUtils.deepEquals(this.enabled, other.enabled) && MessagesPigeonUtils.deepEquals(this.permitted, other.permitted) && MessagesPigeonUtils.deepEquals(this.count, other.count) && MessagesPigeonUtils.deepEquals(this.refreshedAtMs, other.refreshedAtMs) && MessagesPigeonUtils.deepEquals(this.problem, other.problem)
+    return MessagesPigeonUtils.deepEquals(this.enabled, other.enabled) && MessagesPigeonUtils.deepEquals(this.permitted, other.permitted) && MessagesPigeonUtils.deepEquals(this.count, other.count) && MessagesPigeonUtils.deepEquals(this.refreshedAtMs, other.refreshedAtMs) && MessagesPigeonUtils.deepEquals(this.problem, other.problem) && MessagesPigeonUtils.deepEquals(this.tips, other.tips) && MessagesPigeonUtils.deepEquals(this.tipsCount, other.tipsCount)
   }
 
   override fun hashCode(): Int {
@@ -791,10 +799,12 @@ data class ZoneFenceStatus (
     result = 31 * result + MessagesPigeonUtils.deepHash(this.count)
     result = 31 * result + MessagesPigeonUtils.deepHash(this.refreshedAtMs)
     result = 31 * result + MessagesPigeonUtils.deepHash(this.problem)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.tips)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.tipsCount)
     return result
   }
   override fun toString(): String {
-    return "ZoneFenceStatus(enabled=$enabled, permitted=$permitted, count=$count, refreshedAtMs=$refreshedAtMs, problem=$problem)"
+    return "ZoneFenceStatus(enabled=$enabled, permitted=$permitted, count=$count, refreshedAtMs=$refreshedAtMs, problem=$problem, tips=$tips, tipsCount=$tipsCount)"
   }
 }
 
@@ -1800,6 +1810,11 @@ interface SaarthiCoreHostApi {
    */
   fun setZoneFences(enabled: Boolean): ZoneFenceStatus
   fun getZoneFenceStatus(): ZoneFenceStatus
+  /**
+   * Travel tips while Saarthi is closed: the arrival brief on reaching the next trip city, and a short tip after a
+   * stay at a known sight (quiet, at most 3 a day).
+   */
+  fun setFenceTips(enabled: Boolean): ZoneFenceStatus
   /** Returns false when the screen could not be opened on this device. */
   fun openSystemSettings(setting: SystemSetting): Boolean
   /** Whether the phone's Location switch is on. */
@@ -2198,6 +2213,23 @@ interface SaarthiCoreHostApi {
           channel.setMessageHandler { _, reply ->
             val wrapped: List<Any?> = try {
               listOf(api.getZoneFenceStatus())
+            } catch (exception: Throwable) {
+              MessagesPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.saarthi_core.SaarthiCoreHostApi.setFenceTips$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val enabledArg = args[0] as Boolean
+            val wrapped: List<Any?> = try {
+              listOf(api.setFenceTips(enabledArg))
             } catch (exception: Throwable) {
               MessagesPigeonUtils.wrapError(exception)
             }

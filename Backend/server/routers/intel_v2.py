@@ -102,15 +102,17 @@ async def zones_at(lat: float = Query(..., ge=-90, le=90), lng: float = Query(..
 
 @router.get("/zones/fences")
 async def zone_fences(lat: float = Query(..., ge=-90, le=90), lng: float = Query(..., ge=-180, le=180),
-                      limit: int = Query(99, ge=1, le=99), user: Tourist = Depends(get_current_user),
-                      s: AsyncSession = Depends(intel_db.get_session)):
+                      limit: int = Query(99, ge=1, le=99), kinds: str = Query("zones", max_length=40),
+                      user: Tourist = Depends(get_current_user), s: AsyncSession = Depends(intel_db.get_session)):
     """The circles a phone should ask Android to watch while Saarthi is closed: up to 99 zones that matter most
-    here and on the trip (today and tomorrow), and a refresh circle whose exit asks for the next set."""
+    here and on the trip (today and tomorrow), and a refresh circle whose exit asks for the next set. kinds can add
+    "arrival" (the next trip cities, for their arrival brief) and "places" (sights nearby, for a tip on a stay)."""
     _ready()
     if not await cache_mod.incr_window(f"intel:fences:{user.id}", 3600) <= 60:
         raise HTTPException(429, "too many at once; try again later")
     from ..intel import fences
-    return await fences.pick(s, user.id, lat, lng, limit)
+    wanted = tuple(k for k in fences.KINDS if k in {x.strip() for x in kinds.split(",")}) or ("zones",)
+    return await fences.pick(s, user.id, lat, lng, limit, kinds=wanted)
 
 
 @router.get("/zones/{zone_id}")
@@ -225,6 +227,38 @@ async def kb_status(city_id: int, _: Tourist = Depends(get_current_user),
             "pack_bytes": m.get("kb_pack_bytes"), "places": places, "facts": facts, "videos_watched": videos,
             "sections": [{"slug": a, "title": b, "icon": c} for a, b, c in sections],
             "legacy_guide": m.get("kb_legacy")}
+
+
+@router.get("/cities/{city_id}/arrival")
+async def city_arrival(city_id: int, lat: Optional[float] = Query(None, ge=-90, le=90),
+                       lng: Optional[float] = Query(None, ge=-180, le=180), _: Tourist = Depends(get_current_user),
+                       s: AsyncSession = Depends(intel_db.get_session)):
+    """The arrival brief (also in the pack, for offline use) with what changes by the hour: the weather now and
+    the zones in the city in force in the next 12 hours."""
+    _ready()
+    from ..intel.chat import live
+    from ..intel.kb import arrival
+    city = await s.get(City, city_id)
+    if city is None:
+        raise HTTPException(404, "city not found")
+    brief = (city.meta or {}).get("kb_arrival")
+    if arrival.empty(brief):
+        sections = list((await s.execute(select(GuideSection).where(GuideSection.city_id == city_id))).scalars())
+        brief = arrival.from_sections(sections)
+    at = (lat, lng) if lat is not None and lng is not None else (city.lat, city.lng)
+    weather = None
+    if at[0] is not None and at[1] is not None:
+        try:
+            w = await live.weather(at[0], at[1], hours=12)
+        except Exception as exc:  # noqa: BLE001 - the brief stands without it
+            logger.info("arrival weather: %s", exc)
+            w = None
+        if w:
+            temps = [h["temp_c"] for h in w.get("hours") or [] if h.get("temp_c") is not None]
+            weather = {"now": w["now"], "min_c": min(temps) if temps else None,
+                       "max_c": max(temps) if temps else None,
+                       "rain_pct": max([h.get("rain_pct") or 0 for h in w.get("hours") or []] or [0])}
+    return {"city": _city_json(city), "brief": brief, "weather": weather, "zones": await arrival.ahead(s, city)}
 
 
 @router.get("/cities/{city_id}/kb/pack")

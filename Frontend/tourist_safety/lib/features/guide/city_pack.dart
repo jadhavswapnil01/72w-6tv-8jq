@@ -26,6 +26,7 @@ class CityPack {
     this.services = const [],
     this.facts = const {},
     this.attribution = const [],
+    this.arrival,
   });
 
   factory CityPack.fromJson(Map<String, Object?> j) {
@@ -52,6 +53,10 @@ class CityPack {
       ],
       facts: {for (final f in _maps(j['facts'])) (f['id'] as num).toInt(): PackFact.fromJson(f)},
       attribution: [for (final a in (j['attribution'] as List?) ?? const []) '$a'],
+      arrival: switch (j['arrival']) {
+        final Map a => ArrivalBrief.fromJson(a.cast<String, Object?>()),
+        _ => null,
+      },
     );
   }
 
@@ -73,6 +78,9 @@ class CityPack {
   final List<PackService> services;
   final Map<int, PackFact> facts;
   final List<String> attribution;
+
+  /// What a traveller needs in the first hour here (null in packs made before briefs existed).
+  final ArrivalBrief? arrival;
 
   /// Whether ([lat], [lng]) is in or near the city (within [marginKm] of its box, or of its centre
   /// when it has no box).
@@ -98,6 +106,57 @@ class CityPack {
 }
 
 @immutable
+/// What a traveller needs in the first hour in a city, written from the city's facts: the first steps
+/// from the station or bus stand, typical fares, what newcomers fall for, money and phone.
+@immutable
+class ArrivalBrief {
+  const ArrivalBrief({
+    this.headline = '',
+    this.firstSteps = const [],
+    this.fares = const [],
+    this.watchOut = const [],
+    this.goodToKnow = const [],
+  });
+
+  factory ArrivalBrief.fromJson(Map<String, Object?> j) {
+    List<GuidePoint> points(Object? v) => [
+      for (final p in CityPack._maps(v))
+        if (cleanGuideText('${p['text'] ?? ''}') case final t when t.isNotEmpty)
+          GuidePoint('${p['icon'] ?? 'info'}', t),
+    ];
+    return ArrivalBrief(
+      headline: cleanGuideText('${j['headline'] ?? ''}'),
+      firstSteps: points(j['first_steps']),
+      fares: [
+        for (final f in CityPack._maps(j['fares']))
+          if ('${f['label'] ?? ''}'.trim().isNotEmpty && '${f['value'] ?? ''}'.trim().isNotEmpty)
+            FareTile('${f['icon'] ?? 'currency_rupee'}', '${f['label']}'.trim(), '${f['value']}'.trim()),
+      ],
+      watchOut: points(j['watch_out']),
+      goodToKnow: points(j['good_to_know']),
+    );
+  }
+
+  /// One line to lead with; may be empty.
+  final String headline;
+  final List<GuidePoint> firstSteps;
+  final List<FareTile> fares;
+  final List<GuidePoint> watchOut;
+  final List<GuidePoint> goodToKnow;
+
+  bool get isEmpty => firstSteps.isEmpty && fares.isEmpty && watchOut.isEmpty && goodToKnow.isEmpty;
+}
+
+/// A typical price or time as a tile ("Auto, bus stand to town" / "₹80 to 120").
+@immutable
+class FareTile {
+  const FareTile(this.icon, this.label, this.value);
+
+  final String icon;
+  final String label;
+  final String value;
+}
+
 /// One thing to take in at a glance: an icon name (chat_cards.dart cardIcon) and a short line.
 @immutable
 class GuidePoint {

@@ -11,4 +11,6 @@
     <string name="saarthi_core_action_im_safe">I\'m safe</string>
     <string name="saarthi_core_view_map">View on map</string>
     <string name="saarthi_core_sos">SOS</string>
+    <string name="saarthi_core_channel_tips">Travel tips</string>
+    <string name="saarthi_core_channel_tips_desc">A welcome brief when you reach a trip city, and a short tip when you stay at a known place. Quiet, at most 3 tips a day.</string>
 </resources>

@@ -21,6 +21,7 @@ import '../screens/auth/welcome_screen.dart';
 import '../screens/groups/group_detail_screen.dart';
 import '../screens/groups/group_settings_screen.dart';
 import '../screens/groups/live_tracking_screen.dart';
+import '../features/guide/arrival_screen.dart';
 import '../features/guide/city_guide_screen.dart';
 import '../features/map/zone_screen.dart';
 import '../features/mesh/mesh_status_screen.dart';
@@ -350,8 +351,24 @@ GoRouter buildRouter(AuthState auth) {
               final id = int.tryParse(state.pathParameters['cityId'] ?? '');
               return id == null ? const CityGuideListScreen() : CityGuideScreen(cityId: id);
             },
+            routes: [
+              GoRoute(
+                path: 'places/:placeId',
+                builder: (context, state) {
+                  final id = int.tryParse(state.pathParameters['cityId'] ?? '');
+                  final place = int.tryParse(state.pathParameters['placeId'] ?? '');
+                  return id == null ? const CityGuideListScreen() : CityGuideScreen(cityId: id, placeId: place);
+                },
+              ),
+            ],
           ),
         ],
+      ),
+      screen(
+        '/arrival/:cityId',
+        (state) => ArrivalScreen(
+          cityId: int.tryParse(state.pathParameters['cityId'] ?? '') ?? 0,
+        ),
       ),
       screen(
         '/zones/:zoneId',

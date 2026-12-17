@@ -9,7 +9,10 @@ import java.time.ZoneId
 /** One level in force from [fromMs] to [toMs]. */
 data class FenceStep(val fromMs: Long, val toMs: Long, val level: String)
 
-/** One area Android watches: a zone, or part of a long one (GET /v2/zones/fences). */
+/**
+ * One area Android watches (GET /v2/zones/fences): a zone or part of a long one ([type] "zone"), the next trip city
+ * ("arrival", which offers its arrival brief) or a known sight ("place", a short tip after a stay).
+ */
 data class Fence(
     val id: String,
     val zoneId: Long,
@@ -26,7 +29,18 @@ data class Fence(
     val validUntilMs: Long?,
     /** Encoded polygons: [outer, hole, ...] per polygon (Google polyline, 1e-5). */
     val rings: List<List<String>>,
-)
+    val type: String = TYPE_ZONE,
+    val cityId: Long? = null,
+    val placeId: Long? = null,
+    /** The notification text for arrival and place fences. */
+    val body: String? = null,
+) {
+    companion object {
+        const val TYPE_ZONE = "zone"
+        const val TYPE_ARRIVAL = "arrival"
+        const val TYPE_PLACE = "place"
+    }
+}
 
 /** The circle whose exit asks the server for the next set. */
 data class RefreshArea(val lat: Double, val lon: Double, val radiusM: Float)
@@ -38,6 +52,9 @@ object FenceModel {
     const val REFRESH_ID = "refresh"
     private val IST: ZoneId = ZoneId.of("Asia/Kolkata")
     private val RANK = mapOf("caution" to 1, "avoid" to 2, "danger" to 3)
+    const val TIPS_PER_DAY = 3
+    const val PLACE_AGAIN_MS = 7 * 24 * 60 * 60_000L
+    const val ARRIVAL_AGAIN_MS = 7 * 24 * 60 * 60_000L
 
     fun parse(json: String): FenceSet? = try {
         val root = JSONObject(json)
@@ -57,7 +74,7 @@ object FenceModel {
         val rings = o.optJSONArray("rings") ?: JSONArray()
         Fence(
             id = o.getString("id"),
-            zoneId = o.getLong("zone_id"),
+            zoneId = o.optLong("zone_id", 0L),
             lat = o.getDouble("lat"),
             lon = o.getDouble("lng"),
             radiusM = o.getDouble("radius_m").toFloat(),
@@ -78,6 +95,10 @@ object FenceModel {
                 val poly = rings.optJSONArray(p) ?: JSONArray()
                 (0 until poly.length()).map { poly.optString(it) }
             },
+            type = o.optString("type", Fence.TYPE_ZONE).ifBlank { Fence.TYPE_ZONE },
+            cityId = o.optLong("city_id", 0L).takeIf { it > 0 },
+            placeId = o.optLong("place_id", 0L).takeIf { it > 0 },
+            body = o.optString("body").takeIf { it.isNotBlank() && it != "null" },
         )
     } catch (_: Exception) {
         null
@@ -114,6 +135,18 @@ object FenceModel {
     }
 
     fun rank(level: String?): Int = RANK[level] ?: 0
+
+    /**
+     * Whether a place tip may be shown now: not at night (21:30 to 07:00 in India), at most [TIPS_PER_DAY] a day,
+     * and not for a place tipped in the last week. [toldToday] counts the tips already shown on [atMs]'s day.
+     */
+    fun tipAllowed(atMs: Long, toldToday: Int, lastForPlaceMs: Long?): Boolean {
+        val t = Instant.ofEpochMilli(atMs).atZone(IST)
+        val minutes = t.hour * 60 + t.minute
+        if (minutes >= 21 * 60 + 30 || minutes < 7 * 60) return false
+        if (toldToday >= TIPS_PER_DAY) return false
+        return lastForPlaceMs == null || atMs - lastForPlaceMs >= PLACE_AGAIN_MS
+    }
 
     fun inside(polygons: List<List<String>>, lat: Double, lon: Double): Boolean = polygons.any { rings ->
         val outer = rings.firstOrNull()?.let(::decode) ?: return@any false

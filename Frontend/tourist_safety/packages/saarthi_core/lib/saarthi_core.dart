@@ -114,6 +114,9 @@ abstract final class SaarthiCore {
 
   static Future<ZoneFenceStatus> getZoneFenceStatus() => _api.getZoneFenceStatus();
 
+  /// Arrival briefs and place tips while Saarthi is closed (Android geofences); quiet, at most 3 tips a day.
+  static Future<ZoneFenceStatus> setFenceTips(bool enabled) => _api.setFenceTips(enabled);
+
   /// Opens a system screen; false when this device has no such screen.
   static Future<bool> openSystemSettings(SystemSetting setting) =>
       _api.openSystemSettings(setting);

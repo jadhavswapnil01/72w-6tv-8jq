@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.util.Log
+import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -49,6 +50,9 @@ import java.time.format.DateTimeFormatter
  * the server, registered with Android's geofencing, which watches them with low-power location and wakes
  * [ZoneFenceReceiver] on entry. A 100th "refresh" circle around where the set was chosen asks for the next set when
  * the phone leaves it. The guardian, when it runs, is the primary watcher; these are the safety net.
+ *
+ * With travel tips on, the same set also holds the next trip city (entering it offers its arrival brief) and the
+ * best-known sights nearby (a short tip after a stay of several minutes, at most 3 a day, quiet).
  */
 object ZoneFences {
     private const val TAG = "SaarthiFences"
@@ -58,6 +62,8 @@ object ZoneFences {
     private const val MIN_GAP_MS = 10 * 60_000L
     private const val MAX_AGE_MS = 6 * 60 * 60_000L
     private const val MAX_EXPIRY_MS = 48 * 60 * 60_000L
+    private const val PLACE_LOITER_MS = 8 * 60_000
+    const val TIPS_CHANNEL_ID = "saarthi_tips"
     private val DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd").withZone(ZoneId.of("Asia/Kolkata"))
 
     internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -66,6 +72,11 @@ object ZoneFences {
     private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun enabled(ctx: Context): Boolean = prefs(ctx).getBoolean("enabled", false)
+
+    fun tips(ctx: Context): Boolean = prefs(ctx).getBoolean("tips", false)
+
+    /** Something to watch: zone alerts, travel tips or both. */
+    private fun active(ctx: Context): Boolean = enabled(ctx) || tips(ctx)
 
     /** Android lets an app watch areas only with precise location allowed all the time. */
     fun permitted(ctx: Context): Boolean {
@@ -83,15 +94,23 @@ object ZoneFences {
             count = if (permitted) p.getInt("count", 0).toLong() else 0L,
             refreshedAtMs = p.getLong("at", 0L).takeIf { it > 0 },
             problem = if (!permitted) null else p.getString("problem", null),
+            tips = tips(ctx),
+            tipsCount = if (permitted) p.getInt("tips_count", 0).toLong() else 0L,
         )
     }
 
-    fun setEnabled(ctx: Context, on: Boolean): ZoneFenceStatus {
+    fun setEnabled(ctx: Context, on: Boolean): ZoneFenceStatus = set(ctx, "enabled", on)
+
+    /** Arrival briefs and place tips while Saarthi is closed. */
+    fun setTips(ctx: Context, on: Boolean): ZoneFenceStatus = set(ctx, "tips", on)
+
+    private fun set(ctx: Context, key: String, on: Boolean): ZoneFenceStatus {
         val app = ctx.applicationContext
-        val was = enabled(app)
-        prefs(app).edit().putBoolean("enabled", on).apply()
+        val was = prefs(app).getBoolean(key, false)
+        prefs(app).edit().putBoolean(key, on).apply()
         scope.launch {
-            if (on) refresh(app, reason = "app", force = !was || stale(app)) else clear(app)
+            // A different mix of kinds needs a new set; the same one only when it is old.
+            if (active(app)) refresh(app, reason = "app", force = was != on || stale(app)) else clear(app)
         }
         return status(app)
     }
@@ -103,7 +122,7 @@ object ZoneFences {
     /** After a position update (the guardian): a new set once the phone has left the area or the set is old. */
     fun maybeRefresh(ctx: Context, lat: Double, lon: Double) {
         val app = ctx.applicationContext
-        if (!enabled(app) || !permitted(app)) return
+        if (!active(app) || !permitted(app)) return
         val p = prefs(app)
         val at = p.getLong("at", 0L)
         val now = System.currentTimeMillis()
@@ -130,7 +149,7 @@ object ZoneFences {
     suspend fun refresh(ctx: Context, lat: Double? = null, lon: Double? = null, reason: String, force: Boolean = false): Boolean =
         mutex.withLock {
             val app = ctx.applicationContext
-            if (!enabled(app)) return@withLock clear(app).let { false }
+            if (!active(app)) return@withLock clear(app).let { false }
             if (!permitted(app)) return@withLock clear(app).let { false }
             val p = prefs(app)
             val now = System.currentTimeMillis()
@@ -142,9 +161,14 @@ object ZoneFences {
             } else {
                 position(app) ?: return@withLock problem(app, "Saarthi does not know where you are yet").let { false }
             }
+            val kinds = listOfNotNull(
+                "zones".takeIf { enabled(app) },
+                "arrival".takeIf { tips(app) },
+                "places".takeIf { tips(app) },
+            ).joinToString(",")
             val r = ServerHttp.request(
                 config, "GET", "/v2/zones/fences?lat=${"%.5f".format(java.util.Locale.ROOT, la)}" +
-                    "&lng=${"%.5f".format(java.util.Locale.ROOT, lo)}", timeoutMs = 20_000,
+                    "&lng=${"%.5f".format(java.util.Locale.ROOT, lo)}&kinds=$kinds", timeoutMs = 20_000,
             )
             if (r == null) {
                 // Offline: keep (or bring back) what is saved; the next chance tries again.
@@ -169,7 +193,7 @@ object ZoneFences {
     /** After a reboot or an app update Android has forgotten the areas: the saved set goes back without the network. */
     fun reRegister(ctx: Context) {
         val app = ctx.applicationContext
-        if (!enabled(app) || !permitted(app)) return
+        if (!active(app) || !permitted(app)) return
         scope.launch {
             mutex.withLock { saved(app)?.let { register(app, it) } }
             refreshSoon(app, null, null)
@@ -197,17 +221,38 @@ object ZoneFences {
         val client = LocationServices.getGeofencingClient(ctx)
         runCatching { client.removeGeofences(pendingIntent(ctx)).await() }
         val now = System.currentTimeMillis()
+        val zonesOn = enabled(ctx)
+        val tipsOn = tips(ctx)
+        var zoneCount = 0
         val zones = set.fences.mapNotNull { f ->
-            val left = f.validUntilMs?.let { it - now }
-            if (left != null && left < 60_000) return@mapNotNull null
-            Geofence.Builder()
+            val b = Geofence.Builder()
                 .setRequestId(f.id)
                 .setCircularRegion(f.lat, f.lon, f.radiusM.coerceAtLeast(100f))
-                .setTransitionTypes(Geofence.GEOFENCE_TRANSITION_ENTER or Geofence.GEOFENCE_TRANSITION_DWELL)
-                .setLoiteringDelay(3 * 60_000)
-                .setNotificationResponsiveness(2 * 60_000)
-                .setExpirationDuration(minOf(left ?: MAX_EXPIRY_MS, MAX_EXPIRY_MS))
-                .build()
+            when (f.type) {
+                Fence.TYPE_ARRIVAL -> {
+                    if (!tipsOn) return@mapNotNull null
+                    b.setTransitionTypes(Geofence.GEOFENCE_TRANSITION_ENTER)
+                        .setNotificationResponsiveness(5 * 60_000)
+                        .setExpirationDuration(MAX_EXPIRY_MS)
+                }
+                Fence.TYPE_PLACE -> {
+                    if (!tipsOn) return@mapNotNull null
+                    // Only a stay counts: walking past a sight is not a reason to buzz.
+                    b.setTransitionTypes(Geofence.GEOFENCE_TRANSITION_DWELL)
+                        .setLoiteringDelay(PLACE_LOITER_MS)
+                        .setNotificationResponsiveness(3 * 60_000)
+                        .setExpirationDuration(MAX_EXPIRY_MS)
+                }
+                else -> {
+                    val left = f.validUntilMs?.let { it - now }
+                    if (!zonesOn || (left != null && left < 60_000)) return@mapNotNull null
+                    zoneCount++
+                    b.setTransitionTypes(Geofence.GEOFENCE_TRANSITION_ENTER or Geofence.GEOFENCE_TRANSITION_DWELL)
+                        .setLoiteringDelay(3 * 60_000)
+                        .setNotificationResponsiveness(2 * 60_000)
+                        .setExpirationDuration(minOf(left ?: MAX_EXPIRY_MS, MAX_EXPIRY_MS))
+                }
+            }.build()
         }.take(99)
         val refresh = Geofence.Builder()
             .setRequestId(FenceModel.REFRESH_ID)
@@ -223,7 +268,8 @@ object ZoneFences {
             .build()
         return try {
             client.addGeofences(request, pendingIntent(ctx)).await()
-            prefs(ctx).edit().putInt("count", zones.size).remove("problem").apply()
+            prefs(ctx).edit().putInt("count", zoneCount).putInt("tips_count", zones.size - zoneCount)
+                .remove("problem").apply()
             true
         } catch (e: Exception) {
             val code = (e as? ApiException)?.statusCode
@@ -263,17 +309,39 @@ object ZoneFences {
         return PendingIntent.getBroadcast(ctx.applicationContext, REQUEST_CODE, Intent(ctx, ZoneFenceReceiver::class.java), flags)
     }
 
-    /** Entry into areas [ids] at [lat], [lon]: one notification per zone a day (more only if it got worse). */
+    /**
+     * Entry into (or a stay in) areas [ids] at [lat], [lon]: one notification per zone a day (more only if it got
+     * worse), the arrival brief once a week per city, and a place tip within the daily budget.
+     */
     fun onEnter(ctx: Context, ids: List<String>, lat: Double?, lon: Double?, accuracyM: Float?) {
         val app = ctx.applicationContext
-        // The guardian warns by itself while it runs; this is the net for when it does not.
-        if (GuardianService.running) return
         val set = saved(app) ?: return
         val byId = set.fences.associateBy { it.id }
+        val hit = ids.mapNotNull { byId[it] }
         val now = System.currentTimeMillis()
         val day = DAY.format(Instant.ofEpochMilli(now))
         val p = prefs(app)
-        for (f in ids.mapNotNull { byId[it] }.distinctBy { it.zoneId }) {
+        if (tips(app)) {
+            hit.filter { it.type == Fence.TYPE_ARRIVAL && it.cityId != null }.forEach { f ->
+                val last = p.getLong("arrived_${f.cityId}", 0L)
+                if (now - last >= FenceModel.ARRIVAL_AGAIN_MS && notifyTip(app, f, "saarthi://arrival/${f.cityId}")) {
+                    p.edit().putLong("arrived_${f.cityId}", now).apply()
+                }
+            }
+            hit.filter { it.type == Fence.TYPE_PLACE && it.placeId != null }.take(1).forEach { f ->
+                val today = p.getString("tips_day", null)
+                val told = if (today != null && today.startsWith("$day:")) today.substringAfter(':').toIntOrNull() ?: 0 else 0
+                val last = p.getLong("tip_${f.placeId}", 0L).takeIf { it > 0 }
+                if (FenceModel.tipAllowed(now, told, last) &&
+                    notifyTip(app, f, "saarthi://guides/${f.cityId ?: 0}/places/${f.placeId}")
+                ) {
+                    p.edit().putLong("tip_${f.placeId}", now).putString("tips_day", "$day:${told + 1}").apply()
+                }
+            }
+        }
+        // The guardian warns by itself while it runs; this is the net for when it does not.
+        if (!enabled(app) || GuardianService.running) return
+        for (f in hit.filter { it.type == Fence.TYPE_ZONE }.distinctBy { it.zoneId }) {
             val level = FenceModel.warnLevel(f, now, lat, lon, accuracyM) ?: continue
             val told = p.getString("told_${f.zoneId}", null)
             if (told != null && told.startsWith(day) && FenceModel.rank(told.substringAfter(':')) >= FenceModel.rank(level)) continue
@@ -319,6 +387,49 @@ object ZoneFences {
             Log.w(TAG, "notification refused: ${e.message}")
             false
         }
+    }
+}
+
+/** A quiet notification: the arrival brief of a city, or a tip at a place. */
+@SuppressLint("MissingPermission")
+private fun notifyTip(ctx: Context, f: Fence, link: String): Boolean {
+    val manager = NotificationManagerCompat.from(ctx)
+    if (!manager.areNotificationsEnabled()) return false
+    manager.createNotificationChannelsCompat(
+        listOf(
+            NotificationChannelCompat.Builder(ZoneFences.TIPS_CHANNEL_ID, NotificationManagerCompat.IMPORTANCE_LOW)
+                .setName(ctx.getString(R.string.saarthi_core_channel_tips))
+                .setDescription(ctx.getString(R.string.saarthi_core_channel_tips_desc))
+                .setShowBadge(false)
+                .build(),
+        ),
+    )
+    val body = f.body ?: return false
+    val open = PendingIntent.getActivity(
+        ctx, (f.id.hashCode() and 0x7fff) + 50_000,
+        Intent(Intent.ACTION_VIEW, Uri.parse(link))
+            .setPackage(ctx.packageName)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+    val n = NotificationCompat.Builder(ctx, ZoneFences.TIPS_CHANNEL_ID)
+        .setSmallIcon(R.drawable.saarthi_core_ic_stat)
+        .setColor(0xFF0D9488.toInt())
+        .setContentTitle(f.title)
+        .setContentText(body)
+        .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+        .setPriority(NotificationCompat.PRIORITY_LOW)
+        .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
+        .setAutoCancel(true)
+        .setContentIntent(open)
+        .addAction(0, if (f.type == Fence.TYPE_ARRIVAL) "Open brief" else "More", open)
+        .build()
+    return try {
+        manager.notify("tip-${f.id}", 0, n)
+        true
+    } catch (e: SecurityException) {
+        Log.w("SaarthiFences", "notification refused: ${e.message}")
+        false
     }
 }
 

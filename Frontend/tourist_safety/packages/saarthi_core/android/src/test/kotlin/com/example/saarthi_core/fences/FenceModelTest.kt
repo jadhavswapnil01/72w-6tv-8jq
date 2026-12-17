@@ -21,6 +21,39 @@ class FenceModelTest {
     private val noon = FenceModel.millis("2026-12-17T12:00:00+05:30")!!
 
     @Test
+    fun `arrival and place fences keep their type, ids and text`() {
+        val set = FenceModel.parse(
+            """
+            {"fences":[
+              {"id":"a4","type":"arrival","city_id":4,"title":"Welcome to Ooty","body":"Getting around.","lat":11.41,"lng":76.7,"radius_m":12000},
+              {"id":"p12","type":"place","place_id":12,"city_id":4,"title":"Botanical Garden","body":"Watch out: fake guides","lat":11.42,"lng":76.71,"radius_m":250}
+            ],"refresh":{"lat":11.41,"lng":76.7,"radius_m":2400}}
+            """.trimIndent(),
+        )!!
+        val (arrival, place) = set.fences
+        assertEquals(Fence.TYPE_ARRIVAL, arrival.type)
+        assertEquals(4L, arrival.cityId)
+        assertEquals("Getting around.", arrival.body)
+        assertEquals(Fence.TYPE_PLACE, place.type)
+        assertEquals(12L, place.placeId)
+        assertEquals(0L, place.zoneId)
+        // Zone fences from the server without a type stay zones.
+        assertEquals(Fence.TYPE_ZONE, FenceModel.parse(json("[]"))!!.fences.single().type)
+    }
+
+    @Test
+    fun `place tips stay quiet at night, within 3 a day and once a week per place`() {
+        assertTrue(FenceModel.tipAllowed(noon, toldToday = 0, lastForPlaceMs = null))
+        assertFalse(FenceModel.tipAllowed(noon, toldToday = 3, lastForPlaceMs = null))
+        assertFalse(FenceModel.tipAllowed(noon, toldToday = 0, lastForPlaceMs = noon - 2 * 86_400_000L))
+        assertTrue(FenceModel.tipAllowed(noon, toldToday = 0, lastForPlaceMs = noon - 8 * 86_400_000L))
+        val late = FenceModel.millis("2026-12-17T22:00:00+05:30")!!
+        val early = FenceModel.millis("2026-12-18T06:30:00+05:30")!!
+        assertFalse(FenceModel.tipAllowed(late, toldToday = 0, lastForPlaceMs = null))
+        assertFalse(FenceModel.tipAllowed(early, toldToday = 0, lastForPlaceMs = null))
+    }
+
+    @Test
     fun `in force only during its schedule`() {
         val f = FenceModel.parse(json("""[{"from":"2026-12-17T11:00:00+05:30","to":"2026-12-17T13:00:00+05:30","level":"avoid"}]"""))!!.fences.single()
         assertEquals("avoid", FenceModel.levelAt(f, noon))

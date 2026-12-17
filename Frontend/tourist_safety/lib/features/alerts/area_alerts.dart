@@ -30,11 +30,16 @@ class AreaAlerts {
   static final instance = AreaAlerts._();
 
   static const _enabledKey = 'area_alerts_enabled';
+  static const _tipsKey = 'travel_tips_enabled';
   static const _minGap = Duration(minutes: 15);
   static const _movedMetres = 2000.0;
 
   /// The traveller's choice (Settings > Safety). On by default.
   final enabled = ValueNotifier<bool>(true);
+
+  /// Travel tips while Saarthi is closed: the arrival brief on reaching a trip city, and a short tip after a stay
+  /// at a known sight (quiet, at most 3 a day). On by default.
+  final tips = ValueNotifier<bool>(true);
 
   /// Zone alerts while Saarthi is closed (Android geofences, set up by the native core); null until known or
   /// where the phone cannot do it.
@@ -49,7 +54,9 @@ class AreaAlerts {
     if (_loaded) return;
     _loaded = true;
     try {
-      enabled.value = (await SharedPreferences.getInstance()).getBool(_enabledKey) ?? true;
+      final prefs = await SharedPreferences.getInstance();
+      enabled.value = prefs.getBool(_enabledKey) ?? true;
+      tips.value = prefs.getBool(_tipsKey) ?? true;
     } catch (_) {}
     await syncFences();
   }
@@ -59,10 +66,19 @@ class AreaAlerts {
   Future<void> syncFences() async {
     if (kIsWeb || !Platform.isAndroid) return;
     try {
-      fences.value = await SaarthiCore.setZoneFences(enabled.value);
+      await SaarthiCore.setZoneFences(enabled.value);
+      fences.value = await SaarthiCore.setFenceTips(tips.value);
     } catch (e) {
       debugPrint('[alerts] zone fences: $e');
     }
+  }
+
+  Future<void> setTips(bool on) async {
+    tips.value = on;
+    try {
+      await (await SharedPreferences.getInstance()).setBool(_tipsKey, on);
+    } catch (_) {}
+    await syncFences();
   }
 
   /// The latest fence status (after the background refresh has had a moment).

@@ -4,7 +4,8 @@ A step walks the stages in order and does only what is due:
   1. skeleton   places from OpenStreetMap, Wikivoyage listings, popularity (every 30 days)
   2. text facts Wikivoyage sections and Wikipedia intros into facts (after each skeleton)
   3. videos     YouTube discovery (every 14 days), then the best videos watched, a few per step
-  4. guide      sections and place cards rewritten where their facts changed, search chunks rebuilt
+  4. guide      sections, place cards and the arrival brief rewritten where their facts changed, search
+                chunks rebuilt
   5. publish    the phone pack and the legacy guide, when the content changed
 Model calls are cached and quotas are shared with the rest of the server, so a step that runs out of quota
 stops where it is and the next one carries on.
@@ -27,7 +28,7 @@ from ..cities import active_cities
 from ..common import cache
 from ..llm.run import quota_hit
 from ..models import City, GuideSection, KbVideo
-from . import export, facts, guide, skeleton, youtube
+from . import arrival, export, facts, guide, skeleton, youtube
 
 logger = logging.getLogger(__name__)
 
@@ -194,6 +195,8 @@ async def step(city_id: int, budget_s: int = STEP_SECONDS, force: Optional[list[
 
             out["sections"] = await guide.write_sections(s, city)
             out["cards"] = await guide.write_cards(s, city)
+            if left() > 120:
+                out["arrival"] = await arrival.write(s, city)
             out["chunks"] = await guide.index(s, city)
             out["publish"] = await export.publish(s, city)
             n_sections = (await s.execute(select(func.count()).where(

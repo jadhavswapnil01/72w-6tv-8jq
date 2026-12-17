@@ -273,9 +273,12 @@ class _NoGuides extends StatelessWidget {
 
 /// One city's offline guide.
 class CityGuideScreen extends StatefulWidget {
-  const CityGuideScreen({super.key, required this.cityId, this.pack});
+  const CityGuideScreen({super.key, required this.cityId, this.pack, this.placeId});
 
   final int cityId;
+
+  /// A place to open at once (a tip notification tapped at that place).
+  final int? placeId;
 
   /// The pack itself, when the caller already has it (tests); otherwise it is read from the phone.
   final CityPack? pack;
@@ -301,6 +304,26 @@ class _CityGuideScreenState extends State<CityGuideScreen> {
     unawaited(_lastPosition().then((p) {
       if (mounted && p != null) setState(() => _here = p);
     }));
+    if (widget.placeId case final id?) unawaited(_openPlace(id));
+  }
+
+  Future<void> _openPlace(int id) async {
+    final pack = await _pack;
+    if (pack == null || !mounted) return;
+    final place = pack.places.where((p) => p.id == id).firstOrNull;
+    if (place == null) return;
+    // After the first frame, so the sheet opens over the guide rather than during its build.
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
+    final o = _origin(pack);
+    final (lat, lng) = (place.lat, place.lng);
+    await showPlaceSheet(
+      context,
+      pack: pack,
+      place: place,
+      km: o == null || lat == null || lng == null ? null : distanceKm(o.lat, o.lng, lat, lng),
+      fromCentre: o?.centre ?? false,
+    );
   }
 
   @override
@@ -408,7 +431,7 @@ class _CityGuideScreenState extends State<CityGuideScreen> {
             if (pack.services.isNotEmpty)
               KeyedSubtree(
                 key: _helpKey,
-                child: _HelpNearby(pack: pack, origin: origin),
+                child: HelpNearby(pack: pack, origin: origin),
               ),
             if (pack.places.isNotEmpty)
               KeyedSubtree(
@@ -579,17 +602,17 @@ const _helpKinds = <(String, String)>[
   ('transport', 'Stations'),
 ];
 
-class _HelpNearby extends StatefulWidget {
-  const _HelpNearby({required this.pack, required this.origin});
+class HelpNearby extends StatefulWidget {
+  const HelpNearby({super.key, required this.pack, required this.origin});
 
   final CityPack pack;
   final ({double lat, double lng, bool centre})? origin;
 
   @override
-  State<_HelpNearby> createState() => _HelpNearbyState();
+  State<HelpNearby> createState() => _HelpNearbyState();
 }
 
-class _HelpNearbyState extends State<_HelpNearby> {
+class _HelpNearbyState extends State<HelpNearby> {
   String? _kind;
 
   @override

@@ -921,6 +921,12 @@ Cloud Run (the VM has room; Cloud Run jobs are a later option for bursty knowled
   closed (zones in force in the next 12 hours, nearest and on today's and tomorrow's trip stops first; long road
   corridors as 2 to 5 circles) and the refresh circle (1.5 to 5 km) whose exit asks for the next set. Each fence
   carries the schedule, hourly pattern and real shape, so the phone decides offline whether to warn.
+  `kinds=zones,arrival,places` adds, for travel tips, an arrival circle around the next trip cities (the arrival
+  brief) and dwell circles around the best-known sights within 3 km (one short tip after a stay: a known scam
+  first). Zones keep the room they need; sights give way first.
+- `GET /v2/cities/{id}/arrival?lat&lng` (built): the arrival brief (first steps, typical prices, what to watch out
+  for, good to know; also in the phone pack as `arrival`) with the weather now and the zones in the city in force
+  in the next 12 hours.
 - `GET /v2/risk/point?lat&lng&at` (explained score and 6-hour forecast)
 - `POST /v2/route/safety` (alternatives scored)
 - `POST /v2/reports` (text, photo, voice), `POST /v2/crowd/{question_id}/answer`

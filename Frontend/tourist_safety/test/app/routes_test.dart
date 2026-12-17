@@ -9,12 +9,12 @@ void main() {
       '/home', '/map', '/groups', '/groups/g-1', '/groups/g-1/live/sess-9', '/chat', '/chat/c-1',
       '/assistant', '/sos', '/sos/mesh', '/sos/mesh/0a0b0c0d', '/alerts/42', '/models', '/settings',
       '/settings/storage', '/settings/safety', '/settings/permissions', '/profile', '/medical',
-      '/welcome', '/login', '/register',
+      '/welcome', '/login', '/register', '/zones/7', '/arrival/4', '/guides/4', '/guides/4/places/12',
     ];
     for (final path in known) {
       test('accepts $path', () => expect(Routes.isKnown(path), isTrue));
     }
-    const unknown = ['', '/', '/splash', '/nope', '/groups/', '/groups/a/b', '/sos/mesh/xyz', '/settings/other', '/home/x'];
+    const unknown = ['', '/', '/splash', '/nope', '/groups/', '/groups/a/b', '/sos/mesh/xyz', '/settings/other', '/home/x', '/arrival/x', '/guides/4/places'];
     for (final path in unknown) {
       test('rejects "$path"', () => expect(Routes.isKnown(path), isFalse));
     }

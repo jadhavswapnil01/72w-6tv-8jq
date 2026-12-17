@@ -236,6 +236,8 @@ class SaarthiCorePlugin : FlutterPlugin, ActivityAware, SaarthiCoreHostApi {
 
     override fun getZoneFenceStatus(): ZoneFenceStatus = ZoneFences.status(context)
 
+    override fun setFenceTips(enabled: Boolean): ZoneFenceStatus = ZoneFences.setTips(context, enabled)
+
     override fun openSystemSettings(setting: SystemSetting): Boolean =
         SystemSettingsLauncher.open(context, setting)
 

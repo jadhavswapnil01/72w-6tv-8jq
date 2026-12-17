@@ -7,6 +7,11 @@ chosen: leaving it wakes the phone to ask for the next set, so the limit never m
 
 Each fence carries what the phone needs to decide offline whether to warn when it is entered: the zone's schedule
 or hourly pattern, its real shape (encoded rings) and the words for the notification.
+
+The same mechanism serves two quieter kinds, when the traveller wants travel tips: an "arrival" circle around the
+next trip city (entering it offers the city's arrival brief) and "place" circles around the best-known sights
+within walking distance (staying a while at one gives one short tip: a scam to watch for first, else the most useful
+line of its card).
 """
 from __future__ import annotations
 
@@ -21,7 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .alerts import LEVEL_W, _day, _peak, _watch
 from .cities import km
 from .geo import shapes
-from .models import Zone
+from .models import City, Fact, Place, Zone
 from .signals.taxonomy import CATEGORIES
 
 MAX_FENCES = 99
@@ -30,6 +35,15 @@ TRIP_KM = 6.0
 MIN_RADIUS_M = 100.0        # Google's advice: smaller circles miss entries
 CORRIDOR_SPLIT_M = 1500.0   # a corridor wider than this as one circle would warn far from the road
 REFRESH_MIN_M, REFRESH_MAX_M = 1500.0, 5000.0
+ARRIVAL_HOURS = 48          # trip cities reached within this time get an arrival circle
+MAX_ARRIVALS = 2
+PLACE_KM = 3.0              # sights within this distance get a dwell circle
+MAX_PLACES = 12
+PLACE_SQUEEZE = 6           # when zones need the room, places keep at most this many
+PLACE_RADIUS = {"park": 250, "nature": 300, "zoo": 250, "viewpoint": 150, "heritage": 150, "religious": 120,
+                "museum": 120, "market": 150, "trek": 300}
+SERVICE = ("atm", "toilets", "fuel", "pharmacy", "clinic", "hospital", "police", "information", "transport")
+KINDS = ("zones", "arrival", "places")
 
 
 def _point(lng: float, lat: float):
@@ -73,10 +87,120 @@ def _trip_stops(w: Optional[dict], now: datetime) -> list[tuple[float, float, fl
     return out[:6]
 
 
+def _box(lat: float, lng: float, km_: float) -> tuple[float, float, float, float]:
+    d_lat = km_ / 111.0
+    d_lng = km_ / (111.0 * max(0.2, math.cos(math.radians(lat))))
+    return lat - d_lat, lng - d_lng, lat + d_lat, lng + d_lng
+
+
+def _in_city(c: City, lat: float, lng: float, margin_km: float = 0.0) -> bool:
+    if c.bbox and len(c.bbox) == 4:
+        south, west, north, east = c.bbox
+        d_lat = margin_km / 111.0
+        d_lng = margin_km / (111.0 * max(0.2, math.cos(math.radians(lat))))
+        return south - d_lat <= lat <= north + d_lat and west - d_lng <= lng <= east + d_lng
+    return km(lat, lng, c.lat, c.lng) <= 8.0 + margin_km
+
+
+def city_radius_m(c: City) -> float:
+    """A circle that is entered on the way into town, not 40 km out: half the box, 2 to 12 km."""
+    if c.bbox and len(c.bbox) == 4:
+        south, west, north, east = c.bbox
+        corner = max(km(c.lat, c.lng, a, b) for a in (south, north) for b in (west, east))
+        return min(12000.0, max(2000.0, corner * 500.0))
+    return 5000.0
+
+
+async def arrivals(s: AsyncSession, w: Optional[dict], lat: float, lng: float, now: datetime) -> list[dict]:
+    """A circle around each trip city reached in the next two days that has a guide and is not where the phone is."""
+    stops = []
+    for st in (w or {}).get("trip") or []:
+        a, b = _day(st.get("start")), _day(st.get("end")) or _day(st.get("start"))
+        if a is None or b is None or b + timedelta(days=1) < now or a > now + timedelta(hours=ARRIVAL_HOURS):
+            continue
+        stops.append((st["lat"], st["lng"], a))
+    if not stops:
+        return []
+    cities = (await s.execute(select(City).where(City.kb_version > 0))).scalars().all()
+    out: dict[int, dict] = {}
+    for s_lat, s_lng, start in sorted(stops, key=lambda x: x[2]):
+        c = next((c for c in cities if _in_city(c, s_lat, s_lng, 5.0)), None)
+        if c is None or c.id in out or _in_city(c, lat, lng, 5.0):
+            continue
+        brief = (c.meta or {}).get("kb_arrival") or {}
+        step = next(iter(brief.get("first_steps") or []), None)
+        body = brief.get("headline") or (step or {}).get("text") or ""
+        out[c.id] = {"id": f"a{c.id}", "type": "arrival", "city_id": c.id, "title": f"Welcome to {c.name}",
+                     "body": ((body + ". ") if body else "") + "Getting around, prices and what to watch out for.",
+                     "lat": round(c.lat, 6), "lng": round(c.lng, 6), "radius_m": round(city_radius_m(c))}
+        if len(out) >= MAX_ARRIVALS:
+            break
+    return list(out.values())
+
+
+def place_tip(p: Place, scams: list[str]) -> Optional[str]:
+    """One line worth a notification at the place: a known scam first, then its card's warning, tip or basics."""
+    card = (p.details or {}).get("card") or {}
+
+    def short(t: Optional[str]) -> str:
+        t = " ".join((t or "").split()).rstrip(".")
+        return t if 0 < len(t) <= 150 else ""
+
+    for t in scams:
+        if short(t):
+            return f"Watch out: {short(t)}"
+    for t in card.get("warnings") or []:
+        if short(t):
+            return f"Watch out: {short(t)}"
+    for t in card.get("tips") or []:
+        if short(t):
+            return short(t)
+    basics = [x for x in (short(card.get("tickets")), short(card.get("hours"))) if x]
+    if basics:
+        return " · ".join(basics[:2])
+    return None
+
+
+async def places(s: AsyncSession, lat: float, lng: float) -> list[dict]:
+    """The best-known sights within walking distance, each with its tip; nearest and best-known first."""
+    south, west, north, east = _box(lat, lng, PLACE_KM)
+    rows = list((await s.execute(select(Place).where(
+        Place.status == "active", Place.category.notin_(SERVICE), Place.lat.between(south, north),
+        Place.lng.between(west, east)).order_by(Place.popularity.desc()).limit(60))).scalars().all())
+    if not rows:
+        return []
+    scams: dict[int, list[str]] = {}
+    for f in (await s.execute(select(Fact).where(
+            Fact.place_id.in_([p.id for p in rows]), Fact.topic == "scams", Fact.status == "active",
+            Fact.confidence >= 0.5).order_by(Fact.confidence.desc()))).scalars():
+        scams.setdefault(f.place_id, []).append(f.text)
+    top = max(p.popularity for p in rows) or 1.0
+    ranked = []
+    for p in rows:
+        d = km(lat, lng, p.lat, p.lng)
+        tip = place_tip(p, scams.get(p.id, []))
+        if d > PLACE_KM or not tip:
+            continue
+        ranked.append((0.6 * (p.popularity / top) + 0.4 * math.exp(-d / 1.5), p, tip))
+    ranked.sort(key=lambda r: -r[0])
+    return [{"id": f"p{p.id}", "type": "place", "place_id": p.id, "city_id": p.city_id, "title": p.name,
+             "body": tip, "lat": round(p.lat, 6), "lng": round(p.lng, 6),
+             "radius_m": PLACE_RADIUS.get(p.category, 150)} for _, p, tip in ranked[:MAX_PLACES]]
+
+
 async def pick(s: AsyncSession, uid: str, lat: float, lng: float, limit: int = MAX_FENCES,
-               now: Optional[datetime] = None) -> dict:
+               now: Optional[datetime] = None, kinds: tuple[str, ...] = ("zones",)) -> dict:
     now = now or datetime.now(timezone.utc)
-    stops = _trip_stops(await _watch(uid), now)
+    w = await _watch(uid)
+    stops = _trip_stops(w, now)
+    room = max(1, min(limit, MAX_FENCES))
+    extra = await arrivals(s, w, lat, lng, now) if "arrival" in kinds else []
+    sights = await places(s, lat, lng) if "places" in kinds else []
+    if "zones" not in kinds:
+        fences = (extra + sights)[:room]
+        radius = min(REFRESH_MAX_M, PLACE_KM * 1000.0 * 0.8) if sights else REFRESH_MAX_M
+        return {"fences": fences, "refresh": {"lat": round(lat, 6), "lng": round(lng, 6), "radius_m": round(radius)},
+                "considered": 0, "generated_at": now.isoformat()}
     found: dict[int, Zone] = {}
     for p_lat, p_lng, radius_km in [(lat, lng, SEARCH_KM)] + [(a, b, TRIP_KM) for a, b, _ in stops]:
         rows = (await s.execute(select(Zone).where(
@@ -101,16 +225,16 @@ async def pick(s: AsyncSession, uid: str, lat: float, lng: float, limit: int = M
         ranked.append((weight, edge_km, z, peak))
     ranked.sort(key=lambda r: -r[0])
 
-    room = max(1, min(limit, MAX_FENCES))
+    zone_room = max(1, room - len(extra) - min(len(sights), PLACE_SQUEEZE))
     fences, dropped_km = [], []
     for weight, edge_km, z, peak in ranked:
         cs = circles(z)
-        if len(fences) + len(cs) > room:
+        if len(fences) + len(cs) > zone_room:
             dropped_km.append(edge_km)
             continue
         cat = CATEGORIES.get(z.category)
         base = {
-            "zone_id": z.id, "kind": z.kind, "level": z.level, "peak": peak, "title": z.title,
+            "type": "zone", "zone_id": z.id, "kind": z.kind, "level": z.level, "peak": peak, "title": z.title,
             "advice": z.advice, "category_label": cat.label if cat else z.category,
             "schedule": z.schedule or [], "hourly": (z.recurrence or {}).get("hourly"),
             "valid_until": z.valid_until.isoformat() if z.valid_until else None,
@@ -119,9 +243,14 @@ async def pick(s: AsyncSession, uid: str, lat: float, lng: float, limit: int = M
         for i, (c_lat, c_lng, r) in enumerate(cs):
             fences.append({**base, "id": f"z{z.id}" if len(cs) == 1 else f"z{z.id}.{i}",
                            "lat": round(c_lat, 6), "lng": round(c_lng, 6), "radius_m": round(r)})
-    # Leaving the refresh circle asks for the next set: sooner when zones were left out for lack of room.
+    left = room - len(fences) - len(extra)
+    fences = fences + extra + sights[:max(0, left)]
+    # Leaving the refresh circle asks for the next set: sooner when zones were left out for lack of room, and before
+    # the walk leaves the sights it knows about.
     radius = REFRESH_MAX_M
     if dropped_km:
         radius = min(REFRESH_MAX_M, max(REFRESH_MIN_M, min(dropped_km) * 1000.0))
+    if sights:
+        radius = min(radius, PLACE_KM * 1000.0 * 0.8)
     return {"fences": fences, "refresh": {"lat": round(lat, 6), "lng": round(lng, 6), "radius_m": round(radius)},
             "considered": len(ranked), "generated_at": now.isoformat()}
