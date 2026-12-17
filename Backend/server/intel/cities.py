@@ -1,0 +1,373 @@
+"""City registry: every unique destination tourists picked, once (plan section 5).
+
+A destination (name + point) resolves to the town or city that contains it, keyed by Google's locality place ID
+(or the OSM object, or a normalised name), so "Bangalore", "Bengaluru" and a hotel in Indiranagar are one city.
+Small places more than 25 km from any town become their own "destination area". No user ids are stored: trip
+counts come from a nightly recount over all itineraries.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import math
+import re
+import unicodedata
+from datetime import date, datetime, timezone
+from typing import Iterable, Optional
+
+from sqlalchemy import func, select, text
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from . import db
+from .geo import google, osm
+from .models import City
+from .web import wiki
+
+logger = logging.getLogger(__name__)
+
+# Old and new names that people still type. Each group is one city.
+ALIAS_GROUPS = [
+    ["Bengaluru", "Bangalore", "Bengalooru", "Blr"], ["Mumbai", "Bombay"], ["Chennai", "Madras"],
+    ["Kolkata", "Calcutta"], ["Gurugram", "Gurgaon"], ["Ooty", "Udhagamandalam", "Ootacamund", "Udagamandalam"],
+    ["Thiruvananthapuram", "Trivandrum"], ["Kochi", "Cochin"], ["Puducherry", "Pondicherry", "Pondy"],
+    ["Mysuru", "Mysore"], ["Mangaluru", "Mangalore"], ["Pune", "Poona"], ["Varanasi", "Benares", "Banaras", "Kashi"],
+    ["Vadodara", "Baroda"], ["Prayagraj", "Allahabad"], ["Shimla", "Simla"], ["Kozhikode", "Calicut"],
+    ["Visakhapatnam", "Vizag", "Vishakhapatnam"], ["Panaji", "Panjim"], ["Belagavi", "Belgaum"],
+    ["Hubballi", "Hubli"], ["Kalaburagi", "Gulbarga"], ["Thoothukudi", "Tuticorin"],
+    ["Tiruchirappalli", "Trichy", "Tiruchi"], ["Thanjavur", "Tanjore"], ["Kanniyakumari", "Kanyakumari"],
+    ["Coonoor", "Kunnur"], ["Kodaikanal", "Kodai"], ["Madurai", "Madura"], ["Odisha", "Orissa"],
+    ["Gangtok"], ["Leh", "Leh Ladakh"], ["New Delhi", "Delhi"], ["Puri", "Jagannath Puri"],
+]
+_ALIAS_INDEX = {}
+for _group in ALIAS_GROUPS:
+    for _n in _group:
+        _ALIAS_INDEX[re.sub(r"[^a-z]", "", _n.lower())] = _group
+
+# Languages people speak and local papers write in, local first (used for news queries and the knowledge base).
+STATE_LANGUAGES = {
+    "tamil nadu": ["ta", "en"], "karnataka": ["kn", "en"], "kerala": ["ml", "en"], "andhra pradesh": ["te", "en"],
+    "telangana": ["te", "en", "ur"], "maharashtra": ["mr", "en", "hi"], "goa": ["en", "kok", "mr"],
+    "gujarat": ["gu", "en", "hi"], "rajasthan": ["hi", "en"], "delhi": ["hi", "en"], "uttar pradesh": ["hi", "en"],
+    "west bengal": ["bn", "en"], "odisha": ["or", "en"], "punjab": ["pa", "en", "hi"],
+    "himachal pradesh": ["hi", "en"], "uttarakhand": ["hi", "en"], "jammu and kashmir": ["ur", "hi", "en"],
+    "ladakh": ["hi", "en"], "sikkim": ["ne", "en"], "assam": ["as", "en"], "puducherry": ["ta", "en", "fr"],
+    "madhya pradesh": ["hi", "en"], "bihar": ["hi", "en"], "jharkhand": ["hi", "en"], "chhattisgarh": ["hi", "en"],
+    "haryana": ["hi", "en"], "meghalaya": ["en"], "nagaland": ["en"], "mizoram": ["en"], "manipur": ["en"],
+    "tripura": ["bn", "en"], "arunachal pradesh": ["en", "hi"], "andaman and nicobar islands": ["hi", "en"],
+}
+
+# Pilot cities chosen by the owner (Ooty and Coonoor in the Nilgiris, Bengaluru), with known-good anchors.
+PILOTS = [
+    {"name": "Ooty", "state": "Tamil Nadu", "lat": 11.4102, "lng": 76.6950, "wikivoyage": "Ooty",
+     "languages": ["ta", "en", "ml", "kn"]},
+    {"name": "Coonoor", "state": "Tamil Nadu", "lat": 11.3530, "lng": 76.7959, "wikivoyage": "Coonoor",
+     "languages": ["ta", "en", "ml"]},
+    {"name": "Bengaluru", "state": "Karnataka", "lat": 12.9716, "lng": 77.5946, "wikivoyage": "Bangalore",
+     "languages": ["kn", "en", "ta", "te", "hi"]},
+]
+
+ATTACH_KM = 25.0
+
+
+def norm(name: str) -> str:
+    s = unicodedata.normalize("NFKD", name or "").encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z]", "", s)
+
+
+def aliases_for(*names: Optional[str]) -> list[str]:
+    out: list[str] = []
+    for n in names:
+        if not n:
+            continue
+        for a in _ALIAS_INDEX.get(norm(n), [n]):
+            if a not in out:
+                out.append(a)
+    return out
+
+
+def canonical_name(name: str) -> str:
+    group = _ALIAS_INDEX.get(norm(name))
+    return group[0] if group else name.strip()
+
+
+def languages_for(state: Optional[str]) -> list[str]:
+    return list(STATE_LANGUAGES.get((state or "").strip().lower(), ["en", "hi"]))
+
+
+def km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
+    p = math.pi / 180
+    a = (math.sin((lat2 - lat1) * p / 2) ** 2
+         + math.cos(lat1 * p) * math.cos(lat2 * p) * math.sin((lng2 - lng1) * p / 2) ** 2)
+    return 12742 * math.asin(math.sqrt(a))
+
+
+def _box_around(lat: float, lng: float, radius_km: float) -> list[float]:
+    dlat = radius_km / 111.0
+    dlng = radius_km / (111.0 * max(0.2, math.cos(math.radians(lat))))
+    return [lat - dlat, lng - dlng, lat + dlat, lng + dlng]
+
+
+async def resolve_point(lat: float, lng: float, name_hint: Optional[str] = None,
+                        city_hint: Optional[str] = None) -> Optional[dict]:
+    """The city or town containing a point: {key, name, state, country, lat, lng, bbox, ids, kind}.
+
+    name_hint is the destination's own name (a hotel, a peak): used only to label a destination area.
+    city_hint is a city name the user typed: kept as an alias when it is a known spelling of the same town.
+    """
+    def _aliases(town: str) -> list[str]:
+        out = aliases_for(town)
+        if city_hint and norm(city_hint) in {norm(a) for a in out}:
+            return out
+        if city_hint and norm(city_hint) == norm(town):
+            out.append(city_hint)
+        return out
+
+    g = await google.reverse_locality(lat, lng)
+    if g and g.get("country") in (None, "IN") and g.get("name"):
+        is_town = "locality" in g["types"] or "postal_town" in g["types"]
+        far = g.get("lat") is not None and km(lat, lng, g["lat"], g["lng"]) > ATTACH_KM
+        if is_town and not far:
+            town = g["locality"] or g["name"]
+            return {"key": f"gplace:{g['place_id']}", "name": canonical_name(town),
+                    "state": g.get("state"), "country": "IN", "lat": g["lat"], "lng": g["lng"],
+                    "bbox": g.get("bbox"), "google_place_id": g["place_id"], "kind": "city",
+                    "aliases": _aliases(town)}
+    # OpenStreetMap: the town at zoom 12, else the taluk (named after its headquarters town) at zoom 10.
+    o = await osm.reverse(lat, lng, zoom=12) or {}
+    town_name = o.get("city")
+    state = o.get("state")
+    if not town_name:
+        o10 = await osm.reverse(lat, lng, zoom=10) or {}
+        town_name, state = o10.get("city") or o10.get("district"), state or o10.get("state")
+    if town_name:
+        hits = await osm.search(f"{town_name}, {state or ''}", limit=5)
+        towns = [h for h in hits if h.get("type") in ("city", "town", "village", "suburb", "administrative")
+                 and h.get("lat") and km(lat, lng, h["lat"], h["lng"]) <= ATTACH_KM]
+        towns.sort(key=lambda h: (h.get("type") not in ("city", "town"), km(lat, lng, h["lat"], h["lng"])))
+        if towns:
+            t = towns[0]
+            radius = 15 if t.get("type") == "city" else 7
+            return {"key": f"osm:{t['osm_id']}", "name": canonical_name(town_name), "state": state,
+                    "country": t.get("country") or "IN", "lat": t["lat"], "lng": t["lng"],
+                    "bbox": t["bbox"] if t.get("type") != "town" else _box_around(t["lat"], t["lng"], radius),
+                    "osm_id": t["osm_id"], "kind": "city", "aliases": _aliases(town_name)}
+    # Nothing town-like within reach: a destination area around the place itself (a fort, a falls, a trek).
+    label = canonical_name(name_hint or (g or {}).get("name") or o.get("name") or "Destination")
+    state = (g or {}).get("state") or state
+    return {"key": f"area:{round(lat, 2)}:{round(lng, 2)}", "name": label, "state": state, "country": "IN",
+            "lat": lat, "lng": lng, "bbox": _box_around(lat, lng, 8), "kind": "destination_area",
+            "aliases": aliases_for(label)}
+
+
+async def _existing(s: AsyncSession, r: dict) -> Optional[City]:
+    """Same city under another key: an alias or name match in the same state within ATTACH_KM."""
+    row = (await s.execute(select(City).where(City.key == r["key"]))).scalar_one_or_none()
+    if row:
+        return row
+    names = {norm(n) for n in [r["name"], *r.get("aliases", [])] if n}
+    near = (await s.execute(select(City).where(
+        func.abs(City.lat - r["lat"]) < 0.35, func.abs(City.lng - r["lng"]) < 0.35))).scalars().all()
+    for c in near:
+        cnames = {norm(n) for n in [c.name, *(c.aliases or [])]}
+        if names & cnames and km(c.lat, c.lng, r["lat"], r["lng"]) <= ATTACH_KM:
+            return c
+    if r.get("kind") == "destination_area":
+        for c in near:
+            if c.kind != "destination_area" and km(c.lat, c.lng, r["lat"], r["lng"]) <= ATTACH_KM:
+                return c
+    return None
+
+
+async def upsert(s: AsyncSession, r: dict, trip_start: Optional[date] = None, pilot: bool = False) -> City:
+    city = await _existing(s, r)
+    now = datetime.now(timezone.utc)
+    if city is None:
+        stmt = insert(City).values(
+            key=r["key"], name=r["name"], state=r.get("state"), country=r.get("country") or "IN",
+            aliases=r.get("aliases") or [r["name"]], kind=r.get("kind") or "city", lat=r["lat"], lng=r["lng"],
+            bbox=r.get("bbox"), languages=r.get("languages") or languages_for(r.get("state")),
+            google_place_id=r.get("google_place_id"), osm_id=r.get("osm_id"), pilot=pilot,
+            next_trip_start=trip_start, meta={},
+        ).on_conflict_do_nothing(index_elements=["key"]).returning(City.id)
+        new_id = (await s.execute(stmt)).scalar_one_or_none()
+        await s.commit()
+        city = (await s.execute(select(City).where(City.key == r["key"]))).scalar_one()
+        if new_id:
+            logger.info("City registry: new city %s (%s)", city.name, city.key)
+        return city
+    merged = list(dict.fromkeys([*(city.aliases or []), *(r.get("aliases") or []), r["name"]]))
+    city.aliases = merged
+    city.last_seen = now
+    city.pilot = city.pilot or pilot
+    city.google_place_id = city.google_place_id or r.get("google_place_id")
+    city.osm_id = city.osm_id or r.get("osm_id")
+    if trip_start and trip_start >= date.today() and (city.next_trip_start is None
+                                                       or city.next_trip_start < date.today()
+                                                       or trip_start < city.next_trip_start):
+        city.next_trip_start = trip_start
+    await s.commit()
+    return city
+
+
+def parse_day(raw) -> Optional[date]:
+    if not raw:
+        return None
+    try:
+        if isinstance(raw, (int, float)):
+            return datetime.fromtimestamp(raw / 1000 if raw > 1e11 else raw, tz=timezone.utc).date()
+        return datetime.fromisoformat(str(raw).replace("Z", "+00:00")[:25]).date()
+    except (ValueError, OSError):
+        return None
+
+
+async def register_destinations(destinations: Iterable[dict]) -> list[int]:
+    """Called after a trip changes: each destination's city is in the registry. Returns city ids."""
+    ids: list[int] = []
+    async with db.session() as s:
+        for d in destinations:
+            lat, lng = d.get("latitude", d.get("lat")), d.get("longitude", d.get("lng"))
+            if lat is None or lng is None:
+                continue
+            try:
+                r = await resolve_point(float(lat), float(lng), d.get("name"), d.get("city"))
+                if r:
+                    city = await upsert(s, r, parse_day(d.get("date_range_start")))
+                    ids.append(city.id)
+            except Exception as exc:  # noqa: BLE001 - never fails the trip write
+                await s.rollback()
+                logger.warning("City registry: %s not registered: %s", d.get("name"), exc)
+    return ids
+
+
+_pending: set[asyncio.Task] = set()
+
+
+def register_in_background(destinations: list[dict]) -> None:
+    """Fire-and-forget from a request handler (the response does not wait for geocoding)."""
+    if not destinations:
+        return
+    try:
+        task = asyncio.get_running_loop().create_task(register_destinations([dict(d) for d in destinations]))
+    except RuntimeError:
+        return
+    _pending.add(task)
+    task.add_done_callback(_pending.discard)
+
+
+async def enrich(city_id: int) -> None:
+    """Boundary polygon (OSM), Wikipedia/Wikidata ids and the Wikivoyage page title, once per city."""
+    async with db.session() as s:
+        city = await s.get(City, city_id)
+        if not city:
+            return
+        meta = dict(city.meta or {})
+        if city.boundary is None and city.kind != "destination_area":
+            hits = []
+            for n in [city.name, *(a for a in (city.aliases or []) if a != city.name)][:4]:
+                hits = [h for h in await osm.search(f"{n}, {city.state or ''}, India", polygon=True, limit=4)
+                        if (h.get("geojson") or {}).get("type") in ("Polygon", "MultiPolygon")]
+                if hits:
+                    break
+            for h in hits:
+                gj = h.get("geojson") or {}
+                if gj.get("type") in ("Polygon", "MultiPolygon") and h.get("lat") and \
+                        km(city.lat, city.lng, h["lat"], h["lng"]) < ATTACH_KM:
+                    import json
+                    await s.execute(text("UPDATE cities SET boundary = ST_SetSRID(ST_GeomFromGeoJSON(:g), 4326), "
+                                         "bbox = :b, osm_id = COALESCE(osm_id, :o) WHERE id = :id"),
+                                    {"g": json.dumps(gj), "b": h.get("bbox") or city.bbox, "o": h.get("osm_id"),
+                                     "id": city.id})
+                    break   # (the boundary's own Wikidata id may be the taluk's, so it is not used)
+        if not city.wikivoyage_title:
+            for title in [city.name, *(city.aliases or [])]:
+                page = await wiki.extract(title, "wikivoyage", chars=300)
+                if page and page.get("text") and "may refer to" not in page["text"][:200]:
+                    city.wikivoyage_title = page["title"]
+                    break
+        if not city.wikidata_qid:
+            page = await wiki.extract(f"{city.name}", "wikipedia", chars=300)
+            if page and page.get("wikidata"):
+                city.wikidata_qid = page["wikidata"]
+                meta["wikipedia_title"] = page["title"]
+        meta["enriched_at"] = datetime.now(timezone.utc).isoformat()
+        city.meta = meta
+        await s.commit()
+
+
+async def seed_pilots() -> list[int]:
+    ids = []
+    async with db.session() as s:
+        for p in PILOTS:
+            r = await resolve_point(p["lat"], p["lng"], p["name"], p["name"]) or {}
+            r.update({"name": p["name"], "state": p["state"], "languages": p["languages"],
+                      "aliases": aliases_for(p["name"], r.get("name"))})
+            r.setdefault("key", f"name:{norm(p['name'])}|{norm(p['state'])}|in")
+            r.setdefault("lat", p["lat"])
+            r.setdefault("lng", p["lng"])
+            r["kind"] = "city"
+            city = await upsert(s, r, pilot=True)
+            city.languages = p["languages"]
+            if not city.wikivoyage_title:
+                city.wikivoyage_title = p["wikivoyage"]
+            await s.commit()
+            ids.append(city.id)
+    for cid in ids:
+        try:
+            await enrich(cid)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("City registry: enrich %s failed: %s", cid, exc)
+    return ids
+
+
+async def recount_trips() -> dict:
+    """Nightly: decrypt every itinerary once, count trips per city (current and upcoming), store only counts."""
+    from sqlalchemy import select as sselect
+
+    from ..async_db import AsyncSessionLocal
+    from ..db import Tourist
+    from ..routers.itinerary import get_and_decrypt_profile
+
+    counts: dict[int, int] = {}
+    next_start: dict[int, date] = {}
+    today = date.today()
+    async with AsyncSessionLocal() as mysql:
+        tourists = (await mysql.execute(sselect(Tourist))).scalars().all()
+    for t in tourists:
+        try:
+            profile, _, _ = await get_and_decrypt_profile(t)
+        except Exception:  # noqa: BLE001
+            continue
+        dests = ((profile or {}).get("itinerary") or {}).get("destinations") or []
+        live = [d for d in dests if (parse_day(d.get("date_range_end")) or today) >= today]
+        seen: set[int] = set()
+        for cid in await register_destinations(live):
+            if cid in seen:
+                continue
+            seen.add(cid)
+            counts[cid] = counts.get(cid, 0) + 1
+        for d in live:
+            day = parse_day(d.get("date_range_start"))
+            if day and day >= today:
+                for cid in seen:
+                    if cid not in next_start or day < next_start[cid]:
+                        next_start[cid] = day
+    async with db.session() as s:
+        await s.execute(text("UPDATE cities SET trip_count = 0"))
+        for cid, n in counts.items():
+            await s.execute(text("UPDATE cities SET trip_count = :n, next_trip_start = :d WHERE id = :id"),
+                            {"n": n, "d": next_start.get(cid), "id": cid})
+        await s.commit()
+    return {"cities_with_trips": len(counts), "trips": sum(counts.values())}
+
+
+async def active_cities(s: AsyncSession, limit: int = 100) -> list[City]:
+    """Research order: pilots, trips starting within 3 days, then by travellers, then by staleness."""
+    soon = text("(next_trip_start IS NOT NULL AND next_trip_start <= CURRENT_DATE + 3)")
+    rows = await s.execute(
+        select(City).where((City.pilot.is_(True)) | (City.trip_count > 0) |
+                           (City.last_seen > func.now() - text("interval '60 days'")))
+        .order_by(City.pilot.desc(), soon.desc(), City.trip_count.desc(),
+                  City.signals_refreshed_at.asc().nullsfirst())
+        .limit(limit))
+    return list(rows.scalars().all())

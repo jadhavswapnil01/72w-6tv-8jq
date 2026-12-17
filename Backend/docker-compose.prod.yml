@@ -164,6 +164,8 @@ services:
     image: saarthi-worker:local
     container_name: dtid_worker
     restart: unless-stopped
+    # "intel": city registry, signals, zones and knowledge base work (mostly waiting on the network).
+    command: celery -A server.worker.celery_app worker --loglevel=info --concurrency=3 -Q celery,face_tasks,intel
     <<: *app-env
     volumes:
       - ${DATA_DIR:-/opt/saarthi/data}/storage:/app/storage

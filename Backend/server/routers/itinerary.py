@@ -223,7 +223,14 @@ async def update_and_encrypt_profile(tourist: Tourist, profile_data: dict, dek: 
             new_profile_hash)
         except Exception as e:
             logger.warning(f"Failed to update blockchain: {e}")
-        
+
+        # The trip's cities join the city registry (no user id goes with them); runs after the response.
+        try:
+            from ..intel.cities import register_in_background
+            register_in_background(((profile_data.get("itinerary") or {}).get("destinations")) or [])
+        except Exception as e:
+            logger.warning(f"City registry hook failed: {e}")
+
         return new_profile_hash
     except Exception as e:
         await db.rollback()
