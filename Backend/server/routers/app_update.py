@@ -47,6 +47,9 @@ class VersionInfo(BaseModel):
     url: Optional[str] = None  # a path on this server, `/app/download/<token>`
     # Every release newer than the asking build, newest first (the latest included): what the user gains.
     releases: List[ReleaseNotes] = []
+    # The latest release and the few before it, whatever the asking build: "what came in this version" on the
+    # update page when there is nothing newer.
+    recent: List[ReleaseNotes] = []
 
 
 def _manifest() -> Optional[dict]:
@@ -81,7 +84,19 @@ def app_version(platform: str = Query("android"), build: int = Query(0, ge=0)) -
         sha256=str(latest["sha256"]),
         url=f"/app/download/{latest['token']}",
         releases=_releases_since(data, build),
+        recent=_recent(data),
     )
+
+
+def _recent(data: dict, count: int = 5) -> List[ReleaseNotes]:
+    out = []
+    for r in [data["latest"], *(data.get("history") or [])][:count]:
+        try:
+            out.append(ReleaseNotes(build=int(r["build"]), name=str(r.get("name") or ""),
+                                    notes=[str(n) for n in (r.get("notes") or [])]))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return out
 
 
 def _releases_since(data: dict, build: int) -> List[ReleaseNotes]:

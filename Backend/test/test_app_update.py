@@ -49,7 +49,10 @@ def test_older_build_is_offered_the_latest_without_revealing_the_file_path(clien
 
 def test_current_build_gets_nothing(client, releases):
     publish(releases)
-    assert client.get("/app/version", params={"build": 25}).json()["update_available"] is False
+    body = client.get("/app/version", params={"build": 25}).json()
+    assert body["update_available"] is False
+    # Still says what this version brought, for the update page.
+    assert body["recent"][0] == {"build": 25, "name": "2.1.0", "notes": ["Faster chat", "Fixes"]}
 
 
 def test_build_below_the_minimum_must_update(client, releases):

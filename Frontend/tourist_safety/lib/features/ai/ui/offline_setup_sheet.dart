@@ -37,7 +37,11 @@ Future<void> showOfflineSetupSheet(BuildContext context, {bool firstOffer = fals
     if (firstOffer) await OfflineSetup.instance.decline();
     return;
   }
-  final started = await OfflineSetup.instance.start(wifiOnly: choice.wifiOnly, model: choice.model);
+  final started = await OfflineSetup.instance.start(
+    wifiOnly: choice.wifiOnly,
+    model: choice.model,
+    guides: choice.guides,
+  );
   messenger
     ..hideCurrentSnackBar()
     ..showSnackBar(
@@ -56,11 +60,12 @@ Future<void> showOfflineSetupSheet(BuildContext context, {bool firstOffer = fals
 }
 
 class _Choice {
-  const _Choice(this.model, this.wifiOnly, this.installed);
+  const _Choice(this.model, this.wifiOnly, this.installed, this.guides);
 
   final ModelEntry model;
   final bool wifiOnly;
   final bool installed;
+  final bool guides;
 }
 
 class _OfflineSetupSheet extends StatefulWidget {
@@ -79,6 +84,11 @@ class _OfflineSetupSheetState extends State<_OfflineSetupSheet> {
   ModelTier? _tier;
   bool? _wifiOnly;
 
+  /// Advanced: a model other than the tier's first pick, and whether to fetch the city guides.
+  bool _advanced = false;
+  String? _variant;
+  bool _guides = true;
+
   bool _fits(TierPick? p, DeviceStats stats, Set<String> ready) =>
       p != null && (ready.contains(p.entry.variantId) || p.entry.sizeBytes + _reserveBytes <= stats.freeStorageBytes);
 
@@ -95,7 +105,7 @@ class _OfflineSetupSheetState extends State<_OfflineSetupSheet> {
           curve: AppMotion.enter,
           alignment: Alignment.topCenter,
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.lg),
+            padding: const EdgeInsets.fromLTRB(AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.md),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
@@ -103,10 +113,10 @@ class _OfflineSetupSheetState extends State<_OfflineSetupSheet> {
                 Row(
                   children: [
                     Container(
-                      width: 44,
-                      height: 44,
+                      width: 38,
+                      height: 38,
                       decoration: BoxDecoration(color: scheme.primary.withValues(alpha: 0.12), shape: BoxShape.circle),
-                      child: Icon(Iconsax.cpu, color: scheme.primary, size: 22),
+                      child: Icon(Iconsax.cpu, color: scheme.primary, size: 19),
                     ),
                     const SizedBox(width: AppSpacing.md),
                     Expanded(
@@ -114,18 +124,17 @@ class _OfflineSetupSheetState extends State<_OfflineSetupSheet> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text('Answer without internet',
-                              style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
-                          const SizedBox(height: 2),
+                              style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
                           Text(
                             'One model and the guides for your trip, kept on this phone.',
-                            style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+                            style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
                           ),
                         ],
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: AppSpacing.lg),
+                const SizedBox(height: AppSpacing.md),
                 if (data == null)
                   snap.hasError ? _failed(theme) : _loading(scheme)
                 else
@@ -180,7 +189,11 @@ class _OfflineSetupSheetState extends State<_OfflineSetupSheet> {
         : usable.contains(ModelTier.moderate)
             ? ModelTier.moderate
             : usable.first;
-    final pick = plan.pick(tier)!;
+    final choices = [
+      for (final p in plan.listOf(tier))
+        if (_fits(p, stats, ready)) p,
+    ];
+    final pick = choices.firstWhere((p) => p.entry.variantId == _variant, orElse: () => plan.pick(tier)!);
     final model = pick.entry;
     final installed = ready.contains(model.variantId);
     final wifiOnly = _wifiOnly ?? (savedWifiOnly || model.sizeBytes > 250 * 1000 * 1000);
@@ -200,11 +213,14 @@ class _OfflineSetupSheetState extends State<_OfflineSetupSheet> {
                 final p when !usable.contains(t) => '${sizeLabel(p.entry.sizeBytes)}, no room',
                 final p => sizeLabel(p.entry.sizeBytes),
               },
-              onTap: () => setState(() => _tier = t),
+              onTap: () => setState(() {
+                _tier = t;
+                _variant = null;
+              }),
             ),
         ],
       ),
-      const SizedBox(height: AppSpacing.md),
+      const SizedBox(height: AppSpacing.sm),
       AnimatedSwitcher(
         duration: AppMotion.medium,
         switchInCurve: AppMotion.enter,
@@ -220,9 +236,11 @@ class _OfflineSetupSheetState extends State<_OfflineSetupSheet> {
           freeBytes: stats.freeStorageBytes,
         ),
       ),
-      const SizedBox(height: AppSpacing.sm),
+      const SizedBox(height: AppSpacing.xs),
       if (!installed)
         SwitchListTile.adaptive(
+          dense: true,
+          visualDensity: VisualDensity.compact,
           contentPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
           value: wifiOnly,
           onChanged: (v) {
@@ -233,12 +251,21 @@ class _OfflineSetupSheetState extends State<_OfflineSetupSheet> {
           title: const Text('Only on Wi-Fi'),
           subtitle: Text(wifiOnly ? 'Waits for Wi-Fi, so mobile data is not used' : 'Starts now, on any connection'),
         ),
+      _Advanced(
+        open: _advanced,
+        onToggle: () => setState(() => _advanced = !_advanced),
+        choices: choices,
+        selected: model.variantId,
+        ready: ready,
+        onModel: (id) => setState(() => _variant = id),
+        guides: _guides,
+        onGuides: (v) => setState(() => _guides = v),
+      ),
       Padding(
-        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs, vertical: AppSpacing.xs),
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
         child: Text(
-          'It downloads in the background and keeps going after you close the app. '
-          'You can change or delete it any time in On-device AI.',
-          style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant, height: 1.4),
+          'Downloads in the background, even after you close the app. Change or delete it in On-device AI.',
+          style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant, height: 1.35),
         ),
       ),
       const SizedBox(height: AppSpacing.md),
@@ -246,7 +273,7 @@ class _OfflineSetupSheetState extends State<_OfflineSetupSheet> {
         children: [
           Expanded(
             child: OutlinedButton(
-              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46)),
               onPressed: () => Navigator.pop(context),
               child: const Text('Not now'),
             ),
@@ -255,10 +282,10 @@ class _OfflineSetupSheetState extends State<_OfflineSetupSheet> {
           Expanded(
             flex: 2,
             child: FilledButton.icon(
-              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(46)),
               onPressed: () {
                 HapticFeedback.lightImpact();
-                Navigator.pop(context, _Choice(model, wifiOnly, installed));
+                Navigator.pop(context, _Choice(model, wifiOnly, installed, _guides));
               },
               icon: Icon(installed ? Iconsax.tick_circle : Iconsax.document_download, size: 18),
               label: Text(installed ? 'Use this model' : 'Download ${sizeLabel(model.sizeBytes)}'),
@@ -296,7 +323,7 @@ class _Detail extends StatelessWidget {
     final after = installed ? freeBytes : freeBytes - model.sizeBytes;
     final share = installed ? 0.0 : (model.sizeBytes / freeBytes).clamp(0.02, 1.0);
     return Container(
-      padding: const EdgeInsets.all(AppSpacing.md),
+      padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.sm, AppSpacing.md, AppSpacing.sm + 2),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.07),
         borderRadius: AppRadii.lgAll,
@@ -305,10 +332,9 @@ class _Detail extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(model.displayName, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-          const SizedBox(height: 2),
+          Text(model.displayName, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
           Text(tagline, style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
-          const SizedBox(height: AppSpacing.md),
+          const SizedBox(height: AppSpacing.sm),
           Row(
             children: [
               _Fact(
@@ -325,7 +351,7 @@ class _Detail extends StatelessWidget {
             ],
           ),
           if (!installed) ...[
-            const SizedBox(height: AppSpacing.md),
+            const SizedBox(height: AppSpacing.sm),
             Semantics(
               label: 'Uses ${sizeLabel(model.sizeBytes)} of ${sizeLabel(freeBytes)} free',
               excludeSemantics: true,
@@ -358,6 +384,125 @@ class _Detail extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+/// Folded by default: which model of the tier, and whether to fetch the city guides too.
+class _Advanced extends StatelessWidget {
+  const _Advanced({
+    required this.open,
+    required this.onToggle,
+    required this.choices,
+    required this.selected,
+    required this.ready,
+    required this.onModel,
+    required this.guides,
+    required this.onGuides,
+  });
+
+  final bool open;
+  final VoidCallback onToggle;
+  final List<TierPick> choices;
+  final String selected;
+  final Set<String> ready;
+  final ValueChanged<String> onModel;
+  final bool guides;
+  final ValueChanged<bool> onGuides;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        InkWell(
+          borderRadius: AppRadii.mdAll,
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onToggle();
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs, vertical: AppSpacing.sm),
+            child: Row(
+              children: [
+                Icon(Iconsax.setting_4, size: 18, color: scheme.onSurfaceVariant),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(child: Text('Advanced options', style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600))),
+                AnimatedRotation(
+                  turns: open ? 0.5 : 0,
+                  duration: AppMotion.short,
+                  child: Icon(Iconsax.arrow_down_1, size: 16, color: scheme.onSurfaceVariant),
+                ),
+              ],
+            ),
+          ),
+        ),
+        AnimatedSize(
+          duration: AppMotion.medium,
+          curve: AppMotion.enter,
+          alignment: Alignment.topCenter,
+          child: !open
+              ? const SizedBox(width: double.infinity)
+              : Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(AppSpacing.xs, 0, AppSpacing.xs, AppSpacing.xs),
+                        child: Text(
+                          choices.length > 1 ? 'Model (${choices.length} fit this phone)' : 'Model',
+                          style: theme.textTheme.labelMedium?.copyWith(color: scheme.onSurfaceVariant),
+                        ),
+                      ),
+                      Material(
+                        color: scheme.surfaceContainerLow,
+                        shape: RoundedRectangleBorder(borderRadius: AppRadii.mdAll),
+                        clipBehavior: Clip.antiAlias,
+                        child: RadioGroup<String>(
+                          groupValue: selected,
+                          onChanged: (v) {
+                            if (v == null) return;
+                            HapticFeedback.selectionClick();
+                            onModel(v);
+                          },
+                          child: Column(
+                            children: [
+                              for (final p in choices)
+                                RadioListTile<String>(
+                                  dense: true,
+                                  visualDensity: VisualDensity.compact,
+                                  value: p.entry.variantId,
+                                  title: Text(p.entry.displayName, maxLines: 1, overflow: TextOverflow.ellipsis),
+                                  subtitle: Text([
+                                    ready.contains(p.entry.variantId) ? 'Installed' : sizeLabel(p.entry.sizeBytes),
+                                    if (p.estTps != null) 'about ${(p.estTps! * 0.75).round()} words a second',
+                                  ].join(' · ')),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      SwitchListTile.adaptive(
+                        dense: true,
+                        visualDensity: VisualDensity.compact,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
+                        value: guides,
+                        onChanged: (v) {
+                          HapticFeedback.selectionClick();
+                          onGuides(v);
+                        },
+                        secondary: Icon(Iconsax.map_1, color: scheme.onSurfaceVariant),
+                        title: const Text('City guides for your trip'),
+                        subtitle: const Text('Lets it answer about places with no internet'),
+                      ),
+                    ],
+                  ),
+                ),
+        ),
+      ],
     );
   }
 }

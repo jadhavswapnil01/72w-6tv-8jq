@@ -42,6 +42,10 @@ class UpdateService {
   /// Where to download [offer] from.
   Uri downloadUri(UpdateOffer offer) => Uri.parse('$_base${offer.url}');
 
+  /// The latest release and the few before it, from the last answer of the server (newest first): the update page
+  /// shows them when there is nothing newer.
+  List<ReleaseNotes> recent = const [];
+
   /// The offer to show now, or null. [force] ignores the 6-hour pause and a "Later" (the Settings button).
   Future<UpdateOffer?> checkIfDue({bool force = false}) async {
     try {
@@ -58,7 +62,9 @@ class UpdateService {
           .timeout(const Duration(seconds: 8));
       if (r.statusCode != 200) return null;
       await prefs.setInt(_kLastCheck, nowMs);
-      final offer = UpdateOffer.tryParse(jsonDecode(r.body) as Map<String, dynamic>);
+      final body = jsonDecode(r.body) as Map<String, dynamic>;
+      recent = [for (final j in (body['recent'] as List? ?? const [])) ?ReleaseNotes.tryParse(j)];
+      final offer = UpdateOffer.tryParse(body);
       await prefs.setBool(_kRequired, offer?.required ?? false);
       if (offer == null) return null;
       final hidden = prefs.getInt(_kLaterBuild) == offer.build && nowMs < (prefs.getInt(_kLaterUntil) ?? 0);
