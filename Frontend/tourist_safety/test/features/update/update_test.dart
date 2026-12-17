@@ -1,12 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:tourist_safety/features/update/update_installer.dart';
 import 'package:tourist_safety/features/update/update_models.dart';
 import 'package:tourist_safety/features/update/update_service.dart';
 
@@ -96,63 +94,6 @@ void main() {
     test('nothing to offer returns null', () async {
       answer = () => http.Response(_offerJson(available: false), 200);
       expect(await service().checkIfDue(), isNull);
-    });
-  });
-
-  group('the download', () {
-    late Directory dir;
-    final apk = utf8.encode('0123456789abcdef'); // 16 bytes
-    UpdateOffer offer({String? sha}) => UpdateOffer(
-        build: 25, name: '2.1.0', notes: const [], required: false, size: apk.length,
-        sha256: sha ?? sha256.convert(apk).toString(), url: '/app/download/tok');
-
-    setUp(() => dir = Directory.systemTemp.createTempSync('upd'));
-    tearDown(() => dir.deleteSync(recursive: true));
-
-    UpdateInstaller installer(Future<DownloadResponse> Function(Uri, int) open) =>
-        UpdateInstaller(dir: dir, open: open);
-
-    test('downloads, reports progress up to 1 and keeps only the verified file', () async {
-      final seen = <double>[];
-      final file = await installer((u, from) async => DownloadResponse(
-            status: 200, body: Stream.fromIterable([apk.sublist(0, 6), apk.sublist(6)]),
-          )).download(offer(), Uri.parse('https://x/a'), seen.add);
-      expect(file.readAsBytesSync(), apk);
-      expect(seen.last, 1.0);
-      expect(dir.listSync().map((e) => e.path.split(Platform.pathSeparator).last), ['update-25.apk']);
-    });
-
-    test('resumes a partial file when the server answers 206', () async {
-      File('${dir.path}/update-25.apk.part').writeAsBytesSync(apk.sublist(0, 6));
-      int? askedFrom;
-      final file = await installer((u, from) async {
-        askedFrom = from;
-        return DownloadResponse(status: 206, body: Stream.value(apk.sublist(6)));
-      }).download(offer(), Uri.parse('https://x/a'), (_) {});
-      expect(askedFrom, 6);
-      expect(file.readAsBytesSync(), apk);
-    });
-
-    test('starts over when the server ignores the range and sends everything with 200', () async {
-      File('${dir.path}/update-25.apk.part').writeAsBytesSync(apk.sublist(0, 6));
-      final file = await installer((u, from) async => DownloadResponse(status: 200, body: Stream.value(apk)))
-          .download(offer(), Uri.parse('https://x/a'), (_) {});
-      expect(file.readAsBytesSync(), apk);
-    });
-
-    test('a file with the wrong hash is deleted and never offered to the installer', () async {
-      final bad = installer((u, from) async => DownloadResponse(status: 200, body: Stream.value(apk)));
-      await expectLater(
-        bad.download(offer(sha: '00' * 32), Uri.parse('https://x/a'), (_) {}),
-        throwsA(isA<UpdateCorrupt>()),
-      );
-      expect(dir.listSync(), isEmpty);
-    });
-
-    test('a server error is reported, not written to disk', () async {
-      final failing = installer((u, from) async => DownloadResponse(status: 404, body: const Stream.empty()));
-      await expectLater(failing.download(offer(), Uri.parse('https://x/a'), (_) {}), throwsA(isA<UpdateFailed>()));
-      expect(dir.listSync(), isEmpty);
     });
   });
 

@@ -11,6 +11,7 @@ import 'package:go_router/go_router.dart';
 import 'package:tourist_safety/app/prompt_coordinator.dart';
 import 'features/update/update_service.dart';
 import 'features/update/update_sheet.dart';
+import 'features/update/update_download.dart';
 import 'package:tourist_safety/app/routes.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:iconsax/iconsax.dart';
@@ -187,7 +188,11 @@ class MainShellState extends ConsumerState<MainShell>
         },
       ));
     }
-    final offer = await UpdateService.instance.checkIfDue();
+    var found = await UpdateService.instance.checkIfDue();
+    // An update that finished downloading in the background is offered for installing at once, without waiting
+    // for the next 6-hourly check or behind a "Later".
+    if (found == null && await _updateDownloaded()) found = await UpdateService.instance.checkIfDue(force: true);
+    final offer = found;
     if (offer == null) {
       unawaited(tidyUpdates());
       return;
@@ -201,6 +206,15 @@ class MainShellState extends ConsumerState<MainShell>
         if (mounted) await showUpdateFlow(context, offer);
       },
     ));
+  }
+
+  Future<bool> _updateDownloaded() async {
+    try {
+      await UpdateDownload.instance.initialize();
+      return UpdateDownload.instance.state.value.phase == UpdatePhase.ready;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> _offerOfflineSetup() async {
