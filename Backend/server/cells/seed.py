@@ -1,0 +1,199 @@
+"""Fills the cell-tower directory around the cities travellers go to, from OpenCelliD's free area API.
+
+Without this the directory stays empty: the crowd only places a tower after three different travellers
+measured it, which a small pilot never reaches. Phones then have nothing to download in their cell packs and
+can place themselves by cell only where they have been before.
+
+OpenCelliD's free key allows 1,000 requests a day, boxes up to 4 km^2 and 50 towers per answer; in India it
+rounds positions to two decimals (about 1 km), so every seeded tower carries at least that much uncertainty.
+Pilot cities go first, then the cities on most trips; each box is fetched once a month. Needs OPENCELLID_TOKEN.
+Data: "Cell tower data from OpenCellID, licensed under CC BY-SA 4.0" (credited in the app's settings).
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import math
+import os
+import time
+from datetime import datetime, timezone
+
+from sqlalchemy import select
+
+from ..intel.common import cache
+from ..intel.common.http import client
+from ..intel.db import session as intel_session
+from ..intel.models import City
+
+logger = logging.getLogger(__name__)
+
+API = "https://opencellid.org/cell/getInArea"
+RADIO = {"GSM": "gsm", "UMTS": "wcdma", "LTE": "lte", "NR": "nr"}   # CDMA and NB-IoT: phones never key them
+MCCS = {404, 405, 406}
+DAY_CREDITS = int(os.getenv("OPENCELLID_DAILY", "900"))             # of the 1,000 a day, some kept for retries
+BOXES_PER_TICK = 60                                                 # each box takes 1 to 12 requests
+BOX_KM = 1.9                                                       # 1.9 x 1.9 km stays under 4 km^2
+MAX_SIDE_KM = 26.0                                                 # a metro's bbox is cut to its centre
+PAGES = 12                                                         # 600 towers in one box at most
+MIN_ACCURACY_M = 800.0                                             # positions rounded to ~1 km in India
+REFRESH_DAYS = 30
+
+
+def boxes(south: float, west: float, north: float, east: float, lat: float, lng: float) -> list[tuple]:
+    """1.9 km boxes covering the city (its bbox, cut to 26 km around the centre), centre first."""
+    half_lat = MAX_SIDE_KM / 2 / 111.0
+    half_lng = half_lat / max(0.2, math.cos(math.radians(lat)))
+    south, north = max(south, lat - half_lat), min(north, lat + half_lat)
+    west, east = max(west, lng - half_lng), min(east, lng + half_lng)
+    dlat = BOX_KM / 111.0
+    dlng = dlat / max(0.2, math.cos(math.radians(lat)))
+    out = []
+    y = south
+    while y < north - 1e-9:
+        x = west
+        while x < east - 1e-9:
+            out.append((round(y, 5), round(x, 5), round(min(y + dlat, north), 5), round(min(x + dlng, east), 5)))
+            x += dlng
+        y += dlat
+    out.sort(key=lambda b: (((b[0] + b[2]) / 2 - lat) ** 2 + ((b[1] + b[3]) / 2 - lng) ** 2))
+    return out
+
+
+def rows_of(cells: list) -> list[dict]:
+    """API cells as directory rows keyed like the phone keys them (`radio:mcc:mnc:area:cell`)."""
+    out = []
+    for c in cells:
+        if not isinstance(c, dict):
+            continue
+        radio = RADIO.get(str(c.get("radio") or "").upper())
+        try:
+            mcc, mnc, area, cell = int(c["mcc"]), int(c["mnc"]), int(c["lac"]), int(c["cellid"])
+            lat, lon = float(c["lat"]), float(c["lon"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if radio is None or mcc not in MCCS or cell <= 0 or not (-90 <= lat <= 90 and -180 <= lon <= 180):
+            continue
+        rng = float(c.get("range") or 0)
+        out.append({"key": f"{radio}:{mcc}:{mnc}:{area}:{cell}", "lat": lat, "lon": lon,
+                    "accuracy_m": max(MIN_ACCURACY_M, rng), "samples": max(1, int(c.get("samples") or 1)),
+                    "radio": radio, "range_m": rng or None})
+    return out
+
+
+def _upsert(rows: list[dict]) -> int:
+    """Into MySQL; a tower the crowd measured well (5+ samples) keeps its own position."""
+    if not rows:
+        return 0
+    from sqlalchemy import text
+    from server.db import SessionLocal
+
+    sql = text(
+        "INSERT INTO cell_towers (`key`, lat, lon, accuracy_m, samples, source, updated_at, radio, range_m) "
+        "VALUES (:key, :lat, :lon, :accuracy_m, :samples, 'opencellid', :now, :radio, :range_m) "
+        "ON DUPLICATE KEY UPDATE "
+        "lat = IF(source = 'crowd' AND samples >= 5, lat, VALUES(lat)), "
+        "lon = IF(source = 'crowd' AND samples >= 5, lon, VALUES(lon)), "
+        "accuracy_m = IF(source = 'crowd' AND samples >= 5, accuracy_m, VALUES(accuracy_m)), "
+        "samples = IF(source = 'crowd' AND samples >= 5, samples, VALUES(samples)), "
+        "source = IF(source = 'crowd' AND samples >= 5, source, VALUES(source)), "
+        "updated_at = IF(source = 'crowd' AND samples >= 5, updated_at, VALUES(updated_at)), "
+        "radio = VALUES(radio), range_m = VALUES(range_m)")
+    now = int(time.time() * 1000)
+    with SessionLocal() as s:
+        s.execute(sql, [{**r, "now": now} for r in rows])
+        s.commit()
+    return len(rows)
+
+
+def _day() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%d")
+
+
+async def _credit() -> bool:
+    """One request of today's allowance; False once it is used up."""
+    return await cache.incr_window(f"intel:cells:credits:{_day()}", 26 * 3600) <= DAY_CREDITS
+
+
+class _Stop(Exception):
+    pass
+
+
+async def _box(token: str, box: tuple) -> int:
+    """Every tower in one box, page by page; the number written."""
+    written = 0
+    for page in range(PAGES):
+        if not await _credit():
+            raise _Stop("daily allowance used")
+        r = await client().get(API, params={"key": token, "BBOX": ",".join(str(v) for v in box), "format": "json",
+                                            "limit": 50, "offset": page * 50})
+        try:
+            j = r.json()
+        except ValueError:
+            raise _Stop(f"answer {r.status_code} was not JSON")
+        if r.status_code == 429 or j.get("code") == 7:
+            await cache.redis().set(f"intel:cells:credits:{_day()}", DAY_CREDITS + 1, ex=26 * 3600)
+            raise _Stop("OpenCelliD's daily limit")
+        if "error" in j:
+            raise _Stop(f"OpenCelliD: {str(j.get('error'))[:80]} ({j.get('code')})")
+        cells = j.get("cells") or []
+        written += await asyncio.to_thread(_upsert, rows_of(cells))
+        if len(cells) < 50:
+            break
+        await asyncio.sleep(0.3)
+    return written
+
+
+async def _cities() -> list[City]:
+    async with intel_session() as s:
+        q = select(City).where(City.kind != "destination_area").where(
+            (City.pilot.is_(True)) | (City.trip_count > 0)).order_by(City.pilot.desc(), City.trip_count.desc())
+        return list((await s.execute(q.limit(25))).scalars().all())
+
+
+async def tick() -> dict:
+    """Beat: up to 60 boxes on the cities that need towers most. Idle without OPENCELLID_TOKEN."""
+    token = os.getenv("OPENCELLID_TOKEN", "").strip()
+    if not token:
+        return {"skipped": "no OPENCELLID_TOKEN"}
+    r = cache.redis()
+    if not await r.set("intel:cells:tick", "1", nx=True, ex=40 * 60):
+        return {"skipped": "running"}
+    stats = {"boxes": 0, "towers": 0, "cities": []}
+    try:
+        used = 0
+        for city in await _cities():
+            b = city.bbox or []
+            if len(b) == 4:
+                south, west, north, east = b
+            else:  # no outline yet: 6 km around the centre
+                d = 3.0 / 111.0
+                south, west, north, east = city.lat - d, city.lng - d * 1.1, city.lat + d, city.lng + d * 1.1
+            done_key = f"intel:cells:done:{city.id}"
+            done = {x.decode() if isinstance(x, bytes) else x for x in await r.smembers(done_key)}
+            todo = [(i, bx) for i, bx in enumerate(boxes(south, west, north, east, city.lat, city.lng))
+                    if str(i) not in done]
+            if not todo:
+                continue
+            stats["cities"].append(city.name)
+            for i, bx in todo:
+                if used >= BOXES_PER_TICK:
+                    return stats
+                try:
+                    stats["towers"] += await _box(token, bx)
+                except _Stop as stop:
+                    stats["stopped"] = str(stop)
+                    logger.info("cells: %s", stop)
+                    return stats
+                used += 1
+                stats["boxes"] += 1
+                await r.sadd(done_key, str(i))
+                if await r.ttl(done_key) < 0:
+                    await r.expire(done_key, REFRESH_DAYS * 86400)
+        return stats
+    except Exception as exc:  # noqa: BLE001 - next tick goes on from the boxes already done
+        logger.warning("cells: seeding stopped: %s", exc)
+        return {**stats, "error": str(exc)[:120]}
+    finally:
+        await r.delete("intel:cells:tick")
+        if stats["towers"]:
+            logger.info("cells: %s towers in %s boxes (%s)", stats["towers"], stats["boxes"], ", ".join(stats["cities"]))

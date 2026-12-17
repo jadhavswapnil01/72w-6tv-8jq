@@ -112,6 +112,7 @@ celery_app.conf.beat_schedule = {
     # The morning brief: every 15 minutes, it sends only between 7:15 and 9:30 in India, once a day each.
     "intel-brief": {"task": "intel.brief.morning", "schedule": timedelta(minutes=15), "options": INTEL},
     # City guides: one bounded step every 10 minutes on the city that needs it most (overlapping ticks skip).
+    "intel-cells-seed": {"task": "intel.cells.seed", "schedule": timedelta(minutes=30), "options": INTEL},
     "intel-kb-step": {"task": "intel.kb.tick", "schedule": timedelta(minutes=10), "options": INTEL},
 
     # Clean up expired geofences daily at midnight

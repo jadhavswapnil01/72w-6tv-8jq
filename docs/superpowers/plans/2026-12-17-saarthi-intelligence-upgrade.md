@@ -821,6 +821,7 @@ with level, time and what to do, and the chat answers first in one line with car
 | Guardian `ScorePolicy` offline estimate | Point-in-polygon plus schedules instead of circle penalties | phase 1 |
 | Assistant | Block renderer, action confirmations, image input, memory screen | phase 3 |
 | Backend RAM | Ganache and IPFS run all the time for the digital ID and medical records; measure their memory (deploy > status) before adding PostGIS, workers and a local model | phase 0 |
+| Cell towers (audited, kept) | The serving-cell change is the guardian's free movement signal and the phone's own learned map works, so both stay. The server directory was empty (nothing imported it on the server, and the crowd needs three travellers per tower), so phones' cell packs had nothing in them. Now `server/cells/seed.py` fills it from OpenCelliD's free area API around pilot and trip cities (section 24, step 16b) | done |
 
 ---
 
@@ -1195,6 +1196,12 @@ Steps are in order. Never paste a key into a chat; keys go into GitHub secrets a
     `GEMINI_API_KEY_9`, then Actions > settings > Run workflow > approve. The router tries each model on every
     key before moving to a weaker model, rests a key that is refused, and counts each key's quota apart;
     `GET /v2/admin/llm-usage` shows each model's use per key.
+16b. **Cell towers (recommended).** Sign in at opencellid.org (free), copy the API access token, add it as the
+    secret `OPENCELLID_TOKEN`, then Actions > settings > Run workflow > approve. Every 30 minutes the server fills
+    the tower directory around the pilot cities and the cities on trips (at most 900 of the 1,000 free requests
+    a day; Ooty and Coonoor in the first hour, Bangalore's centre in a day or two), and phones download those
+    towers in their cell packs. Without the token nothing breaks: phones place themselves by cell only where
+    they have been before.
 17. **Optional, for risk history (section 6.2):** Console > IAM & Admin > IAM > the VM's service account > Grant
     access > role "BigQuery Job User". Without it, history zones wait until our own signals build up.
 18. **Google News RSS:** used for headlines with links back to the publishers. If you ever want it off, add

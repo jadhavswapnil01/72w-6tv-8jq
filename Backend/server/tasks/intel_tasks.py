@@ -140,6 +140,16 @@ def investigate_one(event_id: int):
     return _run(go())
 
 
+@celery_app.task(name="intel.cells.seed", ignore_result=True, time_limit=2100, soft_time_limit=2000)
+def cells_seed():
+    """Cell towers from OpenCelliD around pilot and trip cities, so phones can place themselves by cell there."""
+    async def go():
+        if await _ready():
+            from server.cells import seed
+            return await seed.tick()
+    return _run(go())
+
+
 @celery_app.task(name="intel.brief.morning", ignore_result=True, time_limit=900, soft_time_limit=840)
 def brief_morning():
     """The morning brief: one push a day between 7:15 and 9:30 in India for travellers with something to know."""
