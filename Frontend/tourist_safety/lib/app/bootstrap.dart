@@ -13,6 +13,7 @@ import '../features/ai/offline_setup.dart';
 import '../features/ai/rag/city_guides_service.dart';
 import '../features/guardian/guardian_session.dart';
 import '../features/onboarding/protection_setup_screen.dart';
+import '../features/update/update_download.dart';
 import '../services/api_service.dart';
 import '../services/database_service.dart';
 import '../services/firebase_service.dart';
@@ -76,7 +77,14 @@ final StartupRunner _startup = StartupRunner([
       () async {
         DownloadEvents.instance
             .start(); // BEFORE initialize(): downloads that finished while closed get announced
-        await ModelDownloadManager.instance.initialize();
+        try {
+          await ModelDownloadManager.instance.initialize();
+        } finally {
+          // After the models (they share one downloader): an app update downloading in the background, or one
+          // that finished while the app was closed. Its notifications open the update page.
+          UpdateDownload.instance.onNotificationTap = () => openLocation(Routes.update);
+          await UpdateDownload.instance.initialize();
+        }
       },
       gate: _afterContent,
       delay: const Duration(seconds: 1),

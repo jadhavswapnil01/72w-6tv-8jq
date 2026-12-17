@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../app/theme/tokens.dart';
 import '../../utils/app_colors.dart';
+import 'update_download.dart';
 import 'update_installer.dart';
 import 'update_models.dart';
 import 'update_service.dart';
@@ -17,7 +18,8 @@ import 'update_service.dart';
 Future<void> tidyUpdates() async {
   try {
     final build = int.tryParse((await PackageInfo.fromPlatform()).buildNumber) ?? 0;
-    UpdateInstaller(dir: await getTemporaryDirectory()).clean(upToBuild: build);
+    UpdateInstaller(dir: await getTemporaryDirectory()).clean(upToBuild: build); // from earlier versions of the app
+    await UpdateDownload.instance.clean(upToBuild: build);
   } catch (e) {
     debugPrint('[update] tidy skipped: $e');
   }
@@ -41,7 +43,7 @@ Future<void> showUpdateFlow(BuildContext context, UpdateOffer offer) async {
   );
 }
 
-enum _Step { offer, downloading, paused, installing, needsPermission, failed }
+enum _Step { offer, downloading, paused, ready, installing, needsPermission, failed }
 
 class UpdateSheet extends StatefulWidget {
   const UpdateSheet({super.key, required this.offer, required this.installer, this.page = false});
@@ -56,13 +58,18 @@ class UpdateSheet extends StatefulWidget {
   State<UpdateSheet> createState() => _UpdateSheetState();
 }
 
+/// The download itself belongs to [UpdateDownload] (the system downloader): leaving this page or closing the app
+/// does not stop it. This only shows where it stands, and installs when the user asks.
 class _UpdateSheetState extends State<UpdateSheet> {
-  _Step _step = _Step.offer;
-  double _progress = 0;
+  /// Steps of this page's own: installing, waiting for the install permission, an install that failed.
+  _Step? _local;
   String _problem = '';
   String _current = '';
-  bool _pauseRequested = false;
-  String _retryNote = '';
+
+  /// The user tapped Update here: install as soon as the download is ready, if they are still on this page.
+  bool _wantsInstall = false;
+
+  final _downloads = UpdateDownload.instance;
 
   @override
   void initState() {
@@ -70,80 +77,91 @@ class _UpdateSheetState extends State<UpdateSheet> {
     PackageInfo.fromPlatform().then((i) {
       if (mounted) setState(() => _current = i.version);
     }).catchError((_) {});
+    _downloads.state.addListener(_onDownload);
+    unawaited(_downloads.initialize().catchError((Object e) => debugPrint('[update] downloader not ready: $e')));
+  }
+
+  @override
+  void dispose() {
+    _downloads.state.removeListener(_onDownload);
+    super.dispose();
   }
 
   UpdateOffer get _o => widget.offer;
 
   String get _size => '${(_o.size / 1048576).toStringAsFixed(0)} MB';
 
+  UpdateDownloadState get _dl => _downloads.stateFor(_o.build);
+
+  _Step get _step =>
+      _local ??
+      switch (_dl.phase) {
+        UpdatePhase.idle => _Step.offer,
+        UpdatePhase.downloading || UpdatePhase.waiting || UpdatePhase.verifying => _Step.downloading,
+        UpdatePhase.paused => _Step.paused,
+        UpdatePhase.ready => _Step.ready,
+        UpdatePhase.failed => _Step.failed,
+      };
+
+  String get _failure => _local == _Step.failed ? _problem : (_dl.error ?? 'The download did not finish. Tap Try again.');
+
+  void _onDownload() {
+    if (!mounted) return;
+    setState(() {});
+    final s = _dl;
+    if (_wantsInstall && s.phase == UpdatePhase.ready && s.file != null) {
+      _wantsInstall = false;
+      unawaited(_install(s.file!));
+    } else if (s.phase == UpdatePhase.failed) {
+      _wantsInstall = false;
+    }
+  }
+
   Future<void> _update() async {
     HapticFeedback.selectionClick();
-    _pauseRequested = false;
-    setState(() {
-      _step = _Step.downloading;
-      _retryNote = '';
-    });
+    setState(() => _local = null);
+    final ready = _dl;
+    if (ready.phase == UpdatePhase.ready && ready.file != null) {
+      await _install(ready.file!);
+      return;
+    }
+    _wantsInstall = true;
     try {
-      // A dropped connection is retried by itself (continuing from what is already saved) before any error shows.
-      const attempts = 4;
-      File? file;
-      for (var attempt = 1; file == null; attempt++) {
-        try {
-          file = await widget.installer.download(
-            _o,
-            UpdateService.instance.downloadUri(_o),
-            (p) {
-              if (mounted) setState(() => _progress = p);
-            },
-            paused: () => _pauseRequested || !mounted,
-          );
-        } on UpdateFailed {
-          rethrow;
-        } on UpdatePaused {
-          rethrow;
-        } on Object catch (e) {
-          debugPrint('[update] download interrupted ($attempt/$attempts): $e');
-          if (attempt >= attempts || !mounted) rethrow;
-          setState(() => _retryNote = 'Connection lost. Retrying ($attempt of ${attempts - 1})');
-          await Future<void>.delayed(Duration(seconds: 2 * attempt));
-          if (_pauseRequested) throw UpdatePaused();
-        }
-      }
-      if (!mounted) return;
-      _retryNote = '';
-      if (!await widget.installer.canInstall()) {
-        setState(() => _step = _Step.needsPermission);
-        return;
-      }
-      setState(() => _step = _Step.installing);
-      await UpdateService.instance.rememberInstalling(_o); // the first start on it says what is new
-      final result = await widget.installer.install(file);
-      if (!mounted) return;
-      switch (result) {
-        case InstallResult.started:
-          if (!_o.required && !widget.page) Navigator.of(context).maybePop();
-          if (widget.page) setState(() => _step = _Step.offer);
-        case InstallResult.differentSignature:
-          _fail('Android will not install this update over the app on this phone because it was signed with a '
-              'different key. Install Saarthi again from where you first got it.');
-        case InstallResult.olderBuild:
-          _fail('This phone already has a newer version of Saarthi.');
-        case InstallResult.failed:
-          _fail('Android could not start the installer. Try again.');
-      }
-    } on UpdatePaused {
-      if (mounted) setState(() => _step = _Step.paused);
-    } on UpdateFailed catch (e) {
-      if (mounted) _fail(e.message);
-    } on Object catch (e) {
-      debugPrint('[update] download failed: $e');
-      if (mounted) _fail('The download did not finish. Check your connection and tap Try again: it continues where it stopped.');
+      await _downloads.start(_o, UpdateService.instance.downloadUri(_o));
+    } catch (e) {
+      debugPrint('[update] download not started: $e');
+      _wantsInstall = false;
+      if (mounted) _fail('The download could not start. Check your connection and tap Try again.');
+    }
+  }
+
+  Future<void> _install(File file) async {
+    if (!await widget.installer.canInstall()) {
+      if (mounted) setState(() => _local = _Step.needsPermission);
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _local = _Step.installing);
+    await UpdateService.instance.rememberInstalling(_o); // the first start on it says what is new
+    final result = await widget.installer.install(file);
+    if (!mounted) return;
+    switch (result) {
+      case InstallResult.started:
+        setState(() => _local = null);
+        if (!_o.required && !widget.page) Navigator.of(context).maybePop();
+      case InstallResult.differentSignature:
+        _fail('Android will not install this update over the app on this phone because it was signed with a '
+            'different key. Install Saarthi again from where you first got it.');
+      case InstallResult.olderBuild:
+        _fail('This phone already has a newer version of Saarthi.');
+      case InstallResult.failed:
+        _fail('Android could not start the installer. Try again.');
     }
   }
 
   void _fail(String message) => setState(() {
         _problem = message;
-        _step = _Step.failed;
+        _local = _Step.failed;
       });
 
   Future<void> _later() async {
@@ -153,8 +171,8 @@ class _UpdateSheetState extends State<UpdateSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final busy = _step == _Step.downloading || _step == _Step.installing;
-    final showNotes = _step == _Step.offer || _step == _Step.failed || _step == _Step.needsPermission || _step == _Step.paused;
+    final busy = _step == _Step.installing;
+    final showNotes = _step != _Step.downloading && _step != _Step.installing;
     final timeline = _o.timeline;
     final header = _header(context);
     final requiredNote = _o.required
@@ -276,43 +294,71 @@ class _UpdateSheetState extends State<UpdateSheet> {
   }
 
   Widget _actions(bool busy) {
-    if (_step == _Step.downloading || _step == _Step.paused) {
-      final paused = _step == _Step.paused;
-      final doneMb = (_progress * _o.size / 1048576).toStringAsFixed(0);
-      final label = paused
-          ? 'Paused at ${(_progress * 100).round()}%  ·  $doneMb of $_size'
-          : _retryNote.isNotEmpty
-              ? _retryNote
-              : 'Downloading ${(_progress * 100).round()}%  ·  $doneMb of $_size';
+    final theme = Theme.of(context);
+    final step = _step;
+    if (step == _Step.downloading || step == _Step.paused) {
+      final dl = _dl;
+      final paused = step == _Step.paused;
+      final percent = (dl.progress * 100).round();
+      final doneMb = (dl.progress * _o.size / 1048576).toStringAsFixed(0);
+      final label = switch (dl.phase) {
+        UpdatePhase.paused => 'Paused at $percent%  ·  $doneMb of $_size',
+        UpdatePhase.waiting => 'Waiting for a connection  ·  $percent%',
+        UpdatePhase.verifying => 'Checking the download',
+        _ => 'Downloading $percent%  ·  $doneMb of $_size',
+      };
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           ClipRRect(
             borderRadius: BorderRadius.circular(AppRadii.pill),
-            child: LinearProgressIndicator(value: _progress == 0 && !paused ? null : _progress, minHeight: 8),
+            child: LinearProgressIndicator(
+              value: (dl.progress == 0 && !paused) || dl.phase == UpdatePhase.verifying ? null : dl.progress,
+              minHeight: 8,
+            ),
           ),
           const SizedBox(height: AppSpacing.sm),
           Row(
             children: [
               Expanded(child: Text(label, style: TextStyle(fontSize: 13, color: AppColors.textSecondary))),
-              TextButton.icon(
-                onPressed: () {
-                  HapticFeedback.selectionClick();
-                  if (paused) {
-                    _update();
-                  } else {
-                    setState(() => _pauseRequested = true);
-                  }
-                },
-                icon: Icon(paused ? Iconsax.play : Iconsax.pause, size: 18),
-                label: Text(paused ? 'Resume' : 'Pause'),
+              if (dl.phase != UpdatePhase.verifying)
+                TextButton.icon(
+                  onPressed: () {
+                    HapticFeedback.selectionClick();
+                    unawaited(paused ? _downloads.resume() : _downloads.pause());
+                  },
+                  icon: Icon(paused ? Iconsax.play : Iconsax.pause, size: 18),
+                  label: Text(paused ? 'Resume' : 'Pause'),
+                ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Row(
+            children: [
+              Icon(Iconsax.notification, size: 16, color: theme.colorScheme.primary),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Text(
+                  paused
+                      ? 'Your progress is kept. Resume here or from the notification.'
+                      : 'You can leave this page or close the app. It keeps downloading, and a notification says when it is ready.',
+                  style: TextStyle(fontSize: 12.5, height: 1.4, color: AppColors.textSecondary),
+                ),
               ),
             ],
           ),
+          if (!_o.required && !widget.page)
+            SizedBox(
+              width: double.infinity,
+              child: TextButton(
+                onPressed: () => Navigator.of(context).maybePop(),
+                child: const Text('Continue in the background'),
+              ),
+            ),
         ],
       );
     }
-    if (_step == _Step.installing) {
+    if (step == _Step.installing) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -328,31 +374,51 @@ class _UpdateSheetState extends State<UpdateSheet> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (_step == _Step.needsPermission)
+        if (step == _Step.ready)
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.md),
+            child: Row(
+              children: [
+                Icon(Iconsax.tick_circle, size: 18, color: AppColors.success),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: Text(
+                    'Downloaded and checked. Installing takes a few seconds.',
+                    style: TextStyle(fontSize: 13.5, height: 1.45, color: AppColors.textSecondary),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        if (step == _Step.needsPermission)
           Padding(
             padding: const EdgeInsets.only(bottom: AppSpacing.md),
             child: Text(
               'Android needs your permission to install updates from Saarthi. Turn on "Allow from this source" '
-              'on the next page, come back and tap Update again. The download is kept.',
+              'on the next page, come back and tap Install. The download is kept.',
               style: TextStyle(fontSize: 13.5, height: 1.45, color: AppColors.textSecondary),
             ),
           ),
-        if (_step == _Step.failed)
+        if (step == _Step.failed)
           Padding(
             padding: const EdgeInsets.only(bottom: AppSpacing.md),
-            child: Text(_problem, style: TextStyle(fontSize: 13.5, height: 1.45, color: AppColors.textSecondary)),
+            child: Text(_failure, style: TextStyle(fontSize: 13.5, height: 1.45, color: AppColors.textSecondary)),
           ),
         SizedBox(
           width: double.infinity,
           child: FilledButton(
             onPressed: () async {
-              if (_step == _Step.needsPermission && !await widget.installer.canInstall()) {
+              if (step == _Step.needsPermission && !await widget.installer.canInstall()) {
                 await widget.installer.openInstallSettings();
                 return;
               }
               await _update();
             },
-            child: Text(_step == _Step.failed ? 'Try again' : 'Update now  ·  $_size'),
+            child: Text(switch (step) {
+              _Step.failed => 'Try again',
+              _Step.ready || _Step.needsPermission => 'Install now',
+              _ => 'Update now  ·  $_size',
+            }),
           ),
         ),
         if (!_o.required && !widget.page)
