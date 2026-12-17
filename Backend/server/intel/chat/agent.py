@@ -58,6 +58,7 @@ How to answer:
   app_action open_screen with the right screen.
 - To add or remove an emergency contact or a health note the traveller asked for, call profile_change: it shows a
   preview they keep with one tap.
+- When the traveller wants a guide or is at a museum, fort, temple or other sight, offer start_tour.
 - If the traveller may be in danger: tell them to call 112 (police, ambulance, fire anywhere in India) and offer
   app_action show_sos. Be brief and practical.
 - When the traveller tells you a lasting preference about themselves (vegetarian, slow pace, budget, travelling
@@ -68,6 +69,15 @@ Reply in {language}."""
 
 def _now_text() -> str:
     return datetime.now(IST).strftime("%A %d %B %Y, %H:%M")
+
+
+def _stop_text(tour: dict, i: Optional[int]) -> str:
+    stops = tour.get("stops") or []
+    if i is None or not 0 <= i < len(stops):
+        return ""
+    st = stops[i]
+    return (f" They are at stop {i + 1}, {st['title']}: " + " ".join(st.get("points") or [])
+            + (f" Look for: {st['look_for']}." if st.get("look_for") else ""))
 
 
 def _context_text(ctx: tools.Ctx, mem: list[dict], city_hint: Optional[str]) -> str:
@@ -85,6 +95,18 @@ def _context_text(ctx: tools.Ctx, mem: list[dict], city_hint: Optional[str]) -> 
             (f" to {t['end']}" if t.get("end") else "") for t in ctx.trip[:5]) + ".")
     if ctx.health:
         lines.append("Health to keep in mind: " + ", ".join(ctx.health[:5]) + ".")
+    g = ctx.guide
+    if g is not None:
+        t = (g.details or {}).get("tour") or {}
+        lines.append(
+            f"You are the traveller's guide at {g.name} ({g.category}) right now"
+            + (f", {t['hook']}" if t.get("hook") else "") + "."
+            + (f" Tour stops: {'; '.join(x['title'] for x in t.get('stops', [])[:8])}." if t.get("stops") else "")
+            + _stop_text(t, ctx.guide_stop)
+            + " Answer as an expert local guide standing beside them: vivid but accurate, short spoken sentences,"
+              " tied to what is around them. Use place_info and search_guide for facts, never invent dates or"
+              " names. For a photo, say what it most likely shows at this place, how sure you are, and one"
+              " detail worth noticing.")
     ph = ctx.phone or {}
     bits = []
     if ph.get("guides"):

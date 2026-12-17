@@ -2,11 +2,13 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../app/routes.dart';
 import '../../../app/theme/tokens.dart';
 import '../../../utils/app_colors.dart';
 import '../../../utils/theme_manager.dart';
@@ -96,6 +98,20 @@ IconData cardIcon(Object? name) => switch ('$name') {
   'checkroom' => Icons.checkroom_outlined,
   'photo_camera' => Icons.photo_camera_outlined,
   'wifi' => Icons.wifi,
+  // Guided tours (server kb/tour.py ICONS).
+  'church' => Icons.church_outlined,
+  'mosque' => Icons.mosque_outlined,
+  'castle' => Icons.castle_outlined,
+  'palette' => Icons.palette_outlined,
+  'history_edu' => Icons.history_edu_outlined,
+  'architecture' => Icons.architecture_outlined,
+  'menu_book' => Icons.menu_book_outlined,
+  'water' => Icons.water_outlined,
+  'star' => Icons.star_outline,
+  'visibility' => Icons.visibility_outlined,
+  'local_florist' => Icons.local_florist_outlined,
+  'terrain' => Icons.terrain_outlined,
+  'music_note' => Icons.music_note_outlined,
   _ => Icons.place_outlined,
 };
 
@@ -165,6 +181,7 @@ class ChatCards extends StatelessWidget {
         'phrase_card' => _PhraseCard(card: c),
         'trip_change' => TripChangeCard(card: c, onChanged: onChanged),
         'profile_change' => ProfileChangeCard(card: c, onChanged: onChanged),
+        'tour_card' => _TourCard(card: c),
         _ => _Shell(
           child: Text(
             _s(c['fallback']) ?? '',
@@ -198,6 +215,112 @@ class _Shell extends StatelessWidget {
       child: child,
     ),
   );
+}
+
+/// Saarthi's guided tour of a place: what it covers, then "Start the tour".
+class _TourCard extends StatelessWidget {
+  const _TourCard({required this.card});
+
+  final Map<String, Object?> card;
+
+  @override
+  Widget build(BuildContext context) {
+    final id = card['place_id'];
+    final stops = [for (final s in (card['stops'] as List?) ?? const []) '$s'];
+    final meta = [
+      if (stops.isNotEmpty) '${stops.length} stops',
+      ?_s(card['time_needed']),
+      ?_s(card['era']),
+    ].join('  ·  ');
+    return _Shell(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              _IconTile(cardIcon(card['icon'])),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'GUIDED TOUR',
+                      style: TextStyle(
+                        fontSize: 10,
+                        letterSpacing: 0.7,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                    Text(
+                      _s(card['name']) ?? 'This place',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+                    ),
+                    if (meta.isNotEmpty)
+                      Text(meta, style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (_s(card['hook']) case final h?) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Text(h, style: TextStyle(fontSize: 13.5, height: 1.35, color: AppColors.textPrimary)),
+          ],
+          if (stops.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.sm),
+            for (final (i, s) in stops.take(4).indexed)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 20,
+                      height: 20,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: AppColors.primary.withValues(alpha: 0.12),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Text(
+                        '${i + 1}',
+                        style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: AppColors.primary),
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Text(
+                        s,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 13, color: AppColors.textPrimary),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            if (stops.length > 4)
+              Text(
+                'and ${stops.length - 4} more',
+                style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+              ),
+          ],
+          const SizedBox(height: AppSpacing.sm),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: id is num ? () => unawaited(context.push(Routes.tour(id.toInt()))) : null,
+              icon: const Icon(Iconsax.headphone, size: 18),
+              label: Text(card['ready'] == true ? 'Start the tour' : 'Prepare the tour'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _IconTile extends StatelessWidget {

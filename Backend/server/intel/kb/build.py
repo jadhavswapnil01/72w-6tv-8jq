@@ -28,7 +28,7 @@ from ..cities import active_cities
 from ..common import cache
 from ..llm.run import quota_hit
 from ..models import City, GuideSection, KbVideo
-from . import arrival, export, facts, guide, skeleton, youtube
+from . import arrival, export, facts, guide, skeleton, tour, youtube
 
 logger = logging.getLogger(__name__)
 
@@ -197,6 +197,8 @@ async def step(city_id: int, budget_s: int = STEP_SECONDS, force: Optional[list[
             out["cards"] = await guide.write_cards(s, city)
             if left() > 120:
                 out["arrival"] = await arrival.write(s, city)
+            if left() > 240:
+                out["tours"] = await tour.warm(s, city)
             out["chunks"] = await guide.index(s, city)
             out["publish"] = await export.publish(s, city)
             n_sections = (await s.execute(select(func.count()).where(

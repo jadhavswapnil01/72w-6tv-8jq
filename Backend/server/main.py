@@ -91,6 +91,7 @@ from .routers import sse_stream  # NEW - SSE streaming endpoints
 from .routers import intel_v2  # zones v2, cities, events, authority reports
 from .routers import trip_v2  # trips v2: legs, stays, visits, import
 from .routers import decisions_v2  # Saarthi asks before it changes the traveller's plan
+from .routers import tour_v2  # Saarthi as a guide at museums and heritage places
 import subprocess
 import atexit
 from server.redis_client import check_redis_connection
@@ -434,6 +435,7 @@ app.include_router(safety_scores.router)
 app.include_router(intel_v2.router)  # /v2: zones with shapes and schedules, cities, events
 app.include_router(trip_v2.router)  # /v2/trip
 app.include_router(decisions_v2.router)  # /v2/decisions
+app.include_router(tour_v2.router)  # /v2/guide
 # Health check endpoints
 @app.get("/")
 async def root():

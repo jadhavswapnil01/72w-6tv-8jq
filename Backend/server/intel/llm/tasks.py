@@ -64,6 +64,9 @@ TASKS: dict[str, TaskSpec] = {
                               version="2"),
     "kb_arrival": TaskSpec(SMALL + LITE[:1], max_tokens=1600, temperature=0.3, cache_ttl=7 * 86400,
                            timeout_s=90, version="1"),
+    # A guided tour of one place: long, careful writing from sources; Flash-Lite first, Gemma when it is busy.
+    "kb_tour": TaskSpec(LITE[:2] + SMALL, max_tokens=5000, temperature=0.5, cache_ttl=30 * 86400, timeout_s=90,
+                        daily_limit=120, version="1"),
     "kb_answer": TaskSpec(SMALL + LITE, max_tokens=1200, temperature=0.3, priority="interactive",
                           cache_ttl=6 * 3600, timeout_s=40),
 

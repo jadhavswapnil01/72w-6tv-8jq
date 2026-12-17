@@ -64,7 +64,10 @@ async def pack_data(s: AsyncSession, city: City) -> dict:
         "places": [{"id": p.id, "name": p.name, "aliases": p.aliases, "category": p.category, "lat": p.lat,
                     "lng": p.lng, "popularity": p.popularity, "summary": p.summary,
                     "card": (p.details or {}).get("card"), "google_place_id": p.google_place_id,
-                    "osm_id": p.osm_id, "hours_osm": (p.details or {}).get("opening_hours")}
+                    "osm_id": p.osm_id, "hours_osm": (p.details or {}).get("opening_hours"),
+                    # The guided tour, so it works offline (museum basements rarely have signal).
+                    "tour": {k: v for k, v in t.items() if k not in ("fact_ids", "model")}
+                    if (t := (p.details or {}).get("tour")) else None}
                    for p in sorted(sights, key=lambda p: -p.popularity)],
         "services": [{"id": p.id, "name": p.name, "category": p.category, "lat": p.lat, "lng": p.lng,
                       "phone": (p.details or {}).get("phone"), "hours": (p.details or {}).get("opening_hours"),

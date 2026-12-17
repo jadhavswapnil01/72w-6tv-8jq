@@ -351,6 +351,11 @@ class ChatPhone(BaseModel):
     screen: Optional[str] = Field(None, max_length=40)
 
 
+class ChatGuide(BaseModel):
+    place_id: int = Field(..., ge=1)
+    stop: Optional[int] = Field(None, ge=0, le=20, description="the tour stop they are at, counted from 0")
+
+
 class ChatIn(BaseModel):
     message: str = Field(..., min_length=1, max_length=2000)
     conversation_id: Optional[str] = Field(None, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
@@ -363,6 +368,7 @@ class ChatIn(BaseModel):
     image: Optional[ChatImage] = None
     can_render: Optional[list[str]] = Field(None, max_length=40, description="card types the app draws")
     phone: Optional[ChatPhone] = None
+    guide: Optional[ChatGuide] = Field(None, description="the place Saarthi is guiding the traveller around")
 
 
 def _sse(ev: dict) -> str:
@@ -409,6 +415,12 @@ async def chat_stream(body: ChatIn, user: Tourist = Depends(get_current_user)):
                                        "offline_model": body.phone.offline_model, "contacts": body.phone.contacts,
                                        "screen": (body.phone.screen or "").strip()[:40] or None}
                                 if body.phone else {})
+                if body.guide:
+                    from ..intel.models import City, Place
+                    ctx.guide = await s.get(Place, body.guide.place_id)
+                    ctx.guide_stop = body.guide.stop
+                    if ctx.guide is not None and ctx.guide.city_id and not body.location and not body.city:
+                        ctx.city = await s.get(City, ctx.guide.city_id)  # the place says where they are
                 if body.location:
                     ctx.lat, ctx.lng = body.location.lat, body.location.lng
                     ctx.city = await prefetch.city_at(s, ctx.lat, ctx.lng, register=False)

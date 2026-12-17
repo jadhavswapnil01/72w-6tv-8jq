@@ -24,6 +24,7 @@ import '../screens/groups/group_detail_screen.dart';
 import '../screens/groups/group_settings_screen.dart';
 import '../screens/groups/live_tracking_screen.dart';
 import '../features/guide/arrival_screen.dart';
+import '../features/guide/tour/tour_screen.dart';
 import '../features/guide/city_guide_screen.dart';
 import '../features/map/zone_screen.dart';
 import '../features/mesh/mesh_status_screen.dart';
@@ -372,6 +373,16 @@ GoRouter buildRouter(AuthState auth) {
           cityId: int.tryParse(state.pathParameters['cityId'] ?? '') ?? 0,
         ),
       ),
+      screen('/tour/:placeId', (state) {
+        // The guide passes its copy of the place (the tour opens offline from it); a link does not.
+        final args = state.extra is TourArgs ? state.extra! as TourArgs : null;
+        return TourScreen(
+          placeId: int.tryParse(state.pathParameters['placeId'] ?? '') ?? 0,
+          pack: args?.place,
+          city: args?.city,
+          cityId: args?.cityId,
+        );
+      }),
       screen(
         Routes.trip,
         (state) => const TripScreen(),

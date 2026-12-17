@@ -42,6 +42,9 @@ abstract final class Routes {
   /// What a traveller needs in the first hour in a city (Home's arrival card, the arrival notification).
   static String arrival(int cityId) => '/arrival/$cityId';
 
+  /// Saarthi as a guide at a museum, fort, temple or other sight: the tour, read aloud.
+  static String tour(int placeId) => '/tour/$placeId';
+
   /// The trip: journeys, stays and places by day, with what needs a look.
   static const trip = '/trip';
 
@@ -111,6 +114,7 @@ abstract final class Routes {
     RegExp(r'^/zones/[0-9]+$'),
     RegExp(r'^/trip/import$'),
     RegExp(r'^/arrival/[0-9]+$'),
+    RegExp(r'^/tour/[0-9]+$'),
     RegExp(r'^/sos/(countdown|mesh(/[0-9a-fA-F]{8})?)$'),
   ];
 

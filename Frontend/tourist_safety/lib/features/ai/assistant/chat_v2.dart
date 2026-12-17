@@ -20,6 +20,7 @@ const chatCardTypes = {
   'phrase_card',
   'source_list',
   'trip_change',
+  'tour_card',
 };
 
 /// A button Saarthi offers under an answer. Nothing happens until the traveller taps it, and every
@@ -114,6 +115,7 @@ const chatToolDone = {
   'trip_read': 'Read your trip',
   'trip_change': 'Prepared the change',
   'profile_change': 'Prepared the change',
+  'start_tour': 'Prepared your tour',
 };
 
 /// Tools that are plumbing, not something the traveller needs to see as a step.

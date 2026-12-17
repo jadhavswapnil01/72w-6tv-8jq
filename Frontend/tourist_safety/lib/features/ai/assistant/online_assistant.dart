@@ -177,6 +177,10 @@ class OnlineAssistant implements OnlineBackend {
   /// Cards, buttons and suggestions of the answer being written; set by the screen per answer.
   RichTurn? turn;
 
+  /// More fields for chat v2, set by the screen per question: the place being guided (`guide`)
+  /// and a photo (`image`). The older assistants do not read them.
+  Map<String, Object?> extra = const {};
+
   /// `<server>/v2<path>`.
   Uri _v2(String path) {
     final base = _api.baseUrl
@@ -247,8 +251,8 @@ class OnlineAssistant implements OnlineBackend {
     try {
       final off = _v2OffUntil;
       if (off == null || DateTime.now().isAfter(off)) {
-        final v2Body = jsonEncode(
-          chatV2Request(
+        final v2Body = jsonEncode({
+          ...chatV2Request(
             message: question,
             conversationId: rich?.conversationId,
             share: share,
@@ -269,7 +273,8 @@ class OnlineAssistant implements OnlineBackend {
             replyLanguage: replyLanguage,
             phone: await _phone(userId, share),
           ),
-        );
+          ...extra,
+        });
         final res = await _send(
           client,
           _v2('/chat/stream'),

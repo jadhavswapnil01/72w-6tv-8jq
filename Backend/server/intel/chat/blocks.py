@@ -12,7 +12,7 @@ from typing import Any, Optional
 CATALOGUE = {
     "place_card": 1, "place_list": 1, "map_preview": 1, "safety_brief": 1, "weather_strip": 1,
     "day_timeline": 1, "checklist": 1, "phrase_card": 1, "source_list": 1, "trip_change": 1,
-    "profile_change": 1,
+    "profile_change": 1, "tour_card": 1,
 }
 
 CATEGORY_ICONS = {
@@ -125,3 +125,13 @@ def profile_change(title: str, rows: list[dict]) -> dict:
         return f"{r['op']} {r['what']} {what}"
     fb = f"{title}: " + "; ".join(line(r) for r in rows[:6])
     return _block("profile_change", fb, title=title, changes=rows[:10])
+
+
+def tour_card(p, t: Optional[dict]) -> dict:
+    """Saarthi's guided tour of a place, opened from chat; [t] is None while it is still to be written."""
+    stops = [s["title"] for s in (t or {}).get("stops", [])]
+    fb = f"Guided tour of {p.name}" + (f": {', '.join(stops[:6])}" if stops else "")
+    return _block("tour_card", fb, place_id=p.id, name=p.name, category=p.category,
+                  icon=(t or {}).get("icon") or CATEGORY_ICONS.get(p.category, "museum"), hook=(t or {}).get("hook"),
+                  stops=stops[:8], time_needed=(t or {}).get("time_needed"), era=(t or {}).get("era"),
+                  ready=t is not None)

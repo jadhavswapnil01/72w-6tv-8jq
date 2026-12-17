@@ -295,6 +295,7 @@ class PackPlace {
     this.card = const {},
     this.googlePlaceId,
     this.hours,
+    this.tour,
   });
 
   factory PackPlace.fromJson(Map<String, Object?> j) => PackPlace(
@@ -307,6 +308,7 @@ class PackPlace {
     card: (j['card'] as Map?)?.cast<String, Object?>() ?? const {},
     googlePlaceId: j['google_place_id'] as String?,
     hours: j['hours_osm'] as String?,
+    tour: (j['tour'] as Map?)?.cast<String, Object?>(),
   );
 
   final int id;
@@ -322,6 +324,9 @@ class PackPlace {
 
   /// Opening hours as OpenStreetMap writes them, when the card has none.
   final String? hours;
+
+  /// The guided tour written for this place (server kb/tour.py), so the guide works offline.
+  final Map<String, Object?>? tour;
 
   String? get about {
     final s = card['summary'] ?? summary;

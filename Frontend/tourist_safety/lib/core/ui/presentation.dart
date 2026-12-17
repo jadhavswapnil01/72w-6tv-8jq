@@ -192,8 +192,9 @@ class _InlineExpandState extends State<InlineExpand> {
     final duration = MediaQuery.disableAnimationsOf(context) ? Duration.zero : AppMotion.medium;
     return LayoutBuilder(
       builder: (context, box) {
+        // Measured with the font the Text below will use (the theme's family), not the engine default.
         final painter = TextPainter(
-          text: TextSpan(text: widget.text, style: style),
+          text: TextSpan(text: widget.text, style: DefaultTextStyle.of(context).style.merge(style)),
           textDirection: Directionality.of(context),
           textScaler: MediaQuery.textScalerOf(context),
           maxLines: widget.collapsedLines,
@@ -216,7 +217,8 @@ class _InlineExpandState extends State<InlineExpand> {
                   style: style,
                   textAlign: widget.textAlign,
                   maxLines: _open || !overflows ? null : widget.collapsedLines,
-                  overflow: TextOverflow.ellipsis,
+                  // An ellipsis with no line limit cuts the text to one line, so only when cut.
+                  overflow: _open || !overflows ? TextOverflow.visible : TextOverflow.ellipsis,
                 ),
               ),
             ),

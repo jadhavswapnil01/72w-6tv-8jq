@@ -1,10 +1,12 @@
 import 'dart:async';
 
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../app/routes.dart';
 import '../../app/theme/tokens.dart';
 import '../../core/ui/glance.dart';
 import '../../core/ui/presentation.dart';
@@ -12,6 +14,7 @@ import '../../utils/app_colors.dart';
 import '../../widgets/app_feedback.dart';
 import '../ai/assistant/chat_v2_api.dart';
 import 'city_pack.dart';
+import 'tour/tour.dart' show Tour, tourKinds;
 
 IconData placeIcon(String category) => switch (category) {
   'viewpoint' => Icons.landscape_outlined,
@@ -261,6 +264,10 @@ class _PlaceSheetState extends State<_PlaceSheet> {
           const SizedBox(height: AppSpacing.md),
           GlanceGrid(glance),
         ],
+        if (tourKinds.contains(p.category)) ...[
+          const SizedBox(height: AppSpacing.md),
+          _TourBanner(place: p, pack: widget.pack),
+        ],
         const SizedBox(height: AppSpacing.lg),
         Row(
           children: [
@@ -343,6 +350,54 @@ class _PlaceSheetState extends State<_PlaceSheet> {
           ),
         ],
       ],
+    );
+  }
+}
+
+/// Saarthi as a guide here: the tour, stop by stop and read aloud.
+class _TourBanner extends StatelessWidget {
+  const _TourBanner({required this.place, required this.pack});
+
+  final PackPlace place;
+  final CityPack pack;
+
+  @override
+  Widget build(BuildContext context) {
+    final tour = Tour.fromJson(place.tour);
+    final line = tour == null
+        ? 'Saarthi shows you around, stop by stop'
+        : '${tour.stops.length} stops${tour.timeNeeded == null ? '' : ', ${tour.timeNeeded}'}, works offline';
+    return Material(
+      color: AppColors.primary.withValues(alpha: 0.08),
+      borderRadius: AppRadii.mdAll,
+      child: InkWell(
+        borderRadius: AppRadii.mdAll,
+        onTap: () => unawaited(
+          context.push(Routes.tour(place.id), extra: (place: place, city: pack.name, cityId: pack.id)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.md),
+          child: Row(
+            children: [
+              const IconDisc(Iconsax.headphone, size: 40),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Guided tour',
+                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+                    ),
+                    Text(line, style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+                  ],
+                ),
+              ),
+              Icon(Iconsax.arrow_right_3, size: 16, color: AppColors.primary),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

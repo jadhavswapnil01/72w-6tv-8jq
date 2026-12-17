@@ -955,6 +955,17 @@ Cloud Run (the VM has room; Cloud Run jobs are a later option for bursty knowled
   contacts others or shares location. `GET` lists open questions and the last day's answers, `POST /{id}
   {answer}` answers, `POST /{id}/undo` reverts (409-free: a plan changed meanwhile is reported, not overwritten).
   The morning brief leaves out a Plan B that is already a question.
+- `/v2/guide` (built): Saarthi as a guide at a museum, fort, temple, garden or viewpoint. `GET /tour/{place_id}`
+  returns the place's tour: a hook, a welcome, 2 to 8 stops in visiting order (key points, one thing to look for,
+  a story a guide would tell), etiquette, "did you know" lines and sources. It is written only from numbered
+  sources (the knowledge base's facts, the place's Wikipedia article when the link really is about it, and web
+  pages about its history and what to see) and a stop with nothing behind it is dropped. The first ask starts
+  writing it in the background and answers 202 until it is ready; thin places answer 404 for three days. The
+  knowledge-base step writes tours for each city's three most visited sights ahead of time, and the city pack
+  carries them so the tour works offline. `GET /near?lat&lng` lists guide-worthy places around the traveller.
+  The app's tour screen reads the stops aloud one after another (an audio guide), keeps which stops were seen, and
+  "Ask the guide" sends questions (typed, spoken, or a photo: "What is this?") with only the place and the stop,
+  no location. In chat, `start_tour` shows a tour card.
 - `GET /v2/risk/point?lat&lng&at` (explained score and 6-hour forecast)
 - `POST /v2/route/safety` (alternatives scored)
 - `POST /v2/reports` (text, photo, voice), `POST /v2/crowd/{question_id}/answer`

@@ -73,6 +73,8 @@ class Ctx:
     language: str = "en"
     now: datetime = field(default_factory=lambda: datetime.now(IST))
     phone: dict = field(default_factory=dict)          # what is on the phone (guides, offline model, contacts)
+    guide: Optional[Place] = None                      # the place Saarthi is guiding the traveller around
+    guide_stop: Optional[int] = None                   # the tour stop they are at
     blocks: list[dict] = field(default_factory=list)
     actions: list[dict] = field(default_factory=list)
     sources: list[dict] = field(default_factory=list)
@@ -157,6 +159,10 @@ DECLARATIONS = [
      "parameters": _s("", kind_={**STR, "enum": ACTIONS}, label_={**STR, "description": "button text, 2-4 words"},
                       number=STR, place=STR, date=STR, time=STR, minutes=NUM, note=STR,
                       screen={**STR, "enum": list(SCREENS)}, city=STR)},
+    {"name": "start_tour", "description": "Offer Saarthi's guided tour of a museum, fort, temple, church, garden, "
+     "viewpoint or other sight: stops in visiting order, what to look for, stories read aloud, and a guide to ask. "
+     "Use it when the traveller wants a guide, is at such a place, or asks to be shown around.",
+     "parameters": _s("", place_={**STR, "description": "the place's name"}, city=STR)},
     {"name": "profile_change", "description": "Propose changes to the traveller's emergency profile: add or remove "
      "an emergency contact (name, phone, relation) or a health note (a condition, allergy or medicine) that "
      "helpers and SOS responders see. The traveller sees a preview and keeps it with one tap; nothing changes "
@@ -632,6 +638,23 @@ async def t_trip_change(ctx: Ctx, summary: str, changes: list) -> dict:
             "note": "Nothing is changed until the traveller taps Keep on the preview."}
 
 
+async def t_start_tour(ctx: Ctx, place: str, city: Optional[str] = None) -> dict:
+    from ..kb import tour
+    c = await find_city(ctx, city) if city else ctx.city
+    p = await find_place(ctx, place, c) or (await find_place(ctx, place) if c else None)
+    if p is None:
+        return {"error": f"{place} is not in Saarthi's guide."}
+    if not tour.is_tour_place(p):
+        return {"error": f"{p.name} is a {p.category}; tours are for sights, museums and heritage places."}
+    t = tour.current(p)
+    ctx.add_block(blocks.tour_card(p, t))
+    if t is None:
+        return {"card_shown": True, "ready": False,
+                "note": "The tour is written when they open it (under a minute). Say so briefly."}
+    return {"card_shown": True, "ready": True, "hook": t.get("hook"), "stops": [x["title"] for x in t["stops"]],
+            "note": "Say in one line what the tour covers; the card opens it."}
+
+
 async def t_profile_change(ctx: Ctx, summary: str, changes: list) -> dict:
     """The phone holds the profile: this only checks the change and shows it; Keep on the card applies it."""
     rows, errors = [], []
@@ -669,6 +692,7 @@ RUN = {
     "weather": t_weather, "web_search": t_web_search, "plan_day": t_plan_day, "checklist": t_checklist,
     "phrase_card": t_phrase_card, "remember": t_remember, "forget": t_forget, "app_action": t_app_action,
     "trip_read": t_trip_read, "trip_change": t_trip_change, "profile_change": t_profile_change,
+    "start_tour": t_start_tour,
 }
 
 LABELS = {
@@ -678,6 +702,7 @@ LABELS = {
     "remember": "Noting that", "forget": "Forgetting that", "app_action": "Adding a button",
     "trip_read": "Reading your trip", "trip_change": "Preparing the change",
     "profile_change": "Preparing the change",
+    "start_tour": "Preparing your tour",
 }
 
 
