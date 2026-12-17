@@ -1118,7 +1118,7 @@ class _Steps extends StatelessWidget {
                     ],
                   ),
                 ),
-                if (s.card case final card?) _ToolCardView(card: card),
+                for (final card in s.cards) _ToolCardView(card: card),
               ],
             ),
           ),
@@ -1188,6 +1188,15 @@ class _ToolCardView extends StatelessWidget {
           ),
         ),
         const SizedBox(width: AppSpacing.sm),
+        if (card.second case final second?) ...[
+          IconButton.outlined(
+            tooltip: second.label,
+            onPressed: () => unawaited(second.run()),
+            visualDensity: VisualDensity.compact,
+            icon: Icon(second.icon, size: 18),
+          ),
+          const SizedBox(width: 4),
+        ],
         FilledButton.tonal(
           onPressed: () => unawaited(card.action()),
           style: FilledButton.styleFrom(

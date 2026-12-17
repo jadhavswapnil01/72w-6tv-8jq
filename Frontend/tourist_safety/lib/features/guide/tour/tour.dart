@@ -231,6 +231,10 @@ class Tours {
     }
   }
 
+  /// The tour kept on the phone (opened before, or in the city guide's [pack]), without the network.
+  Future<Tour?> onPhone(int placeId, {PackPlace? pack}) async =>
+      Tour.fromJson((await _saved(placeId))?['tour']) ?? Tour.fromJson(pack?.tour);
+
   /// The tour as soon as the phone has one, then the server's; [pack] is the city guide's copy.
   Stream<TourState> load(int placeId, {PackPlace? pack, String? city, int? cityId}) async* {
     yield const TourLoading();

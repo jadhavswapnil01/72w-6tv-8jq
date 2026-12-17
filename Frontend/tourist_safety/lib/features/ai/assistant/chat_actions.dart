@@ -268,6 +268,12 @@ Future<void> _reminder(
     action: 'Set reminder',
   );
   if (!yes) return;
+  await scheduleReminder(when, note);
+  tell('Reminder set for $at.');
+}
+
+/// A local notification at [when] that reads [note]. Works without the network.
+Future<void> scheduleReminder(DateTime when, String note) async {
   await AppNotifications.instance.ensureInitialized();
   final channel = PushChannels.all.firstWhere(
     (c) => c.id == PushChannels.general,
@@ -292,7 +298,6 @@ Future<void> _reminder(
     // Inexact needs no special permission; Android may deliver it a few minutes late.
     androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
   );
-  tell('Reminder set for $at.');
 }
 
 Future<bool> _confirm(

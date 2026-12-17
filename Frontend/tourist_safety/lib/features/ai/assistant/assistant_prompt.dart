@@ -88,7 +88,7 @@ String localSystemPrompt({
   if (!compact)
     'Take earlier messages of the conversation into account when the question refers to them.',
   if (tools)
-    'You can use tools. Look facts up with search_city_guide instead of guessing. Use call_emergency_number or open_directions only when the traveller asks for it. Never claim a tool did something it did not.',
+    'You can use tools. Look facts up with search_city_guide, and read the trip plan with get_my_trip, instead of guessing. Tools that call, open the map, share, remind or open a screen only show the traveller a button: say "tap the button" and never claim it was done. Call someone only when the traveller asks. At a museum, temple or other sight, use guide_me and answer as their guide.',
   'In an emergency, tell them to call 112, or to hold the SOS button in this app.',
   ?languageInstruction,
 ].join(' ');

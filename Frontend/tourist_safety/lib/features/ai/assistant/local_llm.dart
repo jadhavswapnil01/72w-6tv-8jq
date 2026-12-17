@@ -153,6 +153,7 @@ class LocalLlm {
     String prompt, {
     String? system,
     AssistantTools? tools,
+    List<Tool>? toolSpecs,
     List<Uint8List> images = const [],
     AnswerStyle style = AnswerStyle.balanced,
   }) async* {
@@ -174,7 +175,7 @@ class LocalLlm {
       final useTools = tools != null && toolsUsable(entry) && !useImages;
       final chat = await loaded.model.openChat(
         systemInstruction: input.system,
-        tools: useTools ? AssistantTools.specs : const [],
+        tools: useTools ? (toolSpecs ?? AssistantTools.specs) : const [],
         supportsFunctionCalls: useTools ? true : null,
         supportImage: useImages ? true : null,
         maxOutputTokens: answerBudget(
@@ -278,7 +279,8 @@ class LocalAssistant implements LocalBackend {
     }
     final manager = ModelDownloadManager.instance;
     final entry = ActiveModel.instance.state.value.entry;
-    if (entry != null && manager.readyIds.contains(entry.variantId)) return true;
+    if (entry != null && manager.readyIds.contains(entry.variantId))
+      return true;
     // A model is downloaded but none is chosen (or the chosen one was deleted): use a downloaded one rather than
     // answering "no model" (a group's @saarthi offline did, 2026-12-10).
     final ready = manager.readyEntries;
@@ -329,6 +331,20 @@ class LocalAssistant implements LocalBackend {
       '[assistant] offline answer: ${passages.length} guide passages, ${history.length} earlier turns, '
       'notes ${notes?.length ?? 0} chars (city ${where.city ?? 'unknown'}, ${language.code})',
     );
+    final useTools =
+        !withPhotos && tools != null && entry != null && toolsUsable(entry);
+    // The few tools this question needs (and the one before it, for "yes, call them").
+    final offered = useTools
+        ? AssistantTools.pick(
+            retrievalQuery(question, history),
+            compact: contextFor(entry) < 4096,
+          )
+        : null;
+    if (offered != null) {
+      debugPrint(
+        '[assistant] tools offered: ${offered.map((t) => t.name).join(', ')}',
+      );
+    }
     yield* _llm.generate(
       // Earlier turns stay out of a photo question: a small model copies an earlier "please send the
       // photo" instead of looking at the one it was given.
@@ -342,13 +358,13 @@ class LocalAssistant implements LocalBackend {
         city: where.city,
         notes: notes,
         languageInstruction: language.instruction,
-        tools:
-            !withPhotos && tools != null && entry != null && toolsUsable(entry),
+        tools: useTools,
         style: style,
         compact: entry != null && contextFor(entry) < 2048,
         photos: withPhotos,
       ),
       tools: tools,
+      toolSpecs: offered,
       images: withPhotos ? images : const [],
       style: style,
     );
