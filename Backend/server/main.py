@@ -92,6 +92,7 @@ from .routers import intel_v2  # zones v2, cities, events, authority reports
 from .routers import trip_v2  # trips v2: legs, stays, visits, import
 from .routers import decisions_v2  # Saarthi asks before it changes the traveller's plan
 from .routers import tour_v2  # Saarthi as a guide at museums and heritage places
+from .routers import checkin_v2  # check-in timer (Walk me home)
 import subprocess
 import atexit
 from server.redis_client import check_redis_connection
@@ -257,6 +258,12 @@ async def lifespan(app: FastAPI):
         decide.start()
     except Exception as e:
         logger.error(f"Decisions loop failed to start: {e}")
+    try:
+        # Check-in timers ("Walk me home"): asked at the deadline, the chosen groups told after the grace.
+        from server import checkin
+        checkin.run_loop()
+    except Exception as e:
+        logger.error(f"Check-in loop failed to start: {e}")
     
     try:
         logger.info("Initializing medical records system...")
@@ -436,6 +443,7 @@ app.include_router(intel_v2.router)  # /v2: zones with shapes and schedules, cit
 app.include_router(trip_v2.router)  # /v2/trip
 app.include_router(decisions_v2.router)  # /v2/decisions
 app.include_router(tour_v2.router)  # /v2/guide
+app.include_router(checkin_v2.router)  # /v2/checkin
 # Health check endpoints
 @app.get("/")
 async def root():

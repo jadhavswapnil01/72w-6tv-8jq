@@ -115,6 +115,7 @@ celery_app.conf.beat_schedule = {
     "intel-cells-seed": {"task": "intel.cells.seed", "schedule": timedelta(minutes=30), "options": INTEL},
     "intel-kb-step": {"task": "intel.kb.tick", "schedule": timedelta(minutes=10), "options": INTEL},
     # Reads BigQuery at most once in six days, and only when a city's history is missing or a month old.
+    "intel-checkin": {"task": "intel.checkin.tick", "schedule": timedelta(minutes=1), "options": INTEL},
     "intel-history": {"task": "intel.history.refresh", "schedule": crontab(hour=3, minute=41), "options": INTEL},
 
     # Clean up expired geofences daily at midnight

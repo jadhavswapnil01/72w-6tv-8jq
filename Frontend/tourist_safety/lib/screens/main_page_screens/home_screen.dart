@@ -16,6 +16,7 @@ import 'package:tourist_safety/features/chat/chat_service.dart';
 import 'package:tourist_safety/features/guide/city_guide_card.dart';
 import 'package:tourist_safety/features/decisions/decisions.dart';
 import 'package:tourist_safety/features/decisions/decisions_card.dart';
+import 'package:tourist_safety/features/safety/checkin_ui.dart';
 import 'package:tourist_safety/features/home/now_card.dart';
 import 'package:tourist_safety/features/home/trip_today_card.dart';
 import 'package:go_router/go_router.dart';
@@ -396,6 +397,8 @@ Future<void> _refreshAll() async {
                       // shows the score once the ring is under it.
                       child: Entrance(child: _buildSafetyCard()),
                     ),
+                    // A running "Walk me home" check-in (time left, I'm safe), or at night an invitation to start one.
+                    const CheckInCard(),
                     // What Saarthi wants to change (Yes / No) and what it changed lately (Undo).
                     const DecisionsCard(),
                     // The few things that matter in the next hours: a zone, the weather turning, Plan B.

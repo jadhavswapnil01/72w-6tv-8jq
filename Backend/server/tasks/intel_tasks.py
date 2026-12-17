@@ -178,3 +178,12 @@ def history_refresh(force: bool = False):
             from server.intel.signals import history
             return await history.refresh(force=bool(force))
     return _run(go())
+
+
+@celery_app.task(name="intel.checkin.tick", ignore_result=True, time_limit=120, soft_time_limit=100)
+def checkin_tick():
+    """Check-in timers: "Are you safe?" at the deadline, the chosen groups told five minutes later."""
+    async def go():
+        from server import checkin
+        return await checkin.tick()
+    return _run(go())

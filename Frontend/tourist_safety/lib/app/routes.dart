@@ -15,6 +15,9 @@ abstract final class Routes {
 
   /// Home, with its share-location choices open (the notification's "Share location").
   static const shareLocation = '/share-location';
+
+  /// "Walk me home": a check-in timer that tells a group only when it is missed.
+  static const checkIn = '/checkin';
   static const sosCountdown = '/sos/countdown';
 
   /// SOS heard nearby over Bluetooth, and the scanner's state.
@@ -97,7 +100,7 @@ abstract final class Routes {
 
   static final List<RegExp> _patterns = [
     RegExp(
-      r'^/(home|map|groups|chat|assistant|sos|models|settings|profile|medical|welcome|login|register|join|share-location|update|trip)$',
+      r'^/(home|map|groups|chat|assistant|sos|models|settings|profile|medical|welcome|login|register|join|share-location|update|trip|checkin)$',
     ),
     RegExp(
       r'^/settings/(storage|safety|permissions|privacy|emergency-profile)$',

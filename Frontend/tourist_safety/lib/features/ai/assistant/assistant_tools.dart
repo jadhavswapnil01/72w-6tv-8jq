@@ -456,13 +456,14 @@ class AssistantTools {
   static const _openScreen = Tool(
     name: 'open_app_screen',
     description:
-        'Offer a button that opens a screen of this app (trip, adding tickets, safety map, city guide, SOS, mesh, medical card, contacts, settings).',
+        'Offer a button that opens a screen of this app (trip, adding tickets, safety map, city guide, SOS, mesh, medical card, contacts, settings, walk_me_home: a check-in timer that tells their group only if they do not answer).',
     parameters: {
       'type': 'object',
       'properties': {
         'screen': {
           'type': 'string',
           'enum': [
+            'walk_me_home',
             'trip',
             'trip_import',
             'map',
@@ -572,7 +573,7 @@ class AssistantTools {
     ),
     (
       RegExp(
-        r'\bopen\b|\bshow me\b|go to|settings?|screen|\bpage\b|\bsos\b|mesh|\bmap\b|import|add (my |a )?(ticket|booking|plan)|medical|share (my )?location|offline model',
+        r'\bopen\b|\bshow me\b|go to|settings?|screen|\bpage\b|\bsos\b|mesh|\bmap\b|import|add (my |a )?(ticket|booking|plan)|medical|share (my )?location|offline model|walk(ing)? (me )?(back|home)|check on me|check.?in timer|going back (alone|late)|get(ting)? home',
       ),
       [_openScreen],
     ),
@@ -1099,6 +1100,7 @@ IconData _helpIcon(String category) => switch (category) {
 };
 
 IconData _screenIcon(String screen) => switch (screen) {
+  'walk_me_home' => Iconsax.shield_tick,
   'trip' => Iconsax.routing_2,
   'trip_import' => Iconsax.ticket,
   'map' => Iconsax.map,

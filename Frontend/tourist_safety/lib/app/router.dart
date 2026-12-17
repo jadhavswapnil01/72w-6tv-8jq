@@ -46,6 +46,7 @@ import 'route_loaders.dart';
 import 'routes.dart';
 import 'splash_screen.dart';
 import '../screens/groups/join_group_screen.dart';
+import '../features/safety/checkin_ui.dart';
 export 'routes.dart';
 
 final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>(
@@ -471,6 +472,7 @@ GoRouter buildRouter(AuthState auth) {
       ),
       screen(Routes.medical, (state) => const MedicalRecordsScreen()),
       screen(Routes.update, (state) => const UpdateScreen()),
+      screen(Routes.checkIn, (state) => const CheckInScreen()),
     ],
   );
 }

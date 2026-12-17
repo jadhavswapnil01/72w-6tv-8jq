@@ -9,6 +9,7 @@ import '../../app/theme/tokens.dart';
 import '../../core/emergency/emergency_numbers.dart';
 import '../../utils/app_colors.dart';
 import '../mesh/mesh_radio_actions.dart';
+import '../safety/checkin_ui.dart';
 import '../mesh/mesh_radio_status.dart';
 import 'sos_controller.dart';
 import 'sos_countdown_dialog.dart';
@@ -204,6 +205,8 @@ class _SosScreenState extends State<SosScreen> {
       ),
       const SizedBox(height: AppSpacing.xl),
       ..._callButtons(),
+      const SizedBox(height: AppSpacing.xl),
+      const WalkMeHomeTile(),
     ],
   );
 

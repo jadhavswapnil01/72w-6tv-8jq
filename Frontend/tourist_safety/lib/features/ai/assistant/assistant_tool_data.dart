@@ -346,6 +346,7 @@ Map<String, dynamic> tourForModel(Tour t, String place, {int? stop}) {
 /// Words for a screen the assistant can open: its name on the card and a line under it.
 (String, String) screenWords(String screen) => switch (screen) {
   'home' => ('Home', 'Your day at a glance'),
+  'walk_me_home' => ('Walk me home', 'Your group is told only if you miss the check-in'),
   'trip' => ('Your trip', 'Plans, tickets and suggestions'),
   'trip_import' => (
     'Add to your trip',

@@ -44,9 +44,9 @@ abstract final class PushChannels {
   static final Set<String> _ids = {for (final c in all) c.id};
 
   static String forType(String? type) => switch (type) {
-        'group_sos' || 'mesh_sos' => sos,
+        'group_sos' || 'mesh_sos' || 'checkin_alert' => sos,
         'sos_resolved' || 'rendezvous' || 'geofence_alert' || 'authority_alert' || 'zone_alert' ||
-        'live_share' =>
+        'live_share' || 'checkin_due' || 'checkin_missed' || 'checkin_safe' =>
           alerts,
         'chat' => chat,
         'decision' || 'decision_done' => trip,

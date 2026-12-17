@@ -43,6 +43,8 @@ SCREENS = {
     "groups": "travel groups and their live map",
     "chats": "conversations with people",
     "sos": "SOS",
+    "walk_me_home": "check-in timer for a walk or ride back: Saarthi asks at the set time and tells the chosen group "
+                    "where the traveller is only if they do not answer",
     "share_location": "share live location with someone",
     "mesh": "Bluetooth SOS between phones, without network",
     "medical": "medical records and their summaries",

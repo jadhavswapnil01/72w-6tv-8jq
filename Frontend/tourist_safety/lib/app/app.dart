@@ -19,6 +19,7 @@ import 'bootstrap.dart';
 import 'router.dart';
 import 'theme/app_theme.dart';
 import 'theme/tokens.dart';
+import '../features/safety/checkin.dart';
 
 class SaarthiApp extends ConsumerStatefulWidget {
   const SaarthiApp({super.key});
@@ -56,6 +57,8 @@ class _SaarthiAppState extends ConsumerState<SaarthiApp> {
       if (AuthState.instance.status == AuthStatus.signedIn) {
         unawaited(MeshKeysSync.instance.syncIfStale());
         unawaited(TripLineSync.instance.refresh());
+        // A check-in answered or moved on while away: the card, the alarm and the positions follow.
+        unawaited(CheckIns.instance.refresh());
         ChatService.instance.current.value?.resumed();
       }
     }
@@ -71,6 +74,8 @@ class _SaarthiAppState extends ConsumerState<SaarthiApp> {
     if (status == AuthStatus.signedIn) {
       WidgetsBinding.instance.addPostFrameCallback((_) => postFrameInit(ref));
       TripLineSync.instance.start();
+      CheckIns.instance.listen();
+      unawaited(CheckIns.instance.refresh());
     }
   }
 
