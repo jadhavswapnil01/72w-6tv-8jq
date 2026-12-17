@@ -156,6 +156,19 @@ class TripPlace {
   int order;
 }
 
+/// What the always-on notification says about the trip between [fromMs] and [untilMs]: the next step ("next"),
+/// one under way ("now"), or the place Saarthi is guiding at ("guide"). [route] is an app path without the
+/// slash (`trip`, `tour/842`).
+class TripLine {
+  TripLine({required this.kind, required this.text, required this.route, required this.fromMs, required this.untilMs});
+
+  String kind;
+  String text;
+  String route;
+  int fromMs;
+  int untilMs;
+}
+
 class TrackingPrefs {
   TrackingPrefs({required this.mode, required this.distanceMultiplier, required this.stalenessMultiplier});
 
@@ -486,6 +499,10 @@ abstract class SaarthiCoreHostApi {
 
   /// The itinerary's places, replaced whole after every itinerary change.
   void setTripPlaces(List<TripPlace> places);
+
+  /// The trip's lines for the always-on notification, replaced whole: the first whose time has come is shown, so
+  /// the notification moves to the next step by itself while the app is closed. Empty clears them.
+  void setTripLines(List<TripLine> lines);
 
   /// The tracking preferences in use (Balanced with 1.0 multipliers until set).
   TrackingPrefs getTrackingPrefs();

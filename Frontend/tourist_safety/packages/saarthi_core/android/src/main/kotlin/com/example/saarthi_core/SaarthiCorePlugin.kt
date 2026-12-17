@@ -228,6 +228,12 @@ class SaarthiCorePlugin : FlutterPlugin, ActivityAware, SaarthiCoreHostApi {
         store.tripPlaces = places
     }
 
+    override fun setTripLines(lines: List<TripLine>) {
+        if (store.tripLines == lines) return
+        store.tripLines = lines
+        com.example.saarthi_core.guardian.GuardianService.send(context, com.example.saarthi_core.guardian.GuardianService.ACTION_UPDATE)
+    }
+
     override fun setDangerZones(zones: List<DangerZone>) {
         store.dangerZones = zones
     }

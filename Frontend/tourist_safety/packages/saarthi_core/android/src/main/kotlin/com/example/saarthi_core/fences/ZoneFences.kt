@@ -423,9 +423,20 @@ private fun notifyTip(ctx: Context, f: Fence, link: String): Boolean {
         .setAutoCancel(true)
         .setContentIntent(open)
         .addAction(0, if (f.type == Fence.TYPE_ARRIVAL) "Open brief" else "More", open)
-        .build()
+    // At a sight with a written tour, Saarthi offers to guide (the tour is on the phone once opened).
+    if (f.type == Fence.TYPE_PLACE && f.guide && f.placeId != null) {
+        val tour = PendingIntent.getActivity(
+            ctx, (f.id.hashCode() and 0x7fff) + 60_000,
+            Intent(Intent.ACTION_VIEW, Uri.parse("saarthi://tour/${f.placeId}"))
+                .setPackage(ctx.packageName)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        n.setContentTitle("You are at ${f.title}").addAction(0, "Guide me", tour)
+    }
+    val built = n.build()
     return try {
-        manager.notify("tip-${f.id}", 0, n)
+        manager.notify("tip-${f.id}", 0, built)
         true
     } catch (e: SecurityException) {
         Log.w("SaarthiFences", "notification refused: ${e.message}")

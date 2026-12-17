@@ -10,6 +10,7 @@ import '../features/chat/chat_service.dart';
 import '../features/map/geofence_repository.dart';
 import '../features/mesh/mesh_keys_sync.dart';
 import '../features/trips/share_inbox.dart';
+import '../features/trips/trip_line.dart';
 import '../services/api_service.dart';
 import '../services/sse_manager.dart';
 import '../utils/theme_manager.dart';
@@ -54,6 +55,7 @@ class _SaarthiAppState extends ConsumerState<SaarthiApp> {
       // offline-chat notification's "Turn off" paused it.
       if (AuthState.instance.status == AuthStatus.signedIn) {
         unawaited(MeshKeysSync.instance.syncIfStale());
+        unawaited(TripLineSync.instance.refresh());
         ChatService.instance.current.value?.resumed();
       }
     }
@@ -68,6 +70,7 @@ class _SaarthiAppState extends ConsumerState<SaarthiApp> {
     _lastStatus = status;
     if (status == AuthStatus.signedIn) {
       WidgetsBinding.instance.addPostFrameCallback((_) => postFrameInit(ref));
+      TripLineSync.instance.start();
     }
   }
 

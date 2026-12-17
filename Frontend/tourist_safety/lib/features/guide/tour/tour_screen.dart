@@ -13,6 +13,7 @@ import '../../../widgets/app_page.dart';
 import '../../ai/assistant/assistant_language.dart';
 import '../../ai/assistant/chat_cards.dart' show cardIcon;
 import '../../ai/assistant/voice_io.dart';
+import '../../trips/trip_line.dart';
 import '../city_pack.dart';
 import '../guide_sheets.dart' show openDirections;
 import 'guide_ask_sheet.dart';
@@ -58,9 +59,12 @@ class _TourScreenState extends State<TourScreen> {
 
   void _load() {
     unawaited(_sub?.cancel());
-    _sub = Tours.instance
-        .load(widget.placeId, pack: widget.pack, city: widget.city, cityId: widget.cityId)
-        .listen((s) => mounted ? setState(() => _state = s) : null);
+    _sub = Tours.instance.load(widget.placeId, pack: widget.pack, city: widget.city, cityId: widget.cityId).listen((s) {
+      if (!mounted) return;
+      setState(() => _state = s);
+      // The always-on notification says where Saarthi is guiding, with a button back here.
+      if (s is TourReady) TripLineSync.instance.touring(s.place.id, s.place.name);
+    });
   }
 
   @override
@@ -102,6 +106,7 @@ class _TourScreenState extends State<TourScreen> {
     });
     if (i >= 0) {
       unawaited(Tours.instance.setSeen(widget.placeId, _seen));
+      _maybeDone();
       final key = _keys[i];
       if (key?.currentContext case final c?) {
         unawaited(Scrollable.ensureVisible(c, duration: const Duration(milliseconds: 350), alignment: 0.15));
@@ -138,6 +143,15 @@ class _TourScreenState extends State<TourScreen> {
   void _toggleSeen(int i) {
     setState(() => _seen = _seen.contains(i) ? ({..._seen}..remove(i)) : {..._seen, i});
     unawaited(Tours.instance.setSeen(widget.placeId, _seen));
+    _maybeDone();
+  }
+
+  /// Every stop seen: the notification goes back to the trip.
+  void _maybeDone() {
+    final tour = _tour;
+    if (tour != null && _seen.where((i) => i < tour.stops.length).length == tour.stops.length) {
+      TripLineSync.instance.toured();
+    }
   }
 
   void _ask({String? question, bool photo = false}) {

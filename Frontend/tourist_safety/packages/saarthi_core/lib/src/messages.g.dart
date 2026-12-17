@@ -614,6 +614,74 @@ class TripPlace {
   }
 }
 
+/// What the always-on notification says about the trip between [fromMs] and [untilMs]: the next step ("next"),
+/// one under way ("now"), or the place Saarthi is guiding at ("guide"). [route] is an app path without the
+/// slash (`trip`, `tour/842`).
+class TripLine {
+  TripLine({
+    required this.kind,
+    required this.text,
+    required this.route,
+    required this.fromMs,
+    required this.untilMs,
+  });
+
+  String kind;
+
+  String text;
+
+  String route;
+
+  int fromMs;
+
+  int untilMs;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      kind,
+      text,
+      route,
+      fromMs,
+      untilMs,
+    ];
+  }
+
+  Object encode() {
+    return _toList();  }
+
+  static TripLine decode(Object result) {
+    result as List<Object?>;
+    return TripLine(
+      kind: result[0]! as String,
+      text: result[1]! as String,
+      route: result[2]! as String,
+      fromMs: result[3]! as int,
+      untilMs: result[4]! as int,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! TripLine || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(kind, other.kind) && _deepEquals(text, other.text) && _deepEquals(route, other.route) && _deepEquals(fromMs, other.fromMs) && _deepEquals(untilMs, other.untilMs);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'TripLine(kind: $kind, text: $text, route: $route, fromMs: $fromMs, untilMs: $untilMs)';
+  }
+}
+
 class TrackingPrefs {
   TrackingPrefs({
     required this.mode,
@@ -1646,44 +1714,47 @@ class _PigeonCodec extends StandardMessageCodec {
     }    else if (value is TripPlace) {
       buffer.putUint8(141);
       writeValue(buffer, value.encode());
-    }    else if (value is TrackingPrefs) {
+    }    else if (value is TripLine) {
       buffer.putUint8(142);
       writeValue(buffer, value.encode());
-    }    else if (value is ZoneFenceStatus) {
+    }    else if (value is TrackingPrefs) {
       buffer.putUint8(143);
       writeValue(buffer, value.encode());
-    }    else if (value is DangerZone) {
+    }    else if (value is ZoneFenceStatus) {
       buffer.putUint8(144);
       writeValue(buffer, value.encode());
-    }    else if (value is MeshIdentityKeys) {
+    }    else if (value is DangerZone) {
       buffer.putUint8(145);
       writeValue(buffer, value.encode());
-    }    else if (value is MeshPeerKeys) {
+    }    else if (value is MeshIdentityKeys) {
       buffer.putUint8(146);
       writeValue(buffer, value.encode());
-    }    else if (value is MeshSos) {
+    }    else if (value is MeshPeerKeys) {
       buffer.putUint8(147);
       writeValue(buffer, value.encode());
-    }    else if (value is MeshInfo) {
+    }    else if (value is MeshSos) {
       buffer.putUint8(148);
       writeValue(buffer, value.encode());
-    }    else if (value is ChatEnvelope) {
+    }    else if (value is MeshInfo) {
       buffer.putUint8(149);
       writeValue(buffer, value.encode());
-    }    else if (value is ChatItemMeta) {
+    }    else if (value is ChatEnvelope) {
       buffer.putUint8(150);
       writeValue(buffer, value.encode());
-    }    else if (value is ChatDuty) {
+    }    else if (value is ChatItemMeta) {
       buffer.putUint8(151);
       writeValue(buffer, value.encode());
-    }    else if (value is DevFlags) {
+    }    else if (value is ChatDuty) {
       buffer.putUint8(152);
       writeValue(buffer, value.encode());
-    }    else if (value is CoreEvent) {
+    }    else if (value is DevFlags) {
       buffer.putUint8(153);
       writeValue(buffer, value.encode());
-    }    else if (value is LiveShareSpec) {
+    }    else if (value is CoreEvent) {
       buffer.putUint8(154);
+      writeValue(buffer, value.encode());
+    }    else if (value is LiveShareSpec) {
+      buffer.putUint8(155);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -1727,30 +1798,32 @@ class _PigeonCodec extends StandardMessageCodec {
       case 141:
         return TripPlace.decode(readValue(buffer)!);
       case 142:
-        return TrackingPrefs.decode(readValue(buffer)!);
+        return TripLine.decode(readValue(buffer)!);
       case 143:
-        return ZoneFenceStatus.decode(readValue(buffer)!);
+        return TrackingPrefs.decode(readValue(buffer)!);
       case 144:
-        return DangerZone.decode(readValue(buffer)!);
+        return ZoneFenceStatus.decode(readValue(buffer)!);
       case 145:
-        return MeshIdentityKeys.decode(readValue(buffer)!);
+        return DangerZone.decode(readValue(buffer)!);
       case 146:
-        return MeshPeerKeys.decode(readValue(buffer)!);
+        return MeshIdentityKeys.decode(readValue(buffer)!);
       case 147:
-        return MeshSos.decode(readValue(buffer)!);
+        return MeshPeerKeys.decode(readValue(buffer)!);
       case 148:
-        return MeshInfo.decode(readValue(buffer)!);
+        return MeshSos.decode(readValue(buffer)!);
       case 149:
-        return ChatEnvelope.decode(readValue(buffer)!);
+        return MeshInfo.decode(readValue(buffer)!);
       case 150:
-        return ChatItemMeta.decode(readValue(buffer)!);
+        return ChatEnvelope.decode(readValue(buffer)!);
       case 151:
-        return ChatDuty.decode(readValue(buffer)!);
+        return ChatItemMeta.decode(readValue(buffer)!);
       case 152:
-        return DevFlags.decode(readValue(buffer)!);
+        return ChatDuty.decode(readValue(buffer)!);
       case 153:
-        return CoreEvent.decode(readValue(buffer)!);
+        return DevFlags.decode(readValue(buffer)!);
       case 154:
+        return CoreEvent.decode(readValue(buffer)!);
+      case 155:
         return LiveShareSpec.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -2033,6 +2106,25 @@ class SaarthiCoreHostApi {
       binaryMessenger: pigeonVar_binaryMessenger,
     );
     final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[places]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+  }
+
+  /// The trip's lines for the always-on notification, replaced whole: the first whose time has come is shown, so
+  /// the notification moves to the next step by itself while the app is closed. Empty clears them.
+  Future<void> setTripLines(List<TripLine> lines) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.saarthi_core.SaarthiCoreHostApi.setTripLines$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[lines]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
     _extractReplyValueOrThrow(
         pigeonVar_replyList,

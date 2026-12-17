@@ -174,18 +174,21 @@ async def places(s: AsyncSession, lat: float, lng: float) -> list[dict]:
             Fact.place_id.in_([p.id for p in rows]), Fact.topic == "scams", Fact.status == "active",
             Fact.confidence >= 0.5).order_by(Fact.confidence.desc()))).scalars():
         scams.setdefault(f.place_id, []).append(f.text)
+    from .kb import tour
+
     top = max(p.popularity for p in rows) or 1.0
     ranked = []
     for p in rows:
         d = km(lat, lng, p.lat, p.lng)
-        tip = place_tip(p, scams.get(p.id, []))
+        guide = tour.current(p) is not None  # a written tour: the tip offers "Guide me"
+        tip = place_tip(p, scams.get(p.id, [])) or ("Saarthi can show you around, stop by stop" if guide else None)
         if d > PLACE_KM or not tip:
             continue
-        ranked.append((0.6 * (p.popularity / top) + 0.4 * math.exp(-d / 1.5), p, tip))
+        ranked.append((0.6 * (p.popularity / top) + 0.4 * math.exp(-d / 1.5) + (0.1 if guide else 0), p, tip, guide))
     ranked.sort(key=lambda r: -r[0])
     return [{"id": f"p{p.id}", "type": "place", "place_id": p.id, "city_id": p.city_id, "title": p.name,
-             "body": tip, "lat": round(p.lat, 6), "lng": round(p.lng, 6),
-             "radius_m": PLACE_RADIUS.get(p.category, 150)} for _, p, tip in ranked[:MAX_PLACES]]
+             "body": tip, "lat": round(p.lat, 6), "lng": round(p.lng, 6), "guide": guide,
+             "radius_m": PLACE_RADIUS.get(p.category, 150)} for _, p, tip, guide in ranked[:MAX_PLACES]]
 
 
 async def pick(s: AsyncSession, uid: str, lat: float, lng: float, limit: int = MAX_FENCES,

@@ -233,6 +233,7 @@ class GuardianNotification(context: Context) {
                         "share" -> R.drawable.saarthi_core_ic_share
                         "turn_on_bluetooth" -> R.drawable.saarthi_core_ic_bluetooth
                         "turn_on_location" -> R.drawable.saarthi_core_ic_gps
+                        "guide" -> R.drawable.saarthi_core_ic_guide
                         else -> 0
                     }
                     views.setViewVisibility(iconId, if (icon == 0) View.GONE else View.VISIBLE)
@@ -269,6 +270,8 @@ class GuardianNotification(context: Context) {
         LineIcon.PLACE -> R.drawable.saarthi_core_ic_place
         LineIcon.SHARE -> R.drawable.saarthi_core_ic_share
         LineIcon.SOS -> R.drawable.saarthi_core_ic_sos
+        LineIcon.TRIP -> R.drawable.saarthi_core_ic_route
+        LineIcon.GUIDE -> R.drawable.saarthi_core_ic_guide
     }
 
     /** As [action], but what needs the owner goes through [NotiActionActivity] (a locked phone asks to unlock). */
@@ -300,6 +303,7 @@ class GuardianNotification(context: Context) {
             "dismiss_nearby" -> service(GuardianService.ACTION_DISMISS_NEARBY, 24)
             "chat_off" -> service(GuardianService.ACTION_CHAT_OFF, 25)
             "open_chat" -> openRoute("chat", 26)
+            "guide" -> openRoute(a.route ?: "home", 27)
             "stop" -> service(GuardianService.ACTION_STOP, 3)
             "turn_on_location" -> activity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS), 14)
             "turn_on_bluetooth" -> activity(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), 15)

@@ -821,6 +821,7 @@ with level, time and what to do, and the chat answers first in one line with car
 | Guardian `ScorePolicy` offline estimate | Point-in-polygon plus schedules instead of circle penalties | phase 1 |
 | Assistant | Block renderer, action confirmations, image input, memory screen | phase 3 |
 | Backend RAM | Ganache and IPFS run all the time for the digital ID and medical records; measure their memory (deploy > status) before adding PostGIS, workers and a local model | phase 0 |
+| Guardian notification (always on) | Calm state now leads with the trip's next step ("Next: Bus to Coonoor · 10:15 am"), then the journey under way ("arrives 11:30 am"); the score's reasons move to tiles. The app hands the native service the next day and a half of timed steps, each with its window, so the line moves on with the app closed. During a tour it says "Guiding at X" and its middle button opens the tour. The stay tip at a sight with a written tour says "You are at X" with Guide me | done |
 | Cell towers (audited, kept) | The serving-cell change is the guardian's free movement signal and the phone's own learned map works, so both stay. The server directory was empty (nothing imported it on the server, and the crowd needs three travellers per tower), so phones' cell packs had nothing in them. Now `server/cells/seed.py` fills it from OpenCelliD's free area API around pilot and trip cities (section 24, step 16b) | done |
 
 ---

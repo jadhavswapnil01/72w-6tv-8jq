@@ -692,6 +692,65 @@ data class TripPlace (
   }
 }
 
+/**
+ * What the always-on notification says about the trip between [fromMs] and [untilMs]: the next step ("next"),
+ * one under way ("now"), or the place Saarthi is guiding at ("guide"). [route] is an app path without the
+ * slash (`trip`, `tour/842`).
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class TripLine (
+  val kind: String,
+  val text: String,
+  val route: String,
+  val fromMs: Long,
+  val untilMs: Long
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): TripLine {
+      val kind = pigeonVar_list[0] as String
+      val text = pigeonVar_list[1] as String
+      val route = pigeonVar_list[2] as String
+      val fromMs = pigeonVar_list[3] as Long
+      val untilMs = pigeonVar_list[4] as Long
+      return TripLine(kind, text, route, fromMs, untilMs)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      kind,
+      text,
+      route,
+      fromMs,
+      untilMs,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as TripLine
+    return MessagesPigeonUtils.deepEquals(this.kind, other.kind) && MessagesPigeonUtils.deepEquals(this.text, other.text) && MessagesPigeonUtils.deepEquals(this.route, other.route) && MessagesPigeonUtils.deepEquals(this.fromMs, other.fromMs) && MessagesPigeonUtils.deepEquals(this.untilMs, other.untilMs)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.kind)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.text)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.route)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.fromMs)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.untilMs)
+    return result
+  }
+  override fun toString(): String {
+    return "TripLine(kind=$kind, text=$text, route=$route, fromMs=$fromMs, untilMs=$untilMs)"
+  }
+}
+
 /** Generated class from Pigeon that represents data sent in messages. */
 data class TrackingPrefs (
   val mode: TrackingMode,
@@ -1598,65 +1657,70 @@ private open class MessagesPigeonCodec : StandardMessageCodec() {
       }
       142.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          TrackingPrefs.fromList(it)
+          TripLine.fromList(it)
         }
       }
       143.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ZoneFenceStatus.fromList(it)
+          TrackingPrefs.fromList(it)
         }
       }
       144.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          DangerZone.fromList(it)
+          ZoneFenceStatus.fromList(it)
         }
       }
       145.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          MeshIdentityKeys.fromList(it)
+          DangerZone.fromList(it)
         }
       }
       146.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          MeshPeerKeys.fromList(it)
+          MeshIdentityKeys.fromList(it)
         }
       }
       147.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          MeshSos.fromList(it)
+          MeshPeerKeys.fromList(it)
         }
       }
       148.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          MeshInfo.fromList(it)
+          MeshSos.fromList(it)
         }
       }
       149.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ChatEnvelope.fromList(it)
+          MeshInfo.fromList(it)
         }
       }
       150.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ChatItemMeta.fromList(it)
+          ChatEnvelope.fromList(it)
         }
       }
       151.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ChatDuty.fromList(it)
+          ChatItemMeta.fromList(it)
         }
       }
       152.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          DevFlags.fromList(it)
+          ChatDuty.fromList(it)
         }
       }
       153.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          CoreEvent.fromList(it)
+          DevFlags.fromList(it)
         }
       }
       154.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          CoreEvent.fromList(it)
+        }
+      }
+      155.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           LiveShareSpec.fromList(it)
         }
@@ -1718,56 +1782,60 @@ private open class MessagesPigeonCodec : StandardMessageCodec() {
         stream.write(141)
         writeValue(stream, value.toList())
       }
-      is TrackingPrefs -> {
+      is TripLine -> {
         stream.write(142)
         writeValue(stream, value.toList())
       }
-      is ZoneFenceStatus -> {
+      is TrackingPrefs -> {
         stream.write(143)
         writeValue(stream, value.toList())
       }
-      is DangerZone -> {
+      is ZoneFenceStatus -> {
         stream.write(144)
         writeValue(stream, value.toList())
       }
-      is MeshIdentityKeys -> {
+      is DangerZone -> {
         stream.write(145)
         writeValue(stream, value.toList())
       }
-      is MeshPeerKeys -> {
+      is MeshIdentityKeys -> {
         stream.write(146)
         writeValue(stream, value.toList())
       }
-      is MeshSos -> {
+      is MeshPeerKeys -> {
         stream.write(147)
         writeValue(stream, value.toList())
       }
-      is MeshInfo -> {
+      is MeshSos -> {
         stream.write(148)
         writeValue(stream, value.toList())
       }
-      is ChatEnvelope -> {
+      is MeshInfo -> {
         stream.write(149)
         writeValue(stream, value.toList())
       }
-      is ChatItemMeta -> {
+      is ChatEnvelope -> {
         stream.write(150)
         writeValue(stream, value.toList())
       }
-      is ChatDuty -> {
+      is ChatItemMeta -> {
         stream.write(151)
         writeValue(stream, value.toList())
       }
-      is DevFlags -> {
+      is ChatDuty -> {
         stream.write(152)
         writeValue(stream, value.toList())
       }
-      is CoreEvent -> {
+      is DevFlags -> {
         stream.write(153)
         writeValue(stream, value.toList())
       }
-      is LiveShareSpec -> {
+      is CoreEvent -> {
         stream.write(154)
+        writeValue(stream, value.toList())
+      }
+      is LiveShareSpec -> {
+        stream.write(155)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -1801,6 +1869,11 @@ interface SaarthiCoreHostApi {
   fun setTrackingPrefs(prefs: TrackingPrefs)
   /** The itinerary's places, replaced whole after every itinerary change. */
   fun setTripPlaces(places: List<TripPlace>)
+  /**
+   * The trip's lines for the always-on notification, replaced whole: the first whose time has come is shown, so
+   * the notification moves to the next step by itself while the app is closed. Empty clears them.
+   */
+  fun setTripLines(lines: List<TripLine>)
   /** The tracking preferences in use (Balanced with 1.0 multipliers until set). */
   fun getTrackingPrefs(): TrackingPrefs
   fun setDangerZones(zones: List<DangerZone>)
@@ -2147,6 +2220,24 @@ interface SaarthiCoreHostApi {
             val placesArg = args[0] as List<TripPlace>
             val wrapped: List<Any?> = try {
               api.setTripPlaces(placesArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              MessagesPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.saarthi_core.SaarthiCoreHostApi.setTripLines$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val linesArg = args[0] as List<TripLine>
+            val wrapped: List<Any?> = try {
+              api.setTripLines(linesArg)
               listOf(null)
             } catch (exception: Throwable) {
               MessagesPigeonUtils.wrapError(exception)

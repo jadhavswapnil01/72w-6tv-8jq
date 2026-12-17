@@ -89,6 +89,32 @@ internal class CoreStore(context: Context) {
             putString(K_TRIP, org.json.JSONArray(value.map { org.json.JSONArray(listOf(it.name, it.lat, it.lon, it.order)) }).toString())
         }
 
+    /** The trip's lines for the always-on notification (the next steps, or the place being toured), in order. */
+    var tripLines: List<TripLine>
+        get() = try {
+            val a = org.json.JSONArray(prefs.getString(K_TRIP_LINE, "[]"))
+            (0 until a.length()).map {
+                val o = a.getJSONObject(it)
+                TripLine(o.getString("kind"), o.getString("text"), o.getString("route"), o.getLong("from"), o.getLong("until"))
+            }
+        } catch (_: org.json.JSONException) {
+            emptyList()
+        }
+        set(value) = prefs.edit {
+            putString(
+                K_TRIP_LINE,
+                org.json.JSONArray(
+                    value.map {
+                        org.json.JSONObject().put("kind", it.kind).put("text", it.text).put("route", it.route)
+                            .put("from", it.fromMs).put("until", it.untilMs)
+                    },
+                ).toString(),
+            )
+        }
+
+    /** The trip line whose time has come, if any. */
+    fun tripLine(nowMs: Long): TripLine? = tripLines.firstOrNull { nowMs >= it.fromMs && nowMs < it.untilMs }
+
     var trackingPrefs: TrackingPrefs
         get() = TrackingPrefs(
             mode = TrackingMode.ofRaw(prefs.getInt(K_MODE, TrackingMode.BALANCED.raw)) ?: TrackingMode.BALANCED,
@@ -175,6 +201,7 @@ internal class CoreStore(context: Context) {
         const val K_CHAT_LISTENING = "chatListening"
         const val K_CHAT_PAUSED = "chatPaused"
         const val K_TRIP = "tripPlaces"
+        const val K_TRIP_LINE = "tripLines"
         const val K_MODE = "trackingMode"
         const val K_DIST_MULT = "distanceMultiplier"
         const val K_STALE_MULT = "stalenessMultiplier"

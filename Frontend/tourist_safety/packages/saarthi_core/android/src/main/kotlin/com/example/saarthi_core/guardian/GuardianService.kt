@@ -337,6 +337,7 @@ class GuardianService : Service() {
             gpsReason = null,
             gatewayUploads = mesh?.gatewayUploads ?: 0,
             gatewayAtMs = mesh?.gatewayAtMs,
+            trip = store.tripLine(now),
         )
         var view = NotificationModel.of(input)
         if (!store.guardianEnabled && own == null && input.sharing != null) {

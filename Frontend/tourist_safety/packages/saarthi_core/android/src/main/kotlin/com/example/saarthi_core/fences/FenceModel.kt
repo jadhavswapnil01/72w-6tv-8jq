@@ -34,6 +34,8 @@ data class Fence(
     val placeId: Long? = null,
     /** The notification text for arrival and place fences. */
     val body: String? = null,
+    /** A place Saarthi has a guided tour of: its tip offers "Guide me". */
+    val guide: Boolean = false,
 ) {
     companion object {
         const val TYPE_ZONE = "zone"
@@ -99,6 +101,7 @@ object FenceModel {
             cityId = o.optLong("city_id", 0L).takeIf { it > 0 },
             placeId = o.optLong("place_id", 0L).takeIf { it > 0 },
             body = o.optString("body").takeIf { it.isNotBlank() && it != "null" },
+            guide = o.optBoolean("guide", false),
         )
     } catch (_: Exception) {
         null

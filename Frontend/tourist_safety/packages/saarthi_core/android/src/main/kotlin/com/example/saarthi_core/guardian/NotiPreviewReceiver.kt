@@ -63,6 +63,8 @@ class NotiPreviewReceiver : BroadcastReceiver() {
             { now -> base(now) },
             { now -> base(now).copy(score = score(now, 55, "Land slide area 20 m away", "Poor air quality AQI 152")) },
             { now -> base(now).copy(sharing = ShareInfo("Hiking group", now + 3 * 3_600_000)) },
+            { now -> base(now).copy(trip = com.example.saarthi_core.TripLine("next", "Next: Botanical Garden · 2:30 pm", "trip", now, now + 3_600_000)) },
+            { now -> base(now).copy(trip = com.example.saarthi_core.TripLine("guide", "Guiding at Government Museum", "tour/842", now, now + 3_600_000)) },
             { now -> base(now).copy(ownSos = sos(now, SessionState.ACTIVE), ownSosServerHas = true, contactsTold = 3) },
             { now -> base(now).copy(ownSos = sos(now, SessionState.ACTIVE), offline = true, phonesHeard = 2, chatDuty = 2) },
             { now -> base(now).copy(ownSos = sos(now, SessionState.ACTIVE), offline = true, bluetoothOn = false) },

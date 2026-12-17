@@ -3,6 +3,7 @@ package com.example.saarthi_core.guardian
 import com.example.saarthi_core.EstimateSource
 import com.example.saarthi_core.LocationEstimate
 import com.example.saarthi_core.SafetyScoreSnapshot
+import com.example.saarthi_core.TripLine
 import com.example.saarthi_core.mesh.MeshEngine
 import com.example.saarthi_core.mesh.SessionState
 import com.example.saarthi_core.mesh.SosSession
@@ -40,13 +41,15 @@ data class NotiInput(
     val gpsReason: String?,
     val gatewayUploads: Int = 0,
     val gatewayAtMs: Long? = null,
+    /** The next step of the trip, or the place Saarthi is guiding at; ignored once past its time. */
+    val trip: TripLine? = null,
 )
 
-/** ids: im_safe, open, view, sos, share, stop, stop_share, turn_on_location, turn_on_bluetooth */
-data class NotiAction(val id: String, val label: String)
+/** ids: im_safe, open, view, sos, share, stop, stop_share, turn_on_location, turn_on_bluetooth, guide ([route]) */
+data class NotiAction(val id: String, val label: String, val route: String? = null)
 
 /** The picture each status line is drawn with in the expanded notification. */
-enum class LineIcon { ZONE, AIR, NIGHT, SAFE, CHAT, BLUETOOTH, RELAY, MESH, GPS, PLACE, SHARE, SOS, TOWER }
+enum class LineIcon { ZONE, AIR, NIGHT, SAFE, CHAT, BLUETOOTH, RELAY, MESH, GPS, PLACE, SHARE, SOS, TOWER, TRIP, GUIDE }
 
 data class NotiView(
     val mode: NotiMode,
@@ -201,8 +204,11 @@ object NotificationModel {
         val footer = listOfNotNull(i.place?.let { "Near $it" }, updated).joinToString(" · ")
             .replaceFirstChar { it.uppercase() }.ifEmpty { null }
         val reasons = score?.reasons.orEmpty().map { brief(it) }.filter { it.isNotBlank() }.distinct().take(2)
-        // The calm state leads with why the score is what it is; where and when go to the footer.
-        lines[NotiMode.NORMAL] = reasons.firstOrNull() ?: footer ?: "Checking where you are"
+        val trip = i.trip?.takeIf { i.nowMs >= it.fromMs && it.untilMs > i.nowMs && it.text.isNotBlank() }
+        val tripTile = trip?.let { fit(it.text, keepTail = true) to (if (it.kind == "guide") LineIcon.GUIDE else LineIcon.TRIP) }
+        // The calm state leads with the trip's next step when there is one, else with why the score is what it
+        // is; where and when go to the footer.
+        lines[NotiMode.NORMAL] = tripTile?.first ?: reasons.firstOrNull() ?: footer ?: "Checking where you are"
         // An approximate position is one short tile with a tower, not a sentence: "Towers ≈ ±1.7 km".
         if (approx != null && i.locationOn) {
             val how = if (approx.source == EstimateSource.CELL) "Towers" else "Wi-Fi"
@@ -226,6 +232,8 @@ object NotificationModel {
             addAll(sosFacts)
             if (mode == NotiMode.SOS_NEARBY && i.nearbySos > 1) add("${plural(i.nearbySos, "SOS")} nearby" to LineIcon.SOS)
             lines.filterKeys { it != mode && it != NotiMode.NORMAL }.forEach { (m, text) -> add(text to modeIcon(m)) }
+            // The trip is a tile under anything more urgent, but never in an SOS.
+            if (tripTile != null && mode != NotiMode.OWN_SOS && mode != NotiMode.SOS_NEARBY) add(tripTile)
             // In an SOS the score's reasons ("Low crime area") are noise.
             if (mode != NotiMode.OWN_SOS && mode != NotiMode.SOS_NEARBY && mode != NotiMode.CANCELLING) {
                 reasons.forEach { add(it to reasonIcon(it, good)) }
@@ -273,7 +281,7 @@ object NotificationModel {
             badge = score?.score?.toString(),
             tone = tone(mode, alert, score),
             colorized = mode == NotiMode.OWN_SOS,
-            actions = actions(mode, i, sosActive),
+            actions = actions(mode, i, sosActive, trip),
             extraIcons = tagged.map { it.second },
         )
     }
@@ -319,7 +327,7 @@ object NotificationModel {
         }
     }
 
-    private fun actions(mode: NotiMode, i: NotiInput, sosActive: Boolean): List<NotiAction> {
+    private fun actions(mode: NotiMode, i: NotiInput, sosActive: Boolean, trip: TripLine?): List<NotiAction> {
         val sos = NotiAction("sos", "SOS")
         val stop = NotiAction("stop", "Stop")
         return when (mode) {
@@ -335,8 +343,12 @@ object NotificationModel {
             NotiMode.CANCELLING -> listOf(NotiAction("open", "Open"))
             NotiMode.SHARING -> if (sosActive) listOf(NotiAction("stop_share", "Stop sharing")) else listOf(sos, NotiAction("stop_share", "Stop sharing"))
             NotiMode.LOCATION_OFF -> listOf(NotiAction("turn_on_location", "Turn on"), sos, stop)
-            NotiMode.APPROXIMATE, NotiMode.NORMAL ->
-                if (sosActive) emptyList() else listOf(sos, NotiAction("share", "Share"), stop)
+            // At a sight Saarthi guides at, the middle button opens the tour instead of sharing.
+            NotiMode.APPROXIMATE, NotiMode.NORMAL -> when {
+                sosActive -> emptyList()
+                trip?.kind == "guide" -> listOf(sos, NotiAction("guide", "Guide", trip.route), stop)
+                else -> listOf(sos, NotiAction("share", "Share"), stop)
+            }
         }
     }
 

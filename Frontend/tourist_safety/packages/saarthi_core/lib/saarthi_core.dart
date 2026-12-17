@@ -38,6 +38,7 @@ export 'src/messages.g.dart'
         SystemSetting,
         TrackingMode,
         TrackingPrefs,
+        TripLine,
         TripPlace,
         ZoneFenceStatus;
 
@@ -101,6 +102,10 @@ abstract final class SaarthiCore {
   /// The itinerary's places: their cell packs are fetched ahead of the trip.
   static Future<void> setTripPlaces(List<TripPlace> places) =>
       _api.setTripPlaces(places);
+
+  /// The trip's lines in the always-on notification (the next steps, or the place being toured), each shown
+  /// from its start time; empty clears them.
+  static Future<void> setTripLines(List<TripLine> lines) => _api.setTripLines(lines);
 
   /// The tracking preferences in use (Balanced until changed).
   static Future<TrackingPrefs> getTrackingPrefs() => _api.getTrackingPrefs();

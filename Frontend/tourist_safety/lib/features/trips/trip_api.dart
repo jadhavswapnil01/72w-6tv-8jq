@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../services/api_service.dart';
 import '../../services/database_service.dart';
 import '../ai/assistant/chat_v2_api.dart';
+import 'trip_line.dart';
 import 'trip_plan.dart';
 
 /// The trip as the server sees it: the plan, the numbers at the top, and the suggestions.
@@ -139,6 +140,7 @@ class TripApi {
       _key,
       jsonEncode({...j, 'kept_at': DateTime.now().toIso8601String()}),
     );
+    unawaited(TripLineSync.instance.refresh()); // the always-on notification's next step
   }
 
   Future<TripView> get() async {
