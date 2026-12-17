@@ -138,3 +138,13 @@ def investigate_one(event_id: int):
             from server.intel.signals import investigate
             return await investigate.investigate(int(event_id))
     return _run(go())
+
+
+@celery_app.task(name="intel.alerts.run", ignore_result=True, time_limit=600, soft_time_limit=560)
+def alerts_run():
+    """Alerts engine v2: who should hear about the zones that changed (plan section 11)."""
+    async def go():
+        if await _ready():
+            from server.intel import alerts
+            return await alerts.run()
+    return _run(go())

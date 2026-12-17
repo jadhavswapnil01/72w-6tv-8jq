@@ -6,7 +6,9 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/theme/tokens.dart';
 import '../../utils/app_colors.dart';
+import '../../widgets/app_feedback.dart';
 import '../ai/assistant/chat_cards.dart' show cardIcon;
+import '../alerts/area_alerts.dart';
 import 'zones_v2.dart';
 
 /// The colour of a zone level (null: not in force at that time).
@@ -47,26 +49,63 @@ Future<void> showZoneSheet(BuildContext context, ZoneV2 zone, {DateTime? at}) =>
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
-      builder: (_) => SafeArea(child: _ZoneSheet(zone: zone, at: at)),
+      builder: (_) => SafeArea(child: ZoneDetails(zone: zone, at: at)),
     );
 
-class _ZoneSheet extends StatefulWidget {
-  const _ZoneSheet({required this.zone, this.at});
+/// What Saarthi knows about a zone, in a bottom sheet (the map) or a page ([padding] given: an
+/// alert tapped in the notification shade).
+class ZoneDetails extends StatefulWidget {
+  const ZoneDetails({
+    super.key,
+    required this.zone,
+    this.at,
+    this.padding,
+    this.detail,
+  });
 
   final ZoneV2 zone;
   final DateTime? at;
 
+  /// The server's detail when the caller already has it (then it is not fetched again).
+  final Map<String, Object?>? detail;
+
+  /// Set on a page: the scroll padding, and no height limit.
+  final EdgeInsets? padding;
+
   @override
-  State<_ZoneSheet> createState() => _ZoneSheetState();
+  State<ZoneDetails> createState() => _ZoneDetailsState();
 }
 
-class _ZoneSheetState extends State<_ZoneSheet> {
+class _ZoneDetailsState extends State<ZoneDetails> {
   Map<String, Object?>? _detail;
+  AlertFeedback? _said;
+  bool _sending = false;
+
+  Future<void> _feedback(AlertFeedback kind) async {
+    if (_sending || _said != null) return;
+    setState(() => _sending = true);
+    final ok = await AreaAlerts.instance.feedback(widget.zone.id, kind);
+    if (!mounted) return;
+    setState(() {
+      _sending = false;
+      if (ok) _said = kind;
+    });
+    if (!ok) {
+      AppFeedback.error(context, 'Could not send that. Check the connection and try again.');
+    }
+  }
 
   @override
   void initState() {
     super.initState();
-    unawaited(_loadDetail());
+    _detail = widget.detail;
+    if (_detail == null && widget.padding == null) unawaited(_loadDetail());
+  }
+
+  @override
+  void didUpdateWidget(ZoneDetails old) {
+    super.didUpdateWidget(old);
+    if (widget.detail != null && widget.detail != old.detail) _detail = widget.detail;
   }
 
   Future<void> _loadDetail() async {
@@ -90,15 +129,18 @@ class _ZoneSheetState extends State<_ZoneSheet> {
     final sources = z.sources;
     return ConstrainedBox(
       constraints: BoxConstraints(
-        maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+        maxHeight: widget.padding != null
+            ? double.infinity
+            : MediaQuery.sizeOf(context).height * 0.85,
       ),
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(
-          AppSpacing.lg,
-          0,
-          AppSpacing.lg,
-          AppSpacing.xl,
-        ),
+        padding: widget.padding ??
+            const EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              0,
+              AppSpacing.lg,
+              AppSpacing.xl,
+            ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -287,9 +329,68 @@ class _ZoneSheetState extends State<_ZoneSheet> {
                   ),
                 ),
               ),
+            const _Heading('Was this right for you?'),
+            _FeedbackRow(
+              said: _said,
+              busy: _sending,
+              onSay: (k) => unawaited(_feedback(k)),
+            ),
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Useful / Not relevant / Wrong: tunes which alerts this traveller gets, and a few "Wrong" answers
+/// make Saarthi check the report again.
+class _FeedbackRow extends StatelessWidget {
+  const _FeedbackRow({
+    required this.said,
+    required this.busy,
+    required this.onSay,
+  });
+
+  final AlertFeedback? said;
+  final bool busy;
+  final ValueChanged<AlertFeedback> onSay;
+
+  @override
+  Widget build(BuildContext context) {
+    if (said case final s?) {
+      final text = switch (s) {
+        AlertFeedback.useful => 'Thanks. Saarthi keeps alerts like this coming.',
+        AlertFeedback.notRelevant =>
+          'Thanks. You will get fewer alerts like this.',
+        AlertFeedback.wrong =>
+          'Thanks. Saarthi will check this report again.',
+      };
+      return Row(
+        children: [
+          Icon(Iconsax.tick_circle, size: 18, color: AppColors.successText),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+            ),
+          ),
+        ],
+      );
+    }
+    Widget option(AlertFeedback k, IconData icon, String label) => ActionChip(
+      avatar: Icon(icon, size: 16, color: AppColors.textSecondary),
+      label: Text(label),
+      onPressed: busy ? null : () => onSay(k),
+    );
+    return Wrap(
+      spacing: AppSpacing.sm,
+      runSpacing: AppSpacing.xs,
+      children: [
+        option(AlertFeedback.useful, Iconsax.like_1, 'Useful'),
+        option(AlertFeedback.notRelevant, Iconsax.eye_slash, 'Not for me'),
+        option(AlertFeedback.wrong, Iconsax.flag, 'This is wrong'),
+      ],
     );
   }
 }

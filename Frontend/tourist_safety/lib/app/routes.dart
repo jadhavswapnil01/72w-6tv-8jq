@@ -38,6 +38,9 @@ abstract final class Routes {
   static const cityGuides = '/guides';
   static String cityGuide(int cityId) => '/guides/$cityId';
 
+  /// One risk zone (an area alert tapped in the notification shade).
+  static String zone(int zoneId) => '/zones/$zoneId';
+
   /// Edit the user's own profile (nested under [profile]; opened with `extra: EditProfileArgs`,
   /// so it is not a deep link and is not listed in [isKnown]).
   static const profileEdit = '/profile/edit';
@@ -94,6 +97,7 @@ abstract final class Routes {
     RegExp(r'^/chat/[^/]+$'),
     RegExp(r'^/alerts/[^/]+$'),
     RegExp(r'^/guides(/[0-9]+)?$'),
+    RegExp(r'^/zones/[0-9]+$'),
     RegExp(r'^/sos/(countdown|mesh(/[0-9a-fA-F]{8})?)$'),
   ];
 

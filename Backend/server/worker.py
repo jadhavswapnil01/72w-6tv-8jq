@@ -107,6 +107,8 @@ celery_app.conf.beat_schedule = {
                             "options": INTEL},
     # The research agent checks the events Saarthi is unsure of (re-checks at 10 min, 30 min, 2 h, 6 h).
     "intel-investigate": {"task": "intel.signals.investigate", "schedule": timedelta(minutes=5), "options": INTEL},
+    # Alerts v2: the zones that changed, scored for each traveller who may care.
+    "intel-alerts": {"task": "intel.alerts.run", "schedule": timedelta(minutes=3), "options": INTEL},
     # City guides: one bounded step every 10 minutes on the city that needs it most (overlapping ticks skip).
     "intel-kb-step": {"task": "intel.kb.tick", "schedule": timedelta(minutes=10), "options": INTEL},
 

@@ -24,6 +24,7 @@ from server.db import Authority, AuthorityRole, Tourist
 from server.routers.auth import get_current_authority, get_current_user
 
 from ..intel import db as intel_db
+from ..intel.common import cache as cache_mod
 from ..intel.cities import active_cities
 from ..intel.models import City, Event, Fact, GuideSection, KbVideo, Place, RawItem, Signal, Zone
 from ..intel.signals import zones as zone_mod
@@ -570,6 +571,54 @@ async def _admin(authority: Authority = Depends(get_current_authority)) -> Autho
     if authority.role != AuthorityRole.ADMIN:
         raise HTTPException(403, "admin only")
     return authority
+
+
+# --------------------------------------------------------------------------------------------------- alerts v2
+
+class WatchIn(BaseModel):
+    lat: Optional[float] = Field(None, ge=-90, le=90)
+    lng: Optional[float] = Field(None, ge=-180, le=180)
+    trip: list[TripStop] = Field(default_factory=list, max_length=12)
+    quiet_from: Optional[str] = Field(None, pattern=r"^\d{1,2}:\d{2}$")
+    quiet_to: Optional[str] = Field(None, pattern=r"^\d{1,2}:\d{2}$")
+
+
+@router.put("/alerts/watch")
+async def alerts_watch(body: WatchIn, user: Tourist = Depends(get_current_user)):
+    """Where alerts should look for this traveller: an approximate position (the phone rounds it to about 500 m)
+    and the trip's next stops. Kept in memory for a day, never stored in a database."""
+    from ..intel import alerts
+    quiet = (body.quiet_from, body.quiet_to) if body.quiet_from and body.quiet_to else None
+    return await alerts.put_watch(user.id, body.lat, body.lng, [t.model_dump() for t in body.trip], quiet)
+
+
+@router.delete("/alerts/watch")
+async def alerts_unwatch(user: Tourist = Depends(get_current_user)):
+    from ..intel import alerts
+    await alerts.drop_watch(user.id)
+    return {"ok": True}
+
+
+@router.get("/alerts/inbox")
+async def alerts_inbox(limit: int = Query(30, ge=1, le=50), user: Tourist = Depends(get_current_user)):
+    """What the alerts engine told this traveller lately (pushed or kept for the app), newest first."""
+    from ..intel import alerts
+    return {"items": await alerts.inbox(user.id, limit)}
+
+
+class AlertFeedback(BaseModel):
+    zone_id: int
+    kind: Literal["useful", "not_relevant", "wrong"]
+
+
+@router.post("/alerts/feedback")
+async def alerts_feedback(body: AlertFeedback, user: Tourist = Depends(get_current_user)):
+    """Useful, Not relevant (fewer alerts like it) or Wrong (Saarthi checks the event again)."""
+    _ready()
+    from ..intel import alerts
+    if not await cache_mod.incr_window(f"intel:fb:{user.id}", 3600) <= 60:
+        raise HTTPException(429, "too many at once; try again later")
+    return await alerts.feedback(user.id, body.zone_id, body.kind)
 
 
 @router.get("/verification")

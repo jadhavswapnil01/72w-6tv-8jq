@@ -925,6 +925,10 @@ Cloud Run (the VM has room; Cloud Run jobs are a later option for bursty knowled
   message that sounds like an emergency gets the SOS and 112 buttons before any model runs. 12 messages a minute
   and 300 a day per traveller. `POST /v2/chat/block-event` (a card edited on the phone), `GET /v2/chat/{id}`.
 - `GET/PUT/DELETE /v2/me/memory` (built)
+- Alerts (built): `PUT /v2/alerts/watch` (position rounded to about 500 m, the next 12 trip stops, optional quiet
+  hours; kept in Redis for a day, never in a database), `DELETE /v2/alerts/watch` (Settings > Safety > Area alerts
+  off), `GET /v2/alerts/inbox` (what the engine kept for the app), `POST /v2/alerts/feedback` (useful,
+  not_relevant, wrong; 60 an hour). Pushes are `type: zone_alert`, `route: /zones/{id}`, `critical: 1|0`.
 - `POST /v2/events` (consented telemetry)
 - Authority (built): `GET /v2/verification` (events still being checked, with what the research agent found and
   when it looks again), `POST /v2/events/{id}/confirm`, `POST /v2/events/{id}/close` (over or refuted),

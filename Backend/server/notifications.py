@@ -42,6 +42,7 @@ CHANNEL_FOR_TYPE = {
     "rendezvous": "saarthi_alerts",
     "geofence_alert": "saarthi_alerts",
     "authority_alert": "saarthi_alerts",
+    "zone_alert": "saarthi_alerts",
     "chat": "saarthi_chat",
     "live_share": "saarthi_alerts",
 }

@@ -127,10 +127,16 @@ class FirebaseService {
       id: tag ?? 'push-${message.messageId ?? DateTime.now().microsecondsSinceEpoch}',
       kind: switch (type) {
         'chat' => AppEventKind.chat,
-        'geofence_alert' || 'authority_alert' || 'sos_resolved' || 'rendezvous' => AppEventKind.safety,
+        'geofence_alert' || 'authority_alert' || 'zone_alert' || 'sos_resolved' || 'rendezvous' =>
+          AppEventKind.safety,
         _ => AppEventKind.system,
       },
-      severity: type == 'geofence_alert' || type == 'authority_alert' ? AppEventSeverity.warning : AppEventSeverity.info,
+      severity: switch (type) {
+        // An area alert from the alerts engine: critical when the danger is where the traveller is.
+        'zone_alert' => data['critical'] == '1' ? AppEventSeverity.critical : AppEventSeverity.warning,
+        'geofence_alert' || 'authority_alert' => AppEventSeverity.warning,
+        _ => AppEventSeverity.info,
+      },
       title: title ?? 'Saarthi',
       body: body,
       channelId: PushChannels.resolve(androidChannelId: n?.android?.channelId, type: type),

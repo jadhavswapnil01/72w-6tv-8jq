@@ -89,6 +89,14 @@ class ChatV2Api {
     return res.body.isEmpty ? null : jsonDecode(res.body);
   }
 
+  /// A call to another `/v2` endpoint (alerts, zones), with the same errors as the rest.
+  Future<Object?> send(
+    String method,
+    String path, {
+    Object? body,
+    Map<String, String>? query,
+  }) => _call(method, path, body: body, query: query);
+
   /// What Saarthi remembers, and the labels of the kinds it can remember.
   Future<(List<MemoryItem>, Map<String, String>)> memory() async {
     final j = await _call('GET', '/v2/me/memory') as Map;
