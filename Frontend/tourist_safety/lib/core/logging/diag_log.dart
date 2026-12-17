@@ -18,6 +18,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleListener, AppLifecycleState;
 import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -79,13 +80,40 @@ class DiagLog {
     if (on) unawaited(sendNow());
   }
 
+  /// How often lines go up: every 2 minutes on screen, every 10 in the background, where each send wakes the
+  /// phone to read the system log and use the network (the lines wait in the buffer meanwhile).
+  static const _sendEvery = Duration(minutes: 2);
+  static const _sendEveryInBackground = Duration(minutes: 10);
+
+  AppLifecycleListener? _life;
+  bool _background = false;
+
+  void _schedule() {
+    _timer?.cancel();
+    _timer = Timer.periodic(_background ? _sendEveryInBackground : _sendEvery, (_) => unawaited(sendNow()));
+  }
+
+  void _onLifecycle(AppLifecycleState state) {
+    final background = state == AppLifecycleState.paused || state == AppLifecycleState.hidden || state == AppLifecycleState.detached;
+    if (background == _background) return;
+    _background = background;
+    if (!enabled.value) return;
+    unawaited(sendNow()); // what happened up to now goes at once, then the slower pace
+    _schedule();
+  }
+
   void _apply(bool on) {
     enabled.value = on;
     _timer?.cancel();
     _timer = null;
     if (on) {
       add('diagnostic logs on');
-      _timer = Timer.periodic(const Duration(minutes: 2), (_) => unawaited(sendNow()));
+      try {
+        _life ??= AppLifecycleListener(onStateChange: _onLifecycle);
+      } catch (_) {
+        // no app binding yet (unit tests): the foreground pace applies
+      }
+      _schedule();
     } else {
       _buffer.clear();
       _unsent = 0;

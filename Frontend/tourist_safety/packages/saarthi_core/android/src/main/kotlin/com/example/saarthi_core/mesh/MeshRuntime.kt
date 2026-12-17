@@ -174,7 +174,12 @@ class MeshRuntime private constructor(context: Context) {
             if (acted > 0) saveChat()
         } else if (payload.isNotEmpty() && (payload[0].toInt() and 0xFF) == ChatCodec.MAGIC_BEACON) {
             ChatCodec.parseBeacon(payload)?.let { beacon ->
-                if (!chat.isOwnBeacon(beacon.meshId)) neighbours.heard(beacon.meshId)
+                if (!chat.isOwnBeacon(beacon.meshId)) {
+                    val wasAlone = neighbours.idle
+                    neighbours.heard(beacon.meshId)
+                    // The first phone after a quiet spell: the chat rates apply again now, not at the next tick.
+                    if (wasAlone) scope.launch(Dispatchers.Main) { refreshRadios() }
+                }
                 if (beacon.tags.isNotEmpty() && !chat.isOwnBeacon(beacon.meshId)) heardTags(beacon.tags, rssi)
                 if ((beacon.flags and ChatCodec.FLAG_TYPING) != 0) typingNearby(beacon)
                 chatGatt.onBeacon(beacon, device)
@@ -468,13 +473,17 @@ class MeshRuntime private constructor(context: Context) {
         val gateway = online() && chat.myHints.isNotEmpty()
         if (!chat.hasActive() && !listeningNow() && !chatOnScreen && !gateway) return null
         val now = System.currentTimeMillis()
+        // No Saarthi phone heard for 10 minutes: nobody is near enough to chat with over Bluetooth, so a recent message
+        // (sent over the internet, most of the time) is no reason to scan hard in the background. The gentle scan
+        // still hears a phone that turns up, and that starts a burst and ends this at once (battery, 2026-12-17).
+        val alone = neighbours.idle && !chatOnScreen
         return when {
             // A conversation going on (a message or typing in the last 5 minutes): full rate. Only LOW_LATENCY keeps its
             // rate with the screen off; Android stretches LOW_POWER and BALANCED to its screen-off modes (about one
             // look every 10 s) even for a foreground service, which made messages arrive 10-20 s late (2026-12-10).
-            chatOnScreen || now < chatTypingUntil || now < chatHotUntil -> RadioMode.LOW_LATENCY
+            chatOnScreen || (!alone && (now < chatTypingUntil || now < chatHotUntil)) -> RadioMode.LOW_LATENCY
             // Chat in the last half hour, or a new phone just appeared: a reply is likely.
-            now < chatBoostUntil || now < chatActiveUntil || now < neighbours.burstUntilMs() -> RadioMode.BALANCED
+            now < neighbours.burstUntilMs() || (!alone && (now < chatBoostUntil || now < chatActiveUntil)) -> RadioMode.BALANCED
             else -> RadioMode.LOW_POWER // nothing going on: rest
         }
     }

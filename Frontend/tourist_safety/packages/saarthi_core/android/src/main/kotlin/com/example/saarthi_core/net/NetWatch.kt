@@ -25,6 +25,8 @@ object NetWatch {
     private const val TAG = "SaarthiNet"
     private const val TICK_MS = 1_000L
     private const val PROBE_EVERY_MS = 5_000L
+    /** Probes that keep failing on a working network back off to this (the server is down, not the phone's link). */
+    private const val PROBE_MAX_MS = 60_000L
     private const val PROBE_TIMEOUT_MS = 4_000
 
     private val machine = ReachMachine(now = { SystemClock.elapsedRealtime() })
@@ -34,6 +36,8 @@ object NetWatch {
     private var app: Context? = null
     private var tickPosted = false
     private var lastProbeMs = 0L
+    private var probeGapMs = PROBE_EVERY_MS
+    private var lastNetwork: Network? = null
     private var probing = false
 
     /** The developer "Act offline" switch: native HTTP call sites refuse the server while it is on. */
@@ -53,6 +57,9 @@ object NetWatch {
         try {
             cm?.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
                 override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                    // A different network (not a signal-strength update of the same one): try the server again soon.
+                    if (network != lastNetwork) probeGapMs = PROBE_EVERY_MS
+                    lastNetwork = network
                     update {
                         onNetwork(
                             caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
@@ -120,23 +127,31 @@ object NetWatch {
     private fun maybeProbe() {
         val now = SystemClock.elapsedRealtime()
         val wants = synchronized(this) { machine.wantsProbe }
-        if (!wants || probing || now - lastProbeMs < PROBE_EVERY_MS) return
+        if (!wants || probing || now - lastProbeMs < probeGapMs) return
         val baseUrl = app?.let { CoreStore(it).config?.baseUrl }?.takeIf { it.isNotBlank() } ?: return
         probing = true
         lastProbeMs = now
         io.execute {
             var connection: HttpURLConnection? = null
+            var answered = false
             try {
                 connection = URL("$baseUrl/health").openConnection() as HttpURLConnection
                 connection.connectTimeout = PROBE_TIMEOUT_MS
                 connection.readTimeout = PROBE_TIMEOUT_MS
                 connection.setRequestProperty("ngrok-skip-browser-warning", "true")
-                report(connection, connection.responseCode)
+                val code = connection.responseCode
+                report(connection, code)
+                answered = code < 500 && connection.getHeaderField("ngrok-error-code") == null
             } catch (_: Exception) {
                 backendResult(false)
             } finally {
                 connection?.disconnect()
-                main.post { probing = false }
+                // Every 5 s at first; while the server keeps not answering, 10, 20, 40, then once a minute, so a long
+                // outage does not keep the phone's radio awake (each probe holds mobile data on for several seconds).
+                main.post {
+                    probing = false
+                    probeGapMs = if (answered) PROBE_EVERY_MS else (probeGapMs * 2).coerceAtMost(PROBE_MAX_MS)
+                }
             }
         }
     }

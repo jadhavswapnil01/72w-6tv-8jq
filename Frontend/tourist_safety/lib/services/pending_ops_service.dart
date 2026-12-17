@@ -18,6 +18,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleListener, AppLifecycleState;
 import 'package:http/http.dart' as http;
 import 'package:sqflite/sqflite.dart';
 
@@ -99,7 +100,36 @@ class PendingOps {
     _subs
       ..add(ConnectivityService.instance.states.listen((_) => unawaited(retryNow())))
       ..add(SSEManager().resyncStream.listen((_) => unawaited(retryNow())));
+    // The minute timer is for while the app is on screen. In the background, a way out opening (network back,
+    // the live connection resyncing) still runs the queue; the timer does not wake the phone every minute for it.
+    try {
+      _life ??= AppLifecycleListener(onStateChange: _onLifecycle);
+    } catch (_) {
+      // no app binding yet (unit tests): the timer simply runs
+    }
+    _tick();
+  }
+
+  AppLifecycleListener? _life;
+
+  void _tick() {
+    _timer?.cancel();
     _timer = Timer.periodic(const Duration(minutes: 1), (_) => unawaited(flush()));
+  }
+
+  void _onLifecycle(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.resumed:
+        if (_timer == null) {
+          _tick();
+          unawaited(flush()); // catch up on what came due while away
+        }
+      case AppLifecycleState.paused || AppLifecycleState.detached:
+        _timer?.cancel();
+        _timer = null;
+      case AppLifecycleState.inactive || AppLifecycleState.hidden:
+        break;
+    }
   }
 
   void _registerCore() {
