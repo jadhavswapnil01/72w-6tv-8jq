@@ -88,6 +88,7 @@ from .routers import mesh as mesh_router  # Saarthi BLE mesh keys + relay uplink
 from .routers import vector_db_generation
 # ADD THIS IMPORT
 from .routers import sse_stream  # NEW - SSE streaming endpoints
+from .routers import intel_v2  # zones v2, cities, events, authority reports
 import subprocess
 import atexit
 from server.redis_client import check_redis_connection
@@ -422,6 +423,7 @@ app.include_router(sse_stream.router)  # SSE streaming for real-time updates
 app.add_exception_handler(HTTPException, http_exception_handler)
 app.add_exception_handler(ValidationError, validation_exception_handler)
 app.include_router(safety_scores.router)
+app.include_router(intel_v2.router)  # /v2: zones with shapes and schedules, cities, events
 # Health check endpoints
 @app.get("/")
 async def root():

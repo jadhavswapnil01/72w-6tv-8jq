@@ -100,6 +100,11 @@ celery_app.conf.beat_schedule = {
                             "options": INTEL},
     "intel-recount-trips": {"task": "intel.cities.recount_trips", "schedule": crontab(hour=2, minute=17),
                             "options": INTEL},
+    "intel-official-alerts": {"task": "intel.signals.official", "schedule": timedelta(minutes=15),
+                              "options": INTEL},
+    "intel-city-news": {"task": "intel.signals.news", "schedule": timedelta(minutes=30), "options": INTEL},
+    "intel-rebuild-zones": {"task": "intel.zones.rebuild", "schedule": crontab(minute="7,22,37,52"),
+                            "options": INTEL},
 
     # Clean up expired geofences daily at midnight
     "cleanup-expired-geofences": {

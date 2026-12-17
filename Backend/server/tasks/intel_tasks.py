@@ -8,7 +8,8 @@ logger = logging.getLogger(__name__)
 
 
 def _run(coro):
-    return asyncio.run(coro)
+    from server.intel.runtime import run
+    return run(coro)
 
 
 async def _ready() -> bool:
@@ -53,4 +54,45 @@ def enrich_pending():
             except Exception as exc:  # noqa: BLE001
                 logger.warning("enrich %s failed: %s", cid, exc)
         return len(ids)
+    return _run(go())
+
+
+# ------------------------------------------------------------------------------- signals and zones (phase 1)
+
+@celery_app.task(name="intel.signals.official", ignore_result=True, time_limit=900, soft_time_limit=840)
+def poll_official():
+    """SACHET, Google Weather alerts and USGS: new alerts become regional zones (no model involved)."""
+    async def go():
+        if await _ready():
+            from server.intel.signals import pipeline
+            return await pipeline.ingest_official()
+    return _run(go())
+
+
+@celery_app.task(name="intel.signals.news", ignore_result=True, time_limit=3000, soft_time_limit=2900)
+def poll_news():
+    """Every active city: headlines, extraction, places, events, zones."""
+    async def go():
+        if await _ready():
+            from server.intel.signals import pipeline
+            return await pipeline.refresh_all()
+    return _run(go())
+
+
+@celery_app.task(name="intel.signals.city", ignore_result=True, time_limit=1800, soft_time_limit=1700)
+def refresh_city(city_id: int):
+    async def go():
+        if await _ready():
+            from server.intel.signals import pipeline
+            return await pipeline.refresh_city(int(city_id))
+    return _run(go())
+
+
+@celery_app.task(name="intel.zones.rebuild", ignore_result=True, time_limit=600, soft_time_limit=560)
+def rebuild_zones():
+    """Schedules and decay move with time even when nothing new arrives."""
+    async def go():
+        if await _ready():
+            from server.intel.signals import pipeline
+            return await pipeline.rebuild_all_zones()
     return _run(go())

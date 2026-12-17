@@ -18,6 +18,10 @@ logger = logging.getLogger(__name__)
 
 NOMINATIM = os.getenv("NOMINATIM_URL", "https://nominatim.openstreetmap.org")
 OVERPASS = os.getenv("OVERPASS_URL", "https://overpass-api.de/api/interpreter")
+# Public mirrors tried in turn when one is down or refuses (each is a full copy of OSM).
+OVERPASS_MIRRORS = [OVERPASS] + [m for m in ("https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+                                             "https://overpass.kumi.systems/api/interpreter",
+                                             "https://overpass.private.coffee/api/interpreter") if m != OVERPASS]
 TTL = 30 * 24 * 3600
 
 
@@ -93,13 +97,14 @@ async def overpass(query: str, ttl: int = TTL) -> list[dict]:
     """Raw Overpass QL (must ask for [out:json]); elements list."""
     async def fetch():
         await _slot("overpass", 2000)
-        try:
-            resp = await client().post(OVERPASS, data={"data": query}, timeout=60)
-            if resp.status_code == 200:
-                return resp.json().get("elements") or []
-            logger.info("overpass -> %s", resp.status_code)
-        except Exception as exc:  # noqa: BLE001
-            logger.info("overpass failed: %s", exc)
+        for url in OVERPASS_MIRRORS:
+            try:
+                resp = await client().post(url, data={"data": query}, timeout=60)
+                if resp.status_code == 200:
+                    return resp.json().get("elements") or []
+                logger.info("overpass %s -> %s", url.split("/")[2], resp.status_code)
+            except Exception as exc:  # noqa: BLE001
+                logger.info("overpass %s failed: %r", url.split("/")[2], exc)
         return None
 
     return await cache.cached(cache.key("ovp", query), ttl, fetch, keep=lambda v: v is not None) or []

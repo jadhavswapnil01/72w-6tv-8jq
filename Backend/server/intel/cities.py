@@ -15,7 +15,7 @@ import unicodedata
 from datetime import date, datetime, timezone
 from typing import Iterable, Optional
 
-from sqlalchemy import func, select, text
+from sqlalchemy import case, func, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -60,11 +60,13 @@ STATE_LANGUAGES = {
 # Pilot cities chosen by the owner (Ooty and Coonoor in the Nilgiris, Bengaluru), with known-good anchors.
 PILOTS = [
     {"name": "Ooty", "state": "Tamil Nadu", "lat": 11.4102, "lng": 76.6950, "wikivoyage": "Ooty",
-     "languages": ["ta", "en", "ml", "kn"]},
+     "languages": ["ta", "en", "ml", "kn"],
+     "local_names": {"ta": ["ஊட்டி", "உதகமண்டலம்", "உதகை"], "kn": ["ಊಟಿ"], "ml": ["ഊട്ടി"]}},
     {"name": "Coonoor", "state": "Tamil Nadu", "lat": 11.3530, "lng": 76.7959, "wikivoyage": "Coonoor",
-     "languages": ["ta", "en", "ml"]},
+     "languages": ["ta", "en", "ml"], "local_names": {"ta": ["குன்னூர்"], "ml": ["കൂനൂർ"]}},
     {"name": "Bengaluru", "state": "Karnataka", "lat": 12.9716, "lng": 77.5946, "wikivoyage": "Bangalore",
-     "languages": ["kn", "en", "ta", "te", "hi"]},
+     "languages": ["kn", "en", "ta", "te", "hi"],
+     "local_names": {"kn": ["ಬೆಂಗಳೂರು"], "ta": ["பெங்களூரு", "பெங்களூர்"], "hi": ["बेंगलुरु", "बेंगलूरु"]}},
 ]
 
 ATTACH_KM = 25.0
@@ -290,9 +292,33 @@ async def enrich(city_id: int) -> None:
             if page and page.get("wikidata"):
                 city.wikidata_qid = page["wikidata"]
                 meta["wikipedia_title"] = page["title"]
+        if city.wikidata_qid and not meta.get("local_names"):
+            meta["local_names"] = await _wikidata_local_names(city.wikidata_qid, city.languages or [])
         meta["enriched_at"] = datetime.now(timezone.utc).isoformat()
         city.meta = meta
         await s.commit()
+
+
+async def _wikidata_local_names(qid: str, languages: list[str]) -> dict:
+    """The city's name in local scripts (news in Tamil or Kannada uses these, not "Ooty")."""
+    from .common.http import client
+    langs = [l for l in languages if l != "en"] + ["hi"]
+    try:
+        resp = await client().get("https://www.wikidata.org/w/api.php", timeout=15, params={
+            "action": "wbgetentities", "ids": qid, "props": "labels|aliases", "languages": "|".join(langs),
+            "format": "json"})
+        ent = (resp.json().get("entities") or {}).get(qid) or {}
+    except Exception as exc:  # noqa: BLE001
+        logger.info("wikidata %s failed: %s", qid, exc)
+        return {}
+    out = {}
+    for lang in langs:
+        names = [((ent.get("labels") or {}).get(lang) or {}).get("value")]
+        names += [a.get("value") for a in (ent.get("aliases") or {}).get(lang, [])]
+        names = [n for n in dict.fromkeys(names) if n]
+        if names:
+            out[lang] = names[:3]
+    return out
 
 
 async def seed_pilots() -> list[int]:
@@ -308,6 +334,9 @@ async def seed_pilots() -> list[int]:
             r["kind"] = "city"
             city = await upsert(s, r, pilot=True)
             city.languages = p["languages"]
+            meta = dict(city.meta or {})
+            meta["local_names"] = {**p.get("local_names", {}), **(meta.get("local_names") or {})}
+            city.meta = meta
             if not city.wikivoyage_title:
                 city.wikivoyage_title = p["wikivoyage"]
             await s.commit()
@@ -363,7 +392,7 @@ async def recount_trips() -> dict:
 
 async def active_cities(s: AsyncSession, limit: int = 100) -> list[City]:
     """Research order: pilots, trips starting within 3 days, then by travellers, then by staleness."""
-    soon = text("(next_trip_start IS NOT NULL AND next_trip_start <= CURRENT_DATE + 3)")
+    soon = case((City.next_trip_start <= func.current_date() + 3, 1), else_=0)
     rows = await s.execute(
         select(City).where((City.pilot.is_(True)) | (City.trip_count > 0) |
                            (City.last_seen > func.now() - text("interval '60 days'")))

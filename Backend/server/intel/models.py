@@ -168,6 +168,7 @@ class Zone(IntelBase):
     reasons = Column(JSONB, nullable=False, default=list)    # ["3 reports of chain snatching after 9 pm", ...]
     sources = Column(JSONB, nullable=False, default=list)
     h3_cells = Column(ARRAY(String))                          # diffuse zones: the cells they were built from
+    fingerprint = Column(String(40))                          # hash of what phones see; unchanged = no new seq
     legacy_geofence_id = Column(Integer)                      # the v1 row this zone mirrors, if any
     version = Column(Integer, nullable=False, default=1)
     seq = Column(BigInteger, nullable=False, index=True)

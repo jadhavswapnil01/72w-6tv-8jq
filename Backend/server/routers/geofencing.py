@@ -72,6 +72,16 @@ class GeofenceResponse(BaseModel):
 # HELPERS
 # ==========================================
 
+async def _v2_as_v1(points) -> list:
+    """Zones v2 (news, official alerts, authorities) as v1 circles, so current app versions see them too."""
+    try:
+        from server.intel.signals.zones import legacy_nearby
+        return await legacy_nearby(points)
+    except Exception as exc:  # noqa: BLE001 - v1 answers must never fail because of v2
+        logger.warning("zones v2 for v1 nearby failed: %s", exc)
+        return []
+
+
 def normalize_city_name(city: Optional[str]) -> str:
     """Normalize city name to lowercase and remove whitespace"""
     if not city:
@@ -617,6 +627,7 @@ async def get_nearby_geofences(
                         'distance_km': round(distance_km, 2)
                     })
             
+            nearby.extend(await _v2_as_v1([(lat, longitude, effective_radius_km)]))
             # Sort by distance
             nearby.sort(key=lambda x: x['distance_km'])
             
@@ -702,6 +713,8 @@ async def post_nearby_geofences(
                     matched.append({**gf.to_dict(), "distance_km": round(dist_km, 2)})
                     break
 
+        matched.extend(await _v2_as_v1([(pt.lat, pt.lon if pt.lon is not None else pt.lng, pt.radius_km)
+                                        for pt in body.points if (pt.lon if pt.lon is not None else pt.lng) is not None]))
         return {"success": True, "count": len(matched), "geofences": matched}
     except Exception as e:
         logger.error(f"Batch nearby search failed: {e}")

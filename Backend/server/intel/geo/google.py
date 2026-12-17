@@ -91,3 +91,36 @@ async def geocode(address: str, bbox: Optional[list[float]] = None, region: str 
     if bbox and all(v is not None for v in bbox):
         params["bounds"] = f"{bbox[0]},{bbox[1]}|{bbox[2]},{bbox[3]}"
     return await _call(params)
+
+
+ROUTES_URL = "https://routes.googleapis.com/directions/v2:computeRoutes"
+
+
+async def route_line(points: list[tuple[float, float]], mode: str = "WALK") -> Optional[list[tuple[float, float]]]:
+    """Road-following line through points [(lat, lng), ...] as [(lng, lat), ...] (Routes API, Essentials)."""
+    key = server_key()
+    if not key or len(points) < 2:
+        return None
+    ll = lambda p: {"location": {"latLng": {"latitude": p[0], "longitude": p[1]}}}
+    body = {"origin": ll(points[0]), "destination": ll(points[-1]), "travelMode": mode,
+            "intermediates": [ll(p) for p in points[1:-1]][:8], "languageCode": "en", "units": "METRIC"}
+
+    async def fetch():
+        try:
+            resp = await client().post(ROUTES_URL, json=body, timeout=15, headers={
+                "X-Goog-Api-Key": key, "X-Goog-FieldMask": "routes.polyline.encodedPolyline,routes.distanceMeters"})
+            data = resp.json()
+        except Exception as exc:  # noqa: BLE001
+            logger.info("routes failed: %s", exc)
+            return None
+        routes = data.get("routes") or []
+        if not routes:
+            logger.info("routes: none (%s)", str(data.get("error", ""))[:160])
+            return None
+        return routes[0].get("polyline", {}).get("encodedPolyline")
+
+    encoded = await cache.cached(cache.key("route", body), CACHE_TTL, fetch, keep=lambda v: bool(v))
+    if not encoded:
+        return None
+    from .shapes import decode_polyline
+    return decode_polyline(encoded)

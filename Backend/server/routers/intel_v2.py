@@ -1,0 +1,303 @@
+"""Intelligence API v2: zones with real shapes and schedules, cities, events, authority reports.
+
+Phones keep zones offline: GET /v2/zones/sync?bbox=...&since=<seq> returns what changed since the last call
+(new and updated zones, ids to delete), so a phone on a slow network downloads a zone only when it changes.
+"""
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timedelta, timezone
+from typing import Literal, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from server.db import Authority, AuthorityRole, Tourist
+from server.routers.auth import get_current_authority, get_current_user
+
+from ..intel import db as intel_db
+from ..intel.cities import active_cities
+from ..intel.models import City, Event, RawItem, Signal, Zone
+from ..intel.signals import zones as zone_mod
+from ..intel.signals.taxonomy import CATEGORIES
+
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/v2", tags=["Intelligence v2"])
+PAGE = 400
+
+
+def _bbox(raw: str) -> tuple[float, float, float, float]:
+    try:
+        s, w, n, e = (float(x) for x in raw.split(","))
+    except ValueError:
+        raise HTTPException(422, "bbox is south,west,north,east")
+    if not (-90 <= s < n <= 90 and -180 <= w < e <= 180):
+        raise HTTPException(422, "bbox is south,west,north,east")
+    if (n - s) > 6 or (e - w) > 6:
+        raise HTTPException(422, "bbox may span at most 6 degrees; ask per region")
+    return s, w, n, e
+
+
+def _ready():
+    if not intel_db.FEATURES["postgis"]:
+        raise HTTPException(503, "zones v2 needs the PostGIS database; it starts after the next deploy")
+
+
+# ---------------------------------------------------------------------------------------------------- zones
+
+@router.get("/zones/sync")
+async def zones_sync(bbox: str, since: int = Query(0, ge=0), _: Tourist = Depends(get_current_user),
+                     s: AsyncSession = Depends(intel_db.get_session)):
+    """Zones in a box that changed after `since`. Keep `seq` and send it next time; `more` means call again."""
+    _ready()
+    sb, wb, nb, eb = _bbox(bbox)
+    now = datetime.now(timezone.utc)
+    env = func.ST_MakeEnvelope(wb, sb, eb, nb, 4326)
+    q = select(Zone).where(Zone.seq > since, Zone.geom.op("&&")(env))
+    if since == 0:
+        q = q.where(Zone.deleted.is_(False), Zone.valid_until > now)
+    rows = list((await s.execute(q.order_by(Zone.seq).limit(PAGE + 1))).scalars().all())
+    more = len(rows) > PAGE
+    rows = rows[:PAGE]
+    live, gone = [], []
+    for z in rows:
+        if z.deleted or (z.valid_until and z.valid_until <= now):
+            gone.append(z.id)
+        else:
+            live.append(zone_mod.zone_json(z, at=now))
+    top = rows[-1].seq if rows else since
+    if not more:
+        top = max(top, int((await s.execute(select(func.coalesce(func.max(Zone.seq), 0)))).scalar_one()))
+    return {"seq": top, "more": more, "zones": live, "deleted": gone, "server_time": now.isoformat(),
+            "levels": {"caution": "Be careful", "avoid": "Avoid if you can", "danger": "Stay away"}}
+
+
+@router.get("/zones/at")
+async def zones_at(lat: float = Query(..., ge=-90, le=90), lng: float = Query(..., ge=-180, le=180),
+                   radius_m: float = Query(0, ge=0, le=5000), _: Tourist = Depends(get_current_user),
+                   s: AsyncSession = Depends(intel_db.get_session)):
+    """Zones at a point (radius_m > 0 also returns ones close by), strongest first, with the level right now."""
+    _ready()
+    now = datetime.now(timezone.utc)
+    found = await zone_mod.zones_at(s, lat, lng, now, radius_m)
+    out = []
+    for z, lvl, dist in found:
+        j = zone_mod.zone_json(z, at=now)
+        j["distance_m"] = round(dist)
+        j["inside"] = dist <= 0.5
+        out.append(j)
+    out.sort(key=lambda j: (-zone_mod.RANK.get(j["level_now"], 0), j["distance_m"]))
+    worst = next((j["level_now"] for j in out if j["inside"] and j["level_now"]), None)
+    return {"level": worst, "zones": out}
+
+
+@router.get("/zones/{zone_id}")
+async def zone_detail(zone_id: int, _: Tourist = Depends(get_current_user),
+                      s: AsyncSession = Depends(intel_db.get_session)):
+    _ready()
+    z = await s.get(Zone, zone_id)
+    if z is None or z.deleted:
+        raise HTTPException(404, "zone not found or no longer active")
+    out = zone_mod.zone_json(z, detail=True)
+    if z.event_id:
+        ev = await s.get(Event, z.event_id)
+        if ev:
+            out["event"] = {"status": ev.status, "n_sources": ev.n_sources, "place": ev.place_text,
+                            "starts": ev.time_start.isoformat() if ev.time_start else None,
+                            "ends": ev.time_end.isoformat() if ev.time_end else None,
+                            "first_seen": ev.created_at.isoformat() if ev.created_at else None,
+                            "last_update": ev.last_signal_at.isoformat() if ev.last_signal_at else None}
+    return out
+
+
+# --------------------------------------------------------------------------------------------------- cities
+
+def _city_json(c: City) -> dict:
+    return {"id": c.id, "name": c.name, "state": c.state, "kind": c.kind, "lat": c.lat, "lng": c.lng,
+            "bbox": c.bbox, "pilot": c.pilot, "languages": c.languages, "kb_status": c.kb_status,
+            "kb_version": c.kb_version,
+            "signals_refreshed_at": c.signals_refreshed_at.isoformat() if c.signals_refreshed_at else None}
+
+
+@router.get("/cities")
+async def list_cities(_: Tourist = Depends(get_current_user), s: AsyncSession = Depends(intel_db.get_session)):
+    _ready()
+    return {"cities": [_city_json(c) for c in await active_cities(s, limit=200)]}
+
+
+@router.get("/cities/{city_id}/events")
+async def city_events(city_id: int, days: int = Query(7, ge=1, le=60), _: Tourist = Depends(get_current_user),
+                      s: AsyncSession = Depends(intel_db.get_session)):
+    """What is going on in a city: recent events, newest first, with how sure we are and who reported them."""
+    _ready()
+    city = await s.get(City, city_id)
+    if city is None:
+        raise HTTPException(404, "city not found")
+    since = datetime.now(timezone.utc) - timedelta(days=days)
+    rows = (await s.execute(select(Event).where(Event.city_id == city_id, Event.status != "refuted",
+                                                Event.last_signal_at > since)
+                            .order_by(Event.last_signal_at.desc()).limit(80))).scalars().all()
+    zones_by_event = dict((await s.execute(select(Zone.event_id, Zone.id).where(
+        Zone.event_id.in_([e.id for e in rows]), Zone.deleted.is_(False)))).all()) if rows else {}
+    out = []
+    for e in rows:
+        cat = CATEGORIES.get(e.category)
+        out.append({"id": e.id, "category": e.category, "label": cat.label if cat else e.category,
+                    "icon": cat.icon if cat else "info", "title": e.title, "summary": e.summary,
+                    "place": e.place_text, "status": e.status, "confidence": e.confidence,
+                    "severity": e.severity, "starts": e.time_start.isoformat() if e.time_start else None,
+                    "ends": e.time_end.isoformat() if e.time_end else None, "zone_id": zones_by_event.get(e.id),
+                    "sources": [{k: x.get(k) for k in ("outlet", "url", "title", "published_at")}
+                                for x in (e.sources or [])][-4:]})
+    return {"city": _city_json(city), "events": out}
+
+
+# -------------------------------------------------------------------------------------- authority reports
+
+class AuthoritySignal(BaseModel):
+    text: str = Field(..., min_length=8, max_length=2000, description="what is happening, as you would say it")
+    category: Optional[str] = Field(None, description="one of the zone categories; guessed from the text if empty")
+    lat: Optional[float] = Field(None, ge=-90, le=90)
+    lng: Optional[float] = Field(None, ge=-180, le=180)
+    radius_m: Optional[float] = Field(None, ge=30, le=20000)
+    city_id: Optional[int] = None
+    hours: float = Field(6, ge=0.5, le=24 * 30, description="how long it lasts from now (or from starts_at)")
+    starts_at: Optional[datetime] = None
+    severity: float = Field(0.6, ge=0.1, le=1.0)
+
+
+@router.post("/signals")
+async def authority_signal(body: AuthoritySignal, authority: Authority = Depends(get_current_authority),
+                           s: AsyncSession = Depends(intel_db.get_session)):
+    """An authority reports something: with a point it becomes a zone at once; with only text the place is
+    read from it like a news item (same model, same mapping), then the zone appears."""
+    _ready()
+    from ..intel.geo import shapes
+    from ..intel.signals import events as ev_mod
+    from ..intel.signals import extract, pipeline
+    from geoalchemy2.shape import from_shape
+
+    now = datetime.now(timezone.utc)
+    cities = await active_cities(s, limit=200)
+    city: Optional[City] = await s.get(City, body.city_id) if body.city_id else None
+    if city is None and body.lat is not None and body.lng is not None:
+        from ..intel.cities import km
+        near = sorted(cities, key=lambda c: km(c.lat, c.lng, body.lat, body.lng))
+        city = near[0] if near and km(near[0].lat, near[0].lng, body.lat, body.lng) < 40 else None
+    if city is None and (body.lat is None or body.lng is None):
+        raise HTTPException(422, "give a point (lat, lng) or the city_id the report is about")
+
+    who = authority.eth_address
+    ident = f"{who}:{now.timestamp():.0f}:{body.text[:60]}"
+    raw_ids = await pipeline.store(s, [{
+        "source": "authority", "source_key": pipeline.sources.skey("authority", ident), "title": body.text[:300],
+        "text": body.text, "lang": "en", "outlet": f"{authority.role.value.title()} ({authority.region or 'India'})",
+        "published_at": now, "city_id": city.id if city else None,
+        "meta": {"authority": who, "role": authority.role.value}}], status="extracted")
+    raw = await s.get(RawItem, raw_ids[0]) if raw_ids else None
+
+    cat_key = body.category if body.category in CATEGORIES else None
+    summary, advice, geom, place_text = body.text[:400], None, None, None
+    if city is not None and (cat_key is None or body.lat is None):
+        res = await extract.extract_batch(city, [raw]) if raw else {}
+        got = res.get(raw.id) if raw else None
+        x = got.events[0] if got and got.events else None
+        if x is not None:
+            cat_key = cat_key or (x.category if x.category in CATEGORIES else None)
+            summary, advice = x.summary, x.advice
+            place_text = pipeline._place_text(x.location)
+            if body.lat is None:
+                r = await pipeline._place(x.location, city, cat_key or "unrest", False)
+                geom = r.geom if r else None
+    cat_key = cat_key or "unrest"
+    cat = CATEGORIES[cat_key]
+    if body.lat is not None and body.lng is not None:
+        geom = shapes.circle(body.lat, body.lng, body.radius_m or max(150.0, cat.spread_m * 2))
+    if geom is None:
+        raise HTTPException(422, "could not place this report on the map; add lat and lng")
+
+    start = body.starts_at or now
+    sig = Signal(raw_item_id=raw.id if raw else None, city_id=city.id if city else None, category=cat_key,
+                 summary=summary, severity=body.severity, confidence=0.95, place_text=place_text,
+                 place_kind="area", geom=from_shape(geom, srid=4326), geo_source="manual",
+                 geo_precision_m=body.radius_m or 100, time_start=start,
+                 time_end=start + timedelta(hours=body.hours), tourist_relevance=0.9,
+                 recurrence={"planned": start > now}, extraction={"advice": advice, "authority": True})
+    s.add(sig)
+    await s.flush()
+    ev = await ev_mod.attach(s, sig, geom, {"source": "authority", "outlet": raw.outlet if raw else "Authority",
+                                            "url": None, "published_at": now.isoformat(), "kind": "authority"},
+                             body.text[:200])
+    ev.status = "confirmed"
+    await s.flush()
+    stats = await zone_mod.build_for_events(s, [ev], now)
+    await s.commit()
+    zone = (await s.execute(select(Zone).where(Zone.event_id == ev.id, Zone.deleted.is_(False)))).scalars().first()
+    logger.info("authority %s.. reported %s in %s -> event %s %s", who[:8], cat_key,
+                city.name if city else "region", ev.id, stats)
+    return {"event_id": ev.id, "zone": zone_mod.zone_json(zone) if zone else None, "stats": stats}
+
+
+class CloseEvent(BaseModel):
+    status: Literal["over", "refuted"] = "over"
+    note: Optional[str] = Field(None, max_length=500)
+
+
+@router.post("/events/{event_id}/close")
+async def close_event(event_id: int, body: CloseEvent, authority: Authority = Depends(get_current_authority),
+                      s: AsyncSession = Depends(intel_db.get_session)):
+    """An authority says it is over (or never happened): its zone disappears from phones at their next sync."""
+    _ready()
+    ev = await s.get(Event, event_id)
+    if ev is None:
+        raise HTTPException(404, "event not found")
+    now = datetime.now(timezone.utc)
+    ev.status = body.status
+    ev.time_end = min(ev.time_end or now, now)
+    ev.evidence = list(ev.evidence or []) + [{"at": now.isoformat(), "by": f"authority:{authority.eth_address}",
+                                              "action": body.status, "note": body.note}]
+    for z in (await s.execute(select(Zone).where(Zone.event_id == ev.id, Zone.deleted.is_(False)))).scalars():
+        z.deleted, z.version, z.seq = True, z.version + 1, await zone_mod.next_seq(s)
+    await s.commit()
+    return {"event_id": ev.id, "status": ev.status}
+
+
+# ------------------------------------------------------------------------------------------------- admin
+
+async def _admin(authority: Authority = Depends(get_current_authority)) -> Authority:
+    if authority.role != AuthorityRole.ADMIN:
+        raise HTTPException(403, "admin only")
+    return authority
+
+
+@router.get("/admin/llm-usage")
+async def llm_usage(day: Optional[str] = None, _: Authority = Depends(_admin)):
+    from ..intel.llm.quota import usage_report
+    return await usage_report(day)
+
+
+@router.get("/admin/llm-models")
+async def llm_models(_: Authority = Depends(_admin)):
+    """Which real model ids our model names map to (refreshed from the API every 12 hours)."""
+    from ..intel.llm import catalog
+    from ..intel.llm.run import api_key
+    if api_key():
+        await catalog.refresh(api_key())
+    return catalog.snapshot()
+
+
+@router.post("/admin/refresh")
+async def admin_refresh(what: Literal["news", "official", "zones", "city"] = "zones", city_id: Optional[int] = None,
+                        _: Authority = Depends(_admin)):
+    """Queue a refresh now instead of waiting for the schedule."""
+    from server.tasks import intel_tasks as t
+    task = {"news": t.poll_news, "official": t.poll_official, "zones": t.rebuild_zones}.get(what)
+    if what == "city":
+        if not city_id:
+            raise HTTPException(422, "city_id is required")
+        res = t.refresh_city.apply_async(args=[city_id], queue="intel")
+    else:
+        res = task.apply_async(queue="intel")
+    return {"queued": what, "task_id": res.id}
