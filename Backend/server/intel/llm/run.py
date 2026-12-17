@@ -242,6 +242,13 @@ async def _call(model: str, payload: dict, timeout: float) -> tuple[int, dict]:
 async def _feature_rejected(model: str, message: str) -> bool:
     """On a 400, turns off the feature the message names and says whether a retry makes sense."""
     m = message.lower()
+    if any(w in m for w in ("function calling", "function_calling", "functioncalling", "function declaration",
+                            "tools are not", "tool use is not", "tool_use")):
+        # No retry without tools: the task needs them. The chain moves on, and skips this model for tool calls.
+        if await _cap_on(model, "tools"):
+            await _cap_off(model, "tools")
+            logger.info("LLM: %s does not take tools; skipped for tool calls", model)
+        return False
     for feature, words in (("schema", ("response_json_schema", "responsejsonschema", "json schema")),
                            ("json", ("json mode", "response_mime_type", "responsemimetype", "mime type")),
                            ("thinking", ("thinking",)),
@@ -269,7 +276,7 @@ async def generate(task: str, contents: list[dict], *, system: Optional[str] = N
     errors: list[str] = []
     started = time.monotonic()
     for model in models or spec.models:
-        if model in skip:
+        if model in skip or (tools and not await _cap_on(model, "tools")):
             continue
         if deadline_s is not None and time.monotonic() - started > deadline_s - 4:
             errors.append("out of time")
@@ -300,8 +307,11 @@ async def generate(task: str, contents: list[dict], *, system: Optional[str] = N
                 continue
             if text or calls:
                 await quota.record_usage(task, model, t_in, t_out, True)
+                # The model's parts exactly as sent (function calls carry thought signatures that must go back
+                # unchanged in the next request of the same turn).
+                parts = (((body.get("candidates") or [{}])[0].get("content") or {}).get("parts")) or []
                 return LLMResult(data=calls or None, text=text, model=model, tokens_in=t_in, tokens_out=t_out,
-                                 raw={"finish": finish, "calls": calls})
+                                 raw={"finish": finish, "calls": calls, "parts": parts})
             await quota.record_usage(task, model, t_in, t_out, False)
             errors.append(f"{model}: empty ({finish})")
             continue

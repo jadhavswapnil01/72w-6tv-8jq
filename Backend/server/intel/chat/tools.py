@@ -1,0 +1,505 @@
+"""The chat agent's tools: declarations for the model and what each one does.
+
+Each tool returns a compact result for the model (what it needs to write two or three sentences) and adds cards
+(blocks), buttons (actions) and sources to the turn. Cards are built from the data, so prices, timings, phone
+numbers and distances shown to the traveller never come from the model's memory.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from typing import Any, Optional
+
+from sqlalchemy import func, select, text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..cities import km, norm
+from ..kb import build as kb_build
+from ..kb import guide
+from ..kb.guide import SERVICE
+from ..models import City, Event, Fact, Place
+from ..signals import zones as zone_mod
+from ..signals.taxonomy import CATEGORIES
+from ..web.search import web_search
+from . import blocks, live, memory
+
+logger = logging.getLogger(__name__)
+IST = timezone(timedelta(hours=5, minutes=30))
+LEVELS = ["clear", "caution", "avoid", "danger"]
+NEARBY_KINDS = ["hospital", "police", "pharmacy", "atm", "toilets", "fuel", "information", "transport", "sight"]
+ACTIONS = ["call", "open_map", "add_to_trip", "reminder", "share_location", "show_sos"]
+
+
+@dataclass
+class Ctx:
+    s: AsyncSession
+    user_id: str
+    lat: Optional[float] = None
+    lng: Optional[float] = None
+    city: Optional[City] = None            # where the traveller is (from their location or the city they shared)
+    trip: list[dict] = field(default_factory=list)
+    health: list[str] = field(default_factory=list)
+    language: str = "en"
+    now: datetime = field(default_factory=lambda: datetime.now(IST))
+    blocks: list[dict] = field(default_factory=list)
+    actions: list[dict] = field(default_factory=list)
+    sources: list[dict] = field(default_factory=list)
+    used: list[str] = field(default_factory=list)
+    places: dict[int, Place] = field(default_factory=dict)
+
+    def add_block(self, b: dict) -> None:
+        if all(x["id"] != b["id"] for x in self.blocks):
+            self.blocks.append(b)
+
+
+def _s(desc: str, **props) -> dict:
+    """An OpenAPI object schema; a property named with a trailing _ is required."""
+    req = [k.rstrip("_") for k in props if k.endswith("_")]
+    return {"type": "object", "description": desc,
+            "properties": {k.rstrip("_"): v for k, v in props.items()}, **({"required": req} if req else {})}
+
+
+STR = {"type": "string"}
+NUM = {"type": "number"}
+
+DECLARATIONS = [
+    {"name": "search_guide", "description": "Search the city guide: places, timings, tickets, food, getting around, "
+     "customs, scams and safety tips. Use it for any question about a city or what to do there.",
+     "parameters": _s("", query_={**STR, "description": "what to look for, in English"},
+                      city={**STR, "description": "city name; empty means where the traveller is"})},
+    {"name": "place_info", "description": "Everything known about one place (a sight, temple, park, station...): "
+     "summary, tickets, hours, time needed, best time, tips, warnings, with dates and sources.",
+     "parameters": _s("", name_=STR, city=STR)},
+    {"name": "nearby", "description": "Places of one kind near the traveller, nearest first, with distance and phone: "
+     "hospitals, police, pharmacies, ATMs, toilets, fuel, tourist information, stations, or sights.",
+     "parameters": _s("", kind_={**STR, "enum": NEARBY_KINDS}, radius_km=NUM)},
+    {"name": "safety_check", "description": "Safety now around the traveller or a named place: risk zones (caution, "
+     "avoid, danger) with reasons and when they matter, and recent incidents in the city.",
+     "parameters": _s("", place={**STR, "description": "a place or area; empty means where the traveller is"},
+                      city=STR)},
+    {"name": "weather", "description": "Weather now and for the next 12 hours, with air quality.",
+     "parameters": _s("", place={**STR, "description": "a place or city; empty means where the traveller is"})},
+    {"name": "web_search", "description": "Search the web for what the guide does not cover: news, events, "
+     "current closures, opening of new places. Prefer search_guide for city knowledge.",
+     "parameters": _s("", query_=STR, recent={"type": "boolean", "description": "only the last week"})},
+    {"name": "plan_day", "description": "Turn a list of places into a timed day plan in a sensible order, with travel "
+     "time between them. Choose the places first (from the guide or the traveller).",
+     "parameters": _s("", places_={"type": "array", "items": STR}, city=STR,
+                      start={**STR, "description": "HH:MM, default 09:00"},
+                      end={**STR, "description": "HH:MM, default 19:00"},
+                      date={**STR, "description": "YYYY-MM-DD"})},
+    {"name": "checklist", "description": "Show an editable checklist (packing, documents, things to do).",
+     "parameters": _s("", title_=STR, items_={"type": "array", "items": STR})},
+    {"name": "phrase_card", "description": "Show big text in the local language for the traveller to show someone "
+     "(a driver, a shopkeeper). You write the translation in the local script.",
+     "parameters": _s("", english_=STR, local_text_=STR, language_=STR,
+                      transliteration={**STR, "description": "in Latin letters, for reading aloud"})},
+    {"name": "remember", "description": "Keep a lasting preference the traveller stated about themselves, so later "
+     "answers fit (diet, pace, budget, interests, mobility, language, travelling_with, avoid).",
+     "parameters": _s("", key_={**STR, "enum": list(memory.KEYS)}, value_=STR)},
+    {"name": "forget", "description": "Delete something remembered about the traveller (key, or 'all').",
+     "parameters": _s("", key_=STR)},
+    {"name": "app_action", "description": "Offer a button the traveller can tap: call a number, open the map, add a "
+     "place to their trip, set a reminder, share live location, or open the SOS screen. Nothing happens until "
+     "they tap it.",
+     "parameters": _s("", kind_={**STR, "enum": ACTIONS}, label_={**STR, "description": "button text, 2-4 words"},
+                      number=STR, place=STR, date=STR, time=STR, minutes=NUM, note=STR)},
+]
+
+
+# ------------------------------------------------------------------------------------------------ lookups
+
+async def find_city(ctx: Ctx, name: Optional[str]) -> Optional[City]:
+    if not name or not name.strip():
+        return ctx.city
+    n = norm(name)
+    if ctx.city and n in {norm(a) for a in [ctx.city.name, *(ctx.city.aliases or [])]}:
+        return ctx.city
+    rows = (await ctx.s.execute(select(City).where(City.kind != "destination_area"))).scalars().all()
+    exact = [c for c in rows if n in {norm(a) for a in [c.name, *(c.aliases or [])]}]
+    if exact:
+        return max(exact, key=lambda c: (c.kb_version or 0, c.trip_count or 0))
+    close = [c for c in rows if len(n) >= 4 and any(n in norm(a) or norm(a) in n for a in [c.name, *(c.aliases or [])]
+                                                     if len(norm(a)) >= 4)]
+    return close[0] if close else None
+
+
+async def find_place(ctx: Ctx, name: str, city: Optional[City] = None) -> Optional[Place]:
+    q = (name or "").strip()
+    if len(q) < 3:
+        return None
+    where = "city_id = :c AND " if city else ""
+    row = (await ctx.s.execute(text(
+        f"SELECT id, similarity(lower(name), lower(:q)) AS sim FROM places WHERE {where}status = 'active' AND "
+        "(similarity(lower(name), lower(:q)) > 0.3 OR lower(name) LIKE '%' || lower(:q) || '%') "
+        "ORDER BY sim DESC, popularity DESC LIMIT 5"), {"q": q, **({"c": city.id} if city else {})})).all()
+    if not row:
+        return None
+    best = [r for r in row if r.sim >= row[0].sim - 0.05]
+    places = [await ctx.s.get(Place, r.id) for r in best]
+    if ctx.lat is not None and len(places) > 1:
+        places.sort(key=lambda p: km(ctx.lat, ctx.lng, p.lat, p.lng) if p.lat is not None else 1e9)
+    p = places[0]
+    ctx.places[p.id] = p
+    return p
+
+
+async def _facts(ctx: Ctx, place_id: Optional[int] = None, city_id: Optional[int] = None, limit: int = 15) -> list[Fact]:
+    q = select(Fact).where(Fact.status.in_(["active", "conflicting"]))
+    q = q.where(Fact.place_id == place_id) if place_id else q.where(Fact.city_id == city_id)
+    return list((await ctx.s.execute(q.order_by(Fact.confidence.desc()).limit(limit))).scalars().all())
+
+
+def _cite(ctx: Ctx, facts: list[Fact]) -> None:
+    for f in facts:
+        for c in (f.citations or [])[:1]:
+            if c.get("url"):
+                ctx.sources.append({"title": c.get("label") or "Source", "url": c["url"], "kind": c.get("kind"),
+                                    "at": c.get("at"),
+                                    "seen": f.observed_at.strftime("%b %Y") if f.observed_at else None})
+
+
+def _fact_text(f: Fact) -> str:
+    when = f" (as of {f.observed_at:%b %Y})" if f.observed_at else ""
+    flag = " [sources disagree]" if f.status == "conflicting" else ""
+    return f"{f.text}{when}{flag}"
+
+
+def _point(ctx: Ctx, place: Optional[Place], city: Optional[City]) -> Optional[tuple[float, float, str]]:
+    if place and place.lat is not None:
+        return place.lat, place.lng, place.name
+    if city and (not ctx.city or city.id != ctx.city.id or ctx.lat is None):
+        return city.lat, city.lng, city.name
+    if ctx.lat is not None:
+        return ctx.lat, ctx.lng, (ctx.city.name if ctx.city else "your location")
+    if city:
+        return city.lat, city.lng, city.name
+    return None
+
+
+# --------------------------------------------------------------------------------------------------- tools
+
+async def t_search_guide(ctx: Ctx, query: str, city: Optional[str] = None) -> dict:
+    c = await find_city(ctx, city)
+    if city and not c:
+        return {"note": f"No guide for {city} yet. Use web_search."}
+    if c and not c.kb_version:
+        await kb_build.want(c.id)
+        return {"city": c.name, "note": "The guide for this city is still being prepared. Use web_search, and say so."}
+    res = await guide.search(ctx.s, c.id if c else None, query, k=5)
+    if not res:
+        return {"city": c.name if c else None, "passages": [], "note": "Nothing in the guide; try web_search."}
+    top = res[0]
+    if top["kind"] == "place" and top.get("place_id"):
+        p = await ctx.s.get(Place, top["place_id"])
+        if p:
+            ctx.places[p.id] = p
+            ctx.add_block(blocks.place_card(p, await _facts(ctx, place_id=p.id, limit=6)))
+    ids = [i for r in res[:3] for i in (r.get("fact_ids") or [])][:12]
+    if ids:
+        _cite(ctx, list((await ctx.s.execute(select(Fact).where(Fact.id.in_(ids)))).scalars().all()))
+    return {"city": c.name if c else None,
+            "passages": [{"title": r["title"], "text": r["text"][:700]} for r in res]}
+
+
+async def t_place_info(ctx: Ctx, name: str, city: Optional[str] = None) -> dict:
+    c = await find_city(ctx, city)
+    p = await find_place(ctx, name, c) or (await find_place(ctx, name) if c else None)
+    if not p:
+        return {"found": False, "note": f"{name} is not in the guide. Try search_guide or web_search."}
+    facts = await _facts(ctx, place_id=p.id, limit=15)
+    ctx.add_block(blocks.place_card(p, facts[:6]))
+    _cite(ctx, facts[:4])
+    card = (p.details or {}).get("card") or {}
+    out = {"name": p.name, "category": p.category, "summary": card.get("summary") or p.summary,
+           "card": {k: card.get(k) for k in ("tickets", "hours", "time_needed", "best_time", "how_to_reach")
+                    if card.get(k)},
+           "facts": [_fact_text(f) for f in facts]}
+    if ctx.lat is not None and p.lat is not None:
+        out["distance_km"] = round(km(ctx.lat, ctx.lng, p.lat, p.lng), 1)
+    return out
+
+
+async def t_nearby(ctx: Ctx, kind: str, radius_km: Optional[float] = None) -> dict:
+    if ctx.lat is None:
+        return {"error": "The traveller has not shared their location for this question. Ask where they are, or "
+                         "suggest turning on location sharing for Saarthi."}
+    kind = kind if kind in NEARBY_KINDS else "sight"
+    cats = [kind] if kind != "sight" else None
+    if kind == "hospital":
+        cats = ["hospital", "clinic"]
+    radius = min(max(radius_km or (5 if kind in ("hospital", "police") else 3), 0.5), 25) * 1000
+    me = func.ST_SetSRID(func.ST_MakePoint(ctx.lng, ctx.lat), 4326)
+    dist = func.ST_Distance(func.Geography(Place.geom), func.Geography(me))
+    q = select(Place, dist.label("d")).where(Place.status == "active", Place.geom.isnot(None),
+                                             func.ST_DWithin(func.Geography(Place.geom), func.Geography(me), radius))
+    q = q.where(Place.category.in_(cats)) if cats else q.where(Place.category.notin_(SERVICE))
+    rows = (await ctx.s.execute(q.order_by(dist if cats else Place.popularity.desc()).limit(8))).all()
+    if not rows and kind in ("hospital", "police") and radius < 20000:
+        return await t_nearby(ctx, kind, 20)
+    if not rows:
+        return {"places": [], "note": f"No {kind} found within {radius / 1000:.0f} km in our map data."}
+    items = []
+    for p, d in rows:
+        dd = p.details or {}
+        items.append({"place_id": p.id, "name": p.name, "category": p.category, "lat": p.lat, "lng": p.lng,
+                      "distance_m": int(d), "phone": dd.get("phone"), "hours": dd.get("opening_hours"),
+                      "emergency": dd.get("emergency")})
+    label = {"hospital": "Hospitals and clinics", "police": "Police", "pharmacy": "Pharmacies", "atm": "ATMs",
+             "toilets": "Toilets", "fuel": "Fuel", "information": "Tourist information", "transport": "Stations",
+             "sight": "Places to see"}[kind]
+    ctx.add_block(blocks.place_list(f"{label} near you", items))
+    ctx.add_block(blocks.map_preview((ctx.lat, ctx.lng), [
+        {"lat": i["lat"], "lng": i["lng"], "label": i["name"], "icon": blocks.CATEGORY_ICONS.get(i["category"], "place")}
+        for i in items], title=f"{label} near you"))
+    return {"places": [{"name": i["name"], "distance_km": round(i["distance_m"] / 1000, 1), "phone": i["phone"],
+                        "hours": i["hours"]} for i in items]}
+
+
+async def t_safety_check(ctx: Ctx, place: Optional[str] = None, city: Optional[str] = None) -> dict:
+    c = await find_city(ctx, city)
+    p = await find_place(ctx, place, c) if place else None
+    if place and not p and not c:
+        c = await find_city(ctx, place)
+    pt = _point(ctx, p, c)
+    if not pt:
+        return {"error": "No location: ask where the traveller is or which place they mean."}
+    lat, lng, label = pt
+    at_traveller = ctx.lat is not None and (lat, lng) == (ctx.lat, ctx.lng)
+    radius = 2500 if (p or at_traveller) else 6000
+    rows = await zone_mod.zones_at(ctx.s, lat, lng, at=datetime.now(timezone.utc), radius_m=radius)
+    zones_out, top = [], "clear"
+    for z, lvl, d in sorted(rows, key=lambda r: r[2])[:8]:
+        if not lvl:
+            continue
+        cat = CATEGORIES.get(z.category)
+        zones_out.append({"id": z.id, "level": lvl, "title": z.title, "distance_m": int(d),
+                          "when": zone_mod.when_text(cat) if cat else None,
+                          "reasons": (z.reasons or [])[:2], "advice": z.advice, "icon": cat.icon if cat else "warning"})
+        here = d <= 50
+        eff = lvl if here else ("caution" if LEVELS.index(lvl) >= 2 else lvl)
+        if LEVELS.index(eff) > LEVELS.index(top):
+            top = eff
+    city_row = c or ctx.city
+    events = []
+    if city_row:
+        since = datetime.now(timezone.utc) - timedelta(days=3)
+        evs = (await ctx.s.execute(select(Event).where(Event.city_id == city_row.id, Event.status != "refuted",
+                                                       Event.last_signal_at > since)
+                                   .order_by(Event.severity.desc()).limit(4))).scalars().all()
+        events = [{"title": e.title, "status": e.status, "place": e.place_text,
+                   "when": e.last_signal_at.astimezone(IST).strftime("%d %b %H:%M")} for e in evs]
+    headline = {"clear": f"No active risk zones around {label} right now",
+                "caution": f"Take care around {label}", "avoid": f"Parts of {label} are best avoided now",
+                "danger": f"Stay away from the marked area near {label}"}[top]
+    points = [{"icon": z["icon"], "text": f"{z['title']}" + (f" ({z['when']})" if z.get("when") else "")}
+              for z in zones_out[:4]]
+    if not points:
+        points = [{"icon": "verified_user", "text": "Usual care: keep valuables close, use registered taxis at night."}]
+    ctx.add_block(blocks.safety_brief(top, headline, points, zones_out))
+    if zones_out:
+        ctx.add_block(blocks.map_preview((lat, lng), [{"lat": lat, "lng": lng, "label": label, "icon": "place"}],
+                                         zone_ids=[z["id"] for z in zones_out], title=f"Zones near {label}"))
+    return {"where": label, "overall": top, "zones": zones_out, "recent_incidents": events,
+            "note": "Zones come from news, official alerts and authorities; 'checking' ones are not confirmed."}
+
+
+async def t_weather(ctx: Ctx, place: Optional[str] = None) -> dict:
+    c = await find_city(ctx, place) if place else None
+    p = await find_place(ctx, place, c or ctx.city) if place and not c else None
+    pt = _point(ctx, p, c)
+    if not pt:
+        return {"error": "No location: ask which place."}
+    lat, lng, label = pt
+    w, aqi = await asyncio.gather(live.weather(lat, lng), live.air(lat, lng))
+    if not w:
+        return {"error": "Weather is not available right now."}
+    ctx.add_block(blocks.weather_strip(label, w, aqi))
+    hours = w.get("hours") or []
+    rain = max([h.get("rain_pct") or 0 for h in hours] or [0])
+    temps = [h["temp_c"] for h in hours if h.get("temp_c") is not None]
+    return {"place": label, "now": w["now"], "next_12h": {"min_c": min(temps) if temps else None,
+                                                           "max_c": max(temps) if temps else None,
+                                                           "max_rain_pct": rain},
+            "air": aqi}
+
+
+async def t_web_search(ctx: Ctx, query: str, recent: bool = False) -> dict:
+    res = await web_search(query, n=5, freshness="week" if recent else None)
+    items = res.get("results") or []
+    if items:
+        ctx.add_block(blocks.source_list([{"title": r["title"], "url": r["url"], "kind": "web",
+                                           "seen": r.get("published")} for r in items]))
+    return {"results": [{"title": r["title"], "snippet": r["snippet"][:400], "site": r["domain"],
+                         "published": r.get("published")} for r in items],
+            "note": "Web results can be wrong or old; say where a claim comes from."}
+
+
+_DEFAULT_STAY = {"museum": 90, "park": 60, "viewpoint": 45, "heritage": 75, "religious": 40, "nature": 120,
+                 "market": 60, "zoo": 120, "activity": 120, "sight": 60, "transport": 20}
+
+
+def _minutes(text_: Optional[str]) -> Optional[int]:
+    if not text_:
+        return None
+    t = str(text_).lower()
+    h = re.search(r"(\d+(?:\.\d+)?)\s*(?:-|to)?\s*(?:\d+(?:\.\d+)?)?\s*(?:hours?|hrs?)", t)
+    m = re.search(r"(\d+)\s*(?:minutes?|mins?)", t)
+    if h:
+        return int(float(h.group(1)) * 60) + (int(m.group(1)) if m else 0)
+    if m:
+        return int(m.group(1))
+    return None
+
+
+def _hhmm(raw: Optional[str], default: str) -> datetime:
+    t = re.match(r"^\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*$", (raw or default).lower()) or \
+        re.match(r"(\d{1,2}):(\d{2})()", default)
+    h, m = int(t.group(1)), int(t.group(2) or 0)
+    if t.group(3) == "pm" and h < 12:
+        h += 12
+    return datetime(2000, 1, 1, min(h, 23), min(m, 59))
+
+
+async def t_plan_day(ctx: Ctx, places: list[str], city: Optional[str] = None, start: Optional[str] = None,
+                     end: Optional[str] = None, date: Optional[str] = None) -> dict:
+    c = await find_city(ctx, city)
+    found, missing = [], []
+    for name in (places or [])[:10]:
+        p = await find_place(ctx, name, c)
+        if p and p.lat is not None and p.id not in {x.id for x in found}:
+            found.append(p)
+        elif not p:
+            missing.append(name)
+    if not found:
+        return {"error": "None of those places are in the guide.", "missing": missing}
+    c = c or await ctx.s.get(City, found[0].city_id)
+    # Order: nearest next, starting from the traveller when they are in the city, else from the first place.
+    here = (ctx.lat, ctx.lng) if ctx.lat is not None and km(ctx.lat, ctx.lng, found[0].lat, found[0].lng) < 30 else None
+    pos = here or (found[0].lat, found[0].lng)
+    left, order = list(found), []
+    while left:
+        nxt = min(left, key=lambda p: km(pos[0], pos[1], p.lat, p.lng))
+        order.append(nxt)
+        left.remove(nxt)
+        pos = (nxt.lat, nxt.lng)
+    t, stop_at = _hhmm(start, "09:00"), _hhmm(end, "19:00")
+    stops, notes = [], []
+    prev = here
+    lunch_done = False
+    for p in order:
+        travel, mode = 0, None
+        if prev:
+            d = km(prev[0], prev[1], p.lat, p.lng) * 1.3          # roads are longer than straight lines
+            if d < 1.2:
+                travel, mode = int(d / 4.5 * 60) + 2, "walk"
+            else:
+                travel, mode = int(d / 20 * 60) + 8, "drive"     # city traffic; parking and finding a ride
+            travel = max(5, round(travel / 5) * 5)
+        t += timedelta(minutes=travel)
+        if not lunch_done and t.hour >= 13 and len(order) >= 3:
+            stops.append({"start": t.strftime("%H:%M"), "end": (t + timedelta(minutes=45)).strftime("%H:%M"),
+                          "name": "Lunch", "kind": "break", "note": "Somewhere near here"})
+            t += timedelta(minutes=45)
+            lunch_done = True
+        card = (p.details or {}).get("card") or {}
+        dur_fact = next((f for f in await _facts(ctx, place_id=p.id, limit=30) if f.key.startswith("duration")), None)
+        stay = _minutes(card.get("time_needed")) or _minutes(dur_fact.text if dur_fact else None) or \
+            _DEFAULT_STAY.get(p.category, 60)
+        stay = max(20, min(stay, 240))
+        if t + timedelta(minutes=stay) > stop_at:
+            notes.append(f"No time left for {p.name} before {stop_at:%H:%M}.")
+            continue
+        note = " ".join(x for x in [f"Open: {card['hours']}" if card.get("hours") else None,
+                                    f"Tickets: {card['tickets']}" if card.get("tickets") else None] if x)
+        stops.append({"start": t.strftime("%H:%M"), "end": (t + timedelta(minutes=stay)).strftime("%H:%M"),
+                      "name": p.name, "place_id": p.id, "lat": p.lat, "lng": p.lng, "category": p.category,
+                      "icon": blocks.CATEGORY_ICONS.get(p.category, "place"), "travel_min": travel or None,
+                      "mode": mode, "note": note or None})
+        t += timedelta(minutes=stay)
+        prev = (p.lat, p.lng)
+    if missing:
+        notes.append("Not in the guide: " + ", ".join(missing) + ".")
+    title = f"Day in {c.name}" if c else "Day plan"
+    ctx.add_block(blocks.day_timeline(title, date, stops, notes))
+    pins = [{"lat": s["lat"], "lng": s["lng"], "label": f"{i + 1}. {s['name']}", "icon": s["icon"]}
+            for i, s in enumerate([s for s in stops if s.get("lat") is not None])]
+    if pins:
+        ctx.add_block(blocks.map_preview((pins[0]["lat"], pins[0]["lng"]), pins,
+                                         line=[[p["lat"], p["lng"]] for p in pins], title=title))
+    return {"plan": [f"{s['start']}-{s['end']} {s['name']}" + (f" ({s['travel_min']} min {s['mode']} before)"
+                                                               if s.get("travel_min") else "") for s in stops],
+            "notes": notes}
+
+
+async def t_checklist(ctx: Ctx, title: str, items: list[str]) -> dict:
+    items = [str(i).strip() for i in items or [] if str(i).strip()][:30]
+    ctx.add_block(blocks.checklist(title.strip()[:80] or "Checklist", items))
+    return {"shown": True, "items": len(items)}
+
+
+async def t_phrase_card(ctx: Ctx, english: str, local_text: str, language: str,
+                        transliteration: Optional[str] = None) -> dict:
+    ctx.add_block(blocks.phrase_card(english.strip()[:300], local_text.strip()[:300], language.strip()[:30],
+                                     (transliteration or "").strip()[:300] or None))
+    return {"shown": True}
+
+
+async def t_remember(ctx: Ctx, key: str, value: str) -> dict:
+    saved = await memory.put(ctx.s, ctx.user_id, key, value)
+    return {"saved": bool(saved), "note": "They can see and delete it in Saarthi settings."}
+
+
+async def t_forget(ctx: Ctx, key: str) -> dict:
+    n = await memory.forget(ctx.s, ctx.user_id, None if key.strip().lower() == "all" else key)
+    return {"deleted": n}
+
+
+async def t_app_action(ctx: Ctx, kind: str, label: str, **params) -> dict:
+    if kind not in ACTIONS:
+        return {"error": "unknown action"}
+    if kind == "call":
+        num = re.sub(r"[^\d+]", "", str(params.get("number") or ""))
+        if len(num) < 3:
+            return {"error": "No number to call."}
+        params["number"] = num
+    action = {"id": f"act:{len(ctx.actions) + 1}", "kind": kind, "label": label.strip()[:40] or kind.title(),
+              "params": {k: v for k, v in params.items() if v not in (None, "")},
+              # Opening a map changes nothing; everything else asks first on the phone.
+              "confirm": kind != "open_map"}
+    ctx.actions.append(action)
+    return {"button_shown": True, "note": "Nothing happens until the traveller taps it."}
+
+
+RUN = {
+    "search_guide": t_search_guide, "place_info": t_place_info, "nearby": t_nearby, "safety_check": t_safety_check,
+    "weather": t_weather, "web_search": t_web_search, "plan_day": t_plan_day, "checklist": t_checklist,
+    "phrase_card": t_phrase_card, "remember": t_remember, "forget": t_forget, "app_action": t_app_action,
+}
+
+LABELS = {
+    "search_guide": "Reading the city guide", "place_info": "Looking up the place", "nearby": "Finding places near you",
+    "safety_check": "Checking safety", "weather": "Checking the weather", "web_search": "Searching the web",
+    "plan_day": "Planning the day", "checklist": "Making a checklist", "phrase_card": "Writing it out",
+    "remember": "Noting that", "forget": "Forgetting that", "app_action": "Adding a button",
+}
+
+
+async def call(ctx: Ctx, name: str, args: dict[str, Any]) -> dict:
+    fn = RUN.get(name)
+    if fn is None:
+        return {"error": f"no tool {name}"}
+    ctx.used.append(name)
+    try:
+        return await asyncio.wait_for(fn(ctx, **{k: v for k, v in (args or {}).items() if v is not None}), 20)
+    except TypeError as exc:
+        return {"error": f"bad arguments: {exc}"}
+    except asyncio.TimeoutError:
+        return {"error": "took too long"}
+    except Exception as exc:  # noqa: BLE001 - a failed tool is an answer, not a crash
+        logger.warning("chat tool %s failed: %s", name, exc)
+        await ctx.s.rollback()
+        return {"error": "the tool failed"}

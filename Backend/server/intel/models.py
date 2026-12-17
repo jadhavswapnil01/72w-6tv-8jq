@@ -336,6 +336,35 @@ class KbVideo(IntelBase):
     meta = Column(JSONB, nullable=False, default=dict)
 
 
+class ChatTurn(IntelBase):
+    """One message of a Saarthi chat (the server keeps history across restarts and workers)."""
+    __tablename__ = "chat_turns"
+    __table_args__ = (Index("ix_chat_turns_conv", "conversation_id", "id"),)
+
+    id = Column(BigInteger, primary_key=True)
+    conversation_id = Column(String(64), nullable=False)
+    user_id = Column(String(64), nullable=False, index=True)
+    role = Column(String(12), nullable=False)          # user | assistant
+    text = Column(Text, nullable=False, default="")
+    blocks = Column(JSONB, nullable=False, default=list)
+    tools = Column(ARRAY(String), nullable=False, default=list)
+    model = Column(String(60))
+    created_at = Column(DateTime(timezone=True), server_default=_now())
+
+
+class UserMemory(IntelBase):
+    """Something a traveller told Saarthi to keep (diet, pace, budget...). They see, edit and delete each item."""
+    __tablename__ = "user_memory"
+    __table_args__ = (UniqueConstraint("user_id", "key", name="uq_user_memory"),)
+
+    id = Column(BigInteger, primary_key=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    key = Column(String(60), nullable=False)
+    value = Column(Text, nullable=False)
+    source = Column(String(16), nullable=False, default="chat")   # chat | user
+    updated_at = Column(DateTime(timezone=True), server_default=_now(), onupdate=_now())
+
+
 # Statements create_all cannot express; all idempotent.
 POST_CREATE_SQL = [
     "CREATE INDEX IF NOT EXISTS ix_kb_chunks_embedding ON kb_chunks USING hnsw (embedding vector_cosine_ops)",

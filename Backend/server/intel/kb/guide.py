@@ -205,17 +205,17 @@ async def search(s: AsyncSession, city_id: Optional[int], q: str, k: int = 6) ->
     where = "city_id = :c AND " if city_id else ""
     fts = (await s.execute(text(
         f"SELECT id, ts_rank(tsv, websearch_to_tsquery('simple', :q)) r FROM kb_chunks WHERE {where}"
-        "tsv @@ websearch_to_tsquery('simple', :q) ORDER BY r DESC LIMIT 30"), {"q": q, "c": city_id})).all()
+        "tsv @@ websearch_to_tsquery('simple', :q) ORDER BY r DESC LIMIT 30"), {"q": q, **({"c": city_id} if city_id else {})})).all()
     # Any of the words (to_tsquery syntax, so only plain words go in).
     words = " | ".join(dict.fromkeys(re.findall(r"[a-z0-9]{3,}", q.lower())))
     loose = (await s.execute(text(
         f"SELECT id, ts_rank(tsv, to_tsquery('simple', :w)) r FROM kb_chunks WHERE {where}"
-        "tsv @@ to_tsquery('simple', :w) ORDER BY r DESC LIMIT 30"), {"w": words, "c": city_id})).all() \
+        "tsv @@ to_tsquery('simple', :w) ORDER BY r DESC LIMIT 30"), {"w": words, **({"c": city_id} if city_id else {})})).all() \
         if words else []
     tri = (await s.execute(text(
         f"SELECT id, similarity(lower(coalesce(title,'')), lower(:q)) r FROM kb_chunks WHERE {where}"
         "similarity(lower(coalesce(title,'')), lower(:q)) > 0.2 ORDER BY r DESC LIMIT 20"),
-        {"q": q, "c": city_id})).all()
+        {"q": q, **({"c": city_id} if city_id else {})})).all()
     fused: dict[int, float] = {}
     for lst, w in ((fts, 1.0), (loose, 0.6), (tri, 0.8)):
         for rank, (cid, _) in enumerate(lst):

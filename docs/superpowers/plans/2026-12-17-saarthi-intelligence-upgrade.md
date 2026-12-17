@@ -919,8 +919,12 @@ Cloud Run (the VM has room; Cloud Run jobs are a later option for bursty knowled
   once the traveller is within 150 km or 3 days of it, the current city at the latest on arrival, later stops on
   Wi-Fi. The guardian service asks the same while the app is closed and leaves the guides for the app to take in.
   Guides are also merged into the existing `/knowledge-base` JSON, so app versions without this get them by name.
-- `POST /v2/chat/stream` (blocks and actions), `POST /v2/chat/block-event`
-- `GET/PUT/DELETE /v2/me/memory`
+- `POST /v2/chat/stream` (built): server-sent events. Text arrives as `data: {"delta": ...}` like the old endpoint,
+  so older app versions still read it; `event: tool` (progress), `event: block` (cards), `event: action` (buttons),
+  `event: suggestions`, `event: done`, then `data: [DONE]`. `event: error` means "answer on the phone instead". A
+  message that sounds like an emergency gets the SOS and 112 buttons before any model runs. 12 messages a minute
+  and 300 a day per traveller. `POST /v2/chat/block-event` (a card edited on the phone), `GET /v2/chat/{id}`.
+- `GET/PUT/DELETE /v2/me/memory` (built)
 - `POST /v2/events` (consented telemetry)
 - Authority: `GET /v2/review/queue`, `POST /v2/review/{event_id}` (confirm, refute, edit shape)
 

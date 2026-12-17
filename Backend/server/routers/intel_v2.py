@@ -5,11 +5,16 @@ Phones keep zones offline: GET /v2/zones/sync?bbox=...&since=<seq> returns what 
 """
 from __future__ import annotations
 
+import base64
+import hashlib
+import json
 import logging
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -261,6 +266,167 @@ async def place_detail(place_id: int, _: Tourist = Depends(get_current_user),
                        "seen": f.observed_at.isoformat() if f.observed_at else None,
                        "cite": [{k: c.get(k) for k in ("url", "at", "label", "kind")} for c in (f.citations or [])]}
                       for f in rows]}
+
+
+# --------------------------------------------------------------------------------------------------- chat
+
+def _uid(user: Tourist) -> str:
+    """Chat rows are keyed by a hash of the account id, not the id itself."""
+    return hashlib.sha256(f"saarthi-chat:{user.id}".encode()).hexdigest()[:40]
+
+
+class ChatPoint(BaseModel):
+    lat: float = Field(..., ge=-90, le=90)
+    lng: float = Field(..., ge=-180, le=180)
+
+
+class ChatStop(BaseModel):
+    name: Optional[str] = Field(None, max_length=120)
+    city: Optional[str] = Field(None, max_length=120)
+    start: Optional[str] = Field(None, max_length=40)
+    end: Optional[str] = Field(None, max_length=40)
+
+
+class ChatImage(BaseModel):
+    mime: str = Field("image/jpeg", pattern=r"^image/(jpeg|png|webp|heic|heif)$")
+    data: str = Field(..., max_length=8_000_000, description="base64")
+
+
+class ChatIn(BaseModel):
+    message: str = Field(..., min_length=1, max_length=2000)
+    conversation_id: Optional[str] = Field(None, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    location: Optional[ChatPoint] = Field(None, description="only when the traveller shares it")
+    city: Optional[str] = Field(None, max_length=120, description="the city, when only the city is shared")
+    trip: list[ChatStop] = Field(default_factory=list, max_length=10)
+    health: list[str] = Field(default_factory=list, max_length=10)
+    history: list[dict] = Field(default_factory=list, max_length=12, description="used when the server has none")
+    language: Optional[str] = Field(None, max_length=10)
+    image: Optional[ChatImage] = None
+    can_render: Optional[list[str]] = Field(None, max_length=40, description="card types the app draws")
+
+
+def _sse(ev: dict) -> str:
+    if "delta" in ev:
+        return f"data: {json.dumps({'delta': ev['delta']}, ensure_ascii=False)}\n\n"
+    kind = next(iter(ev))
+    body = ev[kind]
+    if kind == "error":
+        # Old app versions read `error` as text and fall back to the phone's own model.
+        return f"event: error\ndata: {json.dumps({'error': body['message'], 'code': body['code']})}\n\n"
+    return f"event: {kind}\ndata: {json.dumps({kind: body}, ensure_ascii=False, default=str)}\n\n"
+
+
+@router.post("/chat/stream")
+async def chat_stream(body: ChatIn, user: Tourist = Depends(get_current_user)):
+    """Saarthi chat with tools, as server-sent events: `meta`, `tool` (progress), `block` (cards), `action`
+    (buttons the traveller taps), text as `data: {"delta"}`, `suggestions`, `done`, then `data: [DONE]`.
+    An `error` event means: answer on the phone instead."""
+    _ready()
+    from ..intel.common import cache
+    uid = _uid(user)
+    minute = datetime.now(timezone.utc).strftime("%Y%m%d%H%M")
+    if await cache.incr_window(f"intel:chat:rl:{uid}:{minute}", 120) > 12 or \
+            await cache.incr_window(f"intel:chat:rd:{uid}:{minute[:8]}", 26 * 3600) > 300:
+        raise HTTPException(429, "Too many messages for now; try again in a minute.")
+    image = None
+    if body.image:
+        try:
+            image = (base64.b64decode(body.image.data, validate=True), body.image.mime)
+        except ValueError:
+            raise HTTPException(422, "image is not base64")
+        if len(image[0]) > 5_000_000:
+            raise HTTPException(413, "image is larger than 5 MB")
+
+    async def events():
+        from ..intel.chat import agent, tools
+        from ..intel.kb import prefetch
+        try:
+            async with intel_db.session() as s:
+                ctx = tools.Ctx(s=s, user_id=uid, trip=[t.model_dump() for t in body.trip],
+                                health=[h.strip()[:80] for h in body.health if h.strip()],
+                                language=body.language or "en")
+                if body.location:
+                    ctx.lat, ctx.lng = body.location.lat, body.location.lng
+                    ctx.city = await prefetch.city_at(s, ctx.lat, ctx.lng, register=False)
+                elif body.city:
+                    ctx.city = await tools.find_city(ctx, body.city)
+                async for ev in agent.respond(
+                        s, uid, message=body.message, conversation_id=body.conversation_id, ctx=ctx,
+                        city_hint=body.city, language=body.language or "en", client_history=body.history,
+                        image=image, can_render=set(body.can_render) if body.can_render is not None else None):
+                    yield _sse(ev)
+        except Exception as exc:  # noqa: BLE001 - the phone falls back to its own model
+            logger.exception("chat v2 failed: %s", exc)
+            yield _sse({"error": {"code": "failed", "message": "Saarthi's online assistant had a problem."}})
+        yield "data: [DONE]\n\n"
+
+    return StreamingResponse(events(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@router.get("/chat/{conversation_id}")
+async def chat_history(conversation_id: str, user: Tourist = Depends(get_current_user),
+                       s: AsyncSession = Depends(intel_db.get_session)):
+    """A conversation's turns with their cards (for a phone that lost them)."""
+    _ready()
+    from ..intel.models import ChatTurn
+    rows = (await s.execute(select(ChatTurn).where(ChatTurn.conversation_id == conversation_id,
+                                                   ChatTurn.user_id == _uid(user))
+                            .order_by(ChatTurn.id).limit(200))).scalars().all()
+    return {"conversation_id": conversation_id,
+            "turns": [{"role": r.role, "text": r.text, "blocks": r.blocks, "at": r.created_at.isoformat()
+                       if r.created_at else None} for r in rows]}
+
+
+class BlockEvent(BaseModel):
+    conversation_id: str = Field(..., max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    block_id: str = Field(..., max_length=80)
+    summary: str = Field(..., min_length=2, max_length=500, description="what changed, in words")
+
+
+@router.post("/chat/block-event")
+async def chat_block_event(body: BlockEvent, user: Tourist = Depends(get_current_user),
+                           s: AsyncSession = Depends(intel_db.get_session)):
+    """A card was edited on the phone ("moved Albert Hall to 5 pm"); the next answer knows."""
+    _ready()
+    from ..intel.models import ChatTurn
+    s.add(ChatTurn(conversation_id=body.conversation_id, user_id=_uid(user), role="event",
+                   text=re.sub(r"\s+", " ", body.summary).strip(), blocks=[{"id": body.block_id}]))
+    await s.commit()
+    return {"ok": True}
+
+
+class MemoryIn(BaseModel):
+    key: str = Field(..., max_length=40)
+    value: str = Field(..., min_length=1, max_length=300)
+
+
+@router.get("/me/memory")
+async def memory_list(user: Tourist = Depends(get_current_user), s: AsyncSession = Depends(intel_db.get_session)):
+    """What Saarthi remembers about the traveller (they told it in chat or here)."""
+    _ready()
+    from ..intel.chat import memory
+    return {"items": await memory.items(s, _uid(user)), "keys": memory.KEYS}
+
+
+@router.put("/me/memory")
+async def memory_put(body: MemoryIn, user: Tourist = Depends(get_current_user),
+                     s: AsyncSession = Depends(intel_db.get_session)):
+    _ready()
+    from ..intel.chat import memory
+    item = await memory.put(s, _uid(user), body.key, body.value, source="user")
+    if not item:
+        raise HTTPException(422, "nothing to keep")
+    return item
+
+
+@router.delete("/me/memory")
+async def memory_delete(key: Optional[str] = Query(None, max_length=40), user: Tourist = Depends(get_current_user),
+                        s: AsyncSession = Depends(intel_db.get_session)):
+    """Delete one item, or everything when no key is given."""
+    _ready()
+    from ..intel.chat import memory
+    return {"deleted": await memory.forget(s, _uid(user), key)}
 
 
 # -------------------------------------------------------------------------------------- authority reports
