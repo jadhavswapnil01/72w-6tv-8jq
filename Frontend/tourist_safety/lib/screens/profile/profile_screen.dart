@@ -5,7 +5,7 @@
 //   * the photo is a shared element with Home's profile button (AvatarTags.me)
 //   * loading skeleton, offline notice and an honest "unavailable" state (no more "Traveller")
 //   * the photo is re-checked at most once a day (conditional request), not downloaded per open
-//   * the theme switcher and the storage card are gone: they live in Settings
+//   * the theme switcher lives here (Appearance); the storage card lives in Settings
 //     (this page links to them); the hand-timed ripple went with the switcher
 //   * log out asks first and forgets what this phone cached about the account
 import 'dart:async';
@@ -18,6 +18,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:tourist_safety/app/nav/pending_location.dart';
 import 'package:tourist_safety/app/routes.dart';
 import 'package:tourist_safety/app/theme/tokens.dart';
+import 'package:tourist_safety/features/settings/theme_choice.dart';
 import 'package:tourist_safety/core/session/session_manager.dart';
 import 'package:tourist_safety/core/ui/collapsing_header.dart';
 import 'package:tourist_safety/core/ui/presentation.dart';
@@ -220,7 +221,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       backgroundColor: theme.scaffoldBackgroundColor,
       body: Stack(
         children: [
-          OverscrollBackdrop(controller: _scroll, color: tint),
+          OverscrollBackdrop(controller: _scroll, color: tint, headerExtent: HeaderMetrics.maxExtent(topPad)),
           EntranceScope(
             child: CustomScrollView(
             controller: _scroll,
@@ -286,6 +287,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     if (_status == _Status.unavailable) _Unavailable(onRetry: _load),
                     if (_status == _Status.loading && _data == null) _details(skeleton: true),
                     if (_data != null) _details(),
+                    const GroupSectionHeading(title: 'Appearance'),
+                    const GroupPanel(children: [ThemeChoice()]),
                     const GroupSectionHeading(title: 'Saarthi'),
                     _settingsList(),
                     const SizedBox(height: 32),
@@ -336,7 +339,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         _NavTile(
           icon: Iconsax.setting_2,
           title: 'Settings',
-          subtitle: 'Appearance, safety and tracking, emergency mesh, notifications, permissions',
+          subtitle: 'Safety and tracking, emergency mesh, notifications, permissions',
           onTap: () => context.push(Routes.settings),
         ),
         _NavTile(

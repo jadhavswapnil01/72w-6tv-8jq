@@ -27,10 +27,13 @@ class WelcomeScreen extends StatefulWidget {
 }
 
 class _Page {
-  const _Page({required this.title, required this.body, required this.art});
+  const _Page({required this.title, required this.points, required this.art, required this.color});
   final String title;
-  final String body;
+
+  /// Three short lines, each with its own icon: read at a glance, not a paragraph.
+  final List<(IconData, String)> points;
   final Widget Function(double t) art; // t: 0 when centred, ±1 one page away
+  final Color? color; // null: the theme's primary
 }
 
 class _WelcomeScreenState extends State<WelcomeScreen> {
@@ -40,28 +43,52 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
   static final _pages = <_Page>[
     _Page(
       title: 'Your travel safety companion',
-      body: 'Saarthi watches over you while you explore India: how safe it is around you, help in one hold, '
-          'your group beside you, and answers even offline.',
+      color: null,
+      points: const [
+        (Iconsax.shield_tick, 'Knows how safe it is around you'),
+        (Iconsax.danger, 'Gets you help, even with no signal'),
+        (Iconsax.people, 'Keeps your group together'),
+      ],
       art: (t) => const AppScene(),
     ),
     _Page(
       title: 'Know how safe it is, wherever you are',
-      body: 'A live safety score follows you, and a warning comes up before you walk into a risky zone.',
+      color: const Color(0xFF10B981),
+      points: const [
+        (Iconsax.location, 'A live score that follows you'),
+        (Iconsax.warning_2, 'A warning before a risky area'),
+        (Iconsax.chart_2, 'Tap it to see what makes the score'),
+      ],
       art: (t) => const ScoreScene(),
     ),
     _Page(
       title: 'Help, even without internet',
-      body: 'Hold SOS and your contacts are alerted. With no signal, Saarthi phones nearby pass it on over Bluetooth.',
+      color: const Color(0xFFEF4444),
+      points: const [
+        (Iconsax.finger_scan, 'Hold SOS to raise the alarm'),
+        (Iconsax.call, 'Your emergency contacts are alerted'),
+        (Iconsax.bluetooth, 'No signal? Nearby phones pass it on'),
+      ],
       art: (t) => const SosScene(),
     ),
     _Page(
       title: 'Travel together',
-      body: 'Make a group for your trip. See each other on the map and chat, even where there is no network.',
+      color: const Color(0xFF3B82F6),
+      points: const [
+        (Iconsax.people, 'One group for your trip'),
+        (Iconsax.map_1, 'Everyone on one map'),
+        (Iconsax.message_text, 'Chat even where there is no network'),
+      ],
       art: (t) => const GroupScene(),
     ),
     _Page(
       title: 'Ask Saarthi anything',
-      body: 'Safety questions, local tips, what to do next. Download a small model and it answers right on your phone, offline.',
+      color: const Color(0xFF8B5CF6),
+      points: const [
+        (Iconsax.message_question, 'Safety, places, transport, what to do'),
+        (Iconsax.mobile, 'Answers right on your phone'),
+        (Iconsax.wifi_square, 'Works with no internet'),
+      ],
       art: (t) => const AiScene(),
     ),
   ];
@@ -224,6 +251,40 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
 }
 
 /// One idea: the illustration, a title and a sentence. The art drifts a little slower than the words.
+/// One line of a page: a tinted icon and a few words.
+class _Point extends StatelessWidget {
+  const _Point({required this.icon, required this.text, required this.color});
+
+  final IconData icon;
+  final String text;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs + 1),
+      child: Row(
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(color: color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(11)),
+            child: Icon(icon, size: 18, color: color),
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Text(
+              text,
+              style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600, height: 1.25),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _IntroPage extends StatelessWidget {
   const _IntroPage({required this.page, required this.t});
 
@@ -265,12 +326,13 @@ class _IntroPage extends StatelessWidget {
                         textAlign: TextAlign.center,
                         style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800, height: 1.2),
                       ),
-                      const SizedBox(height: AppSpacing.md),
-                      Text(
-                        page.body,
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.bodyLarge?.copyWith(color: scheme.onSurfaceVariant, height: 1.45),
-                      ),
+                      const SizedBox(height: AppSpacing.lg),
+                      for (final (i, (icon, text)) in page.points.indexed)
+                        // Each line trails the one above a little as the page slides: they arrive in order.
+                        Transform.translate(
+                          offset: Offset(t * (40 + 24 * i), 0),
+                          child: _Point(icon: icon, text: text, color: page.color ?? scheme.primary),
+                        ),
                     ],
                   ),
                 ),

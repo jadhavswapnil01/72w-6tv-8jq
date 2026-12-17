@@ -404,6 +404,36 @@ Future<Map<String, dynamic>> updateItineraryDestination({
     return await _handleResponse(response);
   }
 
+  /// Every member's trip in a group (members only), and whose trip the user's follows, if anyone's.
+  Future<Map<String, dynamic>> getGroupTrips(String groupId) async {
+    final url = Uri.parse('$baseUrl/itinerary/group/$groupId');
+    final response = await http.get(url, headers: await getHeaders(includeAuth: true));
+    return await _handleResponse(response);
+  }
+
+  /// Copies a groupmate's trip into the user's: [mode] 'add' or 'replace'; [keepInSync] follows theirs.
+  Future<Map<String, dynamic>> copyGroupTrip({
+    required String groupId,
+    required String fromTouristId,
+    String mode = 'replace',
+    bool keepInSync = false,
+  }) async {
+    final url = Uri.parse('$baseUrl/itinerary/copy');
+    final response = await http.post(
+      url,
+      headers: await getHeaders(includeAuth: true),
+      body: json.encode({'group_id': groupId, 'from_tourist_id': fromTouristId, 'mode': mode, 'keep_in_sync': keepInSync}),
+    );
+    return await _handleResponse(response);
+  }
+
+  /// Stops keeping the user's trip in sync with a groupmate's; the trip stays as it is.
+  Future<Map<String, dynamic>> stopFollowingTrip() async {
+    final url = Uri.parse('$baseUrl/itinerary/follow');
+    final response = await http.delete(url, headers: await getHeaders(includeAuth: true));
+    return await _handleResponse(response);
+  }
+
   /// The server rejected our token: clear it and let the router show the welcome screen.
   void _redirectToLogin() {
     AuthState.instance.sessionExpired();

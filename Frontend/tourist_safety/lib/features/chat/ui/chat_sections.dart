@@ -42,10 +42,13 @@ abstract final class ChatTourKeys {
 
 /// "Saarthi | Messages" in the Chat tab's top bar.
 class ChatSectionSwitch extends StatelessWidget {
-  const ChatSectionSwitch({super.key, this.messagesKey});
+  const ChatSectionSwitch({super.key, this.messagesKey, this.expand = false});
 
   /// On the Messages side, for a tour step to point at.
   final GlobalKey? messagesKey;
+
+  /// Two equal halves across the whole width it is given (the top bar), instead of hugging the words.
+  final bool expand;
 
   @override
   Widget build(BuildContext context) {
@@ -53,32 +56,36 @@ class ChatSectionSwitch extends StatelessWidget {
     return ValueListenableBuilder<ChatSection>(
       valueListenable: ChatSections.current,
       builder: (context, section, _) => Container(
-        height: 36,
+        height: expand ? 40 : 36,
         padding: const EdgeInsets.all(AppSpacing.xxs + 1),
         decoration: BoxDecoration(
           color: scheme.surfaceContainerHighest,
           borderRadius: AppRadii.pillAll,
         ),
         child: Row(
-          mainAxisSize: MainAxisSize.min,
+          mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
           children: [
-            ValueListenableBuilder<bool>(
-              valueListenable: ChatSections.assistantUnread,
-              builder: (context, dot, _) => _Segment(
-                label: 'Saarthi',
-                selected: section == ChatSection.saarthi,
-                section: ChatSection.saarthi,
-                dot: dot,
+            _half(
+              ValueListenableBuilder<bool>(
+                valueListenable: ChatSections.assistantUnread,
+                builder: (context, dot, _) => _Segment(
+                  label: 'Saarthi',
+                  selected: section == ChatSection.saarthi,
+                  section: ChatSection.saarthi,
+                  dot: dot,
+                ),
               ),
             ),
-            ValueListenableBuilder<int>(
-              valueListenable: ChatSections.unread,
-              builder: (context, unread, _) => _Segment(
-                key: messagesKey,
-                label: 'Messages',
-                selected: section == ChatSection.messages,
-                section: ChatSection.messages,
-                badge: unread,
+            _half(
+              ValueListenableBuilder<int>(
+                valueListenable: ChatSections.unread,
+                builder: (context, unread, _) => _Segment(
+                  key: messagesKey,
+                  label: 'Messages',
+                  selected: section == ChatSection.messages,
+                  section: ChatSection.messages,
+                  badge: unread,
+                ),
               ),
             ),
           ],
@@ -86,6 +93,10 @@ class ChatSectionSwitch extends StatelessWidget {
       ),
     );
   }
+}
+
+extension on ChatSectionSwitch {
+  Widget _half(Widget child) => expand ? Expanded(child: child) : child;
 }
 
 class _Segment extends StatelessWidget {

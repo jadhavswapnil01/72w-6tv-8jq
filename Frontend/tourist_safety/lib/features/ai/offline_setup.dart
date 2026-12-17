@@ -133,8 +133,9 @@ class OfflineSetup {
 
   /// Queues the downloads: [model] when the traveller chose one, else the starter.
   /// Returns the model, or null when none fits. An installed model is chosen at once.
-  /// [wifiOnly], when given, becomes the downloads setting (Settings shows the same switch).
-  Future<ModelEntry?> start({bool? wifiOnly, ModelEntry? model}) async {
+  /// [wifiOnly], when given, becomes the downloads setting (Settings shows the same switch). [guides] false skips
+  /// the city guides (Advanced options in the setup sheet).
+  Future<ModelEntry?> start({bool? wifiOnly, ModelEntry? model, bool guides = true}) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_offeredKey, true);
     if (wifiOnly != null) await prefs.setBool(wifiOnlyDownloadsKey, wifiOnly);
@@ -143,8 +144,10 @@ class OfflineSetup {
     await ModelDownloadManager.instance.initialize();
     if (ModelDownloadManager.instance.readyIds.contains(model.variantId)) {
       await ActiveModel.instance.select(model);
-      await prefs.setBool(_guidesPendingKey, true);
-      unawaited(ensureGuides());
+      if (guides) {
+        await prefs.setBool(_guidesPendingKey, true);
+        unawaited(ensureGuides());
+      }
       return model;
     }
     DownloadEvents.instance.mute(
@@ -156,8 +159,10 @@ class OfflineSetup {
 
     // City guides are searched by keyword (BM25) from the downloaded passages: no embedding model is fetched and
     // no "smart search" index is built on the phone.
-    await prefs.setBool(_guidesPendingKey, true);
-    unawaited(ensureGuides());
+    if (guides) {
+      await prefs.setBool(_guidesPendingKey, true);
+      unawaited(ensureGuides());
+    }
     debugPrint('[setup] queued ${model.variantId}');
     return model;
   }

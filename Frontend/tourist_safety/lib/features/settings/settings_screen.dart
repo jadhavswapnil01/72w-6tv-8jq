@@ -10,7 +10,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../app/routes.dart';
 import '../../services/tour_service.dart';
 import '../../utils/app_colors.dart';
-import '../../utils/theme_manager.dart';
 import '../ai/ui/model_hub_logic.dart' show sizeLabel;
 import '../guardian/guardian_providers.dart';
 import 'settings_device.dart';
@@ -290,7 +289,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
             ),
           ],
         ),
-        const SettingsGroup(title: 'Appearance', children: [_ThemeChoice()]),
         SettingsGroup(
           title: 'About',
           children: [
@@ -351,57 +349,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
           ],
         ),
       ],
-    );
-  }
-}
-
-class _ThemeChoice extends StatelessWidget {
-  const _ThemeChoice();
-
-  @override
-  Widget build(BuildContext context) {
-    final themes = ThemeManager();
-    return ListenableBuilder(
-      listenable: themes,
-      builder: (context, _) {
-        // Icons only where there is room; the label always shrinks instead of wrapping.
-        final room =
-            MediaQuery.sizeOf(context).width >= 360 &&
-            MediaQuery.textScalerOf(context).scale(14) <= 17;
-        Widget label(String t) =>
-            FittedBox(fit: BoxFit.scaleDown, child: Text(t, maxLines: 1));
-        return Padding(
-          padding: const EdgeInsets.all(12),
-          child: SizedBox(
-            width: double.infinity,
-            child: SegmentedButton<AppThemeMode>(
-              segments: [
-                ButtonSegment(
-                  value: AppThemeMode.system,
-                  label: label('System'),
-                  icon: room ? const Icon(Iconsax.mobile, size: 18) : null,
-                ),
-                ButtonSegment(
-                  value: AppThemeMode.light,
-                  label: label('Light'),
-                  icon: room ? const Icon(Iconsax.sun_1, size: 18) : null,
-                ),
-                ButtonSegment(
-                  value: AppThemeMode.dark,
-                  label: label('Dark'),
-                  icon: room ? const Icon(Iconsax.moon, size: 18) : null,
-                ),
-              ],
-              selected: {themes.themeMode},
-              showSelectedIcon: false,
-              onSelectionChanged: (s) {
-                HapticFeedback.selectionClick();
-                themes.setThemeMode(s.first);
-              },
-            ),
-          ),
-        );
-      },
     );
   }
 }

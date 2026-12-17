@@ -659,7 +659,7 @@ class _AssistantScreenState extends State<AssistantScreen>
               AppBars.gap +
               AppBars.bottomHeight +
               SaarthiBottomBar.sosOverhang;
-    final top = padding.top + AppBars.gap + AppBars.topHeight + AppSpacing.md;
+    final top = padding.top + AppBars.gap + AppBars.topHeight + SaarthiTopBar.trayDrop + AppSpacing.md;
 
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
@@ -736,23 +736,32 @@ class _AssistantScreenState extends State<AssistantScreen>
             right: 0,
             child: SaarthiTopBar(
               title: 'Saarthi',
-              titleWidget: ChatSectionSwitch(key: ChatTourKeys.saarthiSwitch),
-              actions: [
+              titleWidget: ChatSectionSwitch(key: ChatTourKeys.saarthiSwitch, expand: true),
+              stretchTitle: true,
+              compactStatus: true,
+              tray: [
                 IconButton(
                   key: ChatTourKeys.models,
                   tooltip: 'On-device AI',
-                  icon: const Icon(Iconsax.cpu, size: 20),
+                  icon: const Icon(Iconsax.cpu),
                   onPressed: () => context.push(Routes.models),
+                ),
+                IconButton(
+                  tooltip: 'New chat',
+                  icon: const Icon(Iconsax.message_add_1),
+                  onPressed: _messages.isEmpty ? null : _newChat,
+                ),
+                IconButton(
+                  tooltip: 'Chat history',
+                  icon: const Icon(Iconsax.clock),
+                  onPressed: () => unawaited(_history()),
                 ),
                 PopupMenuButton<String>(
                   tooltip: 'More',
-                  icon: const Icon(Icons.more_vert, size: 20),
+                  icon: const Icon(Icons.more_vert, size: 19),
+                  style: IconButton.styleFrom(visualDensity: VisualDensity.compact),
                   onSelected: (v) {
                     switch (v) {
-                      case 'new':
-                        _newChat();
-                      case 'history':
-                        unawaited(_history());
                       case 'export':
                         unawaited(_export());
                       case 'privacy':
@@ -762,11 +771,9 @@ class _AssistantScreenState extends State<AssistantScreen>
                     }
                   },
                   itemBuilder: (_) => [
-                    _menuItem('new', Iconsax.message_add_1, 'New chat'),
-                    _menuItem('history', Iconsax.clock, 'Chat history'),
                     _menuItem('export', Iconsax.copy, 'Copy conversation', enabled: _messages.isNotEmpty),
-                    const PopupMenuDivider(),
                     _menuItem('offline', Iconsax.cpu_charge, 'Set up offline answers'),
+                    const PopupMenuDivider(),
                     _menuItem('privacy', Iconsax.setting_2, 'Saarthi settings'),
                   ],
                 ),

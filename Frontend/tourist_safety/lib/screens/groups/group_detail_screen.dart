@@ -37,6 +37,7 @@ import 'package:tourist_safety/features/chat/ui/widgets/group_avatar.dart';
 import 'package:tourist_safety/features/groups/group_details.dart';
 import 'package:tourist_safety/features/groups/ui/group_member_card.dart';
 import 'package:tourist_safety/features/groups/ui/group_page_parts.dart';
+import 'package:tourist_safety/features/groups/ui/group_trips.dart';
 import 'package:tourist_safety/features/people/group_photos.dart';
 import 'package:tourist_safety/features/sos/sos_controller.dart';
 import 'package:tourist_safety/models/group_model.dart';
@@ -671,7 +672,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
       backgroundColor: theme.scaffoldBackgroundColor,
       body: Stack(
         children: [
-          OverscrollBackdrop(controller: _scroll, color: tint),
+          OverscrollBackdrop(controller: _scroll, color: tint, headerExtent: HeaderMetrics.maxExtent(padding.top)),
           EntranceScope(
             child: CustomScrollView(
             controller: _scroll,
@@ -816,6 +817,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
                             GroupMemberRow(member: m, onTap: () => _onMember(m), onMessage: m.isMe ? null : () => _messageMember(m)),
                         ],
                       ),
+                    GroupTripsSection(groupId: _id),
                     GroupSectionHeading(
                       title: 'Group settings',
                       action: admin ? TextButton(onPressed: _openSettings, child: const Text('Edit')) : null,

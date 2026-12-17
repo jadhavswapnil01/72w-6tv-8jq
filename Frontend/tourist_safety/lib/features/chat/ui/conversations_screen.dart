@@ -13,6 +13,7 @@ import '../../../app/shell/shell_tabs.dart';
 import '../../../app/shell/tab_activity.dart';
 import '../../../main_screen.dart' show MainShell;
 import '../../../app/theme/tokens.dart';
+import '../../../screens/groups/create_group_screen.dart';
 import '../chat_service.dart';
 import '../data/chat_models.dart';
 import '../../people/person_safety.dart';
@@ -71,7 +72,27 @@ class ConversationsScreen extends StatelessWidget {
             right: 0,
             child: SaarthiTopBar(
               title: 'Messages',
-              titleWidget: ChatSectionSwitch(key: ChatTourKeys.messagesSwitch, messagesKey: ChatTourKeys.messagesSegment),
+              titleWidget: ChatSectionSwitch(
+                key: ChatTourKeys.messagesSwitch,
+                messagesKey: ChatTourKeys.messagesSegment,
+                expand: true,
+              ),
+              stretchTitle: true,
+              compactStatus: true,
+              tray: [
+                IconButton(
+                  tooltip: 'Join a group',
+                  icon: const Icon(Iconsax.scan_barcode),
+                  onPressed: () => context.push(Routes.join),
+                ),
+                IconButton(
+                  tooltip: 'New group',
+                  icon: const Icon(Iconsax.people),
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(builder: (_) => const CreateGroupScreen()),
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -85,7 +106,8 @@ double _top(BuildContext context) =>
     MediaQuery.paddingOf(context).top +
     AppBars.gap +
     AppBars.topHeight +
-    AppSpacing.xl;
+    SaarthiTopBar.trayDrop +
+    AppSpacing.lg;
 
 double _bottom(BuildContext context) =>
     MediaQuery.paddingOf(context).bottom +

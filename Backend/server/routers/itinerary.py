@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 import time
 import logging
 
-from ..db import Tourist
+from ..db import Tourist, GroupMember
 from .auth import get_current_user
 from ..crypto_utils import unwrap_dek, decrypt_json, encrypt_json, sha256_hex
 from ..utils.safety_calculator import safety_calculator
@@ -233,6 +233,205 @@ async def update_and_encrypt_profile(tourist: Tourist, profile_data: dict, dek: 
             detail="Failed to save profile updates"
         )
 
+
+# --- Trips shared within a group -----------------------------------------------------------------
+# Any member of a group can see the other members' trips and copy one into their own, once or kept in
+# sync. "Kept in sync" is stored in the follower's own (encrypted) itinerary as
+# {"follow": {"tourist_id", "group_id"}} and refreshed whenever the follower's trip is read, so the
+# followed person's later changes arrive without anyone pushing them. The follower's own edits end it.
+
+_TRIP_KEYS = ("name", "latitude", "longitude", "date_range_start", "date_range_end", "city", "place_id", "is_ai_suggestion")
+
+
+def _clean_stop(d: Dict[str, Any], i: int) -> Dict[str, Any]:
+    """A stop as it travels between people: where and when, no scores (they are worked out for the reader)."""
+    out = {k: d.get(k) for k in _TRIP_KEYS}
+    out["id"] = d.get("id") or d.get("place_id") or f"dest_{int(time.time() * 1000)}_{i}"
+    out["is_ai_suggestion"] = bool(out.get("is_ai_suggestion"))
+    return out
+
+
+def _same_place(a: Dict[str, Any], b: Dict[str, Any]) -> bool:
+    if a.get("place_id") and b.get("place_id"):
+        return a["place_id"] == b["place_id"]
+    try:
+        near = abs(float(a.get("latitude")) - float(b.get("latitude"))) < 2e-4 and abs(float(a.get("longitude")) - float(b.get("longitude"))) < 2e-4
+    except (TypeError, ValueError):
+        near = False
+    return near and (a.get("name") or "").strip().lower() == (b.get("name") or "").strip().lower()
+
+
+def _trip_key(stops: List[Dict[str, Any]]) -> List[tuple]:
+    return [tuple(d.get(k) for k in _TRIP_KEYS) for d in stops]
+
+
+def merge_trips(mine: List[Dict[str, Any]], theirs: List[Dict[str, Any]], mode: str) -> tuple:
+    """Their stops replacing mine, or added after mine without repeating a place. Returns (trip, added)."""
+    incoming = [_clean_stop(d, i) for i, d in enumerate(theirs)]
+    if mode == "replace":
+        return incoming, len(incoming)
+    out = list(mine)
+    ids = {d.get("id") for d in out}
+    added = 0
+    for i, d in enumerate(incoming):
+        if any(_same_place(d, m) for m in out):
+            continue
+        if d["id"] in ids:
+            d["id"] = f"dest_{int(time.time() * 1000)}_{i}"
+        ids.add(d["id"])
+        out.append(d)
+        added += 1
+    return out, added
+
+
+async def _co_members(db: AsyncSession, group_id: str, a: str, b: str) -> bool:
+    rows = (
+        await db.execute(
+            select(GroupMember.tourist_id).where(GroupMember.group_id == group_id, GroupMember.tourist_id.in_([a, b]))
+        )
+    ).scalars().all()
+    return a in rows and b in rows
+
+
+async def _tourist(db: AsyncSession, tourist_id: str) -> Optional[Tourist]:
+    return (await db.execute(select(Tourist).where(Tourist.id == tourist_id))).scalars().first()
+
+
+async def refresh_followed_trip(current_user: Tourist, profile_data: dict, dek: bytes, master_key: bytes, db: AsyncSession) -> Optional[Dict[str, Any]]:
+    """When the user keeps someone's trip in sync, makes their trip that person's latest one.
+    Returns who is followed ({tourist_id, group_id, name}) or None. Never fails the read it is part of."""
+    itinerary = profile_data.get("itinerary") or {}
+    follow = itinerary.get("follow")
+    if not isinstance(follow, dict) or not follow.get("tourist_id") or not follow.get("group_id"):
+        return None
+    try:
+        leader = await _tourist(db, follow["tourist_id"])
+        if leader is None or not await _co_members(db, follow["group_id"], current_user.id, leader.id):
+            # They left the group (or it ended): the trip stays as it last was, and is the user's own now.
+            itinerary.pop("follow", None)
+            profile_data["itinerary"] = itinerary
+            await update_and_encrypt_profile(current_user, profile_data, dek, master_key, db)
+            return None
+        theirs, _, _ = await get_and_decrypt_profile(leader)
+        stops = [_clean_stop(d, i) for i, d in enumerate((theirs.get("itinerary") or {}).get("destinations") or [])]
+        if _trip_key(stops) != _trip_key(itinerary.get("destinations") or []):
+            itinerary["destinations"] = stops
+            profile_data["itinerary"] = itinerary
+            await update_and_encrypt_profile(current_user, profile_data, dek, master_key, db)
+        return {**follow, "name": theirs.get("name")}
+    except Exception as e:
+        logger.warning(f"Followed trip not refreshed: {e}")
+        return {**follow, "name": None}
+
+
+class CopyTripRequest(BaseModel):
+    group_id: str = Field(..., min_length=1, max_length=64)
+    from_tourist_id: str = Field(..., min_length=1, max_length=64)
+    mode: str = Field("replace", pattern="^(replace|add)$")
+    keep_in_sync: bool = False
+
+
+@router.get("/group/{group_id}")
+async def group_trips(
+    group_id: str,
+    current_user: Tourist = Depends(get_current_user),
+    db: AsyncSession = Depends(get_async_db),
+):
+    """Every member's trip in this group, for the group page. Members only."""
+    member_ids = (
+        await db.execute(select(GroupMember.tourist_id).where(GroupMember.group_id == group_id))
+    ).scalars().all()
+    if current_user.id not in member_ids:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You are not a member of this group")
+
+    mine, dek, master_key = await get_and_decrypt_profile(current_user)
+    following = await refresh_followed_trip(current_user, mine, dek, master_key, db)
+
+    trips = []
+    for tid in member_ids:
+        who = current_user if tid == current_user.id else await _tourist(db, tid)
+        if who is None:
+            continue
+        try:
+            data = mine if tid == current_user.id else (await get_and_decrypt_profile(who))[0]
+        except HTTPException:
+            continue  # one unreadable profile does not hide everyone else's trip
+        stops = [_clean_stop(d, i) for i, d in enumerate((data.get("itinerary") or {}).get("destinations") or [])]
+        trips.append({
+            "tourist_id": tid,
+            "name": data.get("name") or "Member",
+            "is_me": tid == current_user.id,
+            "stops": stops,
+            "updated_at": who.updated_at,
+        })
+    trips.sort(key=lambda t: (not t["is_me"], -len(t["stops"]), t["name"].lower()))
+    return {"group_id": group_id, "following": following, "trips": trips}
+
+
+@router.post("/copy")
+async def copy_trip(
+    request: CopyTripRequest,
+    current_user: Tourist = Depends(get_current_user),
+    db: AsyncSession = Depends(get_async_db),
+):
+    """Copies a groupmate's trip into the user's own: in place of it, or added to it. With keep_in_sync
+    the user's trip then follows theirs (always in place of it) until the user changes their own."""
+    if request.from_tourist_id == current_user.id:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="That is already your trip")
+    if not await _co_members(db, request.group_id, current_user.id, request.from_tourist_id):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You can only copy a trip from someone in your group")
+    leader = await _tourist(db, request.from_tourist_id)
+    if leader is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="That member was not found")
+
+    theirs, _, _ = await get_and_decrypt_profile(leader)
+    their_stops = (theirs.get("itinerary") or {}).get("destinations") or []
+    if not their_stops:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Their trip has no places yet")
+
+    profile_data, dek, master_key = await get_and_decrypt_profile(current_user)
+    itinerary = profile_data.get("itinerary") or {}
+    mode = "replace" if request.keep_in_sync else request.mode
+    trip, added = merge_trips(itinerary.get("destinations") or [], their_stops, mode)
+    itinerary["destinations"] = trip
+    if request.keep_in_sync:
+        itinerary["follow"] = {"tourist_id": leader.id, "group_id": request.group_id}
+    else:
+        itinerary.pop("follow", None)
+    profile_data["itinerary"] = itinerary
+    new_hash = await update_and_encrypt_profile(current_user, profile_data, dek, master_key, db)
+
+    their_name = theirs.get("name") or "a groupmate"
+    try:
+        from ..chat import service as chat
+        me = profile_data.get("name") or "Someone"
+        verb = "is following" if request.keep_in_sync else "copied"
+        await chat.note(db, request.group_id, current_user.id, f"{me} {verb} {their_name}'s trip")
+    except Exception as e:
+        logger.warning(f"Trip copy note not posted: {e}")
+
+    return {
+        "success": True,
+        "destinations": trip,
+        "added": added,
+        "following": itinerary.get("follow") and {**itinerary["follow"], "name": their_name},
+        "new_data_hash": new_hash,
+    }
+
+
+@router.delete("/follow")
+async def stop_following(
+    current_user: Tourist = Depends(get_current_user),
+    db: AsyncSession = Depends(get_async_db),
+):
+    """Stops keeping the user's trip in sync with someone's. The trip stays as it is, now the user's own."""
+    profile_data, dek, master_key = await get_and_decrypt_profile(current_user)
+    itinerary = profile_data.get("itinerary") or {}
+    if itinerary.pop("follow", None) is not None:
+        profile_data["itinerary"] = itinerary
+        await update_and_encrypt_profile(current_user, profile_data, dek, master_key, db)
+    return {"success": True}
+
 # Endpoints
 @router.get("/destinations")
 async def get_destinations(
@@ -241,8 +440,9 @@ async def get_destinations(
 ):
     """Get user's itinerary destinations WITH SAFETY SCORES"""
     try:
-        profile_data, _, _ = await get_and_decrypt_profile(current_user)
-        
+        profile_data, dek, master_key = await get_and_decrypt_profile(current_user)
+        following = await refresh_followed_trip(current_user, profile_data, dek, master_key, db)
+
         itinerary = profile_data.get("itinerary", {})
         destinations = itinerary.get("destinations", [])
         
@@ -270,7 +470,8 @@ async def get_destinations(
         return {
             "success": True,
             "destinations": destinations,
-            "total_count": len(destinations)
+            "total_count": len(destinations),
+            "following": following,
         }
     except HTTPException:
         raise
@@ -325,6 +526,7 @@ async def add_destination(
         
         destinations.append(new_dest)
         profile_data["itinerary"]["destinations"] = destinations
+        profile_data["itinerary"].pop("follow", None)  # the trip is the user's own again
         
         # Save
         new_hash = await update_and_encrypt_profile(current_user, profile_data, dek, master_key, db)
@@ -428,23 +630,6 @@ async def update_destination(
     """Update a specific destination"""
     try:
         
-        if "latitude" in update_data or "longitude" in update_data:
-            safety_info = await _calculate_destination_safety(
-                latitude=dest["latitude"],
-                longitude=dest["longitude"],
-                tourist_id=current_user.id,
-                db=db
-            )
-            if safety_info:
-                dest.update({
-                    "safety_score": safety_info["safety_score"],
-                    "safety_category": safety_info["category"],
-                    "safety_emoji": safety_info["emoji"],
-                    "current_aqi": safety_info["aqi"],
-                    "current_temperature": safety_info["temperature"],
-                    "calculated_at": int(time.time() * 1000)
-                })
-
         profile_data, dek, master_key = await get_and_decrypt_profile(current_user)
         
         destinations = profile_data.get("itinerary", {}).get("destinations", [])
@@ -465,8 +650,26 @@ async def update_destination(
             if value is not None:  # FIX: Only update non-None values
                 dest[key] = value
         
+        if "latitude" in update_data or "longitude" in update_data:
+            safety_info = await _calculate_destination_safety(
+                latitude=dest["latitude"],
+                longitude=dest["longitude"],
+                tourist_id=current_user.id,
+                db=db
+            )
+            if safety_info:
+                dest.update({
+                    "safety_score": safety_info["safety_score"],
+                    "safety_category": safety_info["category"],
+                    "safety_emoji": safety_info["emoji"],
+                    "current_aqi": safety_info["aqi"],
+                    "current_temperature": safety_info["temperature"],
+                    "calculated_at": int(time.time() * 1000)
+                })
+
         destinations[dest_index] = dest
         profile_data["itinerary"]["destinations"] = destinations
+        profile_data["itinerary"].pop("follow", None)  # the trip is the user's own again
         
         # Save
         new_hash = await update_and_encrypt_profile(current_user, profile_data, dek, master_key, db)
@@ -508,6 +711,7 @@ async def delete_destination(
             )
         
         profile_data["itinerary"]["destinations"] = new_destinations
+        profile_data["itinerary"].pop("follow", None)  # the trip is the user's own again
         
         # Save
         new_hash = await update_and_encrypt_profile(current_user, profile_data, dek, master_key, db)
