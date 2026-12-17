@@ -9,6 +9,7 @@ import '../core/notifications/app_notifications.dart';
 import '../features/chat/chat_service.dart';
 import '../features/map/geofence_repository.dart';
 import '../features/mesh/mesh_keys_sync.dart';
+import '../features/trips/share_inbox.dart';
 import '../services/api_service.dart';
 import '../services/sse_manager.dart';
 import '../utils/theme_manager.dart';
@@ -38,6 +39,8 @@ class _SaarthiAppState extends ConsumerState<SaarthiApp> {
     AppNotifications.instance.dispatcher.setRouteHandler(
       appDeepLinks.handlePayload,
     );
+    // "Add to trip" from another app's Share menu: opens the trip import (after sign-in when needed).
+    unawaited(ShareInbox.instance.start(openLocation));
     AuthState.instance.addListener(_onAuthChanged);
     _lifecycle = AppLifecycleListener(onStateChange: _onLifecycle);
   }

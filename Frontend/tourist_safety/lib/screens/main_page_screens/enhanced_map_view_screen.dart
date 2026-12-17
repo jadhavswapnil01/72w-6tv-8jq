@@ -29,6 +29,8 @@ import 'package:tourist_safety/app/shell/saarthi_top_bar.dart';
 import 'package:tourist_safety/app/theme/tokens.dart';
 import 'package:tourist_safety/utils/app_colors.dart';
 import 'package:tourist_safety/utils/trip_dates.dart';
+import 'package:tourist_safety/app/routes.dart';
+import 'package:go_router/go_router.dart';
 import 'package:tourist_safety/services/api_service.dart';
 import 'package:tourist_safety/services/database_service.dart';
 import '../../utils/theme_manager.dart';
@@ -1632,6 +1634,12 @@ Widget _buildTopControls() {
       ),
     ),
     actions: [
+      if (!editing)
+        IconButton(
+          tooltip: 'Trip plan',
+          onPressed: () => context.push(Routes.trip),
+          icon: const Icon(Iconsax.routing_2, size: 20),
+        ),
       Padding(
         padding: const EdgeInsetsDirectional.only(end: 6),
         child: KeyedSubtree(key: editing ? null : _tourAddPlace, child: action),

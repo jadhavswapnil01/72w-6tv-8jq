@@ -9,7 +9,7 @@ void main() {
       '/home', '/map', '/groups', '/groups/g-1', '/groups/g-1/live/sess-9', '/chat', '/chat/c-1',
       '/assistant', '/sos', '/sos/mesh', '/sos/mesh/0a0b0c0d', '/alerts/42', '/models', '/settings',
       '/settings/storage', '/settings/safety', '/settings/permissions', '/profile', '/medical',
-      '/welcome', '/login', '/register', '/zones/7', '/arrival/4', '/guides/4', '/guides/4/places/12',
+      '/welcome', '/login', '/register', '/trip', '/trip/import', '/zones/7', '/arrival/4', '/guides/4', '/guides/4/places/12',
     ];
     for (final path in known) {
       test('accepts $path', () => expect(Routes.isKnown(path), isTrue));

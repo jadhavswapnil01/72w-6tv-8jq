@@ -18,6 +18,7 @@ const chatCardTypes = {
   'checklist',
   'phrase_card',
   'source_list',
+  'trip_change',
 };
 
 /// A button Saarthi offers under an answer. Nothing happens until the traveller taps it, and every

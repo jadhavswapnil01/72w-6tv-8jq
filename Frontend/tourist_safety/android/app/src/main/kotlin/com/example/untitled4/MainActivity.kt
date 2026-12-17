@@ -2,6 +2,8 @@ package com.example.untitled4
 
 import android.content.Intent
 import android.content.pm.PackageInfo
+import android.os.Bundle
+import android.provider.OpenableColumns
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -17,12 +19,39 @@ import java.security.MessageDigest
  * Flutter host. Native features (guardian, SOS mesh, vibration, system settings) live in the
  * saarthi_core plugin; deep links arrive through app_links.
  *
- * Two small channels here. `saarthi/update` installs a downloaded update (see features/update). `saarthi/app_identity`: the package name and signing-certificate SHA-1, which Dart sends as
- * X-Android-Package / X-Android-Cert so the Places key can be restricted to this app.
+ * Small channels here. `saarthi/update` installs a downloaded update (see features/update). `saarthi/app_identity`: the package name and signing-certificate SHA-1, which Dart sends as
+ * X-Android-Package / X-Android-Cert so the Places key can be restricted to this app. `saarthi/share`: files and
+ * text shared into the app ("Add to trip" in another app's Share menu), copied into the cache for the trip import.
  */
 class MainActivity : FlutterActivity() {
+    private var shareChannel: MethodChannel? = null
+
+    /** The last share not yet taken by Dart (a cold start shares before Dart listens). */
+    @Volatile private var pendingShare: Map<String, Any>? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // A share is taken once: a recreated activity (rotation, process restore) keeps its intent.
+        if (savedInstanceState == null) receiveShare(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        receiveShare(intent)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        shareChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "saarthi/share").apply {
+            setMethodCallHandler { call, result ->
+                if (call.method == "take") {
+                    result.success(pendingShare)
+                    pendingShare = null
+                } else {
+                    result.notImplemented()
+                }
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "saarthi/app_identity")
             .setMethodCallHandler { call, result ->
                 if (call.method == "get") result.success(identity()) else result.notImplemented()
@@ -53,6 +82,80 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    /**
+     * Copies what another app shared (its content:// grants last only as long as this activity) into
+     * cache/shared, then hands Dart the paths. At most 10 files of up to 20 MB; the import checks the rest.
+     */
+    private fun receiveShare(intent: Intent?) {
+        val action = intent?.action ?: return
+        if (action != Intent.ACTION_SEND && action != Intent.ACTION_SEND_MULTIPLE) return
+        val uris = mutableListOf<Uri>()
+        if (action == Intent.ACTION_SEND_MULTIPLE) {
+            val list = if (Build.VERSION.SDK_INT >= 33) {
+                intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION") intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
+            }
+            list?.let { uris.addAll(it) }
+        } else {
+            val one = if (Build.VERSION.SDK_INT >= 33) {
+                intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION") intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+            }
+            one?.let { uris.add(it) }
+        }
+        val text = listOfNotNull(
+            intent.getStringExtra(Intent.EXTRA_SUBJECT),
+            intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString(),
+        ).filter { it.isNotBlank() }.joinToString("\n").take(20000)
+        val type = intent.type
+        Thread {
+            val dir = File(cacheDir, "shared").apply { mkdirs() }
+            // Last time's copies are no longer needed once a new share arrives.
+            dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 3_600_000 }?.forEach { it.delete() }
+            val files = mutableListOf<Map<String, String>>()
+            for ((i, uri) in uris.take(10).withIndex()) {
+                try {
+                    if (uri.scheme == "file") continue // only content:// grants; never another app's private path
+                    val mime = contentResolver.getType(uri) ?: type ?: "application/octet-stream"
+                    var name = "shared_$i"
+                    var size = -1L
+                    contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) {
+                            c.getString(0)?.let { name = it }
+                            if (!c.isNull(1)) size = c.getLong(1)
+                        }
+                    }
+                    if (size > 20L * 1024 * 1024) continue
+                    val safe = name.replace(Regex("[^A-Za-z0-9._ -]"), "_").take(80)
+                    val out = File(dir, "${System.currentTimeMillis()}_${i}_$safe")
+                    contentResolver.openInputStream(uri)?.use { input ->
+                        out.outputStream().use { o -> input.copyTo(o) }
+                    } ?: continue
+                    if (out.length() > 20L * 1024 * 1024) {
+                        out.delete()
+                        continue
+                    }
+                    files.add(mapOf("path" to out.path, "mime" to mime, "name" to name))
+                } catch (e: Exception) {
+                    // A file the other app will not hand over is left out; the rest still arrive.
+                }
+            }
+            if (files.isEmpty() && text.isBlank()) return@Thread
+            val share = mapOf("files" to files, "text" to text)
+            runOnUiThread {
+                val channel = shareChannel
+                if (channel == null) {
+                    pendingShare = share
+                } else {
+                    pendingShare = share
+                    channel.invokeMethod("shared", null)
+                }
+            }
+        }.start()
     }
 
     /**

@@ -42,6 +42,12 @@ abstract final class Routes {
   /// What a traveller needs in the first hour in a city (Home's arrival card, the arrival notification).
   static String arrival(int cityId) => '/arrival/$cityId';
 
+  /// The trip: journeys, stays and places by day, with what needs a look.
+  static const trip = '/trip';
+
+  /// Reads tickets, bookings, photos, notes and voice notes into the trip (shared files arrive as `extra`).
+  static const tripImport = '/trip/import';
+
   /// One risk zone (an area alert tapped in the notification shade).
   static String zone(int zoneId) => '/zones/$zoneId';
 
@@ -88,7 +94,7 @@ abstract final class Routes {
 
   static final List<RegExp> _patterns = [
     RegExp(
-      r'^/(home|map|groups|chat|assistant|sos|models|settings|profile|medical|welcome|login|register|join|share-location|update)$',
+      r'^/(home|map|groups|chat|assistant|sos|models|settings|profile|medical|welcome|login|register|join|share-location|update|trip)$',
     ),
     RegExp(
       r'^/settings/(storage|safety|permissions|privacy|emergency-profile)$',
@@ -103,6 +109,7 @@ abstract final class Routes {
     RegExp(r'^/guides(/[0-9]+)?$'),
     RegExp(r'^/guides/[0-9]+/places/[0-9]+$'),
     RegExp(r'^/zones/[0-9]+$'),
+    RegExp(r'^/trip/import$'),
     RegExp(r'^/arrival/[0-9]+$'),
     RegExp(r'^/sos/(countdown|mesh(/[0-9a-fA-F]{8})?)$'),
   ];

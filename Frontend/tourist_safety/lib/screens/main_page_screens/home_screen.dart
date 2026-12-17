@@ -428,7 +428,7 @@ Future<void> _refreshAll() async {
                     Entrance(
                       order: 4,
                       child: PressScale(
-                        child: TripTodayCard(destinations: _trip, onOpen: () => context.go(Routes.map)),
+                        child: TripTodayCard(destinations: _trip, onOpen: () => context.push(Routes.trip)),
                       ),
                     ),
                     // The offline guide for where the traveller is, or where the trip goes next.

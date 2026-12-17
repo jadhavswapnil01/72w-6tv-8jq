@@ -150,7 +150,7 @@ class TripTodayCard extends StatelessWidget {
         icon: Iconsax.map_1,
         kicker: 'YOUR TRIP',
         title: list.isEmpty ? 'Plan your trip' : 'No upcoming stops',
-        subtitle: 'Add places to see their safety scores and warnings',
+        subtitle: 'Share tickets, bookings or your plan',
       );
     }
     final stop = focus.stop;

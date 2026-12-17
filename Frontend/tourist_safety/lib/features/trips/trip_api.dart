@@ -1,0 +1,267 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../services/api_service.dart';
+import '../../services/database_service.dart';
+import '../ai/assistant/chat_v2_api.dart';
+import 'trip_plan.dart';
+
+/// The trip as the server sees it: the plan, the numbers at the top, and the suggestions.
+@immutable
+class TripView {
+  const TripView({
+    required this.plan,
+    this.summary = const {},
+    this.suggestions = const [],
+    this.tipsPending = false,
+    this.missing = const [],
+    this.keptAt,
+  });
+
+  factory TripView.fromJson(Map<String, Object?> j, {DateTime? keptAt}) => TripView(
+    plan: TripPlan.fromJson(((j['plan'] as Map?) ?? const {}).cast<String, Object?>()),
+    summary: ((j['summary'] as Map?) ?? const {}).cast<String, Object?>(),
+    suggestions: [
+      for (final s in (j['suggestions'] as List? ?? const []).whereType<Map>())
+        TripSuggestion.fromJson(s.cast<String, Object?>()),
+    ],
+    tipsPending: j['tips_pending'] == true,
+    missing: [for (final m in (j['missing'] as List? ?? const [])) '$m'],
+    keptAt: keptAt,
+  );
+
+  final TripPlan plan;
+  final Map<String, Object?> summary;
+  final List<TripSuggestion> suggestions;
+  final bool tipsPending;
+
+  /// Names that could not be put on the map.
+  final List<String> missing;
+
+  /// Set when this is the copy kept on the phone (no network).
+  final DateTime? keptAt;
+
+  List<TripSuggestion> forItem(String id) => [for (final s in suggestions) if (s.item == id) s];
+}
+
+/// What keeping a changed plan would do: one row per item, and the suggestions it would get.
+@immutable
+class TripPreview {
+  const TripPreview({
+    required this.plan,
+    required this.baseRev,
+    required this.changes,
+    this.suggestions = const [],
+    this.questions = const [],
+    this.missing = const [],
+  });
+
+  factory TripPreview.fromJson(Map<String, Object?> j) => TripPreview(
+    plan: TripPlan.fromJson(((j['plan'] as Map?) ?? const {}).cast<String, Object?>()),
+    baseRev: (j['base_rev'] as num?)?.toInt() ?? 0,
+    changes: [
+      for (final c in (j['changes'] as List? ?? const []).whereType<Map>()) TripChange.fromJson(c.cast<String, Object?>()),
+    ],
+    suggestions: [
+      for (final s in (j['suggestions'] as List? ?? const []).whereType<Map>())
+        TripSuggestion.fromJson(s.cast<String, Object?>()),
+    ],
+    questions: [
+      for (final q in (j['questions'] as List? ?? const []).whereType<Map>())
+        (text: '${q['text'] ?? ''}', options: [for (final o in (q['options'] as List? ?? const [])) '$o']),
+    ],
+    missing: [for (final m in (j['missing'] as List? ?? const [])) '$m'],
+  );
+
+  final TripPlan plan;
+  final int baseRev;
+  final List<TripChange> changes;
+  final List<TripSuggestion> suggestions;
+  final List<({String text, List<String> options})> questions;
+  final List<String> missing;
+
+  List<TripChange> get real => [for (final c in changes) if (c.op != 'same') c];
+
+  TripPreview withSuggestions(List<TripSuggestion> s) =>
+      TripPreview(plan: plan, baseRev: baseRev, changes: changes, suggestions: s, questions: questions, missing: missing);
+}
+
+/// A file the traveller shares for an import.
+@immutable
+class TripInput {
+  const TripInput({required this.path, required this.mime, required this.name, this.kind = 'file'});
+
+  final String path;
+  final String mime;
+  final String name;
+
+  /// photo, file, voice.
+  final String kind;
+}
+
+class TripConflict implements Exception {
+  const TripConflict();
+}
+
+/// Trips v2 on the server (`/v2/trip`), with the last answer kept on the phone for offline reading.
+class TripApi {
+  TripApi._();
+
+  static final instance = TripApi._();
+  static const _key = 'trip_view_v2';
+
+  /// Bumped after every save, so Home, the map and the trip screen redraw.
+  final changed = ValueNotifier<int>(0);
+
+  final _api = ApiService();
+  final _chat = ChatV2Api.instance;
+
+  Future<TripView?> kept() async {
+    try {
+      final raw = (await SharedPreferences.getInstance()).getString(_key);
+      if (raw == null) return null;
+      final j = (jsonDecode(raw) as Map).cast<String, Object?>();
+      return TripView.fromJson(j, keptAt: DateTime.tryParse('${j['kept_at']}'));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _keep(Object? j) async {
+    if (j is! Map) return;
+    await (await SharedPreferences.getInstance()).setString(
+      _key,
+      jsonEncode({...j, 'kept_at': DateTime.now().toIso8601String()}),
+    );
+  }
+
+  Future<TripView> get() async {
+    final j = await _chat.send('GET', '/v2/trip');
+    await _keep(j);
+    return TripView.fromJson((j as Map).cast<String, Object?>());
+  }
+
+  /// Keeps [plan] (edited from [rev]). Throws [TripConflict] when the trip changed meanwhile.
+  Future<TripView> save(TripPlan plan, {required int rev, bool force = false}) async {
+    try {
+      final j = await _chat.send('PUT', '/v2/trip', body: {'rev': rev, 'plan': plan.toJson(), 'force': force});
+      await _keep(j);
+      await _syncStops();
+      changed.value++;
+      return TripView.fromJson((j as Map).cast<String, Object?>());
+    } on ChatV2Exception catch (e) {
+      if (e.message.contains('changed on another device')) throw const TripConflict();
+      rethrow;
+    }
+  }
+
+  Future<TripPreview> preview(TripPlan plan) async {
+    final j = await _chat.send('POST', '/v2/trip/preview', body: {'plan': plan.toJson()});
+    return TripPreview.fromJson((j as Map).cast<String, Object?>());
+  }
+
+  /// A typed name as a place on the map, or null.
+  Future<TripSpot?> resolve(String name, {String? city, String? code, String role = 'visit'}) async {
+    try {
+      final j = await _chat.send(
+        'POST',
+        '/v2/trip/resolve',
+        body: {'name': name, 'city': ?city, 'code': ?code, 'role': role},
+      );
+      final s = (j as Map?)?['spot'];
+      return s is Map ? TripSpot.fromJson(s.cast<String, Object?>()) : null;
+    } on ChatV2Exception {
+      return null;
+    }
+  }
+
+  /// Sends tickets, photos, voice notes and text to be read together. Returns the job to poll.
+  Future<String> startImport({List<TripInput> files = const [], String? text}) async {
+    final base = _api.baseUrl.replaceFirst(RegExp(r'/api/?$'), '').replaceFirst(RegExp(r'/$'), '');
+    final req = http.MultipartRequest('POST', Uri.parse('$base/v2/trip/import'))
+      ..headers.addAll(await _api.getHeaders(includeAuth: true));
+    req.headers.remove('Content-Type');
+    if (text != null && text.trim().isNotEmpty) req.fields['text'] = text.trim();
+    for (final f in files) {
+      final parts = f.mime.split('/');
+      req.files.add(
+        await http.MultipartFile.fromPath(
+          'files',
+          f.path,
+          filename: f.name,
+          contentType: parts.length == 2 ? MediaType(parts[0], parts[1]) : null,
+        ),
+      );
+    }
+    final res = await http.Response.fromStream(await req.send().timeout(const Duration(seconds: 90)));
+    final body = res.body.isEmpty ? null : jsonDecode(res.body);
+    if (res.statusCode >= 400) {
+      final detail = body is Map && body['detail'] is String ? body['detail'] as String : null;
+      throw ChatV2Exception(
+        detail ??
+            (res.statusCode == 503
+                ? 'Trip import needs the new Saarthi server, which is not running yet.'
+                : 'Saarthi could not take these (${res.statusCode}).'),
+      );
+    }
+    return '${(body as Map)['job']}';
+  }
+
+  /// The import's state: running (with a step), done (with a preview) or failed (with a message).
+  Future<({String status, String? step, int found, TripPreview? preview, String? error, bool nothing, int unread})>
+  importStatus(
+    String job,
+  ) async {
+    final j = (await _chat.send('GET', '/v2/trip/import/$job') as Map).cast<String, Object?>();
+    final r = (j['result'] as Map?)?.cast<String, Object?>();
+    return (
+      status: '${j['status']}',
+      step: j['step'] as String?,
+      found: (j['found'] as num?)?.toInt() ?? 0,
+      preview: r == null ? null : TripPreview.fromJson({...r, 'base_rev': r['base_rev']}),
+      error: j['error'] as String?,
+      nothing: r?['nothing'] == true,
+      unread: (r?['unread'] as List?)?.length ?? 0,
+    );
+  }
+
+  /// The phone's stop list (Home, the map, alerts) as the server now draws it from the plan.
+  Future<void> _syncStops() async {
+    try {
+      final res = await _api.getItineraryDestinations();
+      if (res['success'] != true) return;
+      final db = DatabaseService();
+      final user = await db.getUserProfile();
+      if (user?.id == null) return;
+      await db.replaceDestinations(user!.id!, List<Map<String, dynamic>>.from(res['destinations'] ?? const []));
+      DatabaseService.profileChanges.value++;
+    } catch (e) {
+      debugPrint('[trip] stops not synced: $e');
+    }
+  }
+}
+
+/// The MIME type for a picked file, from its name.
+String mimeFor(String path) {
+  final p = path.toLowerCase();
+  if (p.endsWith('.pdf')) return 'application/pdf';
+  if (p.endsWith('.png')) return 'image/png';
+  if (p.endsWith('.webp')) return 'image/webp';
+  if (p.endsWith('.heic')) return 'image/heic';
+  if (p.endsWith('.heif')) return 'image/heif';
+  if (p.endsWith('.jpg') || p.endsWith('.jpeg')) return 'image/jpeg';
+  if (p.endsWith('.wav')) return 'audio/wav';
+  if (p.endsWith('.m4a') || p.endsWith('.aac')) return 'audio/aac';
+  if (p.endsWith('.mp3')) return 'audio/mp3';
+  if (p.endsWith('.ogg') || p.endsWith('.opus')) return 'audio/ogg';
+  if (p.endsWith('.txt') || p.endsWith('.ics') || p.endsWith('.eml')) return 'text/plain';
+  return 'application/octet-stream';
+}
+
+bool canImport(String path) => mimeFor(path) != 'application/octet-stream' && File(path).existsSync();

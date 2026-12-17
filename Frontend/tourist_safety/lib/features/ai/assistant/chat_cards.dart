@@ -10,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../app/theme/tokens.dart';
 import '../../../utils/app_colors.dart';
 import '../../../utils/theme_manager.dart';
+import '../../trips/trip_chat_card.dart';
 import 'assistant_language.dart';
 import 'chat_actions.dart';
 import 'chat_v2.dart';
@@ -74,6 +75,15 @@ IconData cardIcon(Object? name) => switch ('$name') {
   'payments' => Icons.payments_outlined,
   'route' => Icons.route_outlined,
   'alt_route' => Icons.alt_route,
+  'location_off' => Icons.location_off_outlined,
+  'flight' => Icons.flight_outlined,
+  'two_wheeler' => Icons.two_wheeler_outlined,
+  'directions_car' => Icons.directions_car_outlined,
+  'local_taxi' => Icons.local_taxi_outlined,
+  'car_rental' => Icons.car_rental_outlined,
+  'electric_rickshaw' => Icons.electric_rickshaw_outlined,
+  'subway' => Icons.subway_outlined,
+  'directions_boat' => Icons.directions_boat_outlined,
   'event_busy' => Icons.event_busy_outlined,
   // Key points in the city guide (server kb/guide.py POINT_ICONS).
   'schedule' => Icons.schedule,
@@ -152,6 +162,7 @@ class ChatCards extends StatelessWidget {
         'day_timeline' => _DayTimeline(card: c, onChanged: onChanged),
         'checklist' => _Checklist(card: c, onChanged: onChanged),
         'phrase_card' => _PhraseCard(card: c),
+        'trip_change' => TripChangeCard(card: c, onChanged: onChanged),
         _ => _Shell(
           child: Text(
             _s(c['fallback']) ?? '',

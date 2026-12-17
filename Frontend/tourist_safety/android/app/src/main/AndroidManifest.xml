@@ -95,6 +95,25 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- "Add to trip" in other apps' Share menu: tickets (PDF), screenshots and photos, booking
+                 messages and emails (text), voice notes. MainActivity copies them in and Dart opens the
+                 trip import with them; nothing is read until the traveller taps "Read and plan". -->
+            <intent-filter android:label="Add to trip">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="audio/*" />
+            </intent-filter>
+            <intent-filter android:label="Add to trip">
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="audio/*" />
+            </intent-filter>
+
             <!-- saarthi://<route>. Any app or web page can fire these, so DeepLinks only opens
                  screens and drops query parameters from external links. -->
             <intent-filter>
