@@ -166,6 +166,23 @@ class TrackingPrefs {
   double stalenessMultiplier;
 }
 
+/// Zone alerts while Saarthi is closed (Android geofences): what is set up and what is missing.
+class ZoneFenceStatus {
+  ZoneFenceStatus({required this.enabled, required this.permitted, required this.count, this.refreshedAtMs, this.problem});
+
+  bool enabled;
+
+  /// Precise location, "Allow all the time": Android watches areas for an app only with it.
+  bool permitted;
+
+  /// Areas Android is watching now (the refresh circle not counted).
+  int count;
+  int? refreshedAtMs;
+
+  /// Why the last refresh did not work, in words for the screen; null when it did.
+  String? problem;
+}
+
 class DangerZone {
   DangerZone({required this.id, required this.lat, required this.lon, required this.radiusM, required this.severity});
 
@@ -460,6 +477,12 @@ abstract class SaarthiCoreHostApi {
   TrackingPrefs getTrackingPrefs();
 
   void setDangerZones(List<DangerZone> zones);
+
+  /// Zone alerts while Saarthi is closed: turns the Android geofences on or off; when on, the set is chosen again
+  /// in the background (the status returned is the one before that).
+  ZoneFenceStatus setZoneFences(bool enabled);
+
+  ZoneFenceStatus getZoneFenceStatus();
 
   /// Returns false when the screen could not be opened on this device.
   bool openSystemSettings(SystemSetting setting);

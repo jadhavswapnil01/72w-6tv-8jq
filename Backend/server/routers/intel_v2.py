@@ -100,6 +100,19 @@ async def zones_at(lat: float = Query(..., ge=-90, le=90), lng: float = Query(..
     return {"level": worst, "zones": out}
 
 
+@router.get("/zones/fences")
+async def zone_fences(lat: float = Query(..., ge=-90, le=90), lng: float = Query(..., ge=-180, le=180),
+                      limit: int = Query(99, ge=1, le=99), user: Tourist = Depends(get_current_user),
+                      s: AsyncSession = Depends(intel_db.get_session)):
+    """The circles a phone should ask Android to watch while Saarthi is closed: up to 99 zones that matter most
+    here and on the trip (today and tomorrow), and a refresh circle whose exit asks for the next set."""
+    _ready()
+    if not await cache_mod.incr_window(f"intel:fences:{user.id}", 3600) <= 60:
+        raise HTTPException(429, "too many at once; try again later")
+    from ..intel import fences
+    return await fences.pick(s, user.id, lat, lng, limit)
+
+
 @router.get("/zones/{zone_id}")
 async def zone_detail(zone_id: int, _: Tourist = Depends(get_current_user),
                       s: AsyncSession = Depends(intel_db.get_session)):

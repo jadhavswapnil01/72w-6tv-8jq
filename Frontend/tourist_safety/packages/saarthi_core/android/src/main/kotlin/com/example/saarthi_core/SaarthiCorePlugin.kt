@@ -1,5 +1,6 @@
 package com.example.saarthi_core
 
+import com.example.saarthi_core.fences.ZoneFences
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
 
@@ -230,6 +231,10 @@ class SaarthiCorePlugin : FlutterPlugin, ActivityAware, SaarthiCoreHostApi {
     override fun setDangerZones(zones: List<DangerZone>) {
         store.dangerZones = zones
     }
+
+    override fun setZoneFences(enabled: Boolean): ZoneFenceStatus = ZoneFences.setEnabled(context, enabled)
+
+    override fun getZoneFenceStatus(): ZoneFenceStatus = ZoneFences.status(context)
 
     override fun openSystemSettings(setting: SystemSetting): Boolean =
         SystemSettingsLauncher.open(context, setting)

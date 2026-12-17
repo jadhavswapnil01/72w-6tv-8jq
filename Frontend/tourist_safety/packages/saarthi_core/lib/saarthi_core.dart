@@ -38,7 +38,8 @@ export 'src/messages.g.dart'
         SystemSetting,
         TrackingMode,
         TrackingPrefs,
-        TripPlace;
+        TripPlace,
+        ZoneFenceStatus;
 
 /// Tracking preferences for a mode with the spec multipliers
 /// (distance: battery saver 2.0, balanced 1.0, precise 0.5; staleness the same).
@@ -107,6 +108,11 @@ abstract final class SaarthiCore {
   /// Zones used by the offline estimate when the server cannot be reached.
   static Future<void> setDangerZones(List<DangerZone> zones) =>
       _api.setDangerZones(zones);
+
+  /// Zone alerts while Saarthi is closed (Android geofences): on or off; the set refreshes in the background.
+  static Future<ZoneFenceStatus> setZoneFences(bool enabled) => _api.setZoneFences(enabled);
+
+  static Future<ZoneFenceStatus> getZoneFenceStatus() => _api.getZoneFenceStatus();
 
   /// Opens a system screen; false when this device has no such screen.
   static Future<bool> openSystemSettings(SystemSetting setting) =>

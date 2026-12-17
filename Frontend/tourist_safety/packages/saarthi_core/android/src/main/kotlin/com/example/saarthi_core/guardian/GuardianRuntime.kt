@@ -1,5 +1,6 @@
 package com.example.saarthi_core.guardian
 
+import com.example.saarthi_core.fences.ZoneFences
 import com.example.saarthi_core.net.NetWatch
 import com.example.saarthi_core.net.Reach
 import android.content.Context
@@ -235,6 +236,7 @@ class GuardianRuntime private constructor(context: Context) {
     suspend fun afterEvaluation() {
         syncZonesIfDue()
         flushContributionsIfDue()
+        store.lastEstimate?.let { ZoneFences.maybeRefresh(appContext, it.lat, it.lon) }
     }
 
     private suspend fun syncZonesIfDue() {

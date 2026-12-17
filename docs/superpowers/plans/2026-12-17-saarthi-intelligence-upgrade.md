@@ -917,6 +917,10 @@ Cloud Run (the VM has room; Cloud Run jobs are a later option for bursty knowled
 ### 18.2 New endpoints (v1 keeps working)
 
 - `GET /v2/zones/sync?bbox&since` and `GET /v2/zones/{id}` (detail with reasons, sources, timeline)
+- `GET /v2/zones/fences?lat&lng` (built): the up to 99 circles the phone asks Android to watch while Saarthi is
+  closed (zones in force in the next 12 hours, nearest and on today's and tomorrow's trip stops first; long road
+  corridors as 2 to 5 circles) and the refresh circle (1.5 to 5 km) whose exit asks for the next set. Each fence
+  carries the schedule, hourly pattern and real shape, so the phone decides offline whether to warn.
 - `GET /v2/risk/point?lat&lng&at` (explained score and 6-hour forecast)
 - `POST /v2/route/safety` (alternatives scored)
 - `POST /v2/reports` (text, photo, voice), `POST /v2/crowd/{question_id}/answer`

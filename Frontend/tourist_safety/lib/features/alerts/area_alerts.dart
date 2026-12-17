@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
+import 'package:saarthi_core/saarthi_core.dart' show SaarthiCore, ZoneFenceStatus;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/location/geo.dart';
@@ -32,6 +35,10 @@ class AreaAlerts {
 
   /// The traveller's choice (Settings > Safety). On by default.
   final enabled = ValueNotifier<bool>(true);
+
+  /// Zone alerts while Saarthi is closed (Android geofences, set up by the native core); null until known or
+  /// where the phone cannot do it.
+  final fences = ValueNotifier<ZoneFenceStatus?>(null);
   bool _loaded = false;
   DateTime? _lastSent;
   (double, double)? _lastAt;
@@ -44,12 +51,33 @@ class AreaAlerts {
     try {
       enabled.value = (await SharedPreferences.getInstance()).getBool(_enabledKey) ?? true;
     } catch (_) {}
+    await syncFences();
+  }
+
+  /// Tells the core to watch (or stop watching) zones while the app is closed; it refreshes the set when it is
+  /// old or empty. Call again after the traveller allows location all the time.
+  Future<void> syncFences() async {
+    if (kIsWeb || !Platform.isAndroid) return;
+    try {
+      fences.value = await SaarthiCore.setZoneFences(enabled.value);
+    } catch (e) {
+      debugPrint('[alerts] zone fences: $e');
+    }
+  }
+
+  /// The latest fence status (after the background refresh has had a moment).
+  Future<void> refreshFenceStatus() async {
+    if (kIsWeb || !Platform.isAndroid) return;
+    try {
+      fences.value = await SaarthiCore.getZoneFenceStatus();
+    } catch (_) {}
   }
 
   Future<void> setEnabled(bool on) async {
     enabled.value = on;
     await (await SharedPreferences.getInstance()).setBool(_enabledKey, on);
     _lastSent = null;
+    await syncFences();
     if (!on) {
       try {
         await ChatV2Api.instance.send('DELETE', '/v2/alerts/watch');
