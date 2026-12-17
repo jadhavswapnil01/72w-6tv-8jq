@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import 'assistant_router.dart';
 import 'assistant_tools.dart';
+import 'chat_v2.dart';
 
 /// What a stopped answer shows when nothing had been written yet.
 const stoppedText = 'Stopped.';
@@ -24,6 +25,8 @@ class AssistantMessage extends ChangeNotifier {
     this.shared = const [],
     this.steps = const [],
     this.images = const [],
+    this.cards = const [],
+    this.actions = const [],
     int? createdAt,
   }) : _text = text,
        createdAt = createdAt ?? DateTime.now().millisecondsSinceEpoch;
@@ -48,6 +51,13 @@ class AssistantMessage extends ChangeNotifier {
   /// Photos sent with this question (kept for this session; they are not saved with the chat).
   final List<Uint8List> images;
 
+  /// Cards drawn under an online answer (place, map, day plan, weather...), as the server sent
+  /// them; the traveller can edit some (a checklist, a day plan).
+  List<Map<String, Object?>> cards;
+
+  /// Buttons offered with the answer (call, directions, add to trip...).
+  List<ChatAction> actions;
+
   bool get fromUser => role == AssistantRole.user;
   String get text => _text;
 
@@ -64,8 +74,12 @@ class AssistantMessage extends ChangeNotifier {
     bool? failed,
     List<String>? shared,
     List<ToolStep>? steps,
+    List<Map<String, Object?>>? cards,
+    List<ChatAction>? actions,
   }) {
     if (text != null) _text = text;
+    if (cards != null) this.cards = cards;
+    if (actions != null) this.actions = actions;
     if (source != null) this.source = source;
     if (streaming != null) this.streaming = streaming;
     if (failed != null) this.failed = failed;

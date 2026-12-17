@@ -103,13 +103,20 @@ def suggestions(ctx: tools.Ctx, emergency: bool) -> list[str]:
     return list(dict.fromkeys(out))[:3]
 
 
-async def history(s: AsyncSession, user_id: str, conversation_id: str, fallback: list[dict]) -> list[dict]:
+async def history(s: AsyncSession, user_id: str, conversation_id: str, client: list[dict]) -> list[dict]:
+    """The phone's own history when it sends one (it knows about edited and regenerated questions), plus cards
+    the traveller changed since the last answer; otherwise the turns stored here."""
     rows = (await s.execute(select(ChatTurn).where(ChatTurn.conversation_id == conversation_id,
                                                    ChatTurn.user_id == user_id)
                             .order_by(ChatTurn.id.desc()).limit(HISTORY_TURNS))).scalars().all()
-    turns = [{"role": r.role, "content": r.text} for r in reversed(rows)] if rows else [
-        {"role": "assistant" if h.get("role") in ("assistant", "model") else "user", "content": h.get("content", "")}
-        for h in fallback[-HISTORY_TURNS:]]
+    rows = list(reversed(rows))
+    if client:
+        turns = [{"role": "assistant" if h.get("role") in ("assistant", "model") else "user",
+                  "content": str(h.get("content") or "")} for h in client[-HISTORY_TURNS:]]
+        last_answer = max((i for i, r in enumerate(rows) if r.role == "assistant"), default=-1)
+        turns += [{"role": "event", "content": r.text} for r in rows[last_answer + 1:] if r.role == "event"]
+    else:
+        turns = [{"role": r.role, "content": r.text} for r in rows]
     out: list[dict] = []
     for t in turns:
         text = (t["content"] or "").strip()[:700]
@@ -180,13 +187,18 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
             yield e
 
     mem = await memory.items(s, user_id)
-    lang = LANGUAGES.get((language or "en").split("-")[0].lower(), "English")
+    code = (language or "en").lower()
+    lang = "Hinglish (Hindi written in Latin letters)" if code == "hi-latn" else \
+        LANGUAGES.get(code.split("-")[0], "English")
     system = SYSTEM.format(now=_now_text(), context=_context_text(ctx, mem, city_hint), language=lang)
     contents = await history(s, user_id, conv, client_history or [])
     parts: list[dict] = [{"text": message.strip()[:2000]}]
     if image:
         parts.append(image_part(image[0], image[1]))
-    contents.append({"role": "user", "parts": parts})
+    if contents and contents[-1]["role"] == "user":       # a card change noted just before this message
+        contents[-1]["parts"].extend(parts)
+    else:
+        contents.append({"role": "user", "parts": parts})
     task = "chat_vision" if image else "chat_agent"
     decl = [{"functionDeclarations": tools.DECLARATIONS}]
     text, model = "", None

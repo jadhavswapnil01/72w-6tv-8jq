@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:saarthi_core/saarthi_core.dart';
 
@@ -11,6 +10,8 @@ import '../../../services/database_service.dart';
 import 'assistant_language.dart';
 import 'assistant_privacy.dart';
 import 'assistant_router.dart';
+import 'assistant_tools.dart';
+import 'chat_v2.dart';
 import 'city_context.dart';
 import 'user_context.dart';
 
@@ -135,11 +136,23 @@ Map<String, Object?> chatRequest({
   };
 }
 
-/// The server assistant (Gemini with the backend's tools).
+/// Saarthi chat v2 failed before writing anything; [code] is the server's reason.
+class ChatV2Failure implements Exception {
+  const ChatV2Failure(this.code, this.message);
+
+  final String code;
+  final String message;
+
+  @override
+  String toString() => 'chat v2 $code: $message';
+}
+
+/// The server assistant.
 ///
-/// It asks `/api/chatbot/chat/stream` first (server-sent events, so words appear as they are
-/// written) and falls back to `/api/chatbot/chat` (the whole answer at once) when the server has
-/// no stream endpoint. A server that answers the stream URL with plain JSON is handled too.
+/// It asks Saarthi chat v2 (`/v2/chat/stream`: tools, cards and buttons) first, then the older
+/// `/api/chatbot/chat/stream` (server-sent events, so words appear as they are written), then
+/// `/api/chatbot/chat` (the whole answer at once) when the server has no stream endpoint. A server
+/// that answers the stream URL with plain JSON is handled too.
 class OnlineAssistant implements OnlineBackend {
   OnlineAssistant({
     ApiService? api,
@@ -155,6 +168,20 @@ class OnlineAssistant implements OnlineBackend {
 
   /// Learned once per run: the server answered 404/405/501 to the stream URL.
   static bool _streamUnsupported = false;
+
+  /// Chat v2 is skipped until then after the server said it does not have it (yet).
+  static DateTime? _v2OffUntil;
+
+  /// Cards, buttons and suggestions of the answer being written; set by the screen per answer.
+  RichTurn? turn;
+
+  /// `<server>/v2<path>`.
+  Uri _v2(String path) {
+    final base = _api.baseUrl
+        .replaceFirst(RegExp(r'/api/?$'), '')
+        .replaceFirst(RegExp(r'/$'), '');
+    return Uri.parse('$base/v2$path');
+  }
 
   /// `<server>/api/chatbot<path>`, whether or not the configured base URL already ends in `/api`.
   Uri _endpoint(String path) {
@@ -195,11 +222,77 @@ class OnlineAssistant implements OnlineBackend {
       ),
     );
     final headers = await _api.getHeaders(includeAuth: true);
+    final rich = turn;
 
     // One client per question: closing it aborts the request when the user stops the answer.
     final client = _newClient();
     var wrote = false;
     try {
+      final off = _v2OffUntil;
+      if (off == null || DateTime.now().isAfter(off)) {
+        final v2Body = jsonEncode(
+          chatV2Request(
+            message: question,
+            conversationId: rich?.conversationId,
+            share: share,
+            at: where.at,
+            city: where.city,
+            trip: userId != null && share.itinerary
+                ? await UserContextService.instance.tripStops()
+                : const [],
+            health: userId != null && share.health
+                ? [
+                    for (final c in _health(
+                      await _db.getMedicalConditions(userId),
+                    ))
+                      '${c['condition']}',
+                  ]
+                : const [],
+            history: history,
+            replyLanguage: replyLanguage,
+          ),
+        );
+        final res = await _send(
+          client,
+          _v2('/chat/stream'),
+          headers,
+          v2Body,
+          firstByte,
+          sse: true,
+        );
+        if (const {404, 405, 501, 503}.contains(res.statusCode)) {
+          // Not deployed yet, or its database is not ready: use the older assistant for a while.
+          _v2OffUntil = DateTime.now().add(const Duration(minutes: 30));
+          await res.stream.drain<void>();
+        } else if (res.statusCode == 429) {
+          await res.stream.drain<void>(); // this traveller's v2 allowance; the older one may answer
+        } else if (res.statusCode != 200) {
+          await res.stream.drain<void>();
+          throw http.ClientException('chat v2 ${res.statusCode}');
+        } else {
+          rich?.v2 = true;
+          try {
+            await for (final delta in _events(
+              res,
+              firstByte,
+              onEvent: rich == null ? null : (e, d) => _onV2(rich, e, d),
+            )) {
+              if (delta.isEmpty) continue;
+              wrote = true;
+              yield delta;
+            }
+          } on ChatV2Failure catch (e) {
+            // Busy models are busy for the older assistant too: let the phone answer instead.
+            if (wrote || e.code == 'busy') rethrow;
+            rich?.v2 = false;
+          }
+          if (wrote) return;
+          if (rich != null && rich.v2 && rich.cards.isNotEmpty) {
+            yield 'Here is what I found.';
+            return;
+          }
+        }
+      }
       if (!_streamUnsupported) {
         final res = await _send(
           client,
@@ -271,10 +364,47 @@ class OnlineAssistant implements OnlineBackend {
     return message;
   }
 
+  /// A named chat v2 event: tool progress, a card, a button, suggestions.
+  static void _onV2(RichTurn turn, String event, Map<Object?, Object?> data) {
+    switch (event) {
+      case 'tool':
+        final t = (data['tool'] as Map?)?.cast<String, Object?>();
+        final name = '${t?['name'] ?? ''}';
+        if (t == null || chatToolHidden.contains(name)) return;
+        if (t['state'] == 'started') {
+          ToolActivity.instance.start('${t['label'] ?? 'Working'}');
+          return;
+        }
+        final step = ToolActivity.instance.steps.value.reversed
+            .where((s) => !s.done)
+            .firstOrNull;
+        if (step == null) return;
+        step
+          ..done = true
+          ..failed = t['ok'] == false
+          ..label = chatToolDone[name] ?? step.label;
+        ToolActivity.instance.touch();
+      case 'block':
+        final b = (data['block'] as Map?)?.cast<String, Object?>();
+        if (b != null) turn.addCard(b);
+      case 'action':
+        final a = (data['action'] as Map?)?.cast<String, Object?>();
+        if (a != null) turn.addAction(ChatAction.fromJson(a));
+      case 'suggestions':
+        final list = data['suggestions'];
+        if (list is List) turn.setSuggestions([for (final x in list) '$x']);
+    }
+  }
+
   /// Server-sent events as text deltas. Understands `data: {"delta": "..."}` (also `text`,
   /// `content`, `message`), `data: [DONE]`, and `event: error`; a `data:` line that is not JSON is
-  /// taken as text.
-  Stream<String> _events(http.StreamedResponse res, Duration firstByte) async* {
+  /// taken as text. Other named events (chat v2's `tool`, `block`, `action`, `suggestions`) go to
+  /// [onEvent].
+  Stream<String> _events(
+    http.StreamedResponse res,
+    Duration firstByte, {
+    void Function(String event, Map<Object?, Object?> data)? onEvent,
+  }) async* {
     final lines = StreamIterator(
       res.stream.transform(utf8.decoder).transform(const LineSplitter()),
     );
@@ -293,10 +423,28 @@ class OnlineAssistant implements OnlineBackend {
         finished = true;
         return null;
       }
-      if (ev == 'error') throw http.ClientException('stream error: $d');
+      if (ev == 'error') {
+        if (onEvent != null) {
+          final j = (() {
+            try {
+              return jsonDecode(d);
+            } on FormatException {
+              return null;
+            }
+          })();
+          if (j is Map)
+            throw ChatV2Failure('${j['code'] ?? 'failed'}', '${j['error']}');
+        }
+        throw http.ClientException('stream error: $d');
+      }
       try {
         final j = jsonDecode(d);
         if (j is Map) {
+          if (ev.isNotEmpty && ev != 'message') {
+            if (ev == 'done') finished = true;
+            onEvent?.call(ev, j);
+            return null;
+          }
           if (j['error'] != null)
             throw http.ClientException('stream error: ${j['error']}');
           final t = j['delta'] ?? j['text'] ?? j['content'] ?? j['message'];

@@ -5,6 +5,7 @@ Phones keep zones offline: GET /v2/zones/sync?bbox=...&since=<seq> returns what 
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import json
@@ -337,7 +338,7 @@ async def chat_stream(body: ChatIn, user: Tourist = Depends(get_current_user)):
         if len(image[0]) > 5_000_000:
             raise HTTPException(413, "image is larger than 5 MB")
 
-    async def events():
+    async def produce(out: asyncio.Queue):
         from ..intel.chat import agent, tools
         from ..intel.kb import prefetch
         try:
@@ -354,11 +355,32 @@ async def chat_stream(body: ChatIn, user: Tourist = Depends(get_current_user)):
                         s, uid, message=body.message, conversation_id=body.conversation_id, ctx=ctx,
                         city_hint=body.city, language=body.language or "en", client_history=body.history,
                         image=image, can_render=set(body.can_render) if body.can_render is not None else None):
-                    yield _sse(ev)
+                    await out.put(_sse(ev))
         except Exception as exc:  # noqa: BLE001 - the phone falls back to its own model
             logger.exception("chat v2 failed: %s", exc)
-            yield _sse({"error": {"code": "failed", "message": "Saarthi's online assistant had a problem."}})
-        yield "data: [DONE]\n\n"
+            await out.put(_sse({"error": {"code": "failed", "message": "Saarthi's online assistant had a problem."}}))
+        finally:
+            await out.put(None)
+
+    async def events():
+        # A tool and the answer after it can take longer than the phone waits for a sign of life: a comment
+        # line every few seconds keeps the stream (and any proxy) from treating it as stalled.
+        out: asyncio.Queue = asyncio.Queue()
+        task = asyncio.create_task(produce(out))
+        try:
+            while True:
+                try:
+                    item = await asyncio.wait_for(out.get(), timeout=10)
+                except asyncio.TimeoutError:
+                    yield ": working\n\n"
+                    continue
+                if item is None:
+                    break
+                yield item
+            yield "data: [DONE]\n\n"
+        finally:
+            if not task.done():
+                task.cancel()
 
     return StreamingResponse(events(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

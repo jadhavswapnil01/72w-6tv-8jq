@@ -9,6 +9,7 @@ import 'assistant_models.dart';
 import 'assistant_prefs.dart';
 import 'assistant_privacy.dart';
 import 'assistant_store.dart';
+import 'saarthi_memory_sheet.dart';
 
 enum ConsentChoice { once, always, no }
 
@@ -186,6 +187,16 @@ class SaarthiSettingsBody extends StatelessWidget {
                 ),
                 trailing: const Icon(Iconsax.arrow_right_3, size: 18),
                 onTap: () => context.push(Routes.models),
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Iconsax.note_favorite),
+                title: const Text('What Saarthi knows about you'),
+                subtitle: const Text(
+                  'Preferences you told it, like food or pace. See or delete them.',
+                ),
+                trailing: const Icon(Iconsax.arrow_right_3, size: 18),
+                onTap: () => showSaarthiMemory(context),
               ),
               const _SettingsHeading('What Saarthi may share'),
               Text(
