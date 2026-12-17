@@ -9,7 +9,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,7 +19,7 @@ from server.routers.auth import get_current_authority, get_current_user
 
 from ..intel import db as intel_db
 from ..intel.cities import active_cities
-from ..intel.models import City, Event, RawItem, Signal, Zone
+from ..intel.models import City, Event, Fact, GuideSection, KbVideo, Place, RawItem, Signal, Zone
 from ..intel.signals import zones as zone_mod
 from ..intel.signals.taxonomy import CATEGORIES
 
@@ -154,6 +154,115 @@ async def city_events(city_id: int, days: int = Query(7, ge=1, le=60), _: Touris
     return {"city": _city_json(city), "events": out}
 
 
+# ------------------------------------------------------------------------------------------ knowledge base
+
+class TripStop(BaseModel):
+    name: Optional[str] = Field(None, max_length=200)
+    lat: float = Field(..., ge=-90, le=90)
+    lng: float = Field(..., ge=-180, le=180)
+    start: Optional[str] = Field(None, max_length=40, description="first day there (ISO date or epoch ms)")
+    end: Optional[str] = Field(None, max_length=40)
+
+
+class PrefetchIn(BaseModel):
+    lat: Optional[float] = Field(None, ge=-90, le=90)
+    lng: Optional[float] = Field(None, ge=-180, le=180)
+    trip: list[TripStop] = Field(default_factory=list, max_length=40)
+    have: dict[int, int] = Field(default_factory=dict, description="city id -> pack version on the phone")
+
+
+@router.post("/kb/prefetch")
+async def kb_prefetch(body: PrefetchIn, _: Tourist = Depends(get_current_user),
+                      s: AsyncSession = Depends(intel_db.get_session)):
+    """The city guides this phone should hold now: the city it is in, the next stop of the trip (on any network
+    once within 150 km or 3 days of it), later stops (on Wi-Fi). Guides not built yet are queued for building;
+    `check_again_s` says when to ask again."""
+    _ready()
+    from ..intel.kb import prefetch
+    return await prefetch.plan(s, body.lat, body.lng, [t.model_dump() for t in body.trip], body.have)
+
+
+@router.get("/cities/{city_id}/kb")
+async def kb_status(city_id: int, _: Tourist = Depends(get_current_user),
+                    s: AsyncSession = Depends(intel_db.get_session)):
+    """How far a city's guide is: status, version, size, sections, counts."""
+    _ready()
+    city = await s.get(City, city_id)
+    if city is None:
+        raise HTTPException(404, "city not found")
+    count = lambda m, *w: select(func.count()).select_from(m).where(*w)  # noqa: E731
+    places = (await s.execute(count(Place, Place.city_id == city_id))).scalar()
+    facts = (await s.execute(count(Fact, Fact.city_id == city_id, Fact.status == "active"))).scalar()
+    videos = (await s.execute(count(KbVideo, KbVideo.city_id == city_id, KbVideo.status == "done"))).scalar()
+    sections = (await s.execute(select(GuideSection.slug, GuideSection.title, GuideSection.icon)
+                                .where(GuideSection.city_id == city_id).order_by(GuideSection.order))).all()
+    m = city.meta or {}
+    return {"city": _city_json(city), "status": city.kb_status, "version": city.kb_version,
+            "refreshed_at": city.kb_refreshed_at.isoformat() if city.kb_refreshed_at else None,
+            "pack_bytes": m.get("kb_pack_bytes"), "places": places, "facts": facts, "videos_watched": videos,
+            "sections": [{"slug": a, "title": b, "icon": c} for a, b, c in sections],
+            "legacy_guide": m.get("kb_legacy")}
+
+
+@router.get("/cities/{city_id}/kb/pack")
+async def kb_pack(city_id: int, request: Request, have: int = Query(0, ge=0),
+                  _: Tourist = Depends(get_current_user), s: AsyncSession = Depends(intel_db.get_session)):
+    """The whole city guide for offline use (gzip JSON): guide sections, place cards with coordinates, hospitals,
+    police, pharmacies, ATMs and toilets, facts with their sources. 304 when the phone has this version."""
+    _ready()
+    import os
+    from ..intel.kb import build, export
+    city = await s.get(City, city_id)
+    if city is None:
+        raise HTTPException(404, "city not found")
+    if not city.kb_version:
+        await build.want(city.id)
+        raise HTTPException(404, f"the guide for {city.name} is being prepared; ask again later")
+    etag = f'"kb-{city.id}-{city.kb_version}"'
+    headers = {"ETag": etag, "X-KB-Version": str(city.kb_version), "Cache-Control": "private, no-cache"}
+    if have >= city.kb_version or request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers=headers)
+    path = export.pack_path(city.id, city.kb_version)
+    if not os.path.exists(path):
+        await build.want(city.id)
+        raise HTTPException(404, f"the guide for {city.name} is being prepared; ask again later")
+    with open(path, "rb") as fh:
+        data = fh.read()
+    return Response(content=data, media_type="application/json",
+                    headers={**headers, "Content-Encoding": "gzip"})
+
+
+@router.get("/kb/search")
+async def kb_search(q: str = Query(..., min_length=2, max_length=300), city_id: Optional[int] = None,
+                    k: int = Query(6, ge=1, le=20), _: Tourist = Depends(get_current_user),
+                    s: AsyncSession = Depends(intel_db.get_session)):
+    """Guide passages and place cards matching a question, best first, with the facts behind each."""
+    _ready()
+    from ..intel.kb import guide
+    return {"results": await guide.search(s, city_id, q, k)}
+
+
+@router.get("/places/{place_id}")
+async def place_detail(place_id: int, _: Tourist = Depends(get_current_user),
+                       s: AsyncSession = Depends(intel_db.get_session)):
+    """One place: its card and every fact known about it, each with where it came from and when."""
+    _ready()
+    p = await s.get(Place, place_id)
+    if p is None:
+        raise HTTPException(404, "place not found")
+    rows = (await s.execute(select(Fact).where(Fact.place_id == place_id, Fact.status.in_(
+        ["active", "conflicting"])).order_by(Fact.topic, Fact.confidence.desc()))).scalars().all()
+    d = p.details or {}
+    return {"id": p.id, "city_id": p.city_id, "name": p.name, "aliases": p.aliases, "category": p.category,
+            "lat": p.lat, "lng": p.lng, "popularity": p.popularity, "summary": p.summary, "card": d.get("card"),
+            "phone": d.get("phone"), "website": d.get("website"), "hours_osm": d.get("opening_hours"),
+            "facts": [{"id": f.id, "topic": f.topic, "key": f.key, "text": f.text, "value": f.value,
+                       "confidence": f.confidence, "status": f.status, "sources": f.n_sources,
+                       "seen": f.observed_at.isoformat() if f.observed_at else None,
+                       "cite": [{k: c.get(k) for k in ("url", "at", "label", "kind")} for c in (f.citations or [])]}
+                      for f in rows]}
+
+
 # -------------------------------------------------------------------------------------- authority reports
 
 class AuthoritySignal(BaseModel):
@@ -286,6 +395,17 @@ async def llm_models(_: Authority = Depends(_admin)):
     if api_key():
         await catalog.refresh(api_key())
     return catalog.snapshot()
+
+
+@router.post("/admin/kb")
+async def admin_kb(city_id: int, stages: Optional[str] = Query(None, description="comma list to force: skeleton,"
+                                                                               "text,discover,videos,guide"),
+                   _: Authority = Depends(_admin)):
+    """Queue a knowledge base step for a city now (forcing stages that are not due)."""
+    from server.tasks import intel_tasks as t
+    force = [x.strip() for x in (stages or "").split(",") if x.strip()]
+    res = t.kb_city.apply_async(args=[city_id, force], queue="intel")
+    return {"queued": city_id, "force": force, "task_id": res.id}
 
 
 @router.post("/admin/refresh")

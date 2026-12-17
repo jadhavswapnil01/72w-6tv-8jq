@@ -59,12 +59,12 @@ async def cached(k: str, ttl: int, produce: Callable[[], Awaitable[Any]],
     return value
 
 
-async def incr_window(k: str, ttl: int) -> int:
+async def incr_window(k: str, ttl: int, by: int = 1) -> int:
     """Counter that expires ttl seconds after its first increment (budgets, rate windows). 0 when Redis is down."""
     try:
         r = redis()
-        n = await r.incr(k)
-        if n == 1:
+        n = await r.incrby(k, by)
+        if n == by:
             await r.expire(k, ttl)
         return int(n)
     except Exception:  # noqa: BLE001

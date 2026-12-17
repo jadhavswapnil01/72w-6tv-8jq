@@ -96,3 +96,24 @@ def rebuild_zones():
             from server.intel.signals import pipeline
             return await pipeline.rebuild_all_zones()
     return _run(go())
+
+
+# ------------------------------------------------------------------------------------ knowledge base (phase 2)
+
+@celery_app.task(name="intel.kb.tick", ignore_result=True, time_limit=2400, soft_time_limit=2300)
+def kb_tick():
+    """One bounded step on the city whose guide is needed most (asked for, pilot, trip soon, refresh)."""
+    async def go():
+        if await _ready():
+            from server.intel.kb import build
+            return await build.tick()
+    return _run(go())
+
+
+@celery_app.task(name="intel.kb.city", ignore_result=True, time_limit=2400, soft_time_limit=2300)
+def kb_city(city_id: int, force=None):
+    async def go():
+        if await _ready():
+            from server.intel.kb import build
+            return await build.step(int(city_id), force=list(force or []))
+    return _run(go())

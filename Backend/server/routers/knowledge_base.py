@@ -582,6 +582,11 @@ async def get_knowledge_base_json(
             )
         )
         kb_record = result.scalars().first()
+        if not kb_record:
+            # Another name of the same city ("Bangalore" for "Bengaluru"), kept by the generated guides.
+            rows = (await db.execute(select(CityKnowledgeBase).where(CityKnowledgeBase.is_active == True))).scalars().all()
+            kb_record = next((r for r in rows if city_normalized in
+                              {normalize_city_name(a) for a in ((r.metadata_json or {}).get("aliases") or [])}), None)
         
         if not kb_record:
             raise HTTPException(status_code=404, detail=f"No KB found for {city_name}")
@@ -807,7 +812,8 @@ async def list_knowledge_bases(
                 "created_at": kb.created_at,
                 "updated_at": kb.updated_at,
                 "is_active": kb.is_active,
-                "file_exists": file_exists
+                "file_exists": file_exists,
+                "aliases": (kb.metadata_json or {}).get("aliases") or [],
             })
 
         return {

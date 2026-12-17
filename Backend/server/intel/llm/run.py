@@ -37,6 +37,13 @@ class LLMError(RuntimeError):
     """No model in the chain could answer."""
 
 
+def quota_hit(exc: Exception) -> bool:
+    """True when a task failed only because every model was busy, rate limited or out of today's quota: the
+    work should wait and run again, not be recorded as failed."""
+    m = str(exc)
+    return any(w in m for w in ("busy", "daily budget", " 429 ", "no model available", "out of time"))
+
+
 @dataclass
 class LLMResult:
     data: Any

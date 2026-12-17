@@ -62,4 +62,25 @@ async def extract(title: str, site: str = "wikipedia", intro_only: bool = True, 
 async def page_wikitext(title: str, site: str = "wikivoyage") -> Optional[str]:
     """Raw wikitext (Wikivoyage listings such as {{see|name=...|lat=...}} live there)."""
     data = await _api(site, {"action": "parse", "page": title, "prop": "wikitext", "redirects": 1}, 7 * 24 * 3600)
-    return (((data or {}).get("parse") or {}).get("wikitext")) or None
+    text = (((data or {}).get("parse") or {}).get("wikitext")) or None
+    if text:
+        return text
+
+    async def raw() -> Optional[str]:
+        # index.php?action=raw is lighter for the wiki and answers when the API is rate limited.
+        try:
+            resp = await client().get(SITES[site].replace("api.php", "index.php"),
+                                      params={"title": title, "action": "raw", "redirect": "yes"}, timeout=20)
+            if resp.status_code == 200 and resp.text.strip():
+                return resp.text
+        except Exception as exc:  # noqa: BLE001
+            logger.info("%s raw %s failed: %s", site, title, exc)
+        return None
+
+    text = await cache.cached(cache.key("wikiraw", site, title), 7 * 24 * 3600, raw, keep=lambda v: bool(v))
+    if text and text.lstrip().lower().startswith("#redirect"):
+        import re
+        m = re.search(r"\[\[([^\]|#]+)", text)
+        if m:
+            return await page_wikitext(m.group(1).strip(), site)
+    return text
