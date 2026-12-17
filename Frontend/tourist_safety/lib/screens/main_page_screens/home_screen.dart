@@ -14,6 +14,7 @@ import 'package:tourist_safety/app/theme/app_layout.dart';
 import 'package:tourist_safety/core/ui/shared_avatar.dart';
 import 'package:tourist_safety/features/chat/chat_service.dart';
 import 'package:tourist_safety/features/guide/city_guide_card.dart';
+import 'package:tourist_safety/features/home/now_card.dart';
 import 'package:tourist_safety/features/home/trip_today_card.dart';
 import 'package:go_router/go_router.dart';
 import 'package:tourist_safety/app/routes.dart';
@@ -307,6 +308,7 @@ Future<void> _loadUserInfo() async {
 
 Future<void> _refreshAll() async {
   HapticFeedback.selectionClick();
+  NowCard.reload.value++;
   final chat = ChatService.instance.current.value;
   await Future.wait<void>([
     _loadUserInfo(),
@@ -391,6 +393,8 @@ Future<void> _refreshAll() async {
                       // shows the score once the ring is under it.
                       child: Entrance(child: _buildSafetyCard()),
                     ),
+                    // The few things that matter in the next hours: a zone, the weather turning, Plan B.
+                    const NowCard(),
                     Entrance(order: 1, child: _sectionTitle('Quick actions', Iconsax.flash_1)),
                     KeyedSubtree(
                       key: _tourSOS,

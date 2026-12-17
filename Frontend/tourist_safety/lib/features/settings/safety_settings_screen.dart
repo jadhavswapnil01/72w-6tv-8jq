@@ -111,6 +111,7 @@ class _SafetySettingsScreenState extends ConsumerState<SafetySettingsScreen> {
             const ShakeSosTile(),
             const AreaAlertsTile(),
             const TravelTipsTile(),
+            const MorningBriefTile(),
           ],
         ),
         if (prefs != null) ...[

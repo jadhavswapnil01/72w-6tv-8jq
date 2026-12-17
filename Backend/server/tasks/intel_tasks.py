@@ -140,6 +140,16 @@ def investigate_one(event_id: int):
     return _run(go())
 
 
+@celery_app.task(name="intel.brief.morning", ignore_result=True, time_limit=900, soft_time_limit=840)
+def brief_morning():
+    """The morning brief: one push a day between 7:15 and 9:30 in India for travellers with something to know."""
+    async def go():
+        if await _ready():
+            from server.intel import now
+            return await now.morning()
+    return _run(go())
+
+
 @celery_app.task(name="intel.alerts.run", ignore_result=True, time_limit=600, soft_time_limit=560)
 def alerts_run():
     """Alerts engine v2: who should hear about the zones that changed (plan section 11)."""

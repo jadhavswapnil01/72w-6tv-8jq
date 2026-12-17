@@ -4,6 +4,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 
+import '../features/home/now_card.dart';
 import '../app/auth_state.dart';
 import '../app/router.dart';
 import '../core/notifications/app_event.dart';
@@ -112,6 +113,8 @@ class FirebaseService {
     }
 
     final route = data['route'] as String?;
+    // The morning brief: Home's "Right now" card shows the same items, fresh.
+    if (type == 'daily_brief') NowCard.reload.value++;
     if (type == 'group_sos' || type == 'mesh_sos') {
       GroupSosAlerts.instance.show(SosAlert(
         key: tag ?? data['sos_id']?.toString() ?? data['tourist_id']?.toString() ?? message.messageId ?? 'push-sos',

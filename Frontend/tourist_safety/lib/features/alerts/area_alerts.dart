@@ -31,6 +31,7 @@ class AreaAlerts {
 
   static const _enabledKey = 'area_alerts_enabled';
   static const _tipsKey = 'travel_tips_enabled';
+  static const _briefKey = 'morning_brief_enabled';
   static const _minGap = Duration(minutes: 15);
   static const _movedMetres = 2000.0;
 
@@ -41,6 +42,10 @@ class AreaAlerts {
   /// at a known sight (quiet, at most 3 a day). On by default.
   final tips = ValueNotifier<bool>(true);
 
+  /// The morning brief: one push at breakfast on a trip day (weather, today's stops, Plan B). On by default;
+  /// it rides on the area alerts watch, so it needs those on.
+  final brief = ValueNotifier<bool>(true);
+
   /// Zone alerts while Saarthi is closed (Android geofences, set up by the native core); null until known or
   /// where the phone cannot do it.
   final fences = ValueNotifier<ZoneFenceStatus?>(null);
@@ -48,6 +53,7 @@ class AreaAlerts {
   DateTime? _lastSent;
   (double, double)? _lastAt;
   String? _lastTrip;
+  Map<String, Object?>? _lastBody;
   bool _off = false;
 
   Future<void> load() async {
@@ -57,6 +63,7 @@ class AreaAlerts {
       final prefs = await SharedPreferences.getInstance();
       enabled.value = prefs.getBool(_enabledKey) ?? true;
       tips.value = prefs.getBool(_tipsKey) ?? true;
+      brief.value = prefs.getBool(_briefKey) ?? true;
     } catch (_) {}
     await syncFences();
   }
@@ -79,6 +86,21 @@ class AreaAlerts {
       await (await SharedPreferences.getInstance()).setBool(_tipsKey, on);
     } catch (_) {}
     await syncFences();
+  }
+
+  Future<void> setBrief(bool on) async {
+    brief.value = on;
+    try {
+      await (await SharedPreferences.getInstance()).setBool(_briefKey, on);
+    } catch (_) {}
+    final body = _lastBody;
+    if (body == null || !enabled.value || _off) return;
+    try {
+      await ChatV2Api.instance.send('PUT', '/v2/alerts/watch', body: {...body, 'brief': on});
+      _lastBody = {...body, 'brief': on};
+    } catch (e) {
+      debugPrint('[alerts] brief: $e');
+    }
   }
 
   /// The latest fence status (after the background refresh has had a moment).
@@ -125,11 +147,14 @@ class AreaAlerts {
         (_lastAt == null || distanceM(_lastAt!.$1, _lastAt!.$2, at.$1, at.$2) > _movedMetres);
     if (last != null && DateTime.now().difference(last) < _minGap && !moved && tripKey == _lastTrip) return;
     try {
-      await ChatV2Api.instance.send('PUT', '/v2/alerts/watch', body: {
+      final body = <String, Object?>{
         if (at != null) 'lat': at.$1,
         if (at != null) 'lng': at.$2,
         'trip': stops,
-      });
+        'brief': brief.value,
+      };
+      await ChatV2Api.instance.send('PUT', '/v2/alerts/watch', body: body);
+      _lastBody = body;
       _lastSent = DateTime.now();
       _lastAt = at ?? _lastAt;
       _lastTrip = tripKey;

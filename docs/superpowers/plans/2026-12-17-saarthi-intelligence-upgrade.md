@@ -927,6 +927,12 @@ Cloud Run (the VM has room; Cloud Run jobs are a later option for bursty knowled
 - `GET /v2/cities/{id}/arrival?lat&lng` (built): the arrival brief (first steps, typical prices, what to watch out
   for, good to know; also in the phone pack as `arrival`) with the weather now and the zones in the city in force
   in the next 12 hours.
+- `GET /v2/now?lat&lng` (built): Home's "Right now", at most 3 items (icon, title, one line, route): the most
+  relevant zone near the traveller or on today's stops, the weather turning in the next 8 hours (rain, heat,
+  cold), and Plan B for today's stops that are closed that weekday (guide card, hours facts, OpenStreetMap
+  opening_hours), inside an avoid or danger zone, or outdoors in the rain, each with an open alternative of the
+  same kind within 6 km. The same items make the morning brief: one push between 7:15 and 9:30 in India on a trip
+  day, unless `brief: false` in the watch (Settings > Safety > Morning brief).
 - `GET /v2/risk/point?lat&lng&at` (explained score and 6-hour forecast)
 - `POST /v2/route/safety` (alternatives scored)
 - `POST /v2/reports` (text, photo, voice), `POST /v2/crowd/{question_id}/answer`

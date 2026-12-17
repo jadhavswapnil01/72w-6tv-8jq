@@ -55,7 +55,7 @@ def _wkey(uid: str) -> str:
 # ------------------------------------------------------------------------------------------------- watches
 
 async def put_watch(uid: str, lat: Optional[float], lng: Optional[float], trip: list[dict],
-                    quiet: Optional[tuple[str, str]] = None) -> dict:
+                    quiet: Optional[tuple[str, str]] = None, brief: bool = True) -> dict:
     r = cache.redis()
     now = datetime.now(timezone.utc)
     w: dict = {"at": now.isoformat()}
@@ -73,6 +73,7 @@ async def put_watch(uid: str, lat: Optional[float], lng: Optional[float], trip: 
         except (KeyError, TypeError, ValueError):
             continue
     w["trip"] = stops
+    w["brief"] = bool(brief)
     if quiet:
         w["quiet"] = list(quiet)
     await r.set(_wkey(uid), json.dumps(w), ex=WATCH_TTL)

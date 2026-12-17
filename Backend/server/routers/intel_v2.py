@@ -628,6 +628,7 @@ class WatchIn(BaseModel):
     trip: list[TripStop] = Field(default_factory=list, max_length=12)
     quiet_from: Optional[str] = Field(None, pattern=r"^\d{1,2}:\d{2}$")
     quiet_to: Optional[str] = Field(None, pattern=r"^\d{1,2}:\d{2}$")
+    brief: bool = True      # the morning brief push
 
 
 @router.put("/alerts/watch")
@@ -636,7 +637,20 @@ async def alerts_watch(body: WatchIn, user: Tourist = Depends(get_current_user))
     and the trip's next stops. Kept in memory for a day, never stored in a database."""
     from ..intel import alerts
     quiet = (body.quiet_from, body.quiet_to) if body.quiet_from and body.quiet_to else None
-    return await alerts.put_watch(user.id, body.lat, body.lng, [t.model_dump() for t in body.trip], quiet)
+    return await alerts.put_watch(user.id, body.lat, body.lng, [t.model_dump() for t in body.trip], quiet,
+                                  brief=body.brief)
+
+
+@router.get("/now")
+async def now_items(lat: Optional[float] = Query(None, ge=-90, le=90), lng: Optional[float] = Query(None, ge=-180, le=180),
+                    user: Tourist = Depends(get_current_user), s: AsyncSession = Depends(intel_db.get_session)):
+    """What matters now, for Home: a zone near the traveller or on today's stops, the weather turning, and Plan B
+    for today's places that are closed, rained on or in a zone. At most three short items, most important first."""
+    _ready()
+    if not await cache_mod.incr_window(f"intel:now:{user.id}", 3600) <= 120:
+        raise HTTPException(429, "too many at once; try again later")
+    from ..intel import now
+    return await now.items(s, user.id, lat, lng)
 
 
 @router.delete("/alerts/watch")

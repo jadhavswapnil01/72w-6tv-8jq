@@ -140,6 +140,36 @@ class TravelTipsTile extends StatelessWidget {
   }
 }
 
+/// Settings > Safety: the morning brief, one push at breakfast on a trip day. It rides on area alerts.
+class MorningBriefTile extends StatelessWidget {
+  const MorningBriefTile({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final alerts = AreaAlerts.instance;
+    return ValueListenableBuilder<bool>(
+      valueListenable: alerts.enabled,
+      builder: (context, alertsOn, _) => ValueListenableBuilder<bool>(
+        valueListenable: alerts.brief,
+        builder: (context, on, _) => SwitchListTile(
+          key: const ValueKey('morning-brief-switch'),
+          value: on && alertsOn,
+          onChanged: alertsOn ? (v) => unawaited(alerts.setBrief(v)) : null,
+          title: Text('Morning brief', style: TextStyle(color: AppColors.textPrimary)),
+          subtitle: Text(
+            !alertsOn
+                ? 'Needs area alerts on'
+                : on
+                ? 'Weather, today\'s stops and any Plan B, around 8 am'
+                : 'Off',
+            style: TextStyle(color: AppColors.textSecondary),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Whether area alerts also work while Saarthi is closed (Android watching the zones), and what is missing.
 class _ClosedAppRow extends StatelessWidget {
   const _ClosedAppRow({required this.status, required this.onAllow});
