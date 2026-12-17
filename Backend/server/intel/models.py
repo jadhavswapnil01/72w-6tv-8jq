@@ -288,6 +288,8 @@ class GuideSection(IntelBase):
     icon = Column(String(40))
     order = Column(SmallInteger, nullable=False, default=50)
     body = Column(Text, nullable=False)              # markdown
+    # 3 to 5 key points shown first, each {icon, text}; the body is the "Read more".
+    points = Column(JSONB)
     fact_ids = Column(ARRAY(BigInteger), nullable=False, default=list)
     version = Column(Integer, nullable=False, default=1)
     updated_at = Column(DateTime(timezone=True), server_default=_now(), onupdate=_now())
@@ -371,4 +373,5 @@ POST_CREATE_SQL = [
     "CREATE INDEX IF NOT EXISTS ix_places_name_trgm ON places USING gin (lower(name) gin_trgm_ops)",
     "CREATE INDEX IF NOT EXISTS ix_cities_name_trgm ON cities USING gin (lower(name) gin_trgm_ops)",
     "CREATE INDEX IF NOT EXISTS ix_facts_key ON facts (city_id, place_id, key)",
+    "ALTER TABLE guide_sections ADD COLUMN IF NOT EXISTS points JSONB",
 ]

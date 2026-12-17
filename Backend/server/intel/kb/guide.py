@@ -29,8 +29,35 @@ class Para(BaseModel):
     fact_ids: list[int] = Field(default_factory=list)
 
 
+class Point(BaseModel):
+    icon: str = "info"
+    text: str
+    fact_ids: list[int] = Field(default_factory=list)
+
+
 class SectionOut(BaseModel):
+    points: list[Point] = Field(default_factory=list)
     paragraphs: list[Para] = Field(default_factory=list)
+
+
+# Icons the app draws (chat_cards.dart cardIcon); anything else becomes "info".
+POINT_ICONS = (
+    "currency_rupee", "schedule", "directions_bus", "directions_walk", "train", "flight_land", "restaurant",
+    "partly_cloudy_day", "ac_unit", "rainy", "warning", "gpp_maybe", "lightbulb", "call", "place",
+    "confirmation_number", "groups", "shopping_bag", "medical_services", "nights_stay", "event", "checkroom",
+    "photo_camera", "landscape", "temple_hindu", "wifi", "local_atm", "info",
+)
+
+
+def clean_points(points: list[Point], valid: set[int]) -> list[dict]:
+    out = []
+    for p in points:
+        t = re.sub(r"\s+", " ", p.text).strip().rstrip(".")
+        if not t or len(t) > 140:
+            continue
+        out.append({"icon": p.icon if p.icon in POINT_ICONS else "info", "text": t,
+                    "fact_ids": [i for i in p.fact_ids if i in valid]})
+    return out[:5]
 
 
 class CardOut(BaseModel):
@@ -63,14 +90,20 @@ def _fact_line(f: Fact, place_names: dict[int, str]) -> str:
 
 
 SECTION_SYSTEM = """You write one section of a travel guide for {city}, {state}, for travellers using a safety \
-app. Use ONLY the numbered facts given; after writing, list in fact_ids the ids each paragraph relies on. Write \
-2 to 5 short paragraphs of plain, warm, practical English, most useful first. Mention prices with the month they \
-were seen when given, and say "reports differ" where sources disagree. No emojis, no headings, no lists of links, \
-nothing that is not in the facts."""
+app that shows things at a glance. Use ONLY the numbered facts given.
+1. points: the 3 to 5 things a traveller most needs from this section, most useful first. Each is ONE short line \
+(at most 12 words, no full stop) a person can take in at a glance, with concrete numbers where the facts give \
+them ("Toy train to Coonoor: about 1 h, book days ahead"). Pick each icon from: {icons}.
+2. paragraphs: 2 to 4 short paragraphs of plain, warm, practical English with the details, for "Read more".
+List the fact ids each point and paragraph relies on. Mention prices with the month they were seen, and say \
+"reports differ" where sources disagree. No emojis, no headings, no links, nothing that is not in the facts."""
 
-CARD_SYSTEM = """You write a compact place card for {place} in {city} for a travel safety app, using ONLY the \
-numbered facts given. Keep every field short (one line each; tips and warnings at most 4 each). Leave a field \
-empty when no fact covers it. List the fact ids you used."""
+CARD_SYSTEM = """You write a compact place card for {place} in {city} for a travel safety app that shows \
+things at a glance, using ONLY the numbered facts given. summary: at most 2 short sentences. tickets, hours, \
+time_needed and best_time are shown as small tiles, so give just the value ("₹30 adults, ₹10 children", \
+"9 am to 5 pm, closed Monday", "1 to 2 h", "October to March, early morning"). highlights: up to 5 of 2 to 4 \
+words each. tips and warnings: at most 3 each, one short line. Leave a field empty when no fact covers it. List \
+the fact ids you used."""
 
 
 async def write_sections(s: AsyncSession, city: City, force: bool = False) -> dict:
@@ -98,8 +131,8 @@ async def write_sections(s: AsyncSession, city: City, force: bool = False) -> di
         g = existing.get(slug)
         before = set(pools.get(slug) or [])
         # Rewritten when facts behind it went away, or at least 3 new ones arrived (not for every new tip, so
-        # phones do not download a new guide for each video).
-        if g and not force and before and not (before - set(ids)) and len(set(ids) - before) < 3:
+        # phones do not download a new guide for each video), or it has no key points yet.
+        if g and g.points and not force and before and not (before - set(ids)) and len(set(ids) - before) < 3:
             stats["kept"] += 1
             continue
         extra = ""
@@ -110,20 +143,23 @@ async def write_sections(s: AsyncSession, city: City, force: bool = False) -> di
         prompt = f"Section: {title}{extra}\n\nFacts:\n" + "\n".join(_fact_line(f, names) for f in pool)
         try:
             res = await run_json("kb_guide", prompt, SectionOut, system=SECTION_SYSTEM.format(
-                city=city.name, state=city.state or "India"))
+                city=city.name, state=city.state or "India", icons=", ".join(POINT_ICONS)))
         except LLMError as exc:
             logger.info("guide %s/%s failed: %s", city.name, slug, exc)
             continue
         valid = set(ids)
         paras = [p for p in res.data.paragraphs if p.text.strip()]
         body = "\n\n".join(p.text.strip() for p in paras)
-        used = sorted({i for p in paras for i in p.fact_ids if i in valid}) or ids
+        points = clean_points(res.data.points, valid)
+        used = sorted({i for p in paras for i in p.fact_ids if i in valid}
+                      | {i for p in points for i in p["fact_ids"]}) or ids
         if g is None:
             g = GuideSection(city_id=city.id, slug=slug, title=title, icon=icon, order=order, body=body,
-                             fact_ids=used, version=1)
+                             points=points, fact_ids=used, version=1)
             s.add(g)
         else:
             g.body, g.fact_ids, g.version, g.title, g.icon, g.order = body, used, g.version + 1, title, icon, order
+            g.points = points
         g.fact_ids = used
         pools[slug] = ids
         city.meta = {**(city.meta or {}), "kb_pools": pools}

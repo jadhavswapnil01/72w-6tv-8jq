@@ -73,6 +73,16 @@ IconData cardIcon(Object? name) => switch ('$name') {
   'handshake' => Icons.handshake_outlined,
   'payments' => Icons.payments_outlined,
   'route' => Icons.route_outlined,
+  // Key points in the city guide (server kb/guide.py POINT_ICONS).
+  'schedule' => Icons.schedule,
+  'directions_walk' => Icons.directions_walk,
+  'train' => Icons.train_outlined,
+  'lightbulb' => Icons.lightbulb_outline,
+  'call' => Icons.call_outlined,
+  'confirmation_number' => Icons.confirmation_number_outlined,
+  'checkroom' => Icons.checkroom_outlined,
+  'photo_camera' => Icons.photo_camera_outlined,
+  'wifi' => Icons.wifi,
   _ => Icons.place_outlined,
 };
 

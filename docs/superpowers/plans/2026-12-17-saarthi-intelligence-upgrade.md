@@ -798,6 +798,12 @@ city-level statistics (which places travellers actually visit, when). The user s
 
 ## 15. What to change in current features
 
+**Design rule for everything in this plan (owner's request):** strong and intelligent underneath, effortless on
+screen. Show, then tell: each thing is an icon and a few words, numbers are tiles, a process is a few illustrated
+steps, and long text is behind "Read more" or "View details". The server shapes its text for this: guide sections
+carry 3 to 5 key points with icons before the prose, place cards give short values for the tiles, zone pages lead
+with level, time and what to do, and the chat answers first in one line with cards below.
+
 | Where | Change | Urgency |
 |---|---|---|
 | `tourist_safety_chatbot/tools/search.py` | Replace Custom Search JSON API (ends 1 Jan 2027). Free sources first: knowledge base, Google News RSS, GDELT DOC, Wikipedia and Wikivoyage APIs; general web search through Brave Search API (no free plan now, but every account gets $5 of credit a month, about 1,000 searches, card required) or Gemini Search grounding on a paid key, only if you approve (section 25) | before 1 Jan |

@@ -43,7 +43,10 @@ Work arrives from a phone: open a branch, make the change, open a pull request. 
 - Read the surrounding code and research first, then implement. Add new tests only for risky changes;
   quality of the change itself does not drop.
 - UI: every screen is polished to a high bar, Home first; chat behaves like a modern messenger.
-  Prefer small, illustrated, card-style explanations over walls of text.
+  Show, then tell: a thing is an icon and a few words, numbers are tiles, steps are illustrated cards
+  (`lib/core/ui/glance.dart`). Long text sits behind "Read more" (`InlineExpand`) or "View details" (a quick
+  card); a screen never opens with a wall of text. Server text meant for the app comes short and structured
+  (key points with icons, values without sentences) so the app can draw it.
 - The phone used for on-device testing is also the development machine's internet connection:
   never turn on airplane mode, switch mobile data off or turn Wi-Fi off on it. Leave Location and
   Bluetooth as found. On-device checks (Bluetooth, mesh, notifications) cannot run in the cloud: list

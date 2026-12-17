@@ -202,6 +202,8 @@ class _InlineExpandState extends State<InlineExpand> {
         painter.dispose();
         return Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment:
+              widget.textAlign == TextAlign.center ? CrossAxisAlignment.center : CrossAxisAlignment.start,
           children: [
             SizedBox(
               width: double.infinity,
@@ -220,6 +222,12 @@ class _InlineExpandState extends State<InlineExpand> {
             ),
             if (overflows)
               TextButton(
+                style: widget.textAlign == TextAlign.center
+                    ? null
+                    : TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+                        visualDensity: VisualDensity.compact,
+                      ),
                 onPressed: () => setState(() => _open = !_open),
                 child: Text(_open ? 'Show less' : 'Read more'),
               ),

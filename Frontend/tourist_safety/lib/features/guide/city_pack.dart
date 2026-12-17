@@ -98,25 +98,46 @@ class CityPack {
 }
 
 @immutable
+/// One thing to take in at a glance: an icon name (chat_cards.dart cardIcon) and a short line.
+@immutable
+class GuidePoint {
+  const GuidePoint(this.icon, this.text);
+
+  final String icon;
+  final String text;
+}
+
+@immutable
 class GuideSectionData {
   const GuideSectionData({
     required this.slug,
     required this.title,
     required this.icon,
     required this.paragraphs,
+    this.points = const [],
     this.factIds = const [],
   });
 
-  factory GuideSectionData.fromJson(Map<String, Object?> j) => GuideSectionData(
-    slug: '${j['slug'] ?? ''}',
-    title: '${j['title'] ?? ''}',
-    icon: '${j['icon'] ?? 'info'}',
-    paragraphs: [
+  factory GuideSectionData.fromJson(Map<String, Object?> j) {
+    final icon = '${j['icon'] ?? 'info'}';
+    final paragraphs = [
       for (final p in '${j['body'] ?? ''}'.split(RegExp(r'\n\s*\n')))
         if (p.trim().isNotEmpty) p.trim(),
-    ],
-    factIds: [for (final i in (j['fact_ids'] as List?) ?? const []) (i as num).toInt()],
-  );
+    ];
+    final points = [
+      for (final p in (j['points'] as List? ?? const []).whereType<Map>())
+        if ('${p['text'] ?? ''}'.trim().isNotEmpty) GuidePoint('${p['icon'] ?? icon}', '${p['text']}'.trim()),
+    ];
+    return GuideSectionData(
+      slug: '${j['slug'] ?? ''}',
+      title: '${j['title'] ?? ''}',
+      icon: icon,
+      paragraphs: paragraphs,
+      // Guides written before key points existed: the first clear sentences, each with a fitting icon.
+      points: points.isNotEmpty ? points : derivePoints(paragraphs, icon),
+      factIds: [for (final i in (j['fact_ids'] as List?) ?? const []) (i as num).toInt()],
+    );
+  }
 
   final String slug;
   final String title;
@@ -124,7 +145,83 @@ class GuideSectionData {
   /// A Material icon name.
   final String icon;
   final List<String> paragraphs;
+
+  /// What to show first; [paragraphs] are the "Read more".
+  final List<GuidePoint> points;
   final List<int> factIds;
+}
+
+/// Guide text with the bookkeeping taken out ("(seen Dec 2026)", "Source: ...").
+String cleanGuideText(String t) => t
+    .replaceAll(RegExp(r'\s*\((?:seen|about|\d+ sources|sources disagree)[^)]*\)'), '')
+    .replaceAll(RegExp(r'\s*Source:[^.\n]*\.?'), '')
+    .replaceAll(RegExp(r'[ \t]+'), ' ')
+    .trim();
+
+/// Up to 4 short sentences from [paragraphs] as key points.
+List<GuidePoint> derivePoints(List<String> paragraphs, String fallbackIcon) {
+  final out = <GuidePoint>[];
+  for (final p in paragraphs) {
+    for (final raw in cleanGuideText(p).split(RegExp(r'(?<=[.!?])\s+'))) {
+      final t = raw.trim().replaceFirst(RegExp(r'\.+$'), '');
+      if (t.length < 15 || t.length > 90) continue;
+      // A fragment cut out of a longer sentence ("the Tamil Nadu route) is ...") reads badly alone.
+      if (!RegExp(r'^[A-Z0-9₹"]').hasMatch(t) || '('.allMatches(t).length != ')'.allMatches(t).length) {
+        continue;
+      }
+      out.add(GuidePoint(pointIcon(t, fallbackIcon), t));
+      if (out.length == 4) return out;
+    }
+  }
+  // One stray sentence is not a summary: show the text itself then.
+  return out.length >= 2 ? out : const [];
+}
+
+/// A travel-guide listing ("Doddabetta Peak; hours: 8am - 5pm; price: Tickets: ₹6") split into its parts,
+/// keyed by the lower-case label ("hours", "price", "content"); the part with no label is "name".
+Map<String, String> listingParts(String text) {
+  final out = <String, String>{};
+  for (final part in text.split(RegExp(r';\s*'))) {
+    final m = RegExp(r'^\s*([A-Za-z ]{2,20}):\s*(.+)$').firstMatch(part);
+    if (m == null) {
+      out.putIfAbsent('name', () => part.trim());
+    } else {
+      var v = cleanGuideText(m.group(2)!).replaceFirst(RegExp(r'\.$'), '');
+      if (v.startsWith('(') && v.endsWith(')')) v = v.substring(1, v.length - 1);
+      out[m.group(1)!.trim().toLowerCase()] = v
+          .replaceFirst(RegExp(r'^(Timings|Tickets|Price):\s*', caseSensitive: false), '')
+          .trim();
+    }
+  }
+  return out;
+}
+
+/// An icon for a line of guide text, from what it talks about.
+String pointIcon(String text, String fallback) {
+  final t = text.toLowerCase();
+  bool has(String pattern) => RegExp(pattern).hasMatch(t);
+  if (has(r'₹|\brs\.?\s?\d|price|ticket|fee|cost|cheap|expensive')) return 'currency_rupee';
+  if (has(r'scam|theft|pickpocket|unsafe|avoid|careful|beware|cheat')) return 'gpp_maybe';
+  if (has(r'hospital|doctor|clinic|medic|health|altitude sickness')) return 'medical_services';
+  if (has(r'\btrain|railway|toy train|station')) return 'train';
+  if (has(r'\bbus|taxi|auto|cab|drive|road|car\b|parking')) return 'directions_bus';
+  if (has(r'walk|trek|hike|climb|on foot')) return 'directions_walk';
+  if (has(r'\brain|monsoon|wet')) return 'rainy';
+  if (has(r'cold|winter|°c|temperature|weather|warm|sunny|climate')) return 'partly_cloudy_day';
+  if (has(r'\d\s?(am|pm)\b|hour|open|closed|timing')) return 'schedule';
+  if (has(r'food|eat|restaurant|dish|tea\b|coffee|chocolate|breakfast|lunch|dinner')) return 'restaurant';
+  if (has(r'temple|church|mosque|shrine|cathedral')) return 'temple_hindu';
+  if (has(r'shop|market|bazaar|buy|souvenir')) return 'shopping_bag';
+  if (has(r'festival|season|month|january|february|march|april|may\b|june|july|august|september|october|november|december')) {
+    return 'event';
+  }
+  if (has(r'peak|hill|lake|view|garden|falls|forest|valley|mountain')) return 'landscape';
+  if (has(r'\batm|cash|upi|card payment')) return 'local_atm';
+  if (has(r'wi-?fi|network|sim\b|signal')) return 'wifi';
+  if (has(r'dress|wear|cloth|cover')) return 'checkroom';
+  if (has(r'photo|camera')) return 'photo_camera';
+  if (has(r'night|evening|dark')) return 'nights_stay';
+  return fallback;
 }
 
 @immutable
@@ -169,7 +266,9 @@ class PackPlace {
 
   String? get about {
     final s = card['summary'] ?? summary;
-    return s is String && s.trim().isNotEmpty ? s.trim() : null;
+    if (s is! String) return null;
+    final t = cleanGuideText(s);
+    return t.isEmpty ? null : t;
   }
 
   String? field(String key) {

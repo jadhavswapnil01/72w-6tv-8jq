@@ -6,6 +6,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/theme/tokens.dart';
 import '../../utils/app_colors.dart';
+import '../../core/ui/glance.dart';
+import '../../core/ui/presentation.dart';
 import '../../widgets/app_feedback.dart';
 import '../ai/assistant/chat_cards.dart' show cardIcon;
 import '../alerts/area_alerts.dart';
@@ -127,6 +129,26 @@ class _ZoneDetailsState extends State<ZoneDetails> {
     final next = z.nextChange(at);
     final event = (_detail?['event'] as Map?)?.cast<String, Object?>();
     final sources = z.sources;
+    final confidence = z.confidence ?? (z.checking ? 0.4 : 0.8);
+    final reports = event?['n_sources'] is num ? (event!['n_sources'] as num).toInt() : null;
+    final glance = <Glance>[
+      Glance(
+        _levelIcon(level),
+        widget.at == null ? 'Now' : 'At that time',
+        level?.label ?? 'Not in force',
+        color: zoneColor(level),
+      ),
+      if (next != null)
+        Glance(
+          Iconsax.clock,
+          next.$2 == null ? 'Ends' : 'Changes',
+          next.$2 == null ? _time(context, next.$1) : '${next.$2!.label} at ${_time(context, next.$1)}',
+          color: AppColors.textSecondary,
+        )
+      else if (z.validUntil case final until? when level != null)
+        Glance(Iconsax.clock, 'Until', _time(context, until.toLocal()), color: AppColors.textSecondary),
+    ];
+    final reasons = z.reasons;
     return ConstrainedBox(
       constraints: BoxConstraints(
         maxHeight: widget.padding != null
@@ -146,15 +168,7 @@ class _ZoneDetailsState extends State<ZoneDetails> {
           children: [
             Row(
               children: [
-                Container(
-                  width: 48,
-                  height: 48,
-                  decoration: BoxDecoration(
-                    color: color.withValues(alpha: 0.14),
-                    borderRadius: AppRadii.mdAll,
-                  ),
-                  child: Icon(cardIcon(z.icon), color: color, size: 24),
-                ),
+                IconDisc(cardIcon(z.icon), color: color, size: 48),
                 const SizedBox(width: AppSpacing.md),
                 Expanded(
                   child: Column(
@@ -168,12 +182,27 @@ class _ZoneDetailsState extends State<ZoneDetails> {
                           color: AppColors.textPrimary,
                         ),
                       ),
-                      Text(
-                        z.categoryLabel,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: AppColors.textSecondary,
-                        ),
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              [
+                                z.categoryLabel,
+                                z.checking ? 'being checked' : 'confirmed',
+                              ].join('  ·  '),
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          SegmentMeter(
+                            value: confidence,
+                            color: z.checking ? AppColors.info : AppColors.successText,
+                          ),
+                        ],
                       ),
                     ],
                   ),
@@ -181,44 +210,7 @@ class _ZoneDetailsState extends State<ZoneDetails> {
               ],
             ),
             const SizedBox(height: AppSpacing.md),
-            Wrap(
-              spacing: AppSpacing.sm,
-              runSpacing: AppSpacing.xs,
-              children: [
-                _Chip(
-                  text: level == null
-                      ? (widget.at == null ? 'Not in force now' : 'Not in force then')
-                      : '${level.label}${widget.at == null ? ' now' : ''}',
-                  color: zoneColor(level),
-                  filled: level != null,
-                ),
-                if (z.checking)
-                  _Chip(
-                    text: 'Reported, being checked',
-                    color: AppColors.info,
-                    icon: Iconsax.search_status,
-                  ),
-                if (next != null)
-                  _Chip(
-                    text: next.$2 == null
-                        ? 'Ends ${_time(context, next.$1)}'
-                        : '${next.$2!.label} from ${_time(context, next.$1)}',
-                    color: AppColors.textSecondary,
-                    icon: Iconsax.clock,
-                  ),
-              ],
-            ),
-            if (z.summary case final summary?) ...[
-              const SizedBox(height: AppSpacing.md),
-              Text(
-                summary,
-                style: TextStyle(
-                  fontSize: 14,
-                  height: 1.45,
-                  color: AppColors.textPrimary,
-                ),
-              ),
-            ],
+            GlanceGrid(glance),
             if (z.advice case final advice?)
               Container(
                 width: double.infinity,
@@ -231,109 +223,172 @@ class _ZoneDetailsState extends State<ZoneDetails> {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(Iconsax.shield_tick, size: 18, color: AppColors.primary),
-                    const SizedBox(width: AppSpacing.sm),
+                    IconDisc(Iconsax.shield_tick, size: 30, iconSize: 16),
+                    const SizedBox(width: AppSpacing.md),
                     Expanded(
-                      child: Text(
-                        advice,
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          height: 1.4,
-                          color: AppColors.textPrimary,
-                        ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'What to do',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            advice,
+                            style: TextStyle(
+                              fontSize: 14,
+                              height: 1.4,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
                 ),
               ),
+            if (z.summary case final summary?) ...[
+              const SizedBox(height: AppSpacing.md),
+              InlineExpand(
+                text: summary,
+                collapsedLines: 2,
+                style: TextStyle(
+                  fontSize: 14,
+                  height: 1.45,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+            ],
             if (z.timed) ...[
               const _Heading('Through the day'),
               _DayStrip(zone: z, day: at),
             ],
-            if (z.reasons.isNotEmpty) ...[
+            if (reasons.isNotEmpty) ...[
               const _Heading('Why'),
-              for (final r in z.reasons)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: AppSpacing.xs),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.only(top: 7),
-                        child: Container(
-                          width: 5,
-                          height: 5,
-                          decoration: BoxDecoration(
-                            color: AppColors.textHint,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: AppSpacing.sm),
-                      Expanded(
-                        child: Text(
-                          r,
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            height: 1.4,
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+              for (final r in reasons.take(3)) PointLine(icon: _reasonIcon(r), text: r),
+              if (reasons.length > 3)
+                DetailsLink(
+                  label: '${reasons.length - 3} more',
+                  onTap: () => _showAll(context, 'Why', [
+                    for (final r in reasons) PointLine(icon: _reasonIcon(r), text: r, maxLines: 6),
+                  ]),
                 ),
             ],
             if ((event?['check'] as Map?)?.cast<String, Object?>()
                 case final check?)
               _CheckCard(check: check, checking: z.checking),
-            const _Heading('How Saarthi knows'),
-            Text(
-              [
-                if (event?['n_sources'] case final num n when n > 0)
-                  n == 1 ? 'One report' : '${n.toInt()} independent reports',
-                if (z.checking) 'not confirmed yet' else 'confirmed',
-                if (z.updatedAt case final u?) 'updated ${_ago(u)}',
-              ].join(', '),
-              style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
-            ),
-            for (final s in sources.take(6))
-              InkWell(
-                borderRadius: AppRadii.smAll,
-                onTap: () {
-                  final uri = Uri.tryParse('${s['url'] ?? ''}');
-                  if (uri != null && uri.hasScheme) {
-                    unawaited(
-                      launchUrl(uri, mode: LaunchMode.externalApplication),
-                    );
-                  }
-                },
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-                  child: Row(
-                    children: [
-                      Icon(Iconsax.link_2, size: 16, color: AppColors.primary),
-                      const SizedBox(width: AppSpacing.sm),
-                      Expanded(
-                        child: Text(
-                          '${s['title'] ?? s['name'] ?? s['kind'] ?? 'Source'}',
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+            const SizedBox(height: AppSpacing.md),
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: AppSpacing.xs,
+              children: [
+                Icon(Iconsax.refresh, size: 14, color: AppColors.textSecondary),
+                Text(
+                  [
+                    z.updatedAt == null ? 'Kept up to date' : 'Updated ${_ago(z.updatedAt!)}',
+                    if (reports != null && reports > 1) '$reports reports',
+                  ].join('  ·  '),
+                  style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
                 ),
-              ),
+                if (sources.isNotEmpty)
+                  DetailsLink(
+                    label: sources.length == 1 ? '1 source' : '${sources.length} sources',
+                    icon: Iconsax.link_2,
+                    onTap: () => _showAll(context, 'How Saarthi knows', [
+                      for (final src in sources.take(12)) _SourceRow(src),
+                    ]),
+                  ),
+              ],
+            ),
             const _Heading('Was this right for you?'),
             _FeedbackRow(
               said: _said,
               busy: _sending,
               onSay: (k) => unawaited(_feedback(k)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+IconData _levelIcon(ZoneLevel? level) => switch (level) {
+  ZoneLevel.danger => Iconsax.danger,
+  ZoneLevel.avoid => Iconsax.forbidden_2,
+  ZoneLevel.caution => Iconsax.warning_2,
+  null => Iconsax.tick_circle,
+};
+
+/// An icon for a reason, from what it is about (news, traffic, police, weather, people).
+IconData _reasonIcon(String r) {
+  final t = r.toLowerCase();
+  if (RegExp(r'traffic|slower|road|jam|blocked').hasMatch(t)) return Iconsax.car;
+  if (RegExp(r'police|official|government|collector|authority|alert from').hasMatch(t)) {
+    return Iconsax.shield_security;
+  }
+  if (RegExp(r'rain|flood|storm|weather|wind|landslide').hasMatch(t)) return Iconsax.cloud_drizzle;
+  if (RegExp(r'news|report|paper|channel').hasMatch(t)) return Iconsax.document_text;
+  if (RegExp(r'sos|traveller|people|crowd|users').hasMatch(t)) return Iconsax.people;
+  if (RegExp(r'video|youtube').hasMatch(t)) return Iconsax.video_play;
+  if (RegExp(r'night|dark|evening').hasMatch(t)) return Iconsax.moon;
+  return Iconsax.info_circle;
+}
+
+void _showAll(BuildContext context, String title, List<Widget> children) => unawaited(
+  showQuickCard<void>(
+    context,
+    builder: (_) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+        const SizedBox(height: AppSpacing.md),
+        ...children,
+      ],
+    ),
+  ),
+);
+
+class _SourceRow extends StatelessWidget {
+  const _SourceRow(this.source);
+
+  final Map<String, Object?> source;
+
+  @override
+  Widget build(BuildContext context) {
+    final uri = Uri.tryParse('${source['url'] ?? ''}');
+    final open = uri != null && uri.hasScheme;
+    return InkWell(
+      borderRadius: AppRadii.smAll,
+      onTap: open ? () => unawaited(launchUrl(uri, mode: LaunchMode.externalApplication)) : null,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+        child: Row(
+          children: [
+            IconDisc(open ? Iconsax.link_2 : Iconsax.document_text, size: 28, iconSize: 15),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${source['title'] ?? source['name'] ?? source['kind'] ?? 'Source'}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 13.5, color: AppColors.textPrimary),
+                  ),
+                  if (open)
+                    Text(
+                      uri.host.replaceFirst('www.', ''),
+                      style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+                    ),
+                ],
+              ),
             ),
           ],
         ),
@@ -378,18 +433,34 @@ class _FeedbackRow extends StatelessWidget {
         ],
       );
     }
-    Widget option(AlertFeedback k, IconData icon, String label) => ActionChip(
-      avatar: Icon(icon, size: 16, color: AppColors.textSecondary),
-      label: Text(label),
-      onPressed: busy ? null : () => onSay(k),
+    final scheme = Theme.of(context).colorScheme;
+    Widget option(AlertFeedback k, IconData icon, String label) => Expanded(
+      child: OutlinedButton(
+        style: OutlinedButton.styleFrom(
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm + 2, horizontal: AppSpacing.xs),
+          foregroundColor: AppColors.textPrimary,
+          backgroundColor: scheme.surfaceContainer,
+          side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.6)),
+          shape: RoundedRectangleBorder(borderRadius: AppRadii.mdAll),
+        ),
+        onPressed: busy ? null : () => onSay(k),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 20, color: AppColors.textSecondary),
+            const SizedBox(height: AppSpacing.xs),
+            Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5)),
+          ],
+        ),
+      ),
     );
-    return Wrap(
-      spacing: AppSpacing.sm,
-      runSpacing: AppSpacing.xs,
+    return Row(
       children: [
         option(AlertFeedback.useful, Iconsax.like_1, 'Useful'),
+        const SizedBox(width: AppSpacing.sm),
         option(AlertFeedback.notRelevant, Iconsax.eye_slash, 'Not for me'),
-        option(AlertFeedback.wrong, Iconsax.flag, 'This is wrong'),
+        const SizedBox(width: AppSpacing.sm),
+        option(AlertFeedback.wrong, Iconsax.flag, 'Wrong'),
       ],
     );
   }
@@ -414,47 +485,6 @@ class _Heading extends StatelessWidget {
   );
 }
 
-class _Chip extends StatelessWidget {
-  const _Chip({
-    required this.text,
-    required this.color,
-    this.icon,
-    this.filled = false,
-  });
-
-  final String text;
-  final Color color;
-  final IconData? icon;
-  final bool filled;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm + 2, vertical: 5),
-    decoration: BoxDecoration(
-      color: color.withValues(alpha: filled ? 0.16 : 0.08),
-      borderRadius: AppRadii.pillAll,
-    ),
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (icon != null) ...[
-          Icon(icon, size: 13, color: color),
-          const SizedBox(width: 4),
-        ],
-        Text(
-          text,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            color: color,
-          ),
-        ),
-      ],
-    ),
-  );
-}
-
-/// A day's 48 half hours, coloured by the zone's level, with a mark at the time shown.
 class _DayStrip extends StatelessWidget {
   const _DayStrip({required this.zone, required this.day});
 
@@ -570,34 +600,19 @@ class _CheckCard extends StatelessWidget {
             : 'checking again soon',
     ].join(', ');
 
-    Widget group(String title, IconData icon, Color color, List<String> items) => Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Icon(icon, size: 16, color: color),
-            const SizedBox(width: AppSpacing.xs + 2),
-            Text(
-              title,
-              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: color),
-            ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.xs),
-        for (final t in items)
-          Padding(
-            padding: const EdgeInsets.only(left: 22, bottom: AppSpacing.xs),
-            child: Text(
-              t,
-              style: TextStyle(fontSize: 13, height: 1.4, color: AppColors.textPrimary),
-            ),
-          ),
-      ],
-    );
+    final total = known.length + unknown.length;
+    final shownKnown = known.take(2).toList();
+    final shownUnknown = unknown.take(1).toList();
+    List<Widget> lines(List<String> k, List<String> u, int maxLines) => [
+      for (final t in k)
+        PointLine(icon: Iconsax.tick_circle, text: t, color: AppColors.successText, maxLines: maxLines),
+      for (final t in u)
+        PointLine(icon: Iconsax.message_question, text: t, color: AppColors.warningText, maxLines: maxLines),
+    ];
 
     return Container(
       margin: const EdgeInsets.only(top: AppSpacing.lg),
-      padding: const EdgeInsets.all(AppSpacing.md),
+      padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.md, AppSpacing.md, AppSpacing.xs),
       decoration: BoxDecoration(
         color: scheme.surfaceContainer,
         borderRadius: AppRadii.mdAll,
@@ -606,13 +621,40 @@ class _CheckCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (known.isNotEmpty) group('What we know', Iconsax.tick_circle, AppColors.successText, known),
-          if (unknown.isNotEmpty) ...[
-            if (known.isNotEmpty) const SizedBox(height: AppSpacing.xs),
-            group('What we do not know yet', Iconsax.search_status, AppColors.warningText, unknown),
-          ],
+          Row(
+            children: [
+              Icon(
+                checking ? Iconsax.search_status : Iconsax.verify,
+                size: 16,
+                color: checking ? AppColors.info : AppColors.successText,
+              ),
+              const SizedBox(width: AppSpacing.xs + 2),
+              Expanded(
+                child: Text(
+                  checking ? 'Saarthi is checking this' : 'What Saarthi found',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+                ),
+              ),
+            ],
+          ),
           if (when.isNotEmpty)
-            Text(when, style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary)),
+            Padding(
+              padding: const EdgeInsets.only(left: 22, top: 2, bottom: AppSpacing.sm),
+              child: Text(when, style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary)),
+            ),
+          ...lines(shownKnown, shownUnknown, 2),
+          if (total > shownKnown.length + shownUnknown.length)
+            DetailsLink(
+              label: 'View details',
+              onTap: () => _showAll(context, checking ? 'Saarthi is checking this' : 'What Saarthi found', [
+                if (when.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: AppSpacing.md),
+                    child: Text(when, style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+                  ),
+                ...lines(known, unknown, 8),
+              ]),
+            ),
         ],
       ),
     );

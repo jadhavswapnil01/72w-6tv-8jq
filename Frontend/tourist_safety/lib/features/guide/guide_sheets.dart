@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/theme/tokens.dart';
+import '../../core/ui/glance.dart';
+import '../../core/ui/presentation.dart';
 import '../../utils/app_colors.dart';
 import '../../widgets/app_feedback.dart';
 import '../ai/assistant/chat_v2_api.dart';
@@ -170,17 +174,33 @@ class _PlaceSheetState extends State<_PlaceSheet> {
     final scheme = Theme.of(context).colorScheme;
     final facts = widget.pack.factsAbout(p.id);
     final hours = p.field('hours') ?? p.hours;
-    final rows = <(IconData, String, String)>[
-      if (p.field('tickets') case final v?) (Iconsax.ticket, 'Tickets', v),
-      if (hours != null) (Iconsax.clock, 'Timings', hours),
-      if (p.field('time_needed') case final v?) (Iconsax.timer_1, 'Time needed', v),
-      if (p.field('best_time') case final v?) (Iconsax.sun_1, 'Best time', v),
-      if (p.field('how_to_reach') case final v?) (Iconsax.bus, 'How to reach', v),
+    String? short(String? v) => v == null ? null : cleanGuideText(v);
+    // Listings copied from travel guides ("X; hours: ...; price: ...") give tiles, not a highlight.
+    final listing = <String, String>{};
+    final rawHighlights = <String>[];
+    for (final h in p.list('highlights')) {
+      final parts = listingParts(h);
+      if (parts.containsKey('hours') || parts.containsKey('price')) {
+        listing.addAll(parts);
+      } else {
+        rawHighlights.add(h);
+      }
+    }
+    final tickets = short(p.field('tickets')) ?? short(listing['price']);
+    final open = short(hours) ?? short(listing['hours']);
+    final glance = <Glance>[
+      if (tickets case final v?) Glance(Iconsax.ticket, 'Tickets', v, wide: v.length > 26),
+      if (open case final v?) Glance(Iconsax.clock, 'Open', v, wide: v.length > 26),
+      if (short(p.field('time_needed')) case final v?) Glance(Iconsax.timer_1, 'Time needed', v),
+      if (short(p.field('best_time')) case final v?) Glance(Iconsax.sun_1, 'Best time', v, wide: v.length > 26),
     ];
-    final highlights = p.list('highlights');
+    final reach = short(p.field('how_to_reach'));
+    final highlights = rawHighlights.map(cleanGuideText).where((h) => h.isNotEmpty).toList();
     final tips = p.list('tips');
     final warnings = p.list('warnings');
+    final notes = [for (final w in warnings) (w, true), for (final t in tips) (t, false)];
     final km = widget.km;
+    final about = p.about;
 
     return ListView(
       controller: widget.scroll,
@@ -212,13 +232,9 @@ class _PlaceSheetState extends State<_PlaceSheet> {
             ),
           ],
         ),
-        if (p.about case final about?) ...[
-          const SizedBox(height: AppSpacing.md),
-          Text(about, style: const TextStyle(fontSize: 14.5, height: 1.45)),
-        ],
         if (highlights.isNotEmpty) ...[
           const SizedBox(height: AppSpacing.md),
-          // Short highlights read best as chips; sentences as a list.
+          // Short highlights read best as chips; sentences as starred points.
           if (highlights.every((h) => h.length <= 36))
             Wrap(
               spacing: AppSpacing.xs + 2,
@@ -239,67 +255,12 @@ class _PlaceSheetState extends State<_PlaceSheet> {
               ],
             )
           else
-            for (final h in highlights.take(5))
-              Padding(
-                padding: const EdgeInsets.only(bottom: AppSpacing.xs + 2),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: Icon(Iconsax.star_1, size: 14, color: AppColors.primary),
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                    Expanded(
-                      child: Text(h, style: const TextStyle(fontSize: 13.5, height: 1.4)),
-                    ),
-                  ],
-                ),
-              ),
+            for (final h in highlights.take(3)) PointLine(icon: Iconsax.star_1, text: h),
         ],
-        if (rows.isNotEmpty) ...[
-          const SizedBox(height: AppSpacing.lg),
-          Container(
-            decoration: BoxDecoration(
-              color: scheme.surfaceContainer,
-              borderRadius: AppRadii.lgAll,
-              border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5)),
-            ),
-            child: Column(
-              children: [
-                for (final (i, (icon, label, value)) in rows.indexed) ...[
-                  if (i > 0)
-                    Divider(height: 1, indent: 44, color: scheme.outlineVariant.withValues(alpha: 0.4)),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: 10),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(icon, size: 18, color: AppColors.primary),
-                        const SizedBox(width: AppSpacing.md),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                label,
-                                style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
-                              ),
-                              const SizedBox(height: 1),
-                              Text(value, style: const TextStyle(fontSize: 13.5, height: 1.35)),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
+        if (glance.isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.md),
+          GlanceGrid(glance),
         ],
-        for (final t in tips.take(4)) _Note(t, warning: false),
-        for (final w in warnings.take(4)) _Note(w, warning: true),
         const SizedBox(height: AppSpacing.lg),
         Row(
           children: [
@@ -333,10 +294,53 @@ class _PlaceSheetState extends State<_PlaceSheet> {
             ],
           ],
         ),
+        if (about != null) ...[
+          const SizedBox(height: AppSpacing.lg),
+          const _SheetHeading('About'),
+          InlineExpand(
+            text: about,
+            style: TextStyle(fontSize: 14, height: 1.5, color: AppColors.textPrimary),
+          ),
+        ],
+        if (reach != null) ...[
+          const SizedBox(height: AppSpacing.md),
+          PointLine(icon: Iconsax.bus, text: reach, maxLines: 3),
+        ],
+        // Warnings first: they matter more than tips. Two show; the rest are a tap away.
+        for (final (text, warning) in notes.take(2)) _Note(text, warning: warning),
+        if (notes.length > 2)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: DetailsLink(
+              label: '${notes.length - 2} more ${warnings.length > 2 ? 'tips and warnings' : 'tips'}',
+              onTap: () => unawaited(
+                showQuickCard<void>(
+                  context,
+                  builder: (_) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Tips for ${p.name}',
+                        style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+                      ),
+                      for (final (text, warning) in notes) _Note(text, warning: warning),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
         if (facts.isNotEmpty) ...[
-          const SizedBox(height: AppSpacing.xl),
-          _SheetHeading('What the sources say', count: facts.length),
-          for (final f in facts.take(8)) FactTile(fact: f),
+          const SizedBox(height: AppSpacing.md),
+          Divider(height: 1, color: scheme.outlineVariant.withValues(alpha: 0.5)),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: DetailsLink(
+              label: 'What the sources say (${facts.length})',
+              icon: Iconsax.document_text,
+              onTap: () => showFactsSheet(context, title: p.name, facts: facts),
+            ),
+          ),
         ],
       ],
     );
@@ -487,16 +491,15 @@ class FactTile extends StatelessWidget {
 }
 
 class _SheetHeading extends StatelessWidget {
-  const _SheetHeading(this.text, {this.count});
+  const _SheetHeading(this.text);
 
   final String text;
-  final int? count;
 
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(bottom: AppSpacing.sm),
     child: Text(
-      count == null ? text : '$text ($count)',
+      text,
       style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
     ),
   );

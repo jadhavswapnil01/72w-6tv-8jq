@@ -58,9 +58,10 @@ TASKS: dict[str, TaskSpec] = {
                                notes="YouTube URL in, facts with timestamps out"),
     "kb_comments_facts": TaskSpec(SMALL + LITE[:1], max_tokens=3000, cache_ttl=30 * 86400, timeout_s=90),
     "kb_conflict": TaskSpec(SMALL + LITE[:1], max_tokens=600, cache_ttl=7 * 86400),
-    "kb_guide": TaskSpec(SMALL + LITE[:2], max_tokens=3500, temperature=0.4, cache_ttl=7 * 86400, timeout_s=120,
-                         version="2"),
-    "kb_place_card": TaskSpec(SMALL + LITE[:1], max_tokens=900, temperature=0.3, cache_ttl=7 * 86400),
+    "kb_guide": TaskSpec(SMALL + LITE[:2], max_tokens=4000, temperature=0.4, cache_ttl=7 * 86400, timeout_s=120,
+                         version="3"),
+    "kb_place_card": TaskSpec(SMALL + LITE[:1], max_tokens=900, temperature=0.3, cache_ttl=7 * 86400,
+                              version="2"),
     "kb_answer": TaskSpec(SMALL + LITE, max_tokens=1200, temperature=0.3, priority="interactive",
                           cache_ttl=6 * 3600, timeout_s=40),
 

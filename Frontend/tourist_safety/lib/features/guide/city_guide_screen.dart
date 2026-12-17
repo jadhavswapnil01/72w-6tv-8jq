@@ -8,6 +8,8 @@ import 'package:skeletonizer/skeletonizer.dart';
 
 import '../../app/routes.dart';
 import '../../app/theme/tokens.dart';
+import '../../core/ui/glance.dart';
+import '../../core/ui/presentation.dart';
 import '../../utils/app_colors.dart';
 import '../../widgets/app_page.dart';
 import '../ai/assistant/chat_cards.dart' show cardIcon;
@@ -1021,29 +1023,67 @@ class _AllPlacesState extends State<_AllPlaces> {
 
 // ------------------------------------------------------------------------------------ sections
 
-class _SectionCard extends StatefulWidget {
+class _SectionCard extends StatelessWidget {
   const _SectionCard({required this.pack, required this.section});
 
   final CityPack pack;
   final GuideSectionData section;
 
-  @override
-  State<_SectionCard> createState() => _SectionCardState();
-}
+  List<PackFact> get _facts => [for (final id in section.factIds) ?pack.facts[id]];
 
-class _SectionCardState extends State<_SectionCard> {
-  bool _open = false;
+  void _readMore(BuildContext context, Color accent) {
+    final facts = _facts;
+    unawaited(
+      showQuickCard<void>(
+        context,
+        builder: (context) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                IconDisc(cardIcon(section.icon), color: accent, size: 36),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Text(
+                    section.title,
+                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.md),
+            for (final p in section.paragraphs)
+              Padding(
+                padding: const EdgeInsets.only(bottom: AppSpacing.md),
+                child: Text(cleanGuideText(p), style: const TextStyle(fontSize: 14.5, height: 1.55)),
+              ),
+            if (facts.isNotEmpty)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: DetailsLink(
+                  label: facts.length == 1 ? '1 source' : '${facts.length} sources',
+                  icon: Iconsax.document_text,
+                  onTap: () => showFactsSheet(context, title: section.title, facts: facts),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final s = widget.section;
-    final more = s.paragraphs.length > 1;
-    final shown = _open ? s.paragraphs : s.paragraphs.take(1);
-    final facts = [
-      for (final id in s.factIds) ?widget.pack.facts[id],
-    ];
+    final s = section;
     final safety = s.slug == 'safety' || s.slug == 'health';
+    final accent = safety ? AppColors.warningText : AppColors.primary;
+    final points = s.points.take(5).toList();
+    final facts = _facts;
+    // More to read when the text says more than the points already show.
+    final words = s.paragraphs.fold<int>(0, (n, p) => n + p.split(' ').length);
+    final shownWords = points.fold<int>(0, (n, p) => n + p.text.split(' ').length);
+    final more = words > shownWords + 12;
     return Container(
       margin: const EdgeInsets.only(bottom: AppSpacing.md),
       decoration: BoxDecoration(
@@ -1062,59 +1102,38 @@ class _SectionCardState extends State<_SectionCard> {
           children: [
             Row(
               children: [
-                Container(
-                  width: 32,
-                  height: 32,
-                  decoration: BoxDecoration(
-                    color: (safety ? AppColors.warning : AppColors.primary).withValues(alpha: 0.12),
-                    borderRadius: AppRadii.smAll,
-                  ),
-                  child: Icon(
-                    cardIcon(s.icon),
-                    size: 18,
-                    color: safety ? AppColors.warningText : AppColors.primary,
-                  ),
-                ),
+                IconDisc(cardIcon(s.icon), color: accent, size: 32),
                 const SizedBox(width: AppSpacing.md),
                 Expanded(
                   child: Text(s.title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
                 ),
               ],
             ),
-            const SizedBox(height: AppSpacing.sm),
-            AnimatedSize(
-              duration: AppMotion.medium,
-              curve: AppMotion.standard,
-              alignment: Alignment.topCenter,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (final p in shown)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                      child: Text(p, style: const TextStyle(fontSize: 14, height: 1.5)),
-                    ),
-                ],
+            const SizedBox(height: AppSpacing.md),
+            if (points.isNotEmpty)
+              for (final p in points)
+                PointLine(
+                  icon: cardIcon(p.icon),
+                  text: p.text,
+                  maxLines: 3,
+                  color: p.icon == 'gpp_maybe' || p.icon == 'warning' ? AppColors.warningText : accent,
+                )
+            else if (s.paragraphs.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                child: Text(
+                  cleanGuideText(s.paragraphs.first),
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 14, height: 1.5),
+                ),
               ),
-            ),
             Wrap(
-              alignment: more ? WrapAlignment.spaceBetween : WrapAlignment.end,
+              alignment: more || points.isEmpty ? WrapAlignment.spaceBetween : WrapAlignment.end,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                if (more)
-                  TextButton.icon(
-                    style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
-                      visualDensity: VisualDensity.compact,
-                    ),
-                    onPressed: () => setState(() => _open = !_open),
-                    icon: AnimatedRotation(
-                      turns: _open ? 0.5 : 0,
-                      duration: AppMotion.medium,
-                      child: const Icon(Iconsax.arrow_down_1, size: 16),
-                    ),
-                    label: Text(_open ? 'Show less' : 'Read more'),
-                  ),
+                if (more || points.isEmpty)
+                  DetailsLink(label: 'Read more', onTap: () => _readMore(context, accent)),
                 if (facts.isNotEmpty)
                   TextButton.icon(
                     style: TextButton.styleFrom(
@@ -1124,7 +1143,7 @@ class _SectionCardState extends State<_SectionCard> {
                     ),
                     onPressed: () => showFactsSheet(context, title: s.title, facts: facts),
                     icon: const Icon(Iconsax.document_text, size: 15),
-                    label: Text('${facts.length} sources'),
+                    label: Text(facts.length == 1 ? '1 source' : '${facts.length} sources'),
                   ),
               ],
             ),
