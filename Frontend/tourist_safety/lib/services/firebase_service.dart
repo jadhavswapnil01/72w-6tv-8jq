@@ -146,7 +146,7 @@ class FirebaseService {
       kind: switch (type) {
         'chat' => AppEventKind.chat,
         'geofence_alert' || 'authority_alert' || 'zone_alert' || 'sos_resolved' || 'rendezvous' ||
-        'checkin_alert' || 'checkin_missed' || 'checkin_safe' =>
+        'checkin_alert' || 'checkin_missed' || 'checkin_safe' || 'ride_shared' =>
           AppEventKind.safety,
         _ => AppEventKind.system,
       },

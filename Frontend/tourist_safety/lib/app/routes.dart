@@ -18,6 +18,13 @@ abstract final class Routes {
 
   /// "Walk me home": a check-in timer that tells a group only when it is missed.
   static const checkIn = '/checkin';
+
+  /// Ride check: the vehicle's plate and where it goes, for a group (a check-in for a cab or auto).
+  static const ride = '/ride';
+
+  /// Help: the number to call, helplines, the nearest hospital or police, what to do when something is lost
+  /// (`?about=passport` opens one of those).
+  static const help = '/help';
   static const sosCountdown = '/sos/countdown';
 
   /// SOS heard nearby over Bluetooth, and the scanner's state.
@@ -100,7 +107,7 @@ abstract final class Routes {
 
   static final List<RegExp> _patterns = [
     RegExp(
-      r'^/(home|map|groups|chat|assistant|sos|models|settings|profile|medical|welcome|login|register|join|share-location|update|trip|checkin)$',
+      r'^/(home|map|groups|chat|assistant|sos|models|settings|profile|medical|welcome|login|register|join|share-location|update|trip|checkin|ride|help)$',
     ),
     RegExp(
       r'^/settings/(storage|safety|permissions|privacy|emergency-profile)$',

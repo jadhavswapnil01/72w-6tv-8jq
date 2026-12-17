@@ -17,8 +17,13 @@
 // india.gov.in and the Ministry of Tourism (tourist helpline 1363 / 1800-11-1363).
 // Anything not listed falls back to 112, which GSM phones route to the local emergency number
 // in many countries (it is not guaranteed everywhere).
+import 'dart:async';
+
+import 'package:go_router/go_router.dart';
+import 'package:iconsax/iconsax.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:tourist_safety/app/routes.dart';
 import 'package:tourist_safety/services/database_service.dart';
 import 'package:tourist_safety/utils/app_colors.dart';
 
@@ -64,7 +69,12 @@ class EmergencyNumbers {
       EmergencyLine('Fire', '101'),
       EmergencyLine('Tourist helpline (24x7)', '1363'),
       EmergencyLine('Tourist helpline (toll free)', '1800-11-1363'),
-      EmergencyLine('Women helpline', '1091'),
+      EmergencyLine('Women helpline', '181'),
+      EmergencyLine('Women in distress', '1091'),
+      EmergencyLine('Cyber and UPI fraud', '1930'),
+      EmergencyLine('Child helpline', '1098'),
+      EmergencyLine('Highway help (NHAI)', '1033'),
+      EmergencyLine('Consumer helpline', '1915'),
       EmergencyLine('Road accident', '1073'),
     ]),
     'US': EmergencyNumbers(code: 'US', name: 'United States', general: '911'),
@@ -280,6 +290,16 @@ class _EmergencyNumbersSheetState extends State<_EmergencyNumbersSheet> {
                         onPressed: () => dialEmergency(line.dial),
                       ),
                     ),
+                  const SizedBox(height: 4),
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      final router = GoRouter.of(context);
+                      Navigator.of(context).pop();
+                      unawaited(router.push(Routes.help));
+                    },
+                    icon: const Icon(Iconsax.health, size: 18),
+                    label: const Text('Nearest hospital, lost passport or phone'),
+                  ),
                   if (n.code == 'ZZ')
                     Padding(
                       padding: const EdgeInsets.only(top: 8),

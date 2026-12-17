@@ -45,6 +45,10 @@ SCREENS = {
     "sos": "SOS",
     "walk_me_home": "check-in timer for a walk or ride back: Saarthi asks at the set time and tells the chosen group "
                     "where the traveller is only if they do not answer",
+    "help": "help hub: helplines, the nearest hospital, police and pharmacy, and steps when a passport, phone or "
+            "wallet is lost, after a scam, an injury, harassment or a road accident",
+    "ride_check": "share a cab, auto or bike taxi's number plate (read from a photo) and destination with a group, "
+                  "who also hear when the traveller arrives",
     "share_location": "share live location with someone",
     "mesh": "Bluetooth SOS between phones, without network",
     "medical": "medical records and their summaries",

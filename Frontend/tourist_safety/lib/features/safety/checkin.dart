@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:isolate';
 import 'dart:ui' show DartPluginRegistrant, IsolateNameServer;
 
@@ -6,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show WidgetsFlutterBinding;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart' show MediaType;
 import 'package:saarthi_core/saarthi_core.dart';
 import 'package:timezone/timezone.dart' as tz;
 
@@ -13,10 +15,36 @@ import '../../app/routes.dart';
 import '../../core/location/location_service.dart';
 import '../../core/notifications/app_notifications.dart';
 import '../../core/push/push_channels.dart';
+import '../../services/api_service.dart';
 import '../ai/assistant/chat_v2_api.dart';
 import '../tracking/live_share_controller.dart';
 
-/// A check-in timer that is running ("Walk me home", server `/v2/checkin`).
+/// The vehicle of a ride check: what kind, its plate, where it goes.
+@immutable
+class Ride {
+  const Ride({required this.kind, this.plate = '', this.to = ''});
+
+  static Ride? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    return Ride(kind: '${raw['kind'] ?? 'other'}', plate: '${raw['plate'] ?? ''}', to: '${raw['to'] ?? ''}');
+  }
+
+  /// auto, cab, bike, bus or other.
+  final String kind;
+  final String plate;
+  final String to;
+
+  static const kinds = {'auto': 'Auto', 'cab': 'Cab', 'bike': 'Bike taxi', 'bus': 'Bus', 'other': 'Other'};
+
+  String get kindWord => kind == 'other' ? 'Vehicle' : kinds[kind] ?? 'Vehicle';
+
+  /// "Auto KA 01 AB 1234 to Hotel Lakeview".
+  String get words => [kindWord, if (plate.isNotEmpty) plate, if (to.isNotEmpty) 'to $to'].join(' ');
+
+  Map<String, Object?> toJson() => {'kind': kind, if (plate.isNotEmpty) 'plate': plate, if (to.isNotEmpty) 'to': to};
+}
+
+/// A check-in timer that is running ("Walk me home", server `/v2/checkin`), or a ride check (one with a [ride]).
 @immutable
 class CheckIn {
   const CheckIn({
@@ -28,6 +56,8 @@ class CheckIn {
     required this.groups,
     this.started,
     this.toldAt,
+    this.ride,
+    this.live = false,
   });
 
   static CheckIn? fromJson(Object? raw) {
@@ -44,6 +74,8 @@ class CheckIn {
       ],
       started: _time(raw['started']),
       toldAt: _time(raw['told_at']),
+      ride: Ride.fromJson(raw['ride']),
+      live: raw['live'] == true,
     );
   }
 
@@ -61,6 +93,15 @@ class CheckIn {
 
   /// When the groups were told (a missed check-in).
   final DateTime? toldAt;
+
+  /// A ride check: the vehicle. Null for a walk.
+  final Ride? ride;
+
+  /// The groups see the traveller on their map now (a ride they may follow, or a missed check-in).
+  final bool live;
+
+  /// The groups can see where the traveller is right now.
+  bool get visible => live || missed;
 
   /// How much of the time has gone, 0 to 1 (for the ring on Home).
   double progress(DateTime now) {
@@ -128,7 +169,13 @@ class CheckIns {
 
   /// Starts a check-in: [minutes] from now, [groups] told if it is missed. Throws [ChatV2Exception] with a
   /// sentence to show when the server refuses.
-  Future<CheckIn> start({required int minutes, required List<String> groups, String note = ''}) async {
+  Future<CheckIn> start({
+    required int minutes,
+    required List<String> groups,
+    String note = '',
+    Ride? ride,
+    bool live = false,
+  }) async {
     final interval = LocationService.instance.profileFor(LocationNeed.liveShare).interval.inSeconds;
     final c = CheckIn.fromJson(
       await ChatV2Api.instance.send(
@@ -139,6 +186,8 @@ class CheckIns {
           'groups': groups,
           if (note.trim().isNotEmpty) 'note': note.trim(),
           'interval_s': interval.clamp(5, 60),
+          if (ride != null) 'ride': ride.toJson(),
+          if (ride != null) 'live': live,
         },
       ),
     );
@@ -178,7 +227,7 @@ class CheckIns {
       await SaarthiCore.startLiveShare(
         LiveShareSpec(
           sessionId: c.sessionId,
-          label: c.missed ? c.groupWords : 'Check-in',
+          label: c.visible ? c.groupWords : (c.ride != null ? 'Ride check' : 'Check-in'),
           endsAtMs: c.tellAt.add(const Duration(hours: 3)).millisecondsSinceEpoch,
           intervalMs: LocationService.instance.profileFor(LocationNeed.liveShare).interval.inMilliseconds,
         ),
@@ -210,7 +259,7 @@ class CheckInNotes {
 
   static const _scheduledId = 7301;
 
-  static NotificationDetails _details(String body) {
+  static NotificationDetails _details(String body, {bool ride = false}) {
     final channel = PushChannels.all.firstWhere((c) => c.id == PushChannels.alerts);
     return NotificationDetails(
       android: AndroidNotificationDetails(
@@ -224,13 +273,19 @@ class CheckInNotes {
         ongoing: true,
         autoCancel: false,
         styleInformation: BigTextStyleInformation(body),
-        actions: const [
-          AndroidNotificationAction(CheckIns.safeAction, "I'm safe"),
-          AndroidNotificationAction(CheckIns.moreAction, '10 more minutes'),
+        actions: [
+          AndroidNotificationAction(CheckIns.safeAction, ride ? 'I arrived' : "I'm safe"),
+          const AndroidNotificationAction(CheckIns.moreAction, '10 more minutes'),
         ],
       ),
     );
   }
+
+  static String _title(Ride? ride) => switch (ride) {
+    null => 'Are you safe?',
+    Ride(to: final to) when to.isNotEmpty => 'Did you reach $to?',
+    _ => 'Did you reach?',
+  };
 
   static String _body(DateTime tellAt, String groups) {
     final h = tellAt.hour % 12 == 0 ? 12 : tellAt.hour % 12;
@@ -248,10 +303,10 @@ class CheckInNotes {
       final exact = await android?.canScheduleExactNotifications() ?? false;
       await n.plugin.zonedSchedule(
         id: _scheduledId,
-        title: 'Are you safe?',
+        title: _title(c.ride),
         body: _body(c.tellAt, c.groupWords),
         scheduledDate: tz.TZDateTime.from(c.deadline, tz.UTC),
-        notificationDetails: _details(_body(c.tellAt, c.groupWords)),
+        notificationDetails: _details(_body(c.tellAt, c.groupWords), ride: c.ride != null),
         // Inexact may come a few minutes late; the server's push at the deadline is the backup.
         androidScheduleMode: exact
             ? AndroidScheduleMode.exactAllowWhileIdle
@@ -273,11 +328,13 @@ class CheckInNotes {
       final body = deadline == null
           ? '${data['body'] ?? 'Tap I\'m safe, or your group sees where you are.'}'
           : _body(DateTime.fromMillisecondsSinceEpoch(deadline).add(const Duration(minutes: 5)), 'your group');
+      final ride = data['ride'] == '1';
+      final to = '${data['to'] ?? ''}';
       await n.plugin.show(
         id: 0,
-        title: 'Are you safe?',
+        title: ride ? _title(Ride(kind: 'other', to: to)) : _title(null),
         body: body,
-        notificationDetails: _details(body),
+        notificationDetails: _details(body, ride: ride),
         payload: Routes.checkIn,
       );
     } catch (e) {
@@ -332,7 +389,7 @@ class CheckInNotes {
         try {
           await SaarthiCore.stopLiveShare();
         } catch (_) {}
-        _note('Glad you are safe', 'Your check-in has ended.');
+        _note('Glad you are safe', 'Your check-in has ended. If your group was told, they know now.');
         CheckIns.tellApp();
       } else if (r.actionId == CheckIns.moreAction) {
         await api.send('POST', '/v2/checkin/more', body: {'minutes': 10});
@@ -344,4 +401,36 @@ class CheckInNotes {
       _note('Your answer did not reach Saarthi', 'No connection. Open Saarthi and tap I\'m safe.');
     }
   }
+}
+
+/// Reads the number plate in a photo (ride check). Throws [ChatV2Exception] with a sentence to show.
+Future<({String? plate, bool sure, String? kind, String? colour, String? model})> readPlate(
+  String path, {
+  ApiService? api,
+}) async {
+  final a = api ?? ApiService();
+  final base = a.baseUrl.replaceFirst(RegExp(r'/api/?$'), '').replaceFirst(RegExp(r'/$'), '');
+  final req = http.MultipartRequest('POST', Uri.parse('$base/v2/checkin/plate'))
+    ..headers.addAll(await a.getHeaders(includeAuth: true));
+  req.headers.remove('Content-Type');
+  req.files.add(await http.MultipartFile.fromPath('photo', path, contentType: MediaType('image', 'jpeg')));
+  final http.Response res;
+  try {
+    res = await http.Response.fromStream(await req.send().timeout(const Duration(seconds: 40)));
+  } catch (_) {
+    throw const ChatV2Exception('No connection. Type the number instead.');
+  }
+  final body = res.body.isEmpty ? null : jsonDecode(res.body);
+  if (res.statusCode >= 400) {
+    final detail = body is Map && body['detail'] is String ? body['detail'] as String : null;
+    throw ChatV2Exception(detail ?? 'Could not read the plate. Type the number instead.');
+  }
+  final j = (body as Map).cast<String, Object?>();
+  return (
+    plate: j['plate'] as String?,
+    sure: j['sure'] == true,
+    kind: j['kind'] as String?,
+    colour: j['colour'] as String?,
+    model: j['model'] as String?,
+  );
 }

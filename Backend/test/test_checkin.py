@@ -106,3 +106,29 @@ async def test_the_group_sees_a_missed_check_in_and_nothing_before(people, http)
     assert r.status_code == 200 and r.json()["active"] is False
     assert await visible(http, gid, friend, me) is None, "I'm safe hides the walker again"
     assert (await http.get("/v2/checkin", headers=bearer(me))).json()["active"] is False
+
+
+async def test_a_ride_the_group_may_follow_shows_at_once_with_its_plate(people, http):
+    me, friend, _ = people
+    gid = await group_of(http, me, friend)
+    r = await http.post("/v2/checkin", headers=bearer(me), json={
+        "minutes": 25, "groups": [gid], "live": True,
+        "ride": {"kind": "auto", "plate": "ka01ab1234", "to": "Hotel Lakeview"}})
+    assert r.status_code == 200, r.text
+    ride = r.json()
+    assert ride["live"] is True and ride["ride"] == {"kind": "auto", "plate": "KA 01 AB 1234", "to": "Hotel Lakeview"}
+
+    async with AsyncSessionLocal() as db:
+        db.add(LocationSample(tourist_id=me, live_session_id=ride["session_id"], lat=12.9716, lon=77.5946,
+                              timestamp=int(time.time() * 1000), created_at=int(time.time() * 1000)))
+        await db.commit()
+    await mysql_async_engine.dispose()
+    seen = await visible(http, gid, friend, me)
+    assert seen and seen["checkin"]["state"] == "armed" and seen["checkin"]["ride"]["plate"] == "KA 01 AB 1234"
+
+    # More time keeps the ride visible; arriving ends it.
+    r = await http.post("/v2/checkin/more", headers=bearer(me), json={"minutes": 10})
+    assert r.status_code == 200 and r.json()["live"] is True
+    assert await visible(http, gid, friend, me)
+    assert (await http.post("/v2/checkin/safe", headers=bearer(me))).status_code == 200
+    assert await visible(http, gid, friend, me) is None

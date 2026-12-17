@@ -16,6 +16,7 @@ import '../../utils/app_colors.dart';
 import '../../widgets/app_page.dart';
 import '../ai/assistant/chat_v2_api.dart';
 import 'checkin.dart';
+import 'ride_check.dart' show PlateBadge;
 
 /// "9:40 PM".
 String checkInClock(DateTime t) {
@@ -59,6 +60,65 @@ Future<CheckIn?> showCheckInSheet(BuildContext context) async {
   return c;
 }
 
+/// The groups on this phone, and the ones to tick: chosen last time, or the only one.
+Future<({List<GroupModel> groups, Set<String> chosen})> loadCheckInGroups() async {
+  List<GroupModel> groups;
+  try {
+    groups = await DatabaseService().getAllGroups();
+  } catch (_) {
+    groups = const [];
+  }
+  final prefs = await SharedPreferences.getInstance();
+  final last = prefs.getStringList(_lastGroupsKey) ?? const [];
+  final ids = {for (final g in groups) g.groupId};
+  final chosen = last.where(ids.contains).toSet();
+  if (chosen.isEmpty && groups.length == 1) chosen.add(groups.first.groupId);
+  return (groups: groups, chosen: chosen);
+}
+
+Future<void> saveCheckInGroups(Iterable<String> chosen) async =>
+    (await SharedPreferences.getInstance()).setStringList(_lastGroupsKey, chosen.toList());
+
+const _lastGroupsKey = 'checkin.groups';
+
+/// Group chips to tick (who is told), loading, or how to make a group when there is none.
+class GroupChips extends StatelessWidget {
+  const GroupChips({super.key, required this.groups, required this.chosen, required this.onChanged});
+
+  final List<GroupModel>? groups;
+  final Set<String> chosen;
+  final void Function(String id, bool on) onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final list = groups;
+    if (list == null) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: AppSpacing.md),
+        child: Center(child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))),
+      );
+    }
+    if (list.isEmpty) return const _NoGroups();
+    return Wrap(
+      spacing: AppSpacing.sm,
+      runSpacing: AppSpacing.sm,
+      children: [
+        for (final g in list)
+          FilterChip(
+            showCheckmark: false,
+            avatar: chosen.contains(g.groupId)
+                ? Icon(Iconsax.tick_circle5, size: 16, color: scheme.primary)
+                : Icon(Iconsax.people, size: 16, color: scheme.onSurfaceVariant),
+            label: Text(g.name),
+            selected: chosen.contains(g.groupId),
+            onSelected: (on) => onChanged(g.groupId, on),
+          ),
+      ],
+    );
+  }
+}
+
 /// How long, who is told, a note, Start. In the sheet it closes with the check-in; on the screen it calls
 /// [onStarted] and stays.
 class CheckInForm extends StatefulWidget {
@@ -74,7 +134,6 @@ class CheckInForm extends StatefulWidget {
 
 class _CheckInFormState extends State<CheckInForm> {
   static const _spans = [10, 15, 20, 30, 45, 60, 90, 120];
-  static const _lastGroupsKey = 'checkin.groups';
   static const _lastMinutesKey = 'checkin.minutes';
 
   final _note = TextEditingController();
@@ -97,22 +156,14 @@ class _CheckInFormState extends State<CheckInForm> {
 
   /// The groups on this phone; the ones chosen last time (or the only one) come ticked.
   Future<void> _load() async {
-    List<GroupModel> groups;
-    try {
-      groups = await DatabaseService().getAllGroups();
-    } catch (_) {
-      groups = const [];
-    }
+    final g = await loadCheckInGroups();
     final prefs = await SharedPreferences.getInstance();
-    final last = prefs.getStringList(_lastGroupsKey) ?? const [];
-    final ids = {for (final g in groups) g.groupId};
     if (!mounted) return;
     setState(() {
-      _groups = groups;
+      _groups = g.groups;
       _chosen
         ..clear()
-        ..addAll(last.where(ids.contains));
-      if (_chosen.isEmpty && groups.length == 1) _chosen.add(groups.first.groupId);
+        ..addAll(g.chosen);
       final m = prefs.getInt(_lastMinutesKey);
       if (m != null && _spans.contains(m)) _minutes = m;
     });
@@ -124,9 +175,8 @@ class _CheckInFormState extends State<CheckInForm> {
     final nav = Navigator.of(context);
     try {
       final c = await CheckIns.instance.start(minutes: _minutes, groups: _chosen.toList(), note: _note.text);
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setStringList(_lastGroupsKey, _chosen.toList());
-      await prefs.setInt(_lastMinutesKey, _minutes);
+      await saveCheckInGroups(_chosen);
+      await (await SharedPreferences.getInstance()).setInt(_lastMinutesKey, _minutes);
       final done = widget.onStarted;
       if (done != null) {
         done(c);
@@ -178,7 +228,18 @@ class _CheckInFormState extends State<CheckInForm> {
               const SizedBox(height: AppSpacing.lg),
             ],
             const CheckInSteps(),
-            const SizedBox(height: AppSpacing.lg),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () {
+                  final router = GoRouter.of(context);
+                  if (widget.onStarted == null) Navigator.of(context).pop();
+                  unawaited(router.push(Routes.ride));
+                },
+                icon: const Icon(Iconsax.car, size: 18),
+                label: const Text('In a cab or auto? Ride check'),
+              ),
+            ),
             _Label(icon: Iconsax.timer_1, text: 'How long', trailing: 'Asks at ${checkInClock(at)}'),
             const SizedBox(height: AppSpacing.sm),
             Wrap(
@@ -196,27 +257,11 @@ class _CheckInFormState extends State<CheckInForm> {
             const SizedBox(height: AppSpacing.lg),
             const _Label(icon: Iconsax.people, text: 'Who is told if you do not answer'),
             const SizedBox(height: AppSpacing.sm),
-            if (groups == null)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: AppSpacing.md),
-                child: Center(child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))),
-              )
-            else if (groups.isEmpty)
-              const _NoGroups()
-            else
-              Wrap(
-                spacing: AppSpacing.sm,
-                runSpacing: AppSpacing.sm,
-                children: [
-                  for (final g in groups)
-                    FilterChip(
-                      avatar: Icon(Iconsax.people, size: 16, color: scheme.onSurfaceVariant),
-                      label: Text(g.name),
-                      selected: _chosen.contains(g.groupId),
-                      onSelected: (on) => setState(() => on ? _chosen.add(g.groupId) : _chosen.remove(g.groupId)),
-                    ),
-                ],
-              ),
+            GroupChips(
+              groups: groups,
+              chosen: _chosen,
+              onChanged: (id, on) => setState(() => on ? _chosen.add(id) : _chosen.remove(id)),
+            ),
             const SizedBox(height: AppSpacing.lg),
             TextField(
               controller: _note,
@@ -528,12 +573,16 @@ class _CheckInPanelState extends State<CheckInPanel> {
     setState(() => _busy = what);
     try {
       if (what == 'safe') {
-        final missed = widget.checkIn.missed;
+        final c = widget.checkIn;
         await CheckIns.instance.safe();
         if (mounted) {
           _say(
             context,
-            missed ? '${widget.checkIn.groupWords} now knows you are safe.' : 'Glad you are safe. Check-in ended.',
+            c.ride != null
+                ? 'Glad you arrived. ${c.groupWords} knows.'
+                : c.missed
+                ? '${c.groupWords} now knows you are safe.'
+                : 'Glad you are safe. Check-in ended.',
           );
         }
       } else {
@@ -558,9 +607,26 @@ class _CheckInPanelState extends State<CheckInPanel> {
     final left = c.deadline.difference(now);
     final toTell = c.tellAt.difference(now);
 
+    final ride = c.ride;
     final String title;
     final String sub;
-    if (c.missed) {
+    if (ride != null) {
+      final where = ride.to.isNotEmpty ? ride.to : null;
+      if (c.missed) {
+        title = 'Your group can see where you are';
+        sub =
+            '${c.groupWords} was told${c.toldAt == null ? '' : ' at ${checkInClock(c.toldAt!)}'}. Tap I arrived to tell them.';
+      } else if (asking) {
+        title = where == null ? 'Did you reach?' : 'Did you reach $where?';
+        final mins = math.max(1, (toTell.inSeconds / 60).ceil());
+        sub = 'No answer in $mins min and ${c.groupWords} is told.';
+      } else {
+        title = where == null ? 'Arrive by ${checkInClock(c.deadline)}' : 'Reach $where by ${checkInClock(c.deadline)}';
+        sub = c.live
+            ? '${c.groupWords} can see you until you arrive'
+            : 'Tells ${c.groupWords} only if you do not arrive';
+      }
+    } else if (c.missed) {
       title = 'Your group can see where you are';
       sub =
           '${c.groupWords} was told${c.toldAt == null ? '' : ' at ${checkInClock(c.toldAt!)}'}. Tap I\'m safe to tell them.';
@@ -586,10 +652,10 @@ class _CheckInPanelState extends State<CheckInPanel> {
         children: [
           Row(
             children: [
-              Icon(c.missed ? Iconsax.danger : Iconsax.routing_2, size: 15, color: tone),
+              Icon(c.missed ? Iconsax.danger : (ride != null ? Iconsax.car : Iconsax.routing_2), size: 15, color: tone),
               const SizedBox(width: AppSpacing.xs),
               Text(
-                c.missed ? 'CHECK-IN MISSED' : 'WALK ME HOME',
+                c.missed ? 'CHECK-IN MISSED' : (ride != null ? 'RIDE CHECK' : 'WALK ME HOME'),
                 style: TextStyle(fontSize: 10.5, letterSpacing: 0.6, fontWeight: FontWeight.w700, color: tone),
               ),
             ],
@@ -615,6 +681,21 @@ class _CheckInPanelState extends State<CheckInPanel> {
                       title,
                       style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: scheme.onSurface),
                     ),
+                    if (ride != null && ride.plate.isNotEmpty) ...[
+                      const SizedBox(height: AppSpacing.xs),
+                      Row(
+                        children: [
+                          PlateBadge(plate: ride.plate, kind: ride.kind, small: true),
+                          const SizedBox(width: AppSpacing.sm),
+                          Flexible(
+                            child: Text(
+                              ride.kindWord,
+                              style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                     const SizedBox(height: 2),
                     Text(
                       sub,
@@ -636,7 +717,7 @@ class _CheckInPanelState extends State<CheckInPanel> {
                   icon: _busy == 'safe'
                       ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
                       : const Icon(Iconsax.tick_circle, size: 18),
-                  label: const Text("I'm safe"),
+                  label: Text(c.ride != null ? 'I arrived' : "I'm safe"),
                   style: FilledButton.styleFrom(
                     backgroundColor: c.missed ? AppColors.error : null,
                     foregroundColor: c.missed ? Colors.white : null,
@@ -806,10 +887,11 @@ class WalkMeHomeTile extends StatelessWidget {
     return ValueListenableBuilder<CheckIn?>(
       valueListenable: CheckIns.instance.current,
       builder: (context, c, _) {
-        if (c != null)
+        if (c != null) {
           return _Clocked(
             builder: (context, now) => CheckInPanel(checkIn: c, now: now),
           );
+        }
         return Material(
           color: scheme.surfaceContainer,
           borderRadius: AppRadii.lgAll,

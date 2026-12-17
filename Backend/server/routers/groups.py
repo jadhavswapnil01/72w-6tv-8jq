@@ -797,7 +797,7 @@ async def group_live_shares(
             "accuracy": last.accuracy if last else None,
             "timestamp": last.timestamp if last else None,
             # Set when this is a check-in the member missed: the map says so and shows the deadline.
-            "checkin": {k: shared["checkin"].get(k) for k in ("deadline", "note", "state")}
+            "checkin": {k: shared["checkin"].get(k) for k in ("deadline", "note", "state", "ride", "live")}
             if isinstance(shared.get("checkin"), dict) else None,
         })
     return {"group_id": group_id, "sharing": out}

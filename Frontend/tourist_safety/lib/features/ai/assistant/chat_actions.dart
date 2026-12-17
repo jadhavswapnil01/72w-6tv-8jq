@@ -63,6 +63,8 @@ Future<String?> screenRoute(String? screen, {String? city}) async {
     'settings' => Routes.settings,
     'update' => Routes.update,
     'walk_me_home' => Routes.checkIn,
+    'ride_check' => Routes.ride,
+    'help' => Routes.help,
     _ => null,
   };
 }

@@ -456,7 +456,7 @@ class AssistantTools {
   static const _openScreen = Tool(
     name: 'open_app_screen',
     description:
-        'Offer a button that opens a screen of this app (trip, adding tickets, safety map, city guide, SOS, mesh, medical card, contacts, settings, walk_me_home: a check-in timer that tells their group only if they do not answer).',
+        'Offer a button that opens a screen of this app (trip, adding tickets, safety map, city guide, SOS, mesh, medical card, contacts, settings, walk_me_home: a check-in timer that tells their group only if they do not answer, ride_check: share the number plate of a cab or auto with their group, help: helplines, the nearest hospital or police, and what to do when a passport, phone or wallet is lost, after a scam, an injury or an accident).',
     parameters: {
       'type': 'object',
       'properties': {
@@ -464,6 +464,8 @@ class AssistantTools {
           'type': 'string',
           'enum': [
             'walk_me_home',
+            'ride_check',
+            'help',
             'trip',
             'trip_import',
             'map',
@@ -545,9 +547,9 @@ class AssistantTools {
   static final _wants = <(RegExp, List<Tool>)>[
     (
       RegExp(
-        r'hospital|doctor|clinic|police|thana|pharmac|chemist|medic|atm|cash|toilet|washroom|restroom|fuel|petrol|diesel|help|injur|sick|hurt|bleed|accident|lost|stolen|robbed|theft|emergency|ambulance|nearest',
+        r'hospital|doctor|clinic|police|thana|pharmac|chemist|medic|atm|cash|toilet|washroom|restroom|fuel|petrol|diesel|help|injur|sick|hurt|bleed|accident|lost|stolen|robbed|theft|emergency|ambulance|nearest|passport|scam|cheat|fraud|harass|follow(ed|ing) me|helpline',
       ),
-      [_findHelp, _callEmergency, _shareLocation],
+      [_findHelp, _callEmergency, _shareLocation, _openScreen],
     ),
     (
       RegExp(
@@ -573,7 +575,7 @@ class AssistantTools {
     ),
     (
       RegExp(
-        r'\bopen\b|\bshow me\b|go to|settings?|screen|\bpage\b|\bsos\b|mesh|\bmap\b|import|add (my |a )?(ticket|booking|plan)|medical|share (my )?location|offline model|walk(ing)? (me )?(back|home)|check on me|check.?in timer|going back (alone|late)|get(ting)? home',
+        r'\bopen\b|\bshow me\b|go to|settings?|screen|\bpage\b|\bsos\b|mesh|\bmap\b|import|add (my |a )?(ticket|booking|plan)|medical|share (my )?location|offline model|walk(ing)? (me )?(back|home)|check on me|check.?in timer|going back (alone|late)|get(ting)? home|\b(cab|taxi|auto|rickshaw|uber|ola|rapido)\b|number plate',
       ),
       [_openScreen],
     ),
@@ -1101,6 +1103,8 @@ IconData _helpIcon(String category) => switch (category) {
 
 IconData _screenIcon(String screen) => switch (screen) {
   'walk_me_home' => Iconsax.shield_tick,
+  'ride_check' => Iconsax.car,
+  'help' => Iconsax.health,
   'trip' => Iconsax.routing_2,
   'trip_import' => Iconsax.ticket,
   'map' => Iconsax.map,

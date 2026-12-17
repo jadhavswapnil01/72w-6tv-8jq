@@ -77,6 +77,9 @@ TASKS: dict[str, TaskSpec] = {
                              thinking="low", timeout_s=60),
     "chat_vision": TaskSpec(LITE + SMALL, max_tokens=1200, priority="interactive", timeout_s=40,
                             media_resolution="MEDIA_RESOLUTION_MEDIUM"),
+    # A number plate in a photo (ride check): a few short fields, the cheapest model that sees.
+    "ride_plate": TaskSpec(LITE + SMALL, max_tokens=300, temperature=0.0, priority="interactive", timeout_s=25,
+                           daily_limit=300),
     "chat_title": TaskSpec(SMALL, max_tokens=60, temperature=0.3, priority="interactive", cache_ttl=86400),
     "chat_memory": TaskSpec(SMALL, max_tokens=400, priority="batch", cache_ttl=0),
     "translate": TaskSpec(SMALL + LITE[:1], max_tokens=1500, priority="interactive", cache_ttl=30 * 86400),

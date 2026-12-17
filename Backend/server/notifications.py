@@ -50,6 +50,7 @@ CHANNEL_FOR_TYPE = {
     "checkin_alert": "saarthi_sos",
     "checkin_safe": "saarthi_alerts",
     "checkin_missed": "saarthi_alerts",
+    "ride_shared": "saarthi_alerts",
 }
 
 
@@ -62,7 +63,7 @@ def route_for(data: Dict[str, Any]) -> str:
         return f"/groups/{gid}/live/{session}" if session else f"/groups/{gid}"
     if t in ("sos_resolved", "rendezvous") and gid:
         return f"/groups/{gid}"
-    if t in ("live_share", "checkin_alert", "checkin_safe") and gid:
+    if t in ("live_share", "checkin_alert", "checkin_safe", "ride_shared") and gid:
         return f"/groups/{gid}/map"
     if t in ("checkin_due", "checkin_missed"):
         return "/checkin"

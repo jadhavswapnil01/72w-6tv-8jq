@@ -347,6 +347,8 @@ Map<String, dynamic> tourForModel(Tour t, String place, {int? stop}) {
 (String, String) screenWords(String screen) => switch (screen) {
   'home' => ('Home', 'Your day at a glance'),
   'walk_me_home' => ('Walk me home', 'Your group is told only if you miss the check-in'),
+  'ride_check' => ('Ride check', 'Your group gets the plate and knows when you arrive'),
+  'help' => ('Help', 'Helplines, nearest hospital and police, lost passport or phone'),
   'trip' => ('Your trip', 'Plans, tickets and suggestions'),
   'trip_import' => (
     'Add to your trip',
