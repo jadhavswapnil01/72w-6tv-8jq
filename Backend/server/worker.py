@@ -90,13 +90,6 @@ celery_app.conf.update(
 # ============================================
 
 celery_app.conf.beat_schedule = {
-    # Scrape news for geofences every 30 minutes
-    "scrape-news-geofences": {
-        "task": "server.tasks.geofence_tasks.scrape_all_cities",
-        "schedule": timedelta(minutes=30),
-        "options": {"queue": "geofence"},
-    },
-    
     # Clean up expired geofences daily at midnight
     "cleanup-expired-geofences": {
         "task": "server.tasks.geofence_tasks.cleanup_expired",

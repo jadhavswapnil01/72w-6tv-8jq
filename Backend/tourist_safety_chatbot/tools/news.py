@@ -50,7 +50,12 @@ class NewsTool:
         Returns:
             News results with metadata
         """
-        # Try NewsAPI.org first
+        # Free sources first: Google News RSS (several languages) and GDELT, no key needed.
+        result = await self._free_search(query, location, category, num_articles, days_back)
+        if result.get("success"):
+            return result
+
+        # Then NewsAPI.org (developer plan only) and NewsData.io when keys are set
         if self.newsapi_key:
             result = await self._newsapi_search(query, location, category, num_articles, days_back)
             if result.get("success"):
@@ -121,6 +126,39 @@ class NewsTool:
             
         return {"success": False, "error": "NewsAPI failed"}
     
+    async def _free_search(self, query: Optional[str], location: Optional[str], category: str,
+                           num_articles: int, days_back: int) -> Dict[str, Any]:
+        """Google News RSS + GDELT through server.intel.web.news (cached, never raises)."""
+        topic = {"safety": "safety OR police OR protest OR accident OR warning",
+                 "health": "health OR hospital OR outbreak",
+                 "weather": "rain OR weather OR landslide OR flood",
+                 "transport": "traffic OR bus OR train OR road"}.get(category, "")
+        base = (query or "").strip()
+        if location and location.lower() not in base.lower():
+            base = f"{location} {base}".strip()
+        # The old callers append words like "tourism travel"; keep the query short for news search.
+        for noise in (" tourism travel", " safety security travel advisory", " breaking news emergency"):
+            base = base.replace(noise, "")
+        q = f"{base} ({topic})" if topic else base
+        try:
+            from server.intel.web.news import latest_news
+            articles = await latest_news(q or "India travel", days=max(1, days_back), limit=num_articles)
+        except Exception as e:  # noqa: BLE001
+            logger.warning(f"Free news sources failed: {e}")
+            return {"success": False}
+        if not articles:
+            return {"success": False}
+        formatted = [{
+            "title": a["title"], "description": a.get("snippet") or "", "url": a["url"],
+            "published_at": a.get("published_at") or "", "source": a.get("source") or "Unknown",
+            "author": a.get("source") or "Unknown", "image_url": a.get("image_url"),
+            "relevance_score": self._calculate_relevance({"title": a["title"], "description": a.get("snippet") or ""},
+                                                         category if category in ("safety", "health") else "tourism"),
+            "category": category,
+        } for a in articles]
+        return {"success": True, "articles": formatted, "total_results": len(formatted),
+                "service": "+".join(sorted({a["provider"] for a in articles}))}
+
     def _format_newsapi_article(self, article: Dict[str, Any]) -> Dict[str, Any]:
         """Format NewsAPI.org article"""
         return {

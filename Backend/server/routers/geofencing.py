@@ -123,10 +123,10 @@ async def analyze_news_and_create_geofence(
             lat = request.lat
             lng = request.lng
         else:
-            # Fallback for scraped news without specific coords (Default: Pune)
-            # In production, use a Geocoding API here based on request.city
-            lat = 18.5204 
-            lng = 73.8567
+            # Never guess a place: a zone at a city centre (or a default city) misleads every traveller nearby.
+            # Text without coordinates goes to the signal pipeline (POST /v2/signals), which resolves the exact
+            # road, area or point before any zone exists.
+            raise HTTPException(status_code=422, detail="lat and lng are required; send text without a place to /v2/signals")
         
         # Create geofence
         new_geofence = Geofence(
@@ -196,6 +196,8 @@ async def analyze_news_and_create_geofence(
             expires_at=new_geofence.expires_at.isoformat() if new_geofence.expires_at else None
         )
             
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"News analysis failed: {e}")
         raise HTTPException(

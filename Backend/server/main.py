@@ -219,15 +219,9 @@ async def lifespan(app: FastAPI):
         await asyncio.to_thread(init_geofence_db)
         logger.info("✅ Geofencing database initialized")
         
-        # Start scheduler for hourly news scraping
+        # The old hourly news scraper is off: it never ran (an async function called from a thread) and placed
+        # zones at a city centre plus a random shift. Signals now come from server.intel (Celery beat, intel queue).
         scheduler = BackgroundScheduler()
-        scheduler.add_job(
-            news_scraper.scrape_all_active_cities,
-            'interval',
-            hours=1,
-            id='news_scraper',
-            max_instances=1
-        )
         scheduler.add_job(
             redis_cache.clear_expired,
             'interval',
@@ -239,7 +233,7 @@ async def lifespan(app: FastAPI):
         from server.lazy_model import release_idle_models
         scheduler.add_job(release_idle_models, 'interval', minutes=1, id='model_release', max_instances=1)
         scheduler.start()
-        logger.info("✅ Scheduler started (news scraping every 1h, cache cleaning every 6h)")
+        logger.info("Scheduler started (cache cleaning every 6h, idle model release)")
         
         # Store scheduler in app state for shutdown
         app.state.scheduler = scheduler
