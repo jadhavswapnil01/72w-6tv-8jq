@@ -179,6 +179,10 @@ if [ "$stack" = 1 ] || [ "$backend" != none ]; then
   compose build backend worker
 fi
 if [ "$stack" = 1 ]; then
+  # The database image (PostGIS + pgvector) is built here, not pulled; a cached build takes seconds.
+  compose build postgres
+fi
+if [ "$stack" = 1 ]; then
   say "Starting every service"
   compose up -d --remove-orphans
 elif [ "$backend" != none ]; then

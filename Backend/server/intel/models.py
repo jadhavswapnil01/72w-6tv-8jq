@@ -1,0 +1,344 @@
+"""Tables of the intelligence layer (plan section 18).
+
+Geometry is WGS84 (SRID 4326). Shapes are whatever the world gives: a road (LineString buffered when a zone is
+made), an area (Polygon), a point with a radius. Zones carry a monotonic `seq` so phones sync only what changed.
+"""
+from __future__ import annotations
+
+from datetime import datetime
+
+from geoalchemy2 import Geometry
+from pgvector.sqlalchemy import Vector
+from sqlalchemy import (ARRAY, BigInteger, Boolean, Column, Date, DateTime, Float, ForeignKey, Index, Integer,
+                        SmallInteger, String, Text, UniqueConstraint, func)
+from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
+from sqlalchemy.orm import declarative_base
+
+IntelBase = declarative_base()
+
+EMBED_DIM = 768   # EmbeddingGemma (server and phone use the same model, so packs need no re-embedding)
+
+
+def _now():
+    return func.now()
+
+
+class City(IntelBase):
+    """Every unique destination tourists picked, once (plan section 5). No user ids are stored here."""
+    __tablename__ = "cities"
+
+    id = Column(Integer, primary_key=True)
+    key = Column(String(120), nullable=False, unique=True)      # osm:R123 | gplace:ChIJ.. | name:ooty|tn|in
+    name = Column(String(120), nullable=False)
+    state = Column(String(120))
+    country = Column(String(2), nullable=False, default="IN")
+    aliases = Column(ARRAY(String), nullable=False, default=list)
+    kind = Column(String(24), nullable=False, default="city")    # city | town | destination_area
+    lat = Column(Float, nullable=False)
+    lng = Column(Float, nullable=False)
+    bbox = Column(ARRAY(Float))                                   # south, west, north, east
+    boundary = Column(Geometry("GEOMETRY", srid=4326, spatial_index=True))
+    timezone = Column(String(40), nullable=False, default="Asia/Kolkata")
+    languages = Column(ARRAY(String), nullable=False, default=list)   # ISO 639-1, local first
+    google_place_id = Column(String(255))
+    osm_id = Column(String(40))
+    wikidata_qid = Column(String(20))
+    wikivoyage_title = Column(String(200))
+    population = Column(Integer)
+    elevation_m = Column(Float)
+    pilot = Column(Boolean, nullable=False, default=False)
+    trip_count = Column(Integer, nullable=False, default=0)       # anonymous count of trips that include it
+    next_trip_start = Column(Date)
+    first_seen = Column(DateTime(timezone=True), server_default=_now())
+    last_seen = Column(DateTime(timezone=True), server_default=_now())
+    kb_status = Column(String(24), nullable=False, default="none")   # none | skeleton | building | ready
+    kb_version = Column(Integer, nullable=False, default=0)
+    kb_refreshed_at = Column(DateTime(timezone=True))
+    coverage_score = Column(Float, nullable=False, default=0.0)
+    signals_refreshed_at = Column(DateTime(timezone=True))
+    risk_refreshed_at = Column(DateTime(timezone=True))
+    meta = Column(JSONB, nullable=False, default=dict)
+
+
+class RawItem(IntelBase):
+    """Anything fetched from a source before it is understood: a news article, a CAP alert, a quake."""
+    __tablename__ = "raw_items"
+    __table_args__ = (UniqueConstraint("source", "source_key", name="uq_raw_source_key"),
+                      Index("ix_raw_status_fetched", "status", "fetched_at"))
+
+    id = Column(BigInteger, primary_key=True)
+    source = Column(String(40), nullable=False)          # gdelt | google_news | sachet | usgs | weather | report
+    source_key = Column(String(64), nullable=False)      # hash of the canonical id or url
+    url = Column(Text)
+    title = Column(Text)
+    text = Column(Text)
+    lang = Column(String(8))
+    outlet = Column(String(200))
+    published_at = Column(DateTime(timezone=True))
+    fetched_at = Column(DateTime(timezone=True), server_default=_now())
+    city_id = Column(Integer, ForeignKey("cities.id", ondelete="SET NULL"), index=True)
+    status = Column(String(16), nullable=False, default="new")   # new | skipped | extracted | failed
+    relevance = Column(Float)
+    geom = Column(Geometry("GEOMETRY", srid=4326))       # official feeds that come with a shape
+    meta = Column(JSONB, nullable=False, default=dict)
+
+
+class Signal(IntelBase):
+    """One claim about one place and time, extracted from one item (an article can give several)."""
+    __tablename__ = "signals"
+
+    id = Column(BigInteger, primary_key=True)
+    raw_item_id = Column(BigInteger, ForeignKey("raw_items.id", ondelete="CASCADE"), index=True)
+    city_id = Column(Integer, ForeignKey("cities.id", ondelete="CASCADE"), index=True)
+    category = Column(String(32), nullable=False)
+    subtype = Column(String(48))
+    summary = Column(Text)
+    severity = Column(Float, nullable=False, default=0.3)        # 0..1
+    confidence = Column(Float, nullable=False, default=0.3)      # how sure the extraction is that this happened
+    place_text = Column(Text)
+    place_kind = Column(String(16))                               # road | area | point | route | city | unknown
+    geom = Column(Geometry("GEOMETRY", srid=4326, spatial_index=True))
+    geo_source = Column(String(24))                               # feed | google | nominatim | overpass | manual
+    geo_precision_m = Column(Float)
+    time_start = Column(DateTime(timezone=True))
+    time_end = Column(DateTime(timezone=True))
+    recurrence = Column(JSONB)                                     # {"days":[...], "start":"18:00", "end":"23:00"}
+    tourist_relevance = Column(Float, nullable=False, default=0.5)
+    event_id = Column(BigInteger, ForeignKey("events.id", ondelete="SET NULL"), index=True)
+    extraction = Column(JSONB, nullable=False, default=dict)
+    created_at = Column(DateTime(timezone=True), server_default=_now())
+
+
+class Event(IntelBase):
+    """Signals about the same thing, merged; corroboration raises confidence. Zones are made from events."""
+    __tablename__ = "events"
+    __table_args__ = (Index("ix_events_city_status", "city_id", "status"),)
+
+    id = Column(BigInteger, primary_key=True)
+    city_id = Column(Integer, ForeignKey("cities.id", ondelete="CASCADE"))
+    category = Column(String(32), nullable=False)
+    subtype = Column(String(48))
+    title = Column(Text, nullable=False)
+    summary = Column(Text)
+    geom = Column(Geometry("GEOMETRY", srid=4326, spatial_index=True))
+    place_text = Column(Text)
+    place_kind = Column(String(16))
+    severity = Column(Float, nullable=False, default=0.3)
+    confidence = Column(Float, nullable=False, default=0.3)
+    status = Column(String(16), nullable=False, default="checking")   # checking | confirmed | refuted | over
+    time_start = Column(DateTime(timezone=True))
+    time_end = Column(DateTime(timezone=True))
+    recurrence = Column(JSONB)
+    half_life_h = Column(Float, nullable=False, default=24.0)
+    last_signal_at = Column(DateTime(timezone=True))
+    n_signals = Column(Integer, nullable=False, default=0)
+    n_sources = Column(Integer, nullable=False, default=0)
+    sources = Column(JSONB, nullable=False, default=list)       # [{"outlet","url","title","published_at","kind"}]
+    evidence = Column(JSONB, nullable=False, default=list)      # investigation steps, authority actions
+    tourist_relevance = Column(Float, nullable=False, default=0.5)
+    created_at = Column(DateTime(timezone=True), server_default=_now())
+    updated_at = Column(DateTime(timezone=True), server_default=_now(), onupdate=_now())
+
+
+class Zone(IntelBase):
+    """What phones draw and check. One row per zone; `seq` changes on every change (delta sync)."""
+    __tablename__ = "zones"
+    __table_args__ = (Index("ix_zones_city_active", "city_id", "deleted", "valid_until"),)
+
+    id = Column(BigInteger, primary_key=True)
+    city_id = Column(Integer, ForeignKey("cities.id", ondelete="CASCADE"), index=True)
+    event_id = Column(BigInteger, ForeignKey("events.id", ondelete="SET NULL"), index=True)
+    kind = Column(String(16), nullable=False)          # explicit | diffuse | checking | official | authority
+    level = Column(String(10), nullable=False)          # caution | avoid | danger
+    category = Column(String(32), nullable=False)
+    title = Column(Text, nullable=False)
+    summary = Column(Text)
+    advice = Column(Text)
+    geom = Column(Geometry("GEOMETRY", srid=4326, spatial_index=True), nullable=False)
+    shape = Column(String(12), nullable=False, default="polygon")   # polygon | corridor | circle
+    center_lat = Column(Float, nullable=False)
+    center_lng = Column(Float, nullable=False)
+    radius_m = Column(Float, nullable=False)            # smallest circle around the shape (OS geofences, old apps)
+    score = Column(Float, nullable=False, default=0.0)   # risk at its peak in the next 48 h (0..1)
+    confidence = Column(Float, nullable=False, default=0.5)
+    schedule = Column(JSONB, nullable=False, default=list)   # [{"from": iso, "to": iso, "level": "avoid"}], 48 h
+    recurrence = Column(JSONB)                                # weekly pattern for diffuse zones
+    valid_from = Column(DateTime(timezone=True))
+    valid_until = Column(DateTime(timezone=True))
+    reasons = Column(JSONB, nullable=False, default=list)    # ["3 reports of chain snatching after 9 pm", ...]
+    sources = Column(JSONB, nullable=False, default=list)
+    h3_cells = Column(ARRAY(String))                          # diffuse zones: the cells they were built from
+    legacy_geofence_id = Column(Integer)                      # the v1 row this zone mirrors, if any
+    version = Column(Integer, nullable=False, default=1)
+    seq = Column(BigInteger, nullable=False, index=True)
+    deleted = Column(Boolean, nullable=False, default=False)
+    created_at = Column(DateTime(timezone=True), server_default=_now())
+    updated_at = Column(DateTime(timezone=True), server_default=_now(), onupdate=_now())
+
+
+class Baseline(IntelBase):
+    """Long-run expected rate of a category in an H3 cell (from years of history), per city."""
+    __tablename__ = "baselines"
+    __table_args__ = (UniqueConstraint("city_id", "category", "h3", name="uq_baseline_cell"),)
+
+    id = Column(BigInteger, primary_key=True)
+    city_id = Column(Integer, ForeignKey("cities.id", ondelete="CASCADE"), index=True)
+    category = Column(String(32), nullable=False)
+    h3 = Column(String(16), nullable=False)
+    value = Column(Float, nullable=False)          # events per year, smoothed
+    n_events = Column(Integer, nullable=False, default=0)
+    version = Column(Integer, nullable=False, default=1)
+    updated_at = Column(DateTime(timezone=True), server_default=_now(), onupdate=_now())
+
+
+class TimeProfile(IntelBase):
+    """When a category happens: 168 hour-of-week weights and 12 month weights (mean 1.0). city_id NULL = India."""
+    __tablename__ = "time_profiles"
+    __table_args__ = (UniqueConstraint("city_id", "category", name="uq_time_profile"),)
+
+    id = Column(Integer, primary_key=True)
+    city_id = Column(Integer, ForeignKey("cities.id", ondelete="CASCADE"))
+    category = Column(String(32), nullable=False)
+    hour_of_week = Column(ARRAY(Float), nullable=False)
+    month = Column(ARRAY(Float), nullable=False)
+    n = Column(Integer, nullable=False, default=0)
+    updated_at = Column(DateTime(timezone=True), server_default=_now(), onupdate=_now())
+
+
+# ----------------------------------------------------------------------------------------------- knowledge base
+
+class KbSource(IntelBase):
+    """Where knowledge came from. Licence and attribution travel with every fact."""
+    __tablename__ = "kb_sources"
+    __table_args__ = (UniqueConstraint("city_id", "kind", "ref", name="uq_kb_source"),)
+
+    id = Column(BigInteger, primary_key=True)
+    city_id = Column(Integer, ForeignKey("cities.id", ondelete="CASCADE"), index=True)
+    kind = Column(String(24), nullable=False)       # wikivoyage | wikipedia | wikidata | osm | google | youtube | web
+    ref = Column(String(255), nullable=False)       # page title, QID, video id, place id, url hash
+    url = Column(Text)
+    title = Column(Text)
+    author = Column(String(255))
+    published_at = Column(DateTime(timezone=True))
+    fetched_at = Column(DateTime(timezone=True), server_default=_now())
+    licence = Column(String(60))
+    quality = Column(Float, nullable=False, default=0.6)    # prior reliability of this kind of source
+    meta = Column(JSONB, nullable=False, default=dict)
+
+
+class Place(IntelBase):
+    """A thing worth knowing in a city: sight, viewpoint, trek, market, eatery, station, hospital, police."""
+    __tablename__ = "places"
+    __table_args__ = (Index("ix_places_city_cat", "city_id", "category"),)
+
+    id = Column(BigInteger, primary_key=True)
+    city_id = Column(Integer, ForeignKey("cities.id", ondelete="CASCADE"))
+    name = Column(String(255), nullable=False)
+    aliases = Column(ARRAY(String), nullable=False, default=list)
+    category = Column(String(32), nullable=False)    # sight | nature | viewpoint | trek | museum | religious | ...
+    lat = Column(Float)
+    lng = Column(Float)
+    geom = Column(Geometry("GEOMETRY", srid=4326, spatial_index=True))
+    google_place_id = Column(String(255))
+    osm_id = Column(String(40))
+    wikidata_qid = Column(String(20))
+    summary = Column(Text)
+    details = Column(JSONB, nullable=False, default=dict)   # hours, fees, duration, best_time, accessibility...
+    popularity = Column(Float, nullable=False, default=0.0)
+    rating = Column(Float)
+    image_url = Column(Text)
+    source_ids = Column(ARRAY(BigInteger), nullable=False, default=list)
+    status = Column(String(16), nullable=False, default="active")
+    updated_at = Column(DateTime(timezone=True), server_default=_now(), onupdate=_now())
+
+
+class Fact(IntelBase):
+    """One small, checkable statement with sources, dates and confidence (never free text without a source)."""
+    __tablename__ = "facts"
+    __table_args__ = (Index("ix_facts_city_topic", "city_id", "topic"),)
+
+    id = Column(BigInteger, primary_key=True)
+    city_id = Column(Integer, ForeignKey("cities.id", ondelete="CASCADE"))
+    place_id = Column(BigInteger, ForeignKey("places.id", ondelete="CASCADE"), index=True)
+    topic = Column(String(32), nullable=False)       # see kb.topics.TOPICS
+    key = Column(String(160), nullable=False)        # normalised subject for merging ("entry_fee.adult_indian")
+    text = Column(Text, nullable=False)              # the statement as shown
+    value = Column(JSONB)                            # structured value when there is one (prices, times)
+    observed_at = Column(DateTime(timezone=True))    # when the source said it
+    valid_until = Column(DateTime(timezone=True))
+    confidence = Column(Float, nullable=False, default=0.5)
+    n_sources = Column(Integer, nullable=False, default=1)
+    source_ids = Column(ARRAY(BigInteger), nullable=False, default=list)
+    citations = Column(JSONB, nullable=False, default=list)   # [{"source_id", "url", "at": "3:42", "quote"}]
+    status = Column(String(16), nullable=False, default="active")   # active | conflicting | outdated | rejected
+    created_at = Column(DateTime(timezone=True), server_default=_now())
+    updated_at = Column(DateTime(timezone=True), server_default=_now(), onupdate=_now())
+
+
+class GuideSection(IntelBase):
+    """Readable guide text rendered from facts (each paragraph lists its fact ids)."""
+    __tablename__ = "guide_sections"
+    __table_args__ = (UniqueConstraint("city_id", "slug", name="uq_guide_section"),)
+
+    id = Column(BigInteger, primary_key=True)
+    city_id = Column(Integer, ForeignKey("cities.id", ondelete="CASCADE"))
+    slug = Column(String(64), nullable=False)
+    title = Column(String(200), nullable=False)
+    icon = Column(String(40))
+    order = Column(SmallInteger, nullable=False, default=50)
+    body = Column(Text, nullable=False)              # markdown
+    fact_ids = Column(ARRAY(BigInteger), nullable=False, default=list)
+    version = Column(Integer, nullable=False, default=1)
+    updated_at = Column(DateTime(timezone=True), server_default=_now(), onupdate=_now())
+
+
+class KbChunk(IntelBase):
+    """Search unit: a guide paragraph, a place card or a fact group, with an embedding and a text index."""
+    __tablename__ = "kb_chunks"
+    __table_args__ = (Index("ix_kb_chunks_tsv", "tsv", postgresql_using="gin"),)
+
+    id = Column(BigInteger, primary_key=True)
+    city_id = Column(Integer, ForeignKey("cities.id", ondelete="CASCADE"), index=True)
+    place_id = Column(BigInteger, ForeignKey("places.id", ondelete="CASCADE"))
+    kind = Column(String(16), nullable=False)        # guide | place | facts
+    ref = Column(String(120), nullable=False)        # stable id inside the city (section slug + n, place id)
+    title = Column(Text)
+    text = Column(Text, nullable=False)
+    embedding = Column(Vector(EMBED_DIM))
+    tsv = Column(TSVECTOR)
+    fact_ids = Column(ARRAY(BigInteger), nullable=False, default=list)
+    updated_at = Column(DateTime(timezone=True), server_default=_now(), onupdate=_now())
+
+
+class KbVideo(IntelBase):
+    """A YouTube video considered for a city's knowledge base and what came of it."""
+    __tablename__ = "kb_videos"
+    __table_args__ = (UniqueConstraint("city_id", "video_id", name="uq_kb_video"),)
+
+    id = Column(BigInteger, primary_key=True)
+    city_id = Column(Integer, ForeignKey("cities.id", ondelete="CASCADE"), index=True)
+    video_id = Column(String(20), nullable=False)
+    title = Column(Text)
+    channel = Column(String(255))
+    channel_id = Column(String(40))
+    published_at = Column(DateTime(timezone=True))
+    duration_s = Column(Integer)
+    views = Column(BigInteger)
+    likes = Column(BigInteger)
+    lang = Column(String(8))
+    is_short = Column(Boolean, nullable=False, default=False)
+    score = Column(Float, nullable=False, default=0.0)    # usefulness estimate used to pick what to watch
+    status = Column(String(16), nullable=False, default="found")   # found | queued | done | failed | skipped
+    facts_added = Column(Integer, nullable=False, default=0)
+    error = Column(Text)
+    processed_at = Column(DateTime(timezone=True))
+    meta = Column(JSONB, nullable=False, default=dict)
+
+
+# Statements create_all cannot express; all idempotent.
+POST_CREATE_SQL = [
+    "CREATE INDEX IF NOT EXISTS ix_kb_chunks_embedding ON kb_chunks USING hnsw (embedding vector_cosine_ops)",
+    "CREATE INDEX IF NOT EXISTS ix_places_name_trgm ON places USING gin (lower(name) gin_trgm_ops)",
+    "CREATE INDEX IF NOT EXISTS ix_cities_name_trgm ON cities USING gin (lower(name) gin_trgm_ops)",
+    "CREATE INDEX IF NOT EXISTS ix_facts_key ON facts (city_id, place_id, key)",
+]

@@ -241,6 +241,12 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.error(f"Geofencing initialization failed: {e}")
         # Continue anyway - geofencing is non-critical
+
+    try:
+        from server.intel.db import init_db as init_intel_db
+        await init_intel_db()
+    except Exception as e:
+        logger.error(f"Intelligence tables failed to initialise: {e}")
     
     try:
         logger.info("Initializing medical records system...")

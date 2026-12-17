@@ -24,7 +24,7 @@ def classify(paths):
         if not p.startswith("Backend/"):
             continue
         name = p.rsplit("/", 1)[-1]
-        if p == "Backend/docker-compose.prod.yml":
+        if p == "Backend/docker-compose.prod.yml" or p.startswith("Backend/db/postgres/"):
             stack = True
         elif p.startswith("Backend/nginx/"):
             nginx = True

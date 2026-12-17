@@ -55,7 +55,10 @@ services:
       start_period: 40s
 
   postgres:
-    image: postgres:15-alpine
+    # Postgres 15 + PostGIS + pgvector (db/postgres/Dockerfile); same data directory as the old postgres:15-alpine.
+    build:
+      context: ./db/postgres
+    image: saarthi-postgres:local
     container_name: dtid_postgres
     restart: unless-stopped
     environment:

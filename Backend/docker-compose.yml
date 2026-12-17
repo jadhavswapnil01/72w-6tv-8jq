@@ -38,7 +38,9 @@ services:
   # 2. PostgreSQL (for Geofencing)
   # ============================================
   postgres:
-    image: postgres:15-alpine
+    build:
+      context: ./db/postgres
+    image: saarthi-postgres:local
     container_name: dtid_postgres
     restart: unless-stopped
     env_file:
