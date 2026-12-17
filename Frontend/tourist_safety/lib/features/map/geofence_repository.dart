@@ -19,6 +19,7 @@ import '../../core/location/location_service.dart';
 import '../../services/api_service.dart';
 import '../../services/database_service.dart';
 import '../../utils/trip_dates.dart';
+import 'zones_v2.dart';
 
 class GeofenceRepository {
   GeofenceRepository._();
@@ -58,6 +59,13 @@ class GeofenceRepository {
       ];
 
       unawaited(_tellCoreTripPlaces(upcoming));
+      // Zones v2 (real shapes and times) for where the traveller is and is going.
+      unawaited(ZonesV2Store.instance.syncAround([
+        if (fix != null) (fix.lat, fix.lon),
+        for (final d in upcoming)
+          if (d['latitude'] is num && d['longitude'] is num)
+            ((d['latitude'] as num).toDouble(), (d['longitude'] as num).toDouble()),
+      ]));
 
       List<Map<String, dynamic>>? zones;
       final points = _points(fix, upcoming);
