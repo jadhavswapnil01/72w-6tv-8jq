@@ -1,0 +1,233 @@
+"""Trips v2 (plan section 16, feature 1): the trip as travel legs, stays and visits, imported from what the
+traveller shares, edited by hand or by Saarthi, always with a preview before it is kept.
+
+The plan is stored in the traveller's encrypted profile (itinerary.plan) next to the stop list that older app
+versions and older features read (itinerary.destinations); that list is drawn from the plan on every save, and
+changes made to it the old way are taken back into the plan when it is read.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import datetime, timezone
+from typing import Literal, Optional
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from server.db import Tourist
+from server.routers.auth import get_current_user
+
+from ..async_db import AsyncSessionLocal, get_async_db
+from ..intel import db as intel_db
+from ..intel.common import cache
+from ..intel.trips import advice, extract, places
+from ..intel.trips import plan as plan_mod
+from ..intel.trips.plan import Item, Plan, Spot
+
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/v2/trip", tags=["Trips v2"])
+
+
+# ------------------------------------------------------------------------------------------- the stored plan
+
+async def load(user: Tourist) -> tuple[Plan, dict, bytes, bytes]:
+    from .itinerary import get_and_decrypt_profile
+
+    profile, dek, master = await get_and_decrypt_profile(user)
+    itin = profile.get("itinerary") if isinstance(profile.get("itinerary"), dict) else {}
+    plan = plan_mod.absorb(plan_mod.load(itin.get("plan")), itin.get("destinations") or [])
+    return plan, profile, dek, master
+
+
+async def save(user: Tourist, db: AsyncSession, profile: dict, dek: bytes, master: bytes, plan: Plan) -> Plan:
+    from .itinerary import update_and_encrypt_profile
+
+    itin = profile.get("itinerary") if isinstance(profile.get("itinerary"), dict) else {}
+    plan = plan_mod.tidy(plan)
+    plan.rev = (plan_mod.load(itin.get("plan")) or Plan()).rev + 1
+    plan.updated_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    itin["plan"] = plan_mod.dump(plan)
+    itin["destinations"] = plan_mod.stops_from(plan, itin.get("destinations") or [])
+    itin.pop("follow", None)                     # the trip is the traveller's own again
+    profile["itinerary"] = itin
+    await update_and_encrypt_profile(user, profile, dek, master, db)
+    return plan
+
+
+async def load_for(uid: str) -> Optional[Plan]:
+    """The plan of [uid] outside a request (Saarthi's chat tools)."""
+    async with AsyncSessionLocal() as db:
+        user = (await db.execute(select(Tourist).where(Tourist.id == uid))).scalars().first()
+        if user is None:
+            return None
+        plan, *_ = await load(user)
+        return plan
+
+
+def _tips_soon(plan: Plan) -> None:
+    """Works out the guide tips after the answer, so the next read has them."""
+    async def go() -> None:
+        try:
+            async with intel_db.session() as s:
+                found = await advice.checks(s, plan)
+                tips = await advice.tips(s, plan, found)
+            await cache.set_json(cache.key("triptips", advice.plan_hash(plan)), tips, 86400 if tips else 1800)
+        except Exception as exc:  # noqa: BLE001
+            logger.info("trip tips later: %s", exc)
+    if intel_db.FEATURES.get("postgis"):
+        task = asyncio.create_task(go())
+        _LATER.add(task)
+        task.add_done_callback(_LATER.discard)
+
+
+_LATER: set[asyncio.Task] = set()
+
+
+async def _view(plan: Plan, with_advice: bool = True) -> dict:
+    out = {"plan": plan_mod.dump(plan), "summary": plan_mod.summary(plan), "suggestions": [],
+           "tips_pending": False}
+    if not with_advice or not plan.items or not intel_db.FEATURES.get("postgis"):
+        return out
+    try:
+        async with intel_db.session() as s:
+            found = await advice.checks(s, plan)
+        tips = await advice.cached_tips(plan)
+        if tips is None:
+            _tips_soon(plan)
+        out["suggestions"] = found + (tips or [])
+        out["tips_pending"] = tips is None
+    except Exception as exc:  # noqa: BLE001 - the plan shows without its suggestions
+        logger.info("trip advice: %s", exc)
+    return out
+
+
+async def _place_missing(plan: Plan) -> list[str]:
+    todo = [it for it in plan.items if any(sp is not None and sp.lat is None for sp in (it.origin, it.to, it.place))]
+    if not todo or not intel_db.FEATURES.get("postgis"):
+        return []
+    async with intel_db.session() as s:
+        return await places.resolve_plan(s, todo)
+
+
+async def _limit(uid: str, what: str, per_hour: int) -> None:
+    if not await cache.incr_window(f"intel:trip:{what}:{uid}", 3600) <= per_hour:
+        raise HTTPException(429, "too many at once; try again later")
+
+
+# ----------------------------------------------------------------------------------------------- endpoints
+
+@router.get("")
+async def get_trip(user: Tourist = Depends(get_current_user)):
+    """The plan with its summary and suggestions (guide tips arrive on a later read when not ready yet)."""
+    plan, *_ = await load(user)
+    return await _view(plan)
+
+
+class SaveIn(BaseModel):
+    rev: int = Field(..., ge=0, description="the rev the edit started from")
+    plan: Plan
+    force: bool = False
+
+
+@router.put("")
+async def put_trip(body: SaveIn, user: Tourist = Depends(get_current_user), db: AsyncSession = Depends(get_async_db)):
+    """Keeps an edited plan (after the preview). 409 when the plan changed meanwhile, unless force."""
+    await _limit(user.id, "save", 240)
+    current, profile, dek, master = await load(user)
+    if body.rev != current.rev and not body.force:
+        raise HTTPException(409, "The trip changed on another device or in chat. Look at it again.")
+    new = plan_mod.tidy(body.plan)
+    missing = await _place_missing(new)
+    saved = await save(user, db, profile, dek, master, new)
+    return {**await _view(saved), "missing": missing}
+
+
+class PreviewIn(BaseModel):
+    plan: Plan
+
+
+@router.post("/preview")
+async def preview(body: PreviewIn, user: Tourist = Depends(get_current_user)):
+    """What keeping [plan] would change, item by item, and the suggestions it would get."""
+    await _limit(user.id, "preview", 300)
+    current, *_ = await load(user)
+    new = plan_mod.tidy(body.plan)
+    missing = await _place_missing(new)
+    view = await _view(new)
+    return {**view, "base_rev": current.rev, "changes": plan_mod.diff(current, new), "missing": missing}
+
+
+class ResolveIn(BaseModel):
+    name: str = Field(..., min_length=2, max_length=160)
+    city: Optional[str] = Field(None, max_length=80)
+    code: Optional[str] = Field(None, max_length=12)
+    role: Literal["station", "airport", "bus", "city", "stay", "visit"] = "visit"
+
+
+@router.post("/resolve")
+async def resolve(body: ResolveIn, user: Tourist = Depends(get_current_user)):
+    """A typed name ("Coimbatore Jn", "CBE", "Hotel Lakeview, Ooty") as a place on the map, or 404."""
+    await _limit(user.id, "resolve", 120)
+    if not intel_db.FEATURES.get("postgis"):
+        raise HTTPException(503, "the trip planner starts after the next deploy")
+    async with intel_db.session() as s:
+        sp = await places.resolve(s, Spot(name=body.name, city=body.city, code=body.code), body.role)
+    if sp.lat is None:
+        raise HTTPException(404, "Could not find that place. Pick it on the map instead.")
+    return {"spot": sp.model_dump(mode="json", exclude_none=True)}
+
+
+@router.post("/import")
+async def start_import(user: Tourist = Depends(get_current_user),
+                       files: list[UploadFile] = File(default=[]), text: Optional[str] = Form(None)):
+    """Reads tickets, bookings, itinerary photos, notes and voice notes together. Returns a job to poll."""
+    await _limit(user.id, "import", 20)
+    if not intel_db.FEATURES.get("postgis"):
+        raise HTTPException(503, "the trip planner starts after the next deploy")
+    inputs: list[extract.Input] = []
+    total = 0
+    if text and text.strip():
+        inputs.append(extract.Input(kind="text", text=text.strip()[:20000]))
+    for f in files[: extract.MAX_INPUTS]:
+        data = await f.read()
+        if not data:
+            continue
+        if len(data) > extract.MAX_FILE:
+            raise HTTPException(413, f"{f.filename or 'A file'} is larger than 8 MB")
+        total += len(data)
+        if total > extract.MAX_TOTAL:
+            raise HTTPException(413, "These files are larger than 18 MB together; send fewer at a time")
+        mime = (f.content_type or "").lower()
+        name = (f.filename or "")[:80]
+        low = name.lower()
+        if mime in extract.PDF or low.endswith(".pdf"):
+            inputs.append(extract.Input(kind="pdf", data=data, mime="application/pdf", name=name))
+        elif mime in extract.IMAGE or low.endswith((".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif")):
+            inputs.append(extract.Input(kind="image", data=data, mime=mime if mime in extract.IMAGE else "image/jpeg",
+                                        name=name))
+        elif mime in extract.AUDIO or low.endswith((".wav", ".m4a", ".mp3", ".aac", ".ogg", ".flac", ".webm")):
+            audio_mime = {"audio/x-wav": "audio/wav", "audio/mp4": "audio/aac", "audio/m4a": "audio/aac",
+                          "audio/x-m4a": "audio/aac", "audio/mpeg": "audio/mp3"}.get(mime, mime)
+            if audio_mime not in extract.AUDIO:
+                audio_mime = "audio/wav" if low.endswith(".wav") else "audio/aac"
+            inputs.append(extract.Input(kind="audio", data=data, mime=audio_mime, name=name))
+        elif mime.startswith("text/") or low.endswith((".txt", ".ics", ".eml")):
+            inputs.append(extract.Input(kind="text", text=data.decode("utf-8", "replace")[:20000], name=name))
+        else:
+            raise HTTPException(415, f"{name or 'This file'} is not a PDF, an image, a voice note or text")
+    if not inputs:
+        raise HTTPException(422, "Add a ticket, a photo, a voice note or some text first")
+    plan, *_ = await load(user)
+    job = await extract.start(user.id, inputs, plan)
+    return {"job": job, "inputs": len(inputs)}
+
+
+@router.get("/import/{job}")
+async def import_status(job: str, user: Tourist = Depends(get_current_user)):
+    j = await extract.job_get(job, user.id)
+    if j is None:
+        raise HTTPException(404, "That import is over or was not found; start it again")
+    return {k: v for k, v in j.items() if k != "uid"}

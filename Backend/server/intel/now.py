@@ -181,6 +181,29 @@ def _bad_zone(lat: float, lng: float, zones: list[Zone], now: datetime) -> Optio
     return None
 
 
+async def alternative(s: AsyncSession, p: Place, day: date, zones: list[Zone], now: datetime,
+                      rain: bool = False) -> Optional[Place]:
+    """An open place of the same kind first, else the most visited, within 6 km in the same city, indoors when it
+    rains and outside avoid and danger zones."""
+    d = ALT_KM / 111.0
+    cands = (await s.execute(select(Place).where(
+        Place.city_id == p.city_id, Place.id != p.id, Place.status == "active",
+        Place.category.notin_(SERVICE), Place.lat.between(p.lat - d, p.lat + d),
+        Place.lng.between(p.lng - d * 1.1, p.lng + d * 1.1)).order_by(Place.popularity.desc())
+        .limit(40))).scalars().all()
+    alt_facts = await _facts(s, [c.id for c in cands])
+    cands.sort(key=lambda c: c.category != p.category)
+    for c in cands:
+        if km(p.lat, p.lng, c.lat, c.lng) > ALT_KM or closed_today(c, alt_facts.get(c.id, []), day):
+            continue
+        if rain and c.category not in INDOOR:
+            continue
+        if _bad_zone(c.lat, c.lng, zones, now):
+            continue
+        return c
+    return None
+
+
 async def plan_b(s: AsyncSession, stops: list[dict], zones: list[Zone], wx: Optional[dict],
                  now: datetime) -> list[dict]:
     """Today's trip places hit by a closure, rain or a zone, each with an alternative nearby when there is one."""
@@ -200,25 +223,7 @@ async def plan_b(s: AsyncSession, stops: list[dict], zones: list[Zone], wx: Opti
             reason = wx["title"]
         if not reason:
             continue
-        d = ALT_KM / 111.0
-        cands = (await s.execute(select(Place).where(
-            Place.city_id == p.city_id, Place.id != p.id, Place.status == "active",
-            Place.category.notin_(SERVICE), Place.lat.between(p.lat - d, p.lat + d),
-            Place.lng.between(p.lng - d * 1.1, p.lng + d * 1.1)).order_by(Place.popularity.desc())
-            .limit(40))).scalars().all()
-        alt_facts = await _facts(s, [c.id for c in cands])
-        # The same kind of place first (another museum for a closed museum), then the most visited.
-        cands.sort(key=lambda c: c.category != p.category)
-        alt = None
-        for c in cands:
-            if km(p.lat, p.lng, c.lat, c.lng) > ALT_KM or closed_today(c, alt_facts.get(c.id, []), today):
-                continue
-            if rain and c.category not in INDOOR:
-                continue
-            if _bad_zone(c.lat, c.lng, zones, now):
-                continue
-            alt = c
-            break
+        alt = await alternative(s, p, today, zones, now, rain=rain)
         if alt:
             dist = km(p.lat, p.lng, alt.lat, alt.lng)
             out.append({"kind": "plan_b", "icon": "alt_route", "title": f"Plan B for {p.name}",

@@ -486,7 +486,11 @@ async def update_my_profile(
             updates_made.append("medical_conditions")
         
         if request.itinerary is not None:
+            kept_plan = (profile_data.get("itinerary") or {}).get("plan") \
+                if isinstance(profile_data.get("itinerary"), dict) else None
             profile_data["itinerary"] = request.itinerary
+            if kept_plan and isinstance(request.itinerary, dict) and "plan" not in request.itinerary:
+                profile_data["itinerary"] = {**request.itinerary, "plan": kept_plan}
             updates_made.append("itinerary")
 
         if request.consent is not None:

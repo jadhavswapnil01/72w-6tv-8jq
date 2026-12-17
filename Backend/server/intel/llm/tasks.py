@@ -77,6 +77,18 @@ TASKS: dict[str, TaskSpec] = {
     "chat_title": TaskSpec(SMALL, max_tokens=60, temperature=0.3, priority="interactive", cache_ttl=86400),
     "chat_memory": TaskSpec(SMALL, max_tokens=400, priority="batch", cache_ttl=0),
     "translate": TaskSpec(SMALL + LITE[:1], max_tokens=1500, priority="interactive", cache_ttl=30 * 86400),
+
+    # ---- trips -----------------------------------------------------------------------------------------------
+    # Tickets (PDF, screenshots), itinerary photos, notes and voice read together: Flash-Lite takes PDFs, images
+    # and audio, Flash is the last resort; text alone (a pasted SMS or plan) goes to Gemma first.
+    "trip_import": TaskSpec(LITE + FLASH[:1], max_tokens=7000, temperature=0.1, priority="interactive",
+                            timeout_s=120, daily_limit=200, version="1"),
+    "trip_import_text": TaskSpec(SMALL + LITE[:1], max_tokens=7000, temperature=0.1, priority="interactive",
+                                 timeout_s=90, version="1"),
+    "trip_tips": TaskSpec(SMALL + LITE[:1], max_tokens=2200, temperature=0.3, priority="interactive",
+                          cache_ttl=86400, timeout_s=60, version="1"),
+    "trip_edit": TaskSpec(SMALL + LITE[:1], max_tokens=3000, temperature=0.1, priority="interactive",
+                          timeout_s=60, version="1"),
     "summarize_news": TaskSpec(SMALL + LITE[:1], max_tokens=700, priority="interactive", cache_ttl=1800,
                                safety_off=True),
 }

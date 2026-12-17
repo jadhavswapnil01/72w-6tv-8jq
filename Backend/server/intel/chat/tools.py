@@ -31,6 +31,8 @@ IST = timezone(timedelta(hours=5, minutes=30))
 LEVELS = ["clear", "caution", "avoid", "danger"]
 NEARBY_KINDS = ["hospital", "police", "pharmacy", "atm", "toilets", "fuel", "information", "transport", "sight"]
 ACTIONS = ["call", "open_map", "add_to_trip", "reminder", "share_location", "show_sos"]
+TRIP_MODES = ["flight", "train", "bus", "cab", "own_car", "own_bike", "rental", "auto", "metro", "ferry", "walk",
+              "other"]
 
 
 @dataclass
@@ -102,6 +104,25 @@ DECLARATIONS = [
      "parameters": _s("", key_={**STR, "enum": list(memory.KEYS)}, value_=STR)},
     {"name": "forget", "description": "Delete something remembered about the traveller (key, or 'all').",
      "parameters": _s("", key_=STR)},
+    {"name": "trip_read", "description": "The traveller's trip plan: each travel leg with how they travel (train, "
+     "bus, flight, own car or bike, cab...), stays and visits, with item ids, dates and times, and what needs sorting "
+     "out (nights without a stay, clashes, tight connections, places closed that day). Read it before answering "
+     "about or changing their trip.", "parameters": _s("")},
+    {"name": "trip_change", "description": "Propose changes to the trip plan: add, change or remove legs, stays and "
+     "visits. The traveller sees a preview of every change and keeps it with one tap; nothing changes before. Use "
+     "ids from trip_read to change or remove. Dates YYYY-MM-DD, times YYYY-MM-DDTHH:MM local.",
+     "parameters": _s("", summary_={**STR, "description": "what the change does, in a few words"},
+                      changes_={"type": "array", "items": {"type": "object", "properties": {
+                          "op": {**STR, "enum": ["add", "update", "remove"]},
+                          "id": {**STR, "description": "item id, for update and remove"},
+                          "kind": {**STR, "enum": ["travel", "stay", "visit"]},
+                          "place": {**STR, "description": "stay or visit: the place's name"},
+                          "city": STR,
+                          "mode": {**STR, "enum": TRIP_MODES},
+                          "from": {**STR, "description": "travel: where from"},
+                          "to": {**STR, "description": "travel: where to"},
+                          "start": STR, "end": STR, "carrier": STR, "number": STR, "ref": STR, "notes": STR},
+                          "required": ["op"]}})},
     {"name": "app_action", "description": "Offer a button the traveller can tap: call a number, open the map, add a "
      "place to their trip, set a reminder, share live location, or open the SOS screen. Nothing happens until "
      "they tap it.",
@@ -474,10 +495,99 @@ async def t_app_action(ctx: Ctx, kind: str, label: str, **params) -> dict:
     return {"button_shown": True, "note": "Nothing happens until the traveller taps it."}
 
 
+async def t_trip_read(ctx: Ctx) -> dict:
+    from ...routers.trip_v2 import load_for
+    from ..trips import advice
+    from ..trips import plan as plan_mod
+
+    plan = await load_for(ctx.user_id)
+    if plan is None or not plan.items:
+        return {"plan": "The trip is empty.", "rev": plan.rev if plan else 0}
+    found = await advice.checks(ctx.s, plan)
+    return {"rev": plan.rev, "summary": plan_mod.summary(plan), "plan": plan_mod.brief(plan, 60),
+            "to_sort_out": [f"{x['title']} ({x['line']})" for x in found[:8]]}
+
+
+def _trip_spot(name: Optional[str], city: Optional[str]):
+    from ..trips.plan import Spot
+    name = (name or "").strip()
+    return Spot(name=name[:160], city=(city or None)) if name else None
+
+
+async def t_trip_change(ctx: Ctx, summary: str, changes: list) -> dict:
+    from ...routers.trip_v2 import load_for
+    from ..trips import advice, places
+    from ..trips import plan as plan_mod
+    from ..trips.plan import Item
+
+    base = await load_for(ctx.user_id)
+    if base is None:
+        return {"error": "The trip could not be read."}
+    new = base.model_copy(deep=True)
+    by_id = {it.id: it for it in new.items}
+    errors = []
+    for c in changes[:20]:
+        if not isinstance(c, dict):
+            continue
+        op, cid = c.get("op"), str(c.get("id") or "")
+        if op == "remove":
+            if cid in by_id:
+                new.items = [it for it in new.items if it.id != cid]
+            else:
+                errors.append(f"no item {cid}")
+            continue
+        fields = {k: c.get(k) for k in ("start", "end", "carrier", "number", "ref", "notes") if c.get(k)}
+        if c.get("mode"):
+            fields["mode"] = c["mode"]
+        if op == "update":
+            it = by_id.get(cid)
+            if it is None:
+                errors.append(f"no item {cid}")
+                continue
+            for k, v in fields.items():
+                setattr(it, k, plan_mod.norm_when(v) if k in ("start", "end") else v)
+            if c.get("place") and it.kind != "travel":
+                it.place = _trip_spot(c["place"], c.get("city") or (it.place.city if it.place else None))
+            if c.get("from") and it.kind == "travel":
+                it.origin = _trip_spot(c["from"], None)
+            if c.get("to") and it.kind == "travel":
+                it.to = _trip_spot(c["to"], c.get("city"))
+            continue
+        if op == "add":
+            kind = c.get("kind") or ("travel" if c.get("to") else "visit")
+            try:
+                it = Item(kind=kind, source="saarthi", **fields,
+                          origin=_trip_spot(c.get("from"), None) if kind == "travel" else None,
+                          to=_trip_spot(c.get("to"), c.get("city")) if kind == "travel" else None,
+                          place=_trip_spot(c.get("place"), c.get("city")) if kind != "travel" else None)
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"could not add: {exc}"[:120])
+                continue
+            if (kind == "travel" and it.to is None) or (kind != "travel" and it.place is None):
+                errors.append("an added item needs a place (or a 'to' for travel)")
+                continue
+            new.items.append(it)
+    new = plan_mod.tidy(new)
+    todo = [it for it in new.items if any(sp is not None and sp.lat is None for sp in (it.origin, it.to, it.place))]
+    missing = await places.resolve_plan(ctx.s, todo) if todo else []
+    diff = plan_mod.diff(base, new)
+    if not diff:
+        return {"error": "Nothing would change. " + "; ".join(errors)}
+    found = await advice.checks(ctx.s, new)
+    changed = {c["id"] for c in diff}
+    notes = [{"icon": x["icon"], "text": x["title"]} for x in found if x["item"] in changed][:4]
+    ctx.add_block(blocks.trip_change(summary.strip()[:80] or "Change to your trip", base.rev, diff,
+                                     plan_mod.dump(new), notes))
+    return {"preview_shown": True, "changes": [f"{c['op']} {c['title']}" for c in diff],
+            "not_found_on_map": missing, "problems": errors,
+            "note": "Nothing is changed until the traveller taps Keep on the preview."}
+
+
 RUN = {
     "search_guide": t_search_guide, "place_info": t_place_info, "nearby": t_nearby, "safety_check": t_safety_check,
     "weather": t_weather, "web_search": t_web_search, "plan_day": t_plan_day, "checklist": t_checklist,
     "phrase_card": t_phrase_card, "remember": t_remember, "forget": t_forget, "app_action": t_app_action,
+    "trip_read": t_trip_read, "trip_change": t_trip_change,
 }
 
 LABELS = {
@@ -485,6 +595,7 @@ LABELS = {
     "safety_check": "Checking safety", "weather": "Checking the weather", "web_search": "Searching the web",
     "plan_day": "Planning the day", "checklist": "Making a checklist", "phrase_card": "Writing it out",
     "remember": "Noting that", "forget": "Forgetting that", "app_action": "Adding a button",
+    "trip_read": "Reading your trip", "trip_change": "Preparing the change",
 }
 
 

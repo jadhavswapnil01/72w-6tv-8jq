@@ -11,7 +11,7 @@ from typing import Any, Optional
 
 CATALOGUE = {
     "place_card": 1, "place_list": 1, "map_preview": 1, "safety_brief": 1, "weather_strip": 1,
-    "day_timeline": 1, "checklist": 1, "phrase_card": 1, "source_list": 1,
+    "day_timeline": 1, "checklist": 1, "phrase_card": 1, "source_list": 1, "trip_change": 1,
 }
 
 CATEGORY_ICONS = {
@@ -106,3 +106,11 @@ def source_list(sources: list[dict]) -> dict:
             out.append({k: x.get(k) for k in ("title", "url", "kind", "seen", "at") if x.get(k)})
     return _block("source_list", "Sources: " + ", ".join(o.get("title") or o["url"] for o in out[:5]),
                   sources=out[:8])
+
+
+def trip_change(title: str, base_rev: int, changes: list[dict], plan: dict, notes: Optional[list[dict]] = None) -> dict:
+    """A proposed change to the trip plan: one row per item added, changed or removed (with before and after), and
+    the whole plan as it would become, which the phone keeps with one tap (PUT /v2/trip with base_rev)."""
+    fb = f"{title}: " + "; ".join(f"{c['op']} {c['title']}" for c in changes[:6])
+    return _block("trip_change", fb, title=title, base_rev=base_rev, changes=changes[:20], plan=plan,
+                  notes=(notes or [])[:4])
