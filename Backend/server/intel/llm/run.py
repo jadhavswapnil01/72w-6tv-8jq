@@ -11,6 +11,7 @@ or failing is skipped; a parse failure retries once on the same model and then m
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import logging
 import os
@@ -56,8 +57,27 @@ class LLMResult:
     raw: dict = field(default_factory=dict)
 
 
+MAX_KEYS = 9
+
+
+def api_keys() -> list[tuple[str, str]]:
+    """Every AI Studio key, in order of use: GEMINI_API_KEY, then GEMINI_API_KEY_2 ... GEMINI_API_KEY_9, then any
+    in GEMINI_API_KEYS (comma separated). Each with its slot: a short hash that names its counters (never the key).
+    Keys from different Google Cloud projects add up; keys of one project share that project's quota."""
+    raw = [os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or ""]
+    raw += [os.getenv(f"GEMINI_API_KEY_{i}") or "" for i in range(2, MAX_KEYS + 1)]
+    raw += (os.getenv("GEMINI_API_KEYS") or "").split(",")
+    out: list[tuple[str, str]] = []
+    for k in (r.strip() for r in raw):
+        if k and all(k != have for _, have in out):
+            out.append((hashlib.sha256(k.encode()).hexdigest()[:8], k))
+    return out
+
+
 def api_key() -> str:
-    return (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip()
+    """The first key (model listing, health checks)."""
+    keys = api_keys()
+    return keys[0][1] if keys else ""
 
 
 # ------------------------------------------------------------------------------------------- model capabilities
@@ -223,8 +243,7 @@ def _text_of(body: dict) -> tuple[str, list[dict], Optional[str]]:
 
 # --------------------------------------------------------------------------------------------- one call
 
-async def _call(model: str, payload: dict, timeout: float) -> tuple[int, dict]:
-    key = api_key()
+async def _call(model: str, payload: dict, timeout: float, key: str) -> tuple[int, dict]:
     if not key:
         return 401, {"error": {"message": "GEMINI_API_KEY is not set"}}
     try:
@@ -268,72 +287,93 @@ async def generate(task: str, contents: list[dict], *, system: Optional[str] = N
     """Raw generation for a task (text or function calls), walking its model chain. Raises LLMError."""
     spec = TASKS[task]
     prio = priority or spec.priority
+    keys = api_keys()
+    if not keys:
+        raise LLMError(f"{task}: GEMINI_API_KEY is not set")
     if spec.daily_limit:
+        # The task's share of the day grows with the keys (each brings its own free tier).
+        limit = spec.daily_limit * len(keys)
         used = await cache.incr_window(f"intel:llm:task:{task}:{quota.pacific_day()}", 26 * 3600)
-        if used and used > spec.daily_limit:
-            raise LLMError(f"{task}: daily budget of {spec.daily_limit} calls used")
+        if used and used > limit:
+            raise LLMError(f"{task}: daily budget of {limit} calls used")
     est = _estimate_tokens(contents, system) + (max_tokens or spec.max_tokens) // 3
     errors: list[str] = []
     started = time.monotonic()
     for model in models or spec.models:
         if model in skip or (tools and not await _cap_on(model, "tools")):
             continue
-        if deadline_s is not None and time.monotonic() - started > deadline_s - 4:
-            errors.append("out of time")
-            break
-        if not await quota.acquire(model, est, prio):
-            errors.append(f"{model}: busy")
-            continue
-        for attempt in range(3):               # feature-rejection retries on the same model
-            payload = await _payload(model, contents, system, spec, schema, tools, tool_config, max_tokens,
-                                     thinking)
-            timeout = spec.timeout_s
-            if deadline_s is not None:
-                timeout = max(4.0, min(timeout, deadline_s - (time.monotonic() - started)))
-            status, body = await _call(model, payload, timeout)
-            if status == 400 and attempt < 2 and await _feature_rejected(
-                    model, str((body.get("error") or {}).get("message", ""))):
+        # The same model on the next key before a weaker model: quality first, the keys only add room.
+        next_model = False
+        for n, (slot, key) in enumerate(keys, 1):
+            if next_model:
+                break
+            if deadline_s is not None and time.monotonic() - started > deadline_s - 4:
+                errors.append("out of time")
+                raise LLMError(f"{task}: " + "; ".join(errors))
+            if not await quota.acquire(model, est, prio, slot):
+                errors.append(f"{model} (key {n}): busy")
                 continue
-            break
-        usage = body.get("usageMetadata") or {}
-        t_in = int(usage.get("promptTokenCount") or 0)
-        t_out = int(usage.get("candidatesTokenCount") or 0) + int(usage.get("thoughtsTokenCount") or 0)
-        await quota.settle_tokens(model, est, t_in + t_out)
-        if status == 200:
-            text, calls, finish = _text_of(body)
-            if finish in ("SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII") and not text:
+            for attempt in range(3):               # feature-rejection retries on the same model
+                payload = await _payload(model, contents, system, spec, schema, tools, tool_config, max_tokens,
+                                         thinking)
+                timeout = spec.timeout_s
+                if deadline_s is not None:
+                    timeout = max(4.0, min(timeout, deadline_s - (time.monotonic() - started)))
+                status, body = await _call(model, payload, timeout, key)
+                if status == 400 and attempt < 2 and await _feature_rejected(
+                        model, str((body.get("error") or {}).get("message", ""))):
+                    continue
+                break
+            usage = body.get("usageMetadata") or {}
+            t_in = int(usage.get("promptTokenCount") or 0)
+            t_out = int(usage.get("candidatesTokenCount") or 0) + int(usage.get("thoughtsTokenCount") or 0)
+            await quota.settle_tokens(model, est, t_in + t_out, slot)
+            if status == 200:
+                text, calls, finish = _text_of(body)
+                if finish in ("SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII") and not text:
+                    await quota.record_usage(task, model, t_in, t_out, False)
+                    errors.append(f"{model}: blocked ({finish})")
+                    next_model = True
+                    continue
+                if text or calls:
+                    await quota.record_usage(task, model, t_in, t_out, True)
+                    # The model's parts exactly as sent (function calls carry thought signatures that must go
+                    # back unchanged in the next request of the same turn).
+                    cand = (body.get("candidates") or [{}])[0]
+                    parts = ((cand.get("content") or {}).get("parts")) or []
+                    return LLMResult(data=calls or None, text=text, model=model, tokens_in=t_in, tokens_out=t_out,
+                                     raw={"finish": finish, "calls": calls, "parts": parts,
+                                          "grounding": cand.get("groundingMetadata")})
                 await quota.record_usage(task, model, t_in, t_out, False)
-                errors.append(f"{model}: blocked ({finish})")
+                errors.append(f"{model}: empty ({finish})")
+                next_model = True
                 continue
-            if text or calls:
-                await quota.record_usage(task, model, t_in, t_out, True)
-                # The model's parts exactly as sent (function calls carry thought signatures that must go back
-                # unchanged in the next request of the same turn).
-                cand = (body.get("candidates") or [{}])[0]
-                parts = ((cand.get("content") or {}).get("parts")) or []
-                return LLMResult(data=calls or None, text=text, model=model, tokens_in=t_in, tokens_out=t_out,
-                                 raw={"finish": finish, "calls": calls, "parts": parts,
-                                      "grounding": cand.get("groundingMetadata")})
+            error = body.get("error") or {}
+            msg = str(error.get("message", ""))[:200]
+            errors.append(f"{model} (key {n}): {status} {msg}")
             await quota.record_usage(task, model, t_in, t_out, False)
-            errors.append(f"{model}: empty ({finish})")
-            continue
-        error = body.get("error") or {}
-        msg = str(error.get("message", ""))[:200]
-        errors.append(f"{model}: {status} {msg}")
-        await quota.record_usage(task, model, t_in, t_out, False)
-        if status == 429:
-            if _daily(error):
-                await quota.exhaust_day(model)
-                await quota.cool_down(model, quota.seconds_to_pacific_midnight(), "daily quota")
+            low = msg.lower()
+            if status == 429:
+                # This key's quota for the model: the next key may still have room.
+                if _daily(error):
+                    await quota.exhaust_day(model, slot)
+                    await quota.cool_down(model, quota.seconds_to_pacific_midnight(), "daily quota", slot)
+                else:
+                    await quota.cool_down(model, _retry_delay(error) or 60, "rate limited", slot)
+            elif status in (401, 403) or (status == 400 and "api key" in low):
+                if "api key" in low or "api_key" in low or status == 401:
+                    await quota.cool_key(slot, 3600, "key refused")
+                    logger.warning("LLM: key %s refused (%s); the other keys serve", n, status)
+                else:
+                    await quota.cool_down(model, 600, "not allowed", slot)
+            elif status == 404:
+                await quota.cool_down(model, 6 * 3600, "model not found", slot)
+            elif status >= 500:
+                await quota.cool_down(model, 20, "server error")
+                next_model = True
             else:
-                await quota.cool_down(model, _retry_delay(error) or 60, "rate limited")
-        elif status == 404:
-            await quota.cool_down(model, 6 * 3600, "model not found")
-        elif status in (401, 403):
-            await quota.cool_down(model, 600, "not allowed")
-        elif status >= 500:
-            await quota.cool_down(model, 20, "server error")
-        logger.info("LLM %s: %s failed (%s %s)", task, model, status, msg[:120])
+                next_model = True                  # a 400 about the request: another key would say the same
+            logger.info("LLM %s: %s on key %s failed (%s %s)", task, model, n, status, msg[:120])
     raise LLMError(f"{task}: " + ("; ".join(errors) or "no model available"))
 
 

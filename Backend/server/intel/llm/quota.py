@@ -1,8 +1,13 @@
-"""Free-tier quotas per model, shared across processes through Redis (in-process fallback without Redis).
+"""Free-tier quotas per model and per API key, shared across processes through Redis (in-process fallback
+without Redis).
 
 Limits come from the project's AI Studio rate-limit page (owner's table, checked again 2026-12-17); LLM_QUOTAS (JSON
 {"model": [rpm, rpd, tpm]}) overrides them without a code change. Background ("batch") work may use only part
 of each window so a traveller's chat always finds room.
+
+Google counts the free tier per Cloud project, so each key (GEMINI_API_KEY, GEMINI_API_KEY_2, ...) has its own
+counters, named by a short hash of the key ("slot"): when one key's minute or day is used up, the next key serves.
+An empty slot is the single-key layout (kept for callers that name none).
 """
 from __future__ import annotations
 
@@ -89,33 +94,60 @@ async def _incr(key: str, by: int, ttl: int) -> float:
         return _lincr(key, by, ttl)
 
 
-async def cooling(model: str) -> bool:
+def _p(slot: str) -> str:
+    return f"{slot}:" if slot else ""
+
+
+async def _exists(key: str) -> bool:
     try:
-        return bool(await cache.redis().exists(f"intel:llm:cool:{model}"))
+        return bool(await cache.redis().exists(f"intel:llm:{key}"))
     except Exception:  # noqa: BLE001
-        return _local_exp.get(f"cool:{model}", 0) > time.time()
+        return _local_exp.get(key, 0) > time.time()
 
 
-async def cool_down(model: str, seconds: float, reason: str = "") -> None:
+async def _set_cool(key: str, seconds: float, reason: str) -> None:
     seconds = max(1, int(seconds))
     try:
-        await cache.redis().set(f"intel:llm:cool:{model}", reason[:200] or "1", ex=seconds)
+        await cache.redis().set(f"intel:llm:{key}", reason[:200] or "1", ex=seconds)
     except Exception:  # noqa: BLE001
-        _local_exp[f"cool:{model}"] = time.time() + seconds
+        _local_exp[key] = time.time() + seconds
 
 
-async def acquire(model: str, est_tokens: int, priority: str = "batch") -> bool:
-    """Reserves one call and its tokens in this minute and today. False (and nothing reserved) if over."""
+async def cooling(model: str, slot: str = "") -> bool:
+    """The model rests everywhere (Google's side), or on this key (its quota), or the key itself rests."""
+    if await _exists(f"cool:{model}"):
+        return True
+    return bool(slot) and (await _exists(f"cool:{slot}:{model}") or await _exists(f"keycool:{slot}"))
+
+
+async def cool_down(model: str, seconds: float, reason: str = "", slot: str = "") -> None:
+    """Rests [model] on one key (its quota ran out), or on every key when [slot] is empty (a server error)."""
+    await _set_cool(f"cool:{_p(slot)}{model}", seconds, reason)
+
+
+async def cool_key(slot: str, seconds: float, reason: str = "") -> None:
+    """Rests a whole key (refused as invalid or not allowed): every model skips it meanwhile."""
+    if slot:
+        await _set_cool(f"keycool:{slot}", seconds, reason)
+
+
+async def key_cooling(slot: str) -> bool:
+    return bool(slot) and await _exists(f"keycool:{slot}")
+
+
+async def acquire(model: str, est_tokens: int, priority: str = "batch", slot: str = "") -> bool:
+    """Reserves one call and its tokens in this minute and today on one key. False (nothing reserved) if over."""
     q = quotas().get(model)
-    if q is None or await cooling(model):
+    if q is None or await cooling(model, slot):
         return False
     share = BATCH_SHARE if priority == "batch" else {"rpm": 1.0, "tpm": 1.0, "rpd": 1.0}
     if est_tokens > q.tpm * 0.75:
         return False
     minute = int(time.time() // 60)
     day = pacific_day()
-    k_rpm, k_tpm, k_rpd = (f"intel:llm:rpm:{model}:{minute}", f"intel:llm:tpm:{model}:{minute}",
-                           f"intel:llm:rpd:{model}:{day}")
+    k = _p(slot)
+    k_rpm, k_tpm, k_rpd = (f"intel:llm:rpm:{k}{model}:{minute}", f"intel:llm:tpm:{k}{model}:{minute}",
+                           f"intel:llm:rpd:{k}{model}:{day}")
     rpm = await _incr(k_rpm, 1, 70)
     tpm = await _incr(k_tpm, est_tokens, 70)
     rpd = await _incr(k_rpd, 1, seconds_to_pacific_midnight() + 60)
@@ -127,16 +159,16 @@ async def acquire(model: str, est_tokens: int, priority: str = "batch") -> bool:
     return True
 
 
-async def settle_tokens(model: str, estimated: int, actual: int) -> None:
+async def settle_tokens(model: str, estimated: int, actual: int, slot: str = "") -> None:
     """Corrects this minute's token count once the real usage is known."""
     if actual and actual != estimated:
-        await _incr(f"intel:llm:tpm:{model}:{int(time.time() // 60)}", actual - estimated, 70)
+        await _incr(f"intel:llm:tpm:{_p(slot)}{model}:{int(time.time() // 60)}", actual - estimated, 70)
 
 
-async def exhaust_day(model: str) -> None:
+async def exhaust_day(model: str, slot: str = "") -> None:
     q = quotas().get(model)
     if q:
-        await _incr(f"intel:llm:rpd:{model}:{pacific_day()}", q.rpd, seconds_to_pacific_midnight() + 60)
+        await _incr(f"intel:llm:rpd:{_p(slot)}{model}:{pacific_day()}", q.rpd, seconds_to_pacific_midnight() + 60)
 
 
 async def record_usage(task: str, model: str, tokens_in: int, tokens_out: int, ok: bool, cached: bool = False,
@@ -159,7 +191,11 @@ async def record_usage(task: str, model: str, tokens_in: int, tokens_out: int, o
         pass
 
 
-async def usage_report(day: str | None = None) -> dict:
+async def usage_report(day: str | None = None, slots: list[str] | None = None) -> dict:
+    """Calls per task and model, and each model's use today on each key ("key 1" is GEMINI_API_KEY)."""
+    if slots is None:
+        from .run import api_keys
+        slots = [s for s, _ in api_keys()]
     day = day or datetime.utcnow().strftime("%Y-%m-%d")
     try:
         raw = await cache.redis().hgetall(f"intel:llm:usage:{day}")
@@ -171,9 +207,14 @@ async def usage_report(day: str | None = None) -> dict:
         tasks.setdefault(task, {}).setdefault(model, {})[metric] = int(value)
     models = {}
     for m, q in quotas().items():
-        try:
-            used = int(await cache.redis().get(f"intel:llm:rpd:{m}:{pacific_day()}") or 0)
-        except Exception:  # noqa: BLE001
-            used = 0
-        models[m] = {"used_today": used, "limit_per_day": q.rpd, "cooling": await cooling(m)}
-    return {"day": day, "tasks": tasks, "models": models}
+        per_key = []
+        for i, slot in enumerate(slots or [""]):
+            try:
+                used = int(await cache.redis().get(f"intel:llm:rpd:{_p(slot)}{m}:{pacific_day()}") or 0)
+            except Exception:  # noqa: BLE001
+                used = 0
+            per_key.append({"key": i + 1, "used_today": min(used, q.rpd), "cooling": await cooling(m, slot)})
+        models[m] = {"used_today": sum(k["used_today"] for k in per_key), "limit_per_day": q.rpd * len(per_key),
+                     "keys": per_key}
+    keys = [{"key": i + 1, "resting": await key_cooling(slot)} for i, slot in enumerate(slots or [])]
+    return {"day": day, "tasks": tasks, "models": models, "keys": keys}

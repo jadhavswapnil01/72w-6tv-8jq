@@ -77,7 +77,9 @@ def _key(name: str) -> str:
     return os.getenv(f"SAARTHI_{name.upper()}_SEARCH_KEY", "").strip()
 
 
-DAILY = {"tavily": 30, "serper": 15, "you": 15, "exa": 10}
+# Calls a day per provider, so each free credit lasts about a month of full use (SAARTHI_<NAME>_DAILY overrides):
+# Tavily 1,000 credits a month; Serper 2,500 once; Exa about $10 once; You.com its starter credit.
+DAILY = {"tavily": 33, "serper": 80, "you": 30, "exa": 50}
 
 
 async def _may(name: str) -> bool:

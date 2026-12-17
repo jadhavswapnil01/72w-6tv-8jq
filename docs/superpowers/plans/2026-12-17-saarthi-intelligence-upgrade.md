@@ -933,6 +933,15 @@ Cloud Run (the VM has room; Cloud Run jobs are a later option for bursty knowled
   opening_hours), inside an avoid or danger zone, or outdoors in the rain, each with an open alternative of the
   same kind within 6 km. The same items make the morning brief: one push between 7:15 and 9:30 in India on a trip
   day, unless `brief: false` in the watch (Settings > Safety > Morning brief).
+- `/v2/trip` (built): the trip as legs (12 modes: flight, train, bus, cab, own car or bike, rental, auto, metro,
+  ferry, walk, other; times, carrier, number, seat, PNR, status), stays and visits. `GET` the plan with its
+  summary and suggestions (clashes, tight connections, nights without a stay, late arrivals, waitlisted tickets,
+  places not on the map, closed days with a Plan B swap, zones, and guide tips that cite facts); `PUT {rev, plan}`
+  keeps an edit (409 when another device or Saarthi changed it meanwhile); `POST /preview` diffs a plan item by
+  item; `POST /resolve` puts a typed name or a station or airport code on the map; `POST /import` (files and text:
+  PDF tickets, screenshots, photos, notes, voice) starts a reading job and `GET /import/{job}` returns its steps,
+  then the merged plan, the changes, questions and suggestions. The legacy destinations list is projected from the
+  plan, so the map, geofences and Home keep working. Saarthi proposes trip changes in chat as a `trip_change` card.
 - `GET /v2/risk/point?lat&lng&at` (explained score and 6-hour forecast)
 - `POST /v2/route/safety` (alternatives scored)
 - `POST /v2/reports` (text, photo, voice), `POST /v2/crowd/{question_id}/answer`
@@ -1168,6 +1177,12 @@ Steps are in order. Never paste a key into a chat; keys go into GitHub secrets a
 16. **Gemini key (done: `GEMINI_API_KEY` secret).** The `settings` workflow now sends it to the server. After this
     pull request merges: GitHub app > Actions > settings > Run workflow > approve. Check it took: as an admin,
     `GET /v2/admin/llm-models` lists the real model ids.
+16a. **More Gemini keys (optional, recommended for heavy days).** Each key must come from a *different* Google
+    Cloud project (AI Studio > Get API key > Create API key > "Create API key in new project"), because Google
+    counts the free tier per project. Add them as secrets `GEMINI_API_KEY_2`, `GEMINI_API_KEY_3`, ... up to
+    `GEMINI_API_KEY_9`, then Actions > settings > Run workflow > approve. The router tries each model on every
+    key before moving to a weaker model, rests a key that is refused, and counts each key's quota apart;
+    `GET /v2/admin/llm-usage` shows each model's use per key.
 17. **Optional, for risk history (section 6.2):** Console > IAM & Admin > IAM > the VM's service account > Grant
     access > role "BigQuery Job User". Without it, history zones wait until our own signals build up.
 18. **Google News RSS:** used for headlines with links back to the publishers. If you ever want it off, add
