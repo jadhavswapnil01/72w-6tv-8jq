@@ -350,6 +350,9 @@ class CityGuides {
 
   static const _packsKey = 'ai_city_packs';
 
+  /// Changes each time an offline city pack is downloaded (the Home card and guide list listen).
+  final packsChanged = ValueNotifier<int>(0);
+
   /// The offline city packs on the phone: city id (server registry) to version.
   Future<Map<int, int>> packVersions() async {
     final raw = (await SharedPreferences.getInstance()).getString(_packsKey);
@@ -402,6 +405,7 @@ class CityGuides {
     debugPrint(
       '[guides] pack for city $cityId v$version (${bytes.length} bytes)',
     );
+    packsChanged.value++;
     return version;
   }
 

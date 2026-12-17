@@ -21,6 +21,7 @@ import '../screens/auth/welcome_screen.dart';
 import '../screens/groups/group_detail_screen.dart';
 import '../screens/groups/group_settings_screen.dart';
 import '../screens/groups/live_tracking_screen.dart';
+import '../features/guide/city_guide_screen.dart';
 import '../features/mesh/mesh_status_screen.dart';
 import '../features/sos/mesh_sos_detail_screen.dart';
 import '../features/sos/sos_screen.dart';
@@ -338,6 +339,19 @@ GoRouter buildRouter(AuthState auth) {
         ],
       ),
       screen(Routes.models, (state) => const ModelHubScreen()),
+      screen(
+        Routes.cityGuides,
+        (state) => const CityGuideListScreen(),
+        routes: [
+          GoRoute(
+            path: ':cityId',
+            builder: (context, state) {
+              final id = int.tryParse(state.pathParameters['cityId'] ?? '');
+              return id == null ? const CityGuideListScreen() : CityGuideScreen(cityId: id);
+            },
+          ),
+        ],
+      ),
       screen(Routes.saarthiSettings, (state) => const SaarthiSettingsScreen()),
       screen(
         Routes.settings,

@@ -66,6 +66,13 @@ IconData cardIcon(Object? name) => switch ('$name') {
   'clear_day' => Icons.wb_sunny_outlined,
   'clear_night' => Icons.nightlight_outlined,
   'break' || 'lunch' => Icons.restaurant_outlined,
+  'event' => Icons.event_outlined,
+  'flight_land' => Icons.flight_land,
+  'shopping_bag' => Icons.shopping_bag_outlined,
+  'health_and_safety' => Icons.health_and_safety_outlined,
+  'handshake' => Icons.handshake_outlined,
+  'payments' => Icons.payments_outlined,
+  'route' => Icons.route_outlined,
   _ => Icons.place_outlined,
 };
 

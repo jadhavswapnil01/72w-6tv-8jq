@@ -56,6 +56,8 @@ def clean(value: str) -> str:
     v = re.sub(r"\{\{\s*(?:IATA|station|marker)\s*\|([^|}]*)[^}]*\}\}", r"\1", v, flags=re.I)
     v = re.sub(r"\{\{\s*(?:dead link|citation needed|cn|clarify|update)[^}]*\}\}", "", v, flags=re.I)
     v = re.sub(r"\{\{[^{}]*\}\}", "", v)
+    # Pictures and categories are not text ("[[File:Peak.jpg|thumb|View from the [[peak]]]]").
+    v = re.sub(r"\[\[\s*(?:File|Image|Category)\s*:[^\[\]]*(?:\[\[[^\]]*\]\][^\[\]]*)*\]\]", "", v, flags=re.I)
     v = re.sub(r"\[\[(?:[^|\]]*\|)?([^\]]+)\]\]", r"\1", v)
     v = re.sub(r"\[https?://\S+\s+([^\]]+)\]", r"\1", v)
     v = re.sub(r"\[https?://\S+\]", "", v)

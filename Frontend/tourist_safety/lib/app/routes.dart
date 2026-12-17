@@ -34,6 +34,10 @@ abstract final class Routes {
   static const update = '/update';
   static const medical = '/medical';
 
+  /// The offline city guides on the phone, and one of them.
+  static const cityGuides = '/guides';
+  static String cityGuide(int cityId) => '/guides/$cityId';
+
   /// Edit the user's own profile (nested under [profile]; opened with `extra: EditProfileArgs`,
   /// so it is not a deep link and is not listed in [isKnown]).
   static const profileEdit = '/profile/edit';
@@ -89,6 +93,7 @@ abstract final class Routes {
     RegExp(r'^/people/[^/]+$'),
     RegExp(r'^/chat/[^/]+$'),
     RegExp(r'^/alerts/[^/]+$'),
+    RegExp(r'^/guides(/[0-9]+)?$'),
     RegExp(r'^/sos/(countdown|mesh(/[0-9a-fA-F]{8})?)$'),
   ];
 

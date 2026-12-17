@@ -13,6 +13,7 @@ import 'package:tourist_safety/app/shell/saarthi_top_bar.dart';
 import 'package:tourist_safety/app/theme/app_layout.dart';
 import 'package:tourist_safety/core/ui/shared_avatar.dart';
 import 'package:tourist_safety/features/chat/chat_service.dart';
+import 'package:tourist_safety/features/guide/city_guide_card.dart';
 import 'package:tourist_safety/features/home/trip_today_card.dart';
 import 'package:go_router/go_router.dart';
 import 'package:tourist_safety/app/routes.dart';
@@ -426,6 +427,8 @@ Future<void> _refreshAll() async {
                         child: TripTodayCard(destinations: _trip, onOpen: () => context.go(Routes.map)),
                       ),
                     ),
+                    // The offline guide for where the traveller is, or where the trip goes next.
+                    CityGuideCard(trip: _trip),
                     const SizedBox(height: AppSpacing.xl),
                     // The latest group and direct chats (nothing before the first one).
                     Entrance(
