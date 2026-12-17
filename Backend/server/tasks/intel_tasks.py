@@ -117,3 +117,24 @@ def kb_city(city_id: int, force=None):
             from server.intel.kb import build
             return await build.step(int(city_id), force=list(force or []))
     return _run(go())
+
+
+# ------------------------------------------------------------------------------------- proactive (phase 4)
+
+@celery_app.task(name="intel.signals.investigate", ignore_result=True, time_limit=900, soft_time_limit=840)
+def investigate_due():
+    """The research agent: the events most worth checking now, a few per run (plan section 9)."""
+    async def go():
+        if await _ready():
+            from server.intel.signals import investigate
+            return await investigate.run_due(limit=3)
+    return _run(go())
+
+
+@celery_app.task(name="intel.signals.investigate_one", ignore_result=True, time_limit=400, soft_time_limit=360)
+def investigate_one(event_id: int):
+    async def go():
+        if await _ready():
+            from server.intel.signals import investigate
+            return await investigate.investigate(int(event_id))
+    return _run(go())

@@ -309,9 +309,11 @@ async def generate(task: str, contents: list[dict], *, system: Optional[str] = N
                 await quota.record_usage(task, model, t_in, t_out, True)
                 # The model's parts exactly as sent (function calls carry thought signatures that must go back
                 # unchanged in the next request of the same turn).
-                parts = (((body.get("candidates") or [{}])[0].get("content") or {}).get("parts")) or []
+                cand = (body.get("candidates") or [{}])[0]
+                parts = ((cand.get("content") or {}).get("parts")) or []
                 return LLMResult(data=calls or None, text=text, model=model, tokens_in=t_in, tokens_out=t_out,
-                                 raw={"finish": finish, "calls": calls, "parts": parts})
+                                 raw={"finish": finish, "calls": calls, "parts": parts,
+                                      "grounding": cand.get("groundingMetadata")})
             await quota.record_usage(task, model, t_in, t_out, False)
             errors.append(f"{model}: empty ({finish})")
             continue

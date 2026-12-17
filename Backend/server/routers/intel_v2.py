@@ -115,6 +115,9 @@ async def zone_detail(zone_id: int, _: Tourist = Depends(get_current_user),
                             "ends": ev.time_end.isoformat() if ev.time_end else None,
                             "first_seen": ev.created_at.isoformat() if ev.created_at else None,
                             "last_update": ev.last_signal_at.isoformat() if ev.last_signal_at else None}
+            from ..intel.signals.investigate import last_check
+            if (chk := last_check(ev)) is not None:
+                out["event"]["check"] = chk
     return out
 
 
@@ -567,6 +570,58 @@ async def _admin(authority: Authority = Depends(get_current_authority)) -> Autho
     if authority.role != AuthorityRole.ADMIN:
         raise HTTPException(403, "admin only")
     return authority
+
+
+@router.get("/verification")
+async def verification_queue(limit: int = Query(40, ge=1, le=200), _: Authority = Depends(get_current_authority),
+                             s: AsyncSession = Depends(intel_db.get_session)):
+    """Events Saarthi is still checking, most important first, with what the research agent found so far."""
+    _ready()
+    from ..intel.signals import investigate as inv
+    now = datetime.now(timezone.utc)
+    rows = (await s.execute(select(Event).where(Event.status == "checking", Event.time_end > now)
+                            .order_by(Event.severity.desc()).limit(300))).scalars().all()
+    rows = sorted(rows, key=inv.priority, reverse=True)[:limit]
+    out = []
+    for ev in rows:
+        nxt = inv.next_check(ev, now)
+        out.append({"id": ev.id, "city_id": ev.city_id, "category": ev.category, "title": ev.title,
+                    "place": ev.place_text, "severity": ev.severity, "confidence": ev.confidence,
+                    "n_sources": ev.n_sources, "sources": (ev.sources or [])[-5:],
+                    "starts": ev.time_start.isoformat() if ev.time_start else None,
+                    "ends": ev.time_end.isoformat() if ev.time_end else None,
+                    "check": inv.last_check(ev), "next_check": nxt.isoformat() if nxt else None})
+    return {"events": out}
+
+
+@router.post("/events/{event_id}/confirm")
+async def confirm_event(event_id: int, body: CloseEvent, authority: Authority = Depends(get_current_authority),
+                        s: AsyncSession = Depends(intel_db.get_session)):
+    """An authority confirms an event: its zone loses the "checking" mark at the phones' next sync."""
+    _ready()
+    ev = await s.get(Event, event_id)
+    if ev is None:
+        raise HTTPException(404, "event not found")
+    now = datetime.now(timezone.utc)
+    ev.status = "confirmed"
+    ev.confidence = max(ev.confidence, 0.95)
+    ev.evidence = list(ev.evidence or []) + [{"at": now.isoformat(), "by": f"authority:{authority.eth_address}",
+                                              "action": "confirmed", "note": body.note}]
+    stats = await zone_mod.build_for_events(s, [ev], now)
+    await s.commit()
+    return {"event_id": ev.id, "status": ev.status, "zones": stats}
+
+
+@router.post("/events/{event_id}/investigate")
+async def investigate_event(event_id: int, _: Authority = Depends(get_current_authority),
+                            s: AsyncSession = Depends(intel_db.get_session)):
+    """Asks the research agent to check an event now (runs in the background)."""
+    _ready()
+    if await s.get(Event, event_id) is None:
+        raise HTTPException(404, "event not found")
+    from server.tasks.intel_tasks import investigate_one
+    investigate_one.apply_async(args=[event_id], queue="intel")
+    return {"event_id": event_id, "queued": True}
 
 
 @router.get("/admin/llm-usage")

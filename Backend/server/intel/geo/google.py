@@ -124,3 +124,38 @@ async def route_line(points: list[tuple[float, float]], mode: str = "WALK") -> O
         return None
     from .shapes import decode_polyline
     return decode_polyline(encoded)
+
+
+def _seconds(v: Optional[str]) -> Optional[float]:
+    try:
+        return float(str(v).rstrip("s")) if v else None
+    except ValueError:
+        return None
+
+
+async def traffic_ratio(start: tuple[float, float], end: tuple[float, float]) -> Optional[dict]:
+    """Driving time between two points now (live traffic) against the typical time, for spotting a march or a
+    blockage: {"now_s", "usual_s", "ratio"}. Cached 10 minutes; None without a key or a route."""
+    key = server_key()
+    if not key:
+        return None
+    ll = lambda p: {"location": {"latLng": {"latitude": p[0], "longitude": p[1]}}}
+    body = {"origin": ll(start), "destination": ll(end), "travelMode": "DRIVE",
+            "routingPreference": "TRAFFIC_AWARE", "languageCode": "en", "units": "METRIC"}
+
+    async def fetch():
+        try:
+            resp = await client().post(ROUTES_URL, json=body, timeout=15, headers={
+                "X-Goog-Api-Key": key, "X-Goog-FieldMask": "routes.duration,routes.staticDuration"})
+            routes = resp.json().get("routes") or []
+        except Exception as exc:  # noqa: BLE001
+            logger.info("traffic check failed: %s", exc)
+            return None
+        if not routes:
+            return None
+        now, usual = _seconds(routes[0].get("duration")), _seconds(routes[0].get("staticDuration"))
+        if not now or not usual:
+            return None
+        return {"now_s": now, "usual_s": usual, "ratio": round(now / usual, 2)}
+
+    return await cache.cached(cache.key("traffic", body), 600, fetch, keep=lambda v: bool(v))

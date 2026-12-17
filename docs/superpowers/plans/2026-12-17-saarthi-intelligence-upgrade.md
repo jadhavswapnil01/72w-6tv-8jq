@@ -926,7 +926,10 @@ Cloud Run (the VM has room; Cloud Run jobs are a later option for bursty knowled
   and 300 a day per traveller. `POST /v2/chat/block-event` (a card edited on the phone), `GET /v2/chat/{id}`.
 - `GET/PUT/DELETE /v2/me/memory` (built)
 - `POST /v2/events` (consented telemetry)
-- Authority: `GET /v2/review/queue`, `POST /v2/review/{event_id}` (confirm, refute, edit shape)
+- Authority (built): `GET /v2/verification` (events still being checked, with what the research agent found and
+  when it looks again), `POST /v2/events/{id}/confirm`, `POST /v2/events/{id}/close` (over or refuted),
+  `POST /v2/events/{id}/investigate` (check now). `GET /v2/zones/{id}` carries the latest check as
+  `event.check` {verdict, known, unknown, next}.
 
 ---
 

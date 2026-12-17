@@ -242,6 +242,9 @@ class _ZoneSheetState extends State<_ZoneSheet> {
                   ),
                 ),
             ],
+            if ((event?['check'] as Map?)?.cast<String, Object?>()
+                case final check?)
+              _CheckCard(check: check, checking: z.checking),
             const _Heading('How Saarthi knows'),
             Text(
               [
@@ -433,6 +436,84 @@ class _DayStrip extends StatelessWidget {
           ],
         ),
       ],
+    );
+  }
+}
+
+
+/// What the research agent found: what is known, what is not yet, and when it looks again.
+class _CheckCard extends StatelessWidget {
+  const _CheckCard({required this.check, required this.checking});
+
+  final Map<String, Object?> check;
+  final bool checking;
+
+  List<String> _list(String key) => [
+    for (final v in (check[key] as List?) ?? const [])
+      if ('$v'.trim().isNotEmpty) '$v'.trim(),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final known = _list('known');
+    final unknown = _list('unknown');
+    if (known.isEmpty && unknown.isEmpty) return const SizedBox.shrink();
+    final at = DateTime.tryParse('${check['at'] ?? ''}');
+    final next = DateTime.tryParse('${check['next'] ?? ''}');
+    final when = [
+      if (at != null) 'Checked ${_ago(at)}',
+      if (checking && next != null)
+        next.isAfter(DateTime.now())
+            ? 'checking again at ${TimeOfDay.fromDateTime(next.toLocal()).format(context)}'
+            : 'checking again soon',
+    ].join(', ');
+
+    Widget group(String title, IconData icon, Color color, List<String> items) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(icon, size: 16, color: color),
+            const SizedBox(width: AppSpacing.xs + 2),
+            Text(
+              title,
+              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: color),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        for (final t in items)
+          Padding(
+            padding: const EdgeInsets.only(left: 22, bottom: AppSpacing.xs),
+            child: Text(
+              t,
+              style: TextStyle(fontSize: 13, height: 1.4, color: AppColors.textPrimary),
+            ),
+          ),
+      ],
+    );
+
+    return Container(
+      margin: const EdgeInsets.only(top: AppSpacing.lg),
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainer,
+        borderRadius: AppRadii.mdAll,
+        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (known.isNotEmpty) group('What we know', Iconsax.tick_circle, AppColors.successText, known),
+          if (unknown.isNotEmpty) ...[
+            if (known.isNotEmpty) const SizedBox(height: AppSpacing.xs),
+            group('What we do not know yet', Iconsax.search_status, AppColors.warningText, unknown),
+          ],
+          if (when.isNotEmpty)
+            Text(when, style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary)),
+        ],
+      ),
     );
   }
 }

@@ -43,6 +43,12 @@ TASKS: dict[str, TaskSpec] = {
     "verdict": TaskSpec(FLASH + LITE, max_tokens=1500, thinking="high", priority="batch", daily_limit=12,
                         safety_off=True, timeout_s=90),
     "report_check": TaskSpec(LITE + SMALL, max_tokens=800, safety_off=True, priority="interactive"),
+    # The research agent (plan section 9): Gemma judges most checks; Flash ("verdict") the severe ones.
+    "investigate_verdict": TaskSpec(["gemma-4-31b-it", "gemma-4-26b-a4b-it"] + LITE[:1], max_tokens=4000,
+                                    thinking="high", daily_limit=200, safety_off=True, timeout_s=120),
+    # Google Search grounding is free only on Gemini 2.x (1,500 a day), and 2.5 Flash-Lite allows 20 calls a day.
+    "grounded_check": TaskSpec(["gemini-2.5-flash-lite"], max_tokens=1200, daily_limit=12, safety_off=True,
+                               timeout_s=60, notes="search-grounded answer for a severe unclear event"),
 
     # ---- knowledge base ----------------------------------------------------------------------------------
     "kb_text_facts": TaskSpec(SMALL + LITE[:2], max_tokens=7000, cache_ttl=30 * 86400, timeout_s=120,
