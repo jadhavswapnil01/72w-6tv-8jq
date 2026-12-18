@@ -1,0 +1,401 @@
+import 'dart:async';
+
+import 'package:iconsax/iconsax.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:saarthi_core/saarthi_core.dart';
+
+import '../../app/theme/tokens.dart';
+import '../../core/ui/glance.dart';
+import '../../utils/app_colors.dart';
+import '../ai/assistant/assistant_screen.dart';
+import '../ai/rag/city_guides_service.dart';
+import '../guide/city_pack.dart';
+import '../guide/guide_sheets.dart' show placeIcon, showPlaceSheet;
+
+/// The part of the day, which decides what is worth suggesting.
+enum DayPart { morning, midday, evening, night }
+
+DayPart dayPartOf(DateTime t) => switch (t.hour) {
+  >= 5 && < 11 => DayPart.morning,
+  >= 11 && < 16 => DayPart.midday,
+  >= 16 && < 19 => DayPart.evening,
+  _ => DayPart.night,
+};
+
+/// One idea for right now: a chip that asks Saarthi the question for the traveller.
+@immutable
+class ExploreIdea {
+  const ExploreIdea(this.icon, this.label, this.question);
+
+  final IconData icon;
+  final String label;
+  final String question;
+}
+
+/// Three ideas that fit the hour, with the city's name when Saarthi knows it.
+List<ExploreIdea> exploreIdeas(DayPart part, {String? city}) {
+  final inCity = city == null ? 'near me' : 'in $city';
+  return switch (part) {
+    DayPart.morning => [
+      ExploreIdea(Iconsax.coffee, 'Breakfast', 'Where can I get a good local breakfast $inCity?'),
+      ExploreIdea(Iconsax.tree, 'Morning walk', 'A nice place for a morning walk $inCity?'),
+      const ExploreIdea(Iconsax.calendar_1, 'Plan my day', 'Plan my day here'),
+    ],
+    DayPart.midday => [
+      ExploreIdea(Iconsax.reserve, 'Lunch', 'Where should I have lunch $inCity? Local favourites please'),
+      ExploreIdea(Iconsax.building_4, 'Indoors', 'Good indoor places to visit $inCity this afternoon?'),
+      ExploreIdea(Iconsax.magic_star, 'Hidden gems', 'Hidden gems $inCity that most tourists miss?'),
+    ],
+    DayPart.evening => [
+      ExploreIdea(Iconsax.sun_fog, 'Sunset', 'Where can I watch the sunset $inCity today?'),
+      ExploreIdea(Iconsax.shop, 'Markets', 'Evening markets or street food $inCity?'),
+      ExploreIdea(Iconsax.magic_star, 'Tonight', "What's good to do $inCity this evening?"),
+    ],
+    DayPart.night => [
+      ExploreIdea(Iconsax.reserve, 'Dinner', 'Good places for dinner $inCity that are open now?'),
+      const ExploreIdea(Iconsax.car, 'Ride back', 'How do I get back safely at this hour? Fares and options'),
+      const ExploreIdea(Iconsax.calendar_1, 'Plan tomorrow', 'Plan tomorrow for me'),
+    ],
+  };
+}
+
+/// Categories that are places to go (not hotels, stations or services).
+const _visitable = {
+  'viewpoint', 'museum', 'zoo', 'park', 'nature', 'heritage', 'religious', 'market', 'shopping', //
+  'food', 'nightlife', 'activity', 'sight',
+};
+
+/// How well a category suits the part of the day: lower is better, added to the distance in km.
+double _fit(String category, DayPart part) => switch ((part, category)) {
+  (DayPart.morning, 'park' || 'nature' || 'viewpoint' || 'religious') => -1.5,
+  (DayPart.midday, 'museum' || 'heritage' || 'zoo' || 'food' || 'shopping') => -1.5,
+  (DayPart.evening, 'viewpoint' || 'market' || 'food' || 'park') => -1.5,
+  (DayPart.night, 'food' || 'nightlife' || 'market') => -2,
+  // Out in the dark or closed: forests, zoos, museums.
+  (DayPart.night, 'nature' || 'park' || 'zoo' || 'museum' || 'viewpoint' || 'heritage') => 6,
+  _ => 0,
+};
+
+/// True when the category is a natural pick for this part of the day ("Good now").
+bool goodNow(String category, DayPart part) => _fit(category, part) < 0;
+
+/// The places worth a look from ([lat], [lng]) now: near ones first, the ones that suit the hour
+/// pulled forward, at most [limit], none farther than [maxKm].
+List<(PackPlace, double)> pickExplorePlaces(
+  CityPack pack,
+  double lat,
+  double lng,
+  DayPart part, {
+  int limit = 8,
+  double maxKm = 30,
+}) {
+  final scored = <(PackPlace, double, double)>[];
+  for (final p in pack.places) {
+    final (a, o) = (p.lat, p.lng);
+    if (a == null || o == null || !_visitable.contains(p.category)) continue;
+    final km = distanceKm(lat, lng, a, o);
+    if (km > maxKm) continue;
+    scored.add((p, km, km + _fit(p.category, part)));
+  }
+  scored.sort((x, y) => x.$3.compareTo(y.$3));
+  return [for (final s in scored.take(limit)) (s.$1, s.$2)];
+}
+
+String kmLabel(double km) =>
+    km < 1 ? '${(km * 1000 / 50).round() * 50} m' : '${km.toStringAsFixed(km < 10 ? 1 : 0)} km';
+
+/// Home's "Explore": ideas for this hour (they ask Saarthi) and a rail of places nearby from the
+/// offline city guide, the ones that suit the hour first. Ideas show everywhere; places only once
+/// a guide for where the traveller is sits on the phone.
+class ExploreCard extends StatefulWidget {
+  const ExploreCard({super.key, this.clock, this.locate});
+
+  /// Bumped by Home's pull-to-refresh.
+  static final reload = ValueNotifier<int>(0);
+
+  /// For tests: the time to plan for.
+  final DateTime Function()? clock;
+
+  /// For tests: the guide and the point to explore from, in place of the phone's.
+  final Future<(CityPack, double, double)?> Function()? locate;
+
+  static Future<(CityPack, double, double)?> _locate() async {
+    final at = await SaarthiCore.getLastEstimate();
+    if (at == null) return null;
+    final pack = await CityPacks.instance.near(at.lat, at.lon, withinKm: 25);
+    return pack == null ? null : (pack, at.lat, at.lon);
+  }
+
+  @override
+  State<ExploreCard> createState() => _ExploreCardState();
+}
+
+class _ExploreCardState extends State<ExploreCard> {
+  CityPack? _pack;
+  List<(PackPlace, double)> _places = const [];
+  late DayPart _part = dayPartOf(_now());
+  late final AppLifecycleListener _life;
+  final _packs = CityGuidesService.instance.packsChanged;
+
+  DateTime _now() => (widget.clock ?? DateTime.now)();
+
+  @override
+  void initState() {
+    super.initState();
+    ExploreCard.reload.addListener(_load);
+    _packs.addListener(_load);
+    _life = AppLifecycleListener(onResume: _load);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    ExploreCard.reload.removeListener(_load);
+    _packs.removeListener(_load);
+    _life.dispose();
+    super.dispose();
+  }
+
+  void _load() => unawaited(_find().catchError((Object e) => debugPrint('[explore] $e')));
+
+  Future<void> _find() async {
+    final part = dayPartOf(_now());
+    final found = await (widget.locate ?? ExploreCard._locate)();
+    if (!mounted) return;
+    setState(() {
+      _part = part;
+      _pack = found?.$1;
+      _places = found == null ? const [] : pickExplorePlaces(found.$1, found.$2, found.$3, part);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final pack = _pack;
+    final ideas = exploreIdeas(_part, city: pack?.name);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: AppSpacing.xl, bottom: AppSpacing.md),
+          child: Row(
+            children: [
+              Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: scheme.primary.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(Iconsax.discover, size: 16, color: scheme.primary),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Text(
+                  pack == null ? 'Explore' : 'Explore ${pack.name}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                ),
+              ),
+              Text(_partLabel(_part), style: theme.textTheme.labelMedium?.copyWith(color: scheme.onSurfaceVariant)),
+            ],
+          ),
+        ),
+        // Ideas for now: each asks Saarthi, so they work with or without a guide on the phone.
+        Row(
+          children: [
+            for (final (i, idea) in ideas.indexed) ...[
+              if (i > 0) const SizedBox(width: AppSpacing.sm),
+              Expanded(child: _IdeaTile(idea: idea)),
+            ],
+          ],
+        ),
+        AnimatedSize(
+          duration: AppMotion.medium,
+          curve: AppMotion.standard,
+          alignment: Alignment.topCenter,
+          child: pack == null || _places.isEmpty
+              ? const SizedBox(width: double.infinity)
+              : Padding(
+                  padding: const EdgeInsets.only(top: AppSpacing.md),
+                  child: SizedBox(
+                    height: 132,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      clipBehavior: Clip.none,
+                      itemCount: _places.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: AppSpacing.sm),
+                      itemBuilder: (context, i) {
+                        final (place, km) = _places[i];
+                        return _PlaceTile(
+                          place: place,
+                          km: km,
+                          now: goodNow(place.category, _part),
+                          onOpen: () => showPlaceSheet(context, pack: pack, place: place, km: km),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+        ),
+      ],
+    );
+  }
+
+  static String _partLabel(DayPart p) => switch (p) {
+    DayPart.morning => 'This morning',
+    DayPart.midday => 'This afternoon',
+    DayPart.evening => 'This evening',
+    DayPart.night => 'Tonight',
+  };
+}
+
+class _IdeaTile extends StatelessWidget {
+  const _IdeaTile({required this.idea});
+
+  final ExploreIdea idea;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Semantics(
+      button: true,
+      label: '${idea.label}. Ask Saarthi.',
+      excludeSemantics: true,
+      child: Material(
+        color: scheme.surfaceContainer,
+        shape: RoundedRectangleBorder(
+          borderRadius: AppRadii.mdAll,
+          side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.5)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => AssistantScreen.ask(context, idea.question),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: AppSpacing.md, horizontal: AppSpacing.xs),
+            child: Column(
+              children: [
+                IconDisc(idea.icon, size: 36),
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  idea.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+Color _categoryColor(String c) => switch (c) {
+  'park' || 'nature' || 'viewpoint' || 'zoo' => AppColors.success,
+  'heritage' || 'museum' || 'religious' => AppColors.warning,
+  'food' || 'market' || 'shopping' || 'nightlife' => const Color(0xFFF97316),
+  _ => AppColors.info,
+};
+
+class _PlaceTile extends StatelessWidget {
+  const _PlaceTile({required this.place, required this.km, required this.now, required this.onOpen});
+
+  final PackPlace place;
+  final double km;
+  final bool now;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final color = _categoryColor(place.category);
+    return Semantics(
+      button: true,
+      label: '${place.name}, ${place.categoryLabel}, ${kmLabel(km)} away${now ? ', good now' : ''}',
+      excludeSemantics: true,
+      child: SizedBox(
+        width: 150,
+        child: Material(
+          color: scheme.surfaceContainer,
+          shape: RoundedRectangleBorder(
+            borderRadius: AppRadii.lgAll,
+            side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.5)),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onOpen,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // A tinted band with the category's icon stands in for a photo.
+                Container(
+                  height: 56,
+                  width: double.infinity,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [color.withValues(alpha: 0.28), color.withValues(alpha: 0.08)],
+                    ),
+                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+                  child: Row(
+                    children: [
+                      Icon(placeIcon(place.category), color: color, size: 24),
+                      const Spacer(),
+                      if (now)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(color: scheme.surface, borderRadius: AppRadii.smAll),
+                          child: Text(
+                            'Good now',
+                            style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.successText),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.sm, AppSpacing.md, AppSpacing.sm),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          place.name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, height: 1.2),
+                        ),
+                        const Spacer(),
+                        Row(
+                          children: [
+                            Icon(Iconsax.location, size: 12, color: AppColors.textSecondary),
+                            const SizedBox(width: 3),
+                            Flexible(
+                              child: Text(
+                                '${kmLabel(km)} · ${place.categoryLabel}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

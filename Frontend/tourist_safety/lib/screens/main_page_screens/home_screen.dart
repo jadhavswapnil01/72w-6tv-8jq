@@ -18,6 +18,7 @@ import 'package:tourist_safety/features/decisions/decisions.dart';
 import 'package:tourist_safety/features/decisions/decisions_card.dart';
 import 'package:tourist_safety/features/safety/checkin_ui.dart';
 import 'package:tourist_safety/features/home/now_card.dart';
+import 'package:tourist_safety/features/home/explore_card.dart';
 import 'package:tourist_safety/features/home/trip_today_card.dart';
 import 'package:go_router/go_router.dart';
 import 'package:tourist_safety/app/routes.dart';
@@ -312,6 +313,7 @@ Future<void> _loadUserInfo() async {
 Future<void> _refreshAll() async {
   HapticFeedback.selectionClick();
   NowCard.reload.value++;
+  ExploreCard.reload.value++;
   unawaited(Decisions.instance.refresh());
   final chat = ChatService.instance.current.value;
   await Future.wait<void>([
@@ -432,6 +434,8 @@ Future<void> _refreshAll() async {
                             )
                           : const SizedBox(width: double.infinity),
                     ),
+                    // Ideas for this hour and places nearby: Home is for exploring as much as for staying safe.
+                    const Entrance(order: 3, child: ExploreCard()),
                     Entrance(order: 3, child: _sectionTitle('Your trip', Iconsax.routing_2)),
                     Entrance(
                       order: 4,
@@ -442,20 +446,20 @@ Future<void> _refreshAll() async {
                     // The offline guide for where the traveller is, or where the trip goes next.
                     CityGuideCard(trip: _trip),
                     const SizedBox(height: AppSpacing.xl),
+                    KeyedSubtree(
+                      key: _tourChatbot,
+                      child: Entrance(order: 5, child: PressScale(child: _buildAssistantCard())),
+                    ),
+                    const SizedBox(height: AppSpacing.xl),
                     // The latest group and direct chats (nothing before the first one).
                     Entrance(
-                      order: 5,
+                      order: 6,
                       child: RecentChats(
                         onSeeAll: () {
                           ChatSections.current.value = ChatSection.messages;
                           context.go(Routes.chat);
                         },
                       ),
-                    ),
-                    const SizedBox(height: AppSpacing.xl),
-                    KeyedSubtree(
-                      key: _tourChatbot,
-                      child: Entrance(order: 6, child: PressScale(child: _buildAssistantCard())),
                     ),
                     const SizedBox(height: AppSpacing.md),
                     KeyedSubtree(
@@ -589,7 +593,7 @@ Widget _buildAssistantCard() {
                   Text('Ask Saarthi', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
                   const SizedBox(height: 2),
                   Text(
-                    'Safety, places, transport and emergencies. Answers on this phone when there is no internet.',
+                    'Places, plans, food, getting around and safety. Works offline too.',
                     style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
                   ),
                 ],

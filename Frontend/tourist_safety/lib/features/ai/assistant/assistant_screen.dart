@@ -48,6 +48,16 @@ import 'voice_io.dart';
 class AssistantScreen extends StatefulWidget {
   const AssistantScreen({super.key});
 
+  /// A question another screen wants asked (Home's "Explore" ideas). The screen sends it once the
+  /// saved chat is back and nothing is being answered, then clears it.
+  static final pending = ValueNotifier<String?>(null);
+
+  /// Opens the Saarthi chat and asks [question] there.
+  static void ask(BuildContext context, String question) {
+    pending.value = question;
+    GoRouter.of(context).go(Routes.assistant);
+  }
+
   @override
   State<AssistantScreen> createState() => _AssistantScreenState();
 }
@@ -120,14 +130,30 @@ class _AssistantScreenState extends State<AssistantScreen>
     ActiveModel.instance.state.addListener(_refreshSuggestions);
     unawaited(AssistantPrivacy.instance.load());
     unawaited(AssistantPrefs.instance.load());
-    unawaited(_restore());
+    AssistantScreen.pending.addListener(_askPending);
+    unawaited(_restore().then((_) => _askPending()));
     _refreshSuggestions();
     _onTab();
+  }
+
+  bool _restored = false;
+
+  void _askPending() {
+    final q = AssistantScreen.pending.value;
+    if (q == null || !_restored || !mounted) return;
+    if (_busy) {
+      // Asked again when the running answer ends.
+      Future<void>.delayed(const Duration(milliseconds: 600), _askPending);
+      return;
+    }
+    AssistantScreen.pending.value = null;
+    unawaited(_send(q));
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    AssistantScreen.pending.removeListener(_askPending);
     MainShell.currentTab.removeListener(_onTab);
     ChatSections.current.removeListener(_onTab);
     CityGuidesService.instance.states.removeListener(_refreshSuggestions);
@@ -168,6 +194,8 @@ class _AssistantScreenState extends State<AssistantScreen>
       _toBottom();
     } catch (e) {
       debugPrint('[assistant] could not restore the chat: $e');
+    } finally {
+      _restored = true;
     }
   }
 
