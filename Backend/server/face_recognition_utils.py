@@ -37,6 +37,18 @@ def _load_nets():
 
     torch.set_num_threads(2)
     device = torch.device("cpu")
+    # facenet-pytorch ships its weights in the pre-1.6 pickle format, which torch 2.6 and later refuse to load by
+    # default (weights_only=True). These files come with the package (and its pinned VGGFace2 release), so they
+    # are loaded the old way, only while the two networks are built.
+    load = torch.load
+    torch.load = lambda *a, **k: load(*a, **{"weights_only": False, **k})
+    try:
+        return _build_nets(torch, device, MTCNN, InceptionResnetV1)
+    finally:
+        torch.load = load
+
+
+def _build_nets(torch, device, MTCNN, InceptionResnetV1):
     mtcnn = MTCNN(
         image_size=160,
         margin=10,                   # small margin around detected face

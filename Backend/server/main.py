@@ -88,6 +88,11 @@ from .routers import mesh as mesh_router  # Saarthi BLE mesh keys + relay uplink
 from .routers import vector_db_generation
 # ADD THIS IMPORT
 from .routers import sse_stream  # NEW - SSE streaming endpoints
+from .routers import intel_v2  # zones v2, cities, events, authority reports
+from .routers import trip_v2  # trips v2: legs, stays, visits, import
+from .routers import decisions_v2  # Saarthi asks before it changes the traveller's plan
+from .routers import tour_v2  # Saarthi as a guide at museums and heritage places
+from .routers import checkin_v2  # check-in timer (Walk me home)
 import subprocess
 import atexit
 from server.redis_client import check_redis_connection
@@ -219,15 +224,9 @@ async def lifespan(app: FastAPI):
         await asyncio.to_thread(init_geofence_db)
         logger.info("✅ Geofencing database initialized")
         
-        # Start scheduler for hourly news scraping
+        # The old hourly news scraper is off: it never ran (an async function called from a thread) and placed
+        # zones at a city centre plus a random shift. Signals now come from server.intel (Celery beat, intel queue).
         scheduler = BackgroundScheduler()
-        scheduler.add_job(
-            news_scraper.scrape_all_active_cities,
-            'interval',
-            hours=1,
-            id='news_scraper',
-            max_instances=1
-        )
         scheduler.add_job(
             redis_cache.clear_expired,
             'interval',
@@ -239,7 +238,7 @@ async def lifespan(app: FastAPI):
         from server.lazy_model import release_idle_models
         scheduler.add_job(release_idle_models, 'interval', minutes=1, id='model_release', max_instances=1)
         scheduler.start()
-        logger.info("✅ Scheduler started (news scraping every 1h, cache cleaning every 6h)")
+        logger.info("Scheduler started (cache cleaning every 6h, idle model release)")
         
         # Store scheduler in app state for shutdown
         app.state.scheduler = scheduler
@@ -247,6 +246,24 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.error(f"Geofencing initialization failed: {e}")
         # Continue anyway - geofencing is non-critical
+
+    try:
+        from server.intel.db import init_db as init_intel_db
+        await init_intel_db()
+    except Exception as e:
+        logger.error(f"Intelligence tables failed to initialise: {e}")
+    try:
+        # Saarthi's questions: defaults at their deadlines, the morning's swap questions (one worker acts a minute).
+        from server.intel import decide
+        decide.start()
+    except Exception as e:
+        logger.error(f"Decisions loop failed to start: {e}")
+    try:
+        # Check-in timers ("Walk me home"): asked at the deadline, the chosen groups told after the grace.
+        from server import checkin
+        checkin.run_loop()
+    except Exception as e:
+        logger.error(f"Check-in loop failed to start: {e}")
     
     try:
         logger.info("Initializing medical records system...")
@@ -422,6 +439,11 @@ app.include_router(sse_stream.router)  # SSE streaming for real-time updates
 app.add_exception_handler(HTTPException, http_exception_handler)
 app.add_exception_handler(ValidationError, validation_exception_handler)
 app.include_router(safety_scores.router)
+app.include_router(intel_v2.router)  # /v2: zones with shapes and schedules, cities, events
+app.include_router(trip_v2.router)  # /v2/trip
+app.include_router(decisions_v2.router)  # /v2/decisions
+app.include_router(tour_v2.router)  # /v2/guide
+app.include_router(checkin_v2.router)  # /v2/checkin
 # Health check endpoints
 @app.get("/")
 async def root():

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:go_router/go_router.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:saarthi_core/saarthi_core.dart';
 import 'package:skeletonizer/skeletonizer.dart';
@@ -132,6 +133,18 @@ class _CityGuidesTabState extends State<CityGuidesTab>
           ),
         ),
         const SizedBox(height: AppSpacing.md),
+        Card(
+          margin: const EdgeInsets.only(bottom: AppSpacing.md),
+          child: ListTile(
+            leading: Icon(Iconsax.book_1, color: AppColors.primary),
+            title: const Text('Read the city guides'),
+            subtitle: const Text(
+              'Places, food, safety, and the nearest hospitals, police and ATMs, without internet.',
+            ),
+            trailing: const Icon(Iconsax.arrow_right_3, size: 18),
+            onTap: () => context.push(Routes.cityGuides),
+          ),
+        ),
         _Heading('Guides'),
         ValueListenableBuilder<Map<String, GuideState>>(
           valueListenable: _guides.states,

@@ -156,6 +156,19 @@ class TripPlace {
   int order;
 }
 
+/// What the always-on notification says about the trip between [fromMs] and [untilMs]: the next step ("next"),
+/// one under way ("now"), or the place Saarthi is guiding at ("guide"). [route] is an app path without the
+/// slash (`trip`, `tour/842`).
+class TripLine {
+  TripLine({required this.kind, required this.text, required this.route, required this.fromMs, required this.untilMs});
+
+  String kind;
+  String text;
+  String route;
+  int fromMs;
+  int untilMs;
+}
+
 class TrackingPrefs {
   TrackingPrefs({required this.mode, required this.distanceMultiplier, required this.stalenessMultiplier});
 
@@ -164,6 +177,37 @@ class TrackingPrefs {
   /// Battery saver 2.0, Balanced 1.0, Precise 0.5 (advanced sliders may override).
   double distanceMultiplier;
   double stalenessMultiplier;
+}
+
+/// Zone alerts while Saarthi is closed (Android geofences): what is set up and what is missing.
+class ZoneFenceStatus {
+  ZoneFenceStatus({
+    required this.enabled,
+    required this.permitted,
+    required this.count,
+    this.refreshedAtMs,
+    this.problem,
+    this.tips,
+    this.tipsCount,
+  });
+
+  bool enabled;
+
+  /// Precise location, "Allow all the time": Android watches areas for an app only with it.
+  bool permitted;
+
+  /// Areas Android is watching now (the refresh circle not counted).
+  int count;
+  int? refreshedAtMs;
+
+  /// Why the last refresh did not work, in words for the screen; null when it did.
+  String? problem;
+
+  /// Travel tips are on (arrival briefs and place tips).
+  bool? tips;
+
+  /// Arrival and place areas watched for tips.
+  int? tipsCount;
 }
 
 class DangerZone {
@@ -456,10 +500,24 @@ abstract class SaarthiCoreHostApi {
   /// The itinerary's places, replaced whole after every itinerary change.
   void setTripPlaces(List<TripPlace> places);
 
+  /// The trip's lines for the always-on notification, replaced whole: the first whose time has come is shown, so
+  /// the notification moves to the next step by itself while the app is closed. Empty clears them.
+  void setTripLines(List<TripLine> lines);
+
   /// The tracking preferences in use (Balanced with 1.0 multipliers until set).
   TrackingPrefs getTrackingPrefs();
 
   void setDangerZones(List<DangerZone> zones);
+
+  /// Zone alerts while Saarthi is closed: turns the Android geofences on or off; when on, the set is chosen again
+  /// in the background (the status returned is the one before that).
+  ZoneFenceStatus setZoneFences(bool enabled);
+
+  ZoneFenceStatus getZoneFenceStatus();
+
+  /// Travel tips while Saarthi is closed: the arrival brief on reaching the next trip city, and a short tip after a
+  /// stay at a known sight (quiet, at most 3 a day).
+  ZoneFenceStatus setFenceTips(bool enabled);
 
   /// Returns false when the screen could not be opened on this device.
   bool openSystemSettings(SystemSetting setting);

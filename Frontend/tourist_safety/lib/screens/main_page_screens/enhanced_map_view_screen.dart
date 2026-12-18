@@ -17,6 +17,8 @@ import 'package:tourist_safety/features/guardian/zone_sync.dart';
 import 'package:tourist_safety/features/home/home_alerts.dart' show HomeAlert, AlertLevel, alertLevelOfRisk;
 import 'package:tourist_safety/features/map/geofence_repository.dart';
 import 'package:tourist_safety/features/map/marker_icon_cache.dart';
+import 'package:tourist_safety/features/map/zone_sheet.dart';
+import 'package:tourist_safety/features/map/zones_v2.dart';
 import 'package:tourist_safety/services/tour_service.dart';
 import 'package:tourist_safety/main_screen.dart';
 import 'package:tourist_safety/app/prompt_coordinator.dart';
@@ -27,6 +29,8 @@ import 'package:tourist_safety/app/shell/saarthi_top_bar.dart';
 import 'package:tourist_safety/app/theme/tokens.dart';
 import 'package:tourist_safety/utils/app_colors.dart';
 import 'package:tourist_safety/utils/trip_dates.dart';
+import 'package:tourist_safety/app/routes.dart';
+import 'package:go_router/go_router.dart';
 import 'package:tourist_safety/services/api_service.dart';
 import 'package:tourist_safety/services/database_service.dart';
 import '../../utils/theme_manager.dart';
@@ -148,6 +152,11 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
   // Geofence state (rebuilt as whole new sets, never mutated in place)
   Set<Circle> _geofenceCircles = {};
   List<Map<String, dynamic>> _activeGeofences = [];
+
+  /// Zones v2: real shapes, coloured by their level at [_zoneTime] (null: now).
+  Set<Polygon> _zonePolygons = {};
+  DateTime? _zoneTime;
+  bool _hasTimedZones = false;
   Timer? _geofenceRefreshTimer;
   LatLng? _camTarget;
   LatLng? _lastViewportSync;
@@ -191,6 +200,8 @@ void initState() {
     _zoneReloadDebounce = Timer(const Duration(milliseconds: 400), _reloadZones);
   });
   LocationService.instance.saverMode.addListener(_onSaverChanged);
+  ZonesV2Store.instance.revision.addListener(_onZonesV2);
+  unawaited(ZonesV2Store.instance.load());
 
   // Kept alive behind other tabs: the location dot and the refresh run only while the map shows.
   _activity = TabActivity(tab: ShellTabs.map, current: MainShell.currentTab)..addListener(_onActivity);
@@ -211,6 +222,7 @@ void _onSaverChanged() {
     MainShell.currentTab.removeListener(_onTabForTour);
     ThemeManager().removeListener(_onThemeChanged);
     LocationService.instance.saverMode.removeListener(_onSaverChanged);
+    ZonesV2Store.instance.revision.removeListener(_onZonesV2);
     _zoneChanges?.cancel();
     _zoneReloadDebounce?.cancel();
     _mapController?.dispose();
@@ -551,6 +563,7 @@ void _startGeofenceAutoRefresh() {
     if (!mounted || _isAddingDestination) return;
     _refreshTick++;
     unawaited(_reloadZones()); // drops zones that expired (cheap, local)
+    _onZonesV2(); // levels follow the clock (a zone that turns red at 6 pm)
     if (_refreshTick % 10 == 0) unawaited(_syncZones()); // network at most every 10 min
   });
 }
@@ -593,6 +606,7 @@ void _onCameraIdle() {
     final last = _lastViewportSync;
     if (last != null && distanceM(last.latitude, last.longitude, target.latitude, target.longitude) < 5000) return;
     _lastViewportSync = target;
+    unawaited(ZonesV2Store.instance.syncAround([(target.latitude, target.longitude)]));
     final fetched = await ZoneSync.syncAround(lat: target.latitude, lon: target.longitude, markKey: 'viewport', force: true);
     if (fetched && mounted) await _reloadZones();
   });
@@ -635,9 +649,46 @@ LatLng? _zoneCenter(Map<String, dynamic> g) {
   return LatLng(lat, lng);
 }
 
+/// Zones v2 changed, or the time shown did: draw their shapes again, and drop the circles the server
+/// also sends for them (older app versions draw those).
+void _onZonesV2() {
+  if (!mounted) return;
+  final store = ZonesV2Store.instance;
+  final now = DateTime.now();
+  final at = _zoneTime ?? now;
+  final out = <Polygon>{};
+  for (final z in store.zones) {
+    final until = z.validUntil;
+    if (until != null && until.isBefore(now)) continue;
+    final level = z.levelAt(at);
+    final color = zoneColor(level);
+    for (final (i, p) in z.polygons.indexed) {
+      if (p.isEmpty || p.first.length < 3) continue;
+      out.add(Polygon(
+        polygonId: PolygonId('z${z.id}_$i'),
+        points: p.first,
+        holes: [for (final h in p.skip(1)) if (h.length >= 3) h],
+        fillColor: color.withValues(alpha: level == null ? 0.05 : (z.checking ? 0.12 : 0.22)),
+        strokeColor: color.withValues(alpha: level == null ? 0.45 : 0.9),
+        strokeWidth: level == null || z.checking ? 1 : 2,
+        zIndex: (level?.index ?? -1) + 2,
+        consumeTapEvents: true,
+        onTap: () => showZoneSheet(context, z, at: _zoneTime),
+      ));
+    }
+  }
+  setState(() {
+    _zonePolygons = out;
+    _hasTimedZones = store.zones.any((z) => z.timed);
+    _geofenceCircles = _buildCircles(_activeGeofences);
+  });
+}
+
 Set<Circle> _buildCircles(List<Map<String, dynamic>> rows) {
   final out = <Circle>{};
+  final v2 = {for (final z in ZonesV2Store.instance.zones) z.id + legacyZoneIdOffset};
   for (final g in rows) {
+    if (v2.contains(int.tryParse('${g['id']}'))) continue; // drawn as its real shape
     final center = _zoneCenter(g);
     final radius = (g['radius'] as num?)?.toDouble();
     if (center == null || radius == null || radius <= 0) continue;
@@ -1314,6 +1365,7 @@ void _exitEditMode() {
                     markers: {..._markers, if (_showOwnDot) _ownMarker()},
                     polylines: _polylines,
                     circles: {..._geofenceCircles, if (_showOwnDot) _ownAccuracyCircle()},
+                    polygons: _zonePolygons,
                     myLocationEnabled: _canShowLocation && _activity.value && !_showOwnDot,
                     myLocationButtonEnabled: false,
                     zoomControlsEnabled: false,
@@ -1506,6 +1558,17 @@ void _exitEditMode() {
                   ),
                   const SizedBox(height: 8),
                   LocationAccuracyPill(onGetExact: _centerOnMe),
+                  if (_hasTimedZones && !_isAddingDestination) ...[
+                    const SizedBox(height: 8),
+                    _ZoneTimeChips(
+                      selected: _zoneTime,
+                      onSelected: (t) {
+                        HapticFeedback.selectionClick();
+                        _zoneTime = t;
+                        _onZonesV2();
+                      },
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -1571,6 +1634,12 @@ Widget _buildTopControls() {
       ),
     ),
     actions: [
+      if (!editing)
+        IconButton(
+          tooltip: 'Trip plan',
+          onPressed: () => context.push(Routes.trip),
+          icon: const Icon(Iconsax.routing_2, size: 20),
+        ),
       Padding(
         padding: const EdgeInsetsDirectional.only(end: 6),
         child: KeyedSubtree(key: editing ? null : _tourAddPlace, child: action),
@@ -3823,6 +3892,81 @@ class _BarPill extends StatelessWidget {
                 ),
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// "See the zones as they will be": now, in 3 hours, tonight, tomorrow morning. Zones v2 change
+/// with the time of day (a market that is risky after dark, a rally from 4 pm).
+class _ZoneTimeChips extends StatelessWidget {
+  const _ZoneTimeChips({required this.selected, required this.onSelected});
+
+  final DateTime? selected;
+  final ValueChanged<DateTime?> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final options = <(String, DateTime?)>[
+      ('Now', null),
+      ('In 3 hours', now.add(const Duration(hours: 3))),
+      if (now.hour < 21) ('Tonight', today.add(const Duration(hours: 22))),
+      ('Tomorrow 9 am', today.add(const Duration(days: 1, hours: 9))),
+    ];
+    final scheme = Theme.of(context).colorScheme;
+    bool isSelected(DateTime? t) {
+      final s = selected;
+      if (t == null || s == null) return t == s;
+      return (t.difference(s).inMinutes).abs() < 90;
+    }
+
+    return Material(
+      color: scheme.surface.withValues(alpha: 0.96),
+      elevation: 2,
+      shadowColor: const Color(0x33000000),
+      borderRadius: AppRadii.pillAll,
+      child: Padding(
+        padding: const EdgeInsets.all(3),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(left: 8, right: 4),
+                child: Icon(Iconsax.clock, size: 14, color: AppColors.textSecondary),
+              ),
+              for (final (label, t) in options)
+                Semantics(
+                  button: true,
+                  selected: isSelected(t),
+                  label: 'Show zones ${label.toLowerCase()}',
+                  child: InkWell(
+                    borderRadius: AppRadii.pillAll,
+                    onTap: () => onSelected(t),
+                    child: AnimatedContainer(
+                      duration: AppMotion.short,
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: isSelected(t) ? AppColors.primary : Colors.transparent,
+                        borderRadius: AppRadii.pillAll,
+                      ),
+                      child: Text(
+                        label,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: isSelected(t) ? AppColors.onPrimary : AppColors.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
           ),
         ),
       ),

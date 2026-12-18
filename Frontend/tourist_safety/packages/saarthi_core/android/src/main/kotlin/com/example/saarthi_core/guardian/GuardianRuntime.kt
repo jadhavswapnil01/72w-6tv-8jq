@@ -1,5 +1,6 @@
 package com.example.saarthi_core.guardian
 
+import com.example.saarthi_core.fences.ZoneFences
 import com.example.saarthi_core.net.NetWatch
 import com.example.saarthi_core.net.Reach
 import android.content.Context
@@ -106,7 +107,11 @@ class GuardianRuntime private constructor(context: Context) {
             get() = store.lastEstimate
             set(value) {
                 store.lastEstimate = value
-                value?.let { CoreEvents.estimate(it) }
+                value?.let {
+                    CoreEvents.estimate(it)
+                    // City guides for here and the next stop, while the app may be closed (throttled inside).
+                    GuidePrefetch.maybeRun(appContext, scope, { store.config }, { store.tripPlaces }, it.lat, it.lon, online())
+                }
             }
 
         /** Zones the app cached plus the ones the guardian fetched around the phone, without duplicates. */
@@ -231,6 +236,7 @@ class GuardianRuntime private constructor(context: Context) {
     suspend fun afterEvaluation() {
         syncZonesIfDue()
         flushContributionsIfDue()
+        store.lastEstimate?.let { ZoneFences.maybeRefresh(appContext, it.lat, it.lon) }
     }
 
     private suspend fun syncZonesIfDue() {

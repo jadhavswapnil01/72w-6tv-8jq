@@ -1,0 +1,384 @@
+"""Events become zones that phones draw and check offline (plan sections 8.5 to 8.7).
+
+score(t) = severity x confidence x traveller weight x intensity(t) x hour weight(t)
+  intensity = 1 while the event is on, 0.5^(hours since end / half-life) after, 0.4 in the hour before a planned
+  start; hour weight follows the category's time-of-day pattern for lasting risks (crime, animals).
+Levels: danger >= 0.55, avoid >= 0.32, caution >= the category's minimum. A schedule in 30-minute steps covers
+60 hours from the last 12-hour mark (00:00 or 12:00 IST), so it always reaches 48 hours ahead and only changes
+twice a day unless the event itself changes (phones download a zone again only when its seq moves). After the
+schedule, an hourly pattern lets phones keep switching levels offline until valid_until.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import math
+from datetime import datetime, timedelta, timezone
+from typing import Optional
+from zoneinfo import ZoneInfo
+
+from geoalchemy2.shape import from_shape, to_shape
+from sqlalchemy import func, select, text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..geo import shapes
+from ..models import City, Event, Signal, Zone
+from .taxonomy import CATEGORIES, LASTING, Category
+
+logger = logging.getLogger(__name__)
+IST = ZoneInfo("Asia/Kolkata")
+STEP = timedelta(minutes=30)
+ANCHOR_H = 12
+SPAN = timedelta(hours=60)
+HORIZON = timedelta(hours=48)
+LEVELS = ("caution", "avoid", "danger")
+RANK = {None: 0, "caution": 1, "avoid": 2, "danger": 3}
+LEGACY = {"caution": "MEDIUM", "avoid": "HIGH", "danger": "CRITICAL", "checking": "LOW"}
+
+
+def level_for(score: float, cat: Category) -> Optional[str]:
+    if score >= 0.55:
+        return "danger"
+    if score >= 0.32:
+        return "avoid"
+    if score >= cat.min_level_score:
+        return "caution"
+    return None
+
+
+def intensity(ev: Event, t: datetime, planned: bool) -> float:
+    start, end = ev.time_start, ev.time_end
+    if start and t < start:
+        return 0.4 if planned and (start - t) <= timedelta(hours=1) else 0.0
+    if end is None or t <= end:
+        return 1.0
+    return 0.5 ** ((t - end).total_seconds() / 3600.0 / max(0.5, ev.half_life_h))
+
+
+def hour_weight(cat: Category, t: datetime, lasting: bool = True) -> float:
+    if not lasting or cat.key not in LASTING:
+        return 1.0
+    w = cat.hours[t.astimezone(IST).hour]
+    return max(0.35, min(1.8, w))
+
+
+def peak_score(ev: Event, cat: Category) -> float:
+    return ev.severity * ev.confidence * cat.tourist_weight * (0.6 + 0.4 * ev.tourist_relevance)
+
+
+def anchor(now: datetime) -> datetime:
+    local = now.astimezone(IST)
+    return local.replace(hour=(local.hour // ANCHOR_H) * ANCHOR_H, minute=0, second=0,
+                         microsecond=0).astimezone(timezone.utc)
+
+
+def cap_level(lvl: Optional[str], checking: bool, may_be_danger: bool) -> Optional[str]:
+    if lvl and checking:
+        return "caution"
+    if lvl == "danger" and not may_be_danger:
+        return "avoid"
+    return lvl
+
+
+def schedule(ev: Event, cat: Category, now: datetime, checking: bool, lasting: bool = True,
+             may_be_danger: bool = True) -> tuple[list[dict], float, Optional[datetime]]:
+    """([{from, to, level}], best score in the span, when the zone stops mattering)."""
+    base = peak_score(ev, cat)
+    planned = bool((ev.recurrence or {}).get("planned"))
+    t0 = anchor(now)
+    steps, best = [], 0.0
+    t = t0
+    while t < t0 + SPAN:
+        sc = base * intensity(ev, t + STEP / 2, planned) * hour_weight(cat, t + STEP / 2, lasting)
+        lvl = cap_level(level_for(sc, cat), checking, may_be_danger)
+        best = max(best, sc)
+        steps.append((t, lvl))
+        t += STEP
+    out: list[dict] = []
+    for t, lvl in steps:
+        if not lvl:
+            continue
+        if out and out[-1]["level"] == lvl and out[-1]["to"] == t.isoformat():
+            out[-1]["to"] = (t + STEP).isoformat()
+        else:
+            out.append({"from": t.isoformat(), "to": (t + STEP).isoformat(), "level": lvl})
+    # When does it stop mattering at all (ignoring the time of day)?
+    until = None
+    if ev.time_end:
+        ratio = base * (hour_cap(cat) if lasting else 1.0) / max(1e-6, cat.min_level_score)
+        hours_after = math.log2(ratio) * max(0.5, ev.half_life_h) if ratio > 1 else 0
+        until = ev.time_end + timedelta(hours=max(0.0, hours_after))
+    return out, best, until
+
+
+def hour_cap(cat: Category) -> float:
+    return max(1.0, min(1.8, max(cat.hours))) if cat.key in LASTING else 1.0
+
+
+def hourly_pattern(ev: Event, cat: Category, checking: bool, lasting: bool = True,
+                   may_be_danger: bool = True) -> Optional[dict]:
+    """Level per hour of day for lasting risks after the 48-hour schedule (phones apply it until valid_until)."""
+    if not lasting or cat.key not in LASTING:
+        return None
+    base = peak_score(ev, cat)
+    levels = []
+    for h in range(24):
+        lvl = level_for(base * max(0.35, min(1.8, cat.hours[h])), cat)
+        levels.append(cap_level(lvl, checking, may_be_danger))
+    return {"tz": "Asia/Kolkata", "hourly": levels, "decay_half_life_h": ev.half_life_h,
+            "ends_at": ev.time_end.isoformat() if ev.time_end else None}
+
+
+def zone_shape(ev: Event, cat: Category):
+    g = to_shape(ev.geom)
+    spread = cat.spread_m or 0
+    near = bool((ev.recurrence or {}).get("near"))
+    if g.geom_type in ("Point", "MultiPoint"):
+        return shapes.buffer_m(g, max(80, spread or 150) * (1.5 if near else 1.0), 10), "circle"
+    if "LineString" in g.geom_type:
+        return shapes.buffer_m(g, max(20, spread or 30) * (1.5 if near else 1.0), 6), "corridor"
+    poly = g if g.is_valid else g.buffer(0)
+    if spread and spread < 400 and shapes.area_m2(poly) < 2e6:
+        poly = shapes.buffer_m(poly, spread * 0.3, 6)
+    return poly, "polygon"
+
+
+def when_text(cat: Category) -> Optional[str]:
+    """When a category's risk peaks, in words ("after dark", "at dawn and dusk"), from its hourly weights."""
+    top = max(cat.hours)
+    peak = {h for h, w in enumerate(cat.hours) if w >= top * 0.8}
+    if len(peak) >= 20:
+        return None
+    noon = bool(peak & {11, 12, 13, 14})
+    if peak <= set(range(17, 24)):
+        return "in the evening"
+    if peak & {5, 6} and peak & {17, 18} and not noon and not peak & {8, 9}:
+        return "at dawn and dusk"
+    if peak & {8, 9} and peak & {18, 19} and not noon:
+        return "at rush hours"
+    if peak <= set(range(19, 24)) | set(range(0, 7)):
+        return "after dark"
+    if peak <= set(range(4, 11)):
+        return "in the early morning"
+    if noon and not peak & {22, 23, 0, 1}:
+        return "during the day"
+    return None
+
+
+def _reasons(ev: Event, cat: Category) -> list[str]:
+    reasons = []
+    n_out = ev.n_sources
+    if any(s.get("r", 0) >= 0.95 for s in ev.sources or []):
+        reasons.append("Official alert")
+    if n_out > 1:
+        reasons.append(f"Reported by {n_out} independent sources")
+    elif n_out == 1 and not reasons:
+        reasons.append("One report so far; being checked")
+    when = when_text(cat) if cat.key in LASTING else None
+    if when:
+        reasons.append(f"Most relevant {when}")
+    if ev.time_start and ev.time_end and ev.time_end - ev.time_start < timedelta(days=2):
+        reasons.append(f"{ev.time_start.astimezone(IST).strftime('%a %H:%M')} to "
+                       f"{ev.time_end.astimezone(IST).strftime('%a %H:%M')}")
+    return reasons
+
+
+def _title(ev: Event, cat: Category) -> str:
+    place = (ev.place_text or "").strip()
+    if place and len(place) < 60:
+        return f"{cat.label}: {place}"
+    return cat.label
+
+
+async def next_seq(s: AsyncSession) -> int:
+    return int((await s.execute(text("SELECT nextval('intel_zone_seq')"))).scalar_one())
+
+
+def _fingerprint(z: dict) -> str:
+    return hashlib.sha1(json.dumps(z, sort_keys=True, default=str).encode()).hexdigest()
+
+
+async def _advice(s: AsyncSession, event_ids: list[int]) -> dict[int, str]:
+    """The newest model-written advice line per event (taken from its signals' extraction)."""
+    out: dict[int, str] = {}
+    if not event_ids:
+        return out
+    rows = await s.execute(select(Signal.event_id, Signal.extraction).where(Signal.event_id.in_(event_ids))
+                           .order_by(Signal.created_at.asc()))
+    for eid, ex in rows.all():
+        a = (ex or {}).get("advice")
+        if a and isinstance(a, str) and 10 < len(a) < 160:
+            out[eid] = a.strip()
+    return out
+
+
+async def build_for_events(s: AsyncSession, events: list[Event], now: Optional[datetime] = None) -> dict:
+    """Creates, updates or retires the zone of each event. Caller commits."""
+    now = now or datetime.now(timezone.utc)
+    stats = {"created": 0, "updated": 0, "retired": 0, "kept": 0}
+    if not events:
+        return stats
+    existing = {z.event_id: z for z in (await s.execute(
+        select(Zone).where(Zone.event_id.in_([e.id for e in events]), Zone.deleted.is_(False)))).scalars().all()}
+    advice = await _advice(s, [e.id for e in events])
+    for ev in events:
+        cat = CATEGORIES.get(ev.category)
+        z = existing.get(ev.id)
+        if cat is None or ev.geom is None or ev.status == "refuted":
+            if z:
+                z.deleted, z.seq, z.version = True, await next_seq(s), z.version + 1
+                stats["retired"] += 1
+            continue
+        official = any(x.get("r", 0) >= 0.95 for x in ev.sources or [])
+        feed = any(x.get("kind") == "official" for x in ev.sources or [])   # an alert with its own window
+        checking = ev.status == "checking" and ev.confidence < 0.5 and not official
+        # "Stay away" needs an event that is dangerous in itself (or an official / authority word for it).
+        may_be_danger = official or ev.severity >= 0.6
+        sched, best, until = schedule(ev, cat, now, checking, lasting=not feed, may_be_danger=may_be_danger)
+        pattern = hourly_pattern(ev, cat, checking, lasting=not feed, may_be_danger=may_be_danger)
+        future = [x for x in sched if datetime.fromisoformat(x["to"]) > now]
+        if not future and not (pattern and until and until > now + HORIZON):
+            if until is not None and until < now:
+                ev.status = "over" if ev.status != "refuted" else ev.status
+            if z:
+                z.deleted, z.seq, z.version = True, await next_seq(s), z.version + 1
+                stats["retired"] += 1
+            continue
+        last_to = datetime.fromisoformat(sched[-1]["to"]) if sched else None
+        poly, shape = zone_shape(ev, cat)
+        poly = shapes.simplify_m(poly, 6)
+        lat, lng, radius = shapes.bounding_circle(poly)
+        top_level = max((x["level"] for x in sched), key=lambda l: RANK[l], default="caution")
+        authority = any(x.get("kind") == "authority" for x in ev.sources or [])
+        kind = "official" if feed else ("authority" if authority else ("checking" if checking else "explicit"))
+        payload = {
+            "kind": kind, "level": top_level, "category": cat.key, "title": _title(ev, cat)[:200],
+            "summary": ev.summary, "advice": advice.get(ev.id) or cat.advice,
+            "shape": shape, "center_lat": round(lat, 6), "center_lng": round(lng, 6), "radius_m": round(radius),
+            "score": round(best, 3), "confidence": round(ev.confidence, 3), "schedule": sched,
+            "recurrence": pattern, "valid_from": ev.time_start,
+            "valid_until": max([t for t in (until, last_to) if t] or [now + HORIZON]),
+            "reasons": _reasons(ev, cat),
+            "sources": [{k: x.get(k) for k in ("outlet", "url", "title", "published_at", "kind")}
+                        for x in (ev.sources or [])][-6:],
+        }
+        fp = _fingerprint({**payload, "geom": poly.wkt[:20000]})
+        if z is None:
+            z = Zone(city_id=ev.city_id, event_id=ev.id, geom=from_shape(poly, srid=4326), seq=await next_seq(s),
+                     version=1, **payload)
+            s.add(z)
+            stats["created"] += 1
+        elif z.fingerprint != fp:
+            for k, v in payload.items():
+                setattr(z, k, v)
+            z.geom = from_shape(poly, srid=4326)
+            z.version += 1
+            z.seq = await next_seq(s)
+            stats["updated"] += 1
+        else:
+            stats["kept"] += 1
+        z.fingerprint = fp
+    return stats
+
+
+async def rebuild_city(s: AsyncSession, city: Optional[City], now: Optional[datetime] = None) -> dict:
+    """All events of a city (or the regional ones when city is None) that may still matter."""
+    now = now or datetime.now(timezone.utc)
+    q = select(Event).where(Event.status.in_(["checking", "confirmed"]),
+                            Event.time_end > now - timedelta(days=200))
+    q = q.where(Event.city_id == city.id) if city else q.where(Event.city_id.is_(None))
+    events = list((await s.execute(q)).scalars().all())
+    stats = await build_for_events(s, events, now)
+    # Zones whose event disappeared or was refuted elsewhere.
+    orphan = (await s.execute(select(Zone).where(
+        Zone.deleted.is_(False), Zone.event_id.isnot(None),
+        (Zone.city_id == city.id) if city else Zone.city_id.is_(None),
+        Zone.valid_until < now))).scalars().all()
+    for z in orphan:
+        z.deleted, z.seq, z.version = True, await next_seq(s), z.version + 1
+        stats["retired"] += 1
+    if city:
+        city.risk_refreshed_at = now
+    return stats
+
+
+def zone_json(z: Zone, detail: bool = False, at: Optional[datetime] = None) -> dict:
+    g = to_shape(z.geom)
+    at = at or datetime.now(timezone.utc)
+    minx, miny, maxx, maxy = g.bounds
+    cat = CATEGORIES.get(z.category)
+    out = {
+        "id": z.id, "version": z.version, "seq": z.seq, "kind": z.kind, "level": z.level,
+        "level_now": level_now(z, at),
+        "legacy_level": LEGACY["checking" if z.kind == "checking" else z.level],
+        "category": z.category, "category_label": cat.label if cat else z.category,
+        "icon": cat.icon if cat else "warning", "title": z.title, "summary": z.summary, "advice": z.advice,
+        "shape": z.shape, "center": {"lat": z.center_lat, "lng": z.center_lng}, "radius_m": z.radius_m,
+        "bbox": [round(miny, 6), round(minx, 6), round(maxy, 6), round(maxx, 6)],
+        "rings": shapes.rings(g), "schedule": z.schedule or [], "pattern": z.recurrence,
+        "valid_from": z.valid_from.isoformat() if z.valid_from else None,
+        "valid_until": z.valid_until.isoformat() if z.valid_until else None,
+        "confidence": z.confidence, "score": z.score, "reasons": z.reasons or [],
+        "sources": (z.sources or [])[-3:], "city_id": z.city_id,
+        "updated_at": z.updated_at.isoformat() if z.updated_at else None,
+    }
+    if detail:
+        out["geometry"] = shapes.to_geojson(g)
+        out["sources"] = z.sources or []
+    return out
+
+
+def level_now(z: Zone, at: datetime) -> Optional[str]:
+    """The level a zone has at a moment (schedule first, then the hourly pattern until valid_until)."""
+    for step in z.schedule or []:
+        if datetime.fromisoformat(step["from"]) <= at < datetime.fromisoformat(step["to"]):
+            return step["level"]
+    if z.schedule and at < datetime.fromisoformat(z.schedule[-1]["to"]):
+        return None
+    if z.recurrence and z.valid_until and at < z.valid_until:
+        return z.recurrence["hourly"][at.astimezone(IST).hour]
+    return None
+
+
+async def zones_at(s: AsyncSession, lat: float, lng: float, at: Optional[datetime] = None,
+                   radius_m: float = 0) -> list[tuple[Zone, Optional[str], float]]:
+    """Zones containing (or within radius_m of) a point, with their level at `at` and distance in metres."""
+    at = at or datetime.now(timezone.utc)
+    rows = (await s.execute(select(Zone, func.ST_Distance(
+        func.Geography(Zone.geom), func.Geography(func.ST_SetSRID(func.ST_MakePoint(lng, lat), 4326))))
+        .where(Zone.deleted.is_(False), Zone.valid_until > at,
+               func.ST_DWithin(func.Geography(Zone.geom),
+                               func.Geography(func.ST_SetSRID(func.ST_MakePoint(lng, lat), 4326)),
+                               max(0.0, radius_m))))).all()
+    return [(z, level_now(z, at), float(d)) for z, d in rows]
+
+
+LEGACY_ID_OFFSET = 10_000_000
+
+
+async def legacy_nearby(points: list[tuple[float, float, float]], limit: int = 300) -> list[dict]:
+    """v2 zones active now near any (lat, lng, radius_km), as v1 circles, for app versions before zones v2."""
+    from .. import db
+    if not db.FEATURES["postgis"] or not points:
+        return []
+    now = datetime.now(timezone.utc)
+    out: dict[int, dict] = {}
+    async with db.session() as s:
+        for lat, lng, radius_km in points[:25]:
+            for z, lvl, dist in await zones_at(s, lat, lng, now, radius_km * 1000):
+                if z.id in out or lvl is None or z.radius_m > 25_000:
+                    continue              # old apps draw circles only: a district-wide ring would mislead
+                out[z.id] = {
+                    "id": LEGACY_ID_OFFSET + z.id, "title": z.title, "description": z.summary or z.advice,
+                    "lat": z.center_lat, "lng": z.center_lng, "radius": int(max(50, z.radius_m)),
+                    "risk_level": LEGACY["checking" if z.kind == "checking" else lvl],
+                    "severity_score": round(min(1.0, z.score), 3), "category": z.category,
+                    "source": "saarthi_v2", "city": None, "reasoning": "; ".join(z.reasons or []) or None,
+                    "created_at": z.created_at.isoformat() if z.created_at else None,
+                    "expires_at": z.valid_until.isoformat() if z.valid_until else None,
+                    "distance_km": round(dist / 1000.0, 2),
+                }
+                if len(out) >= limit:
+                    break
+    return list(out.values())

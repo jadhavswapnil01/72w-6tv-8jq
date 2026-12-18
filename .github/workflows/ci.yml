@@ -153,6 +153,10 @@ jobs:
       - name: Kotlin unit tests
         working-directory: Frontend/tourist_safety/android
         run: gradle :saarthi_core:testDebugUnitTest --no-daemon
+      - name: The app's own Kotlin compiles (MainActivity)
+        working-directory: Frontend/tourist_safety/android
+        # google-services.json is a release secret, not in git: its resource step is skipped here.
+        run: gradle :app:compileDebugKotlin -x processDebugGoogleServices --no-daemon
 
   ops:
     runs-on: ubuntu-latest

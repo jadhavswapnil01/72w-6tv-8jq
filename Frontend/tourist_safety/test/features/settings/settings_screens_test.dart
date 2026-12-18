@@ -90,6 +90,8 @@ void main() {
       final device = FakeSettingsDevice();
       await pump(t, SafetySettingsScreen(device: device));
       expect(find.text(modeHint(TrackingMode.balanced)), findsOneWidget);
+      // The Protection group above grows with its rows; bring the chooser into view before tapping it.
+      await reveal(t, find.text('Precise'));
       await t.tap(find.text('Precise'));
       await t.pumpAndSettle();
       final p = device.saved.single;

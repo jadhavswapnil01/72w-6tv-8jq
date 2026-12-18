@@ -15,6 +15,16 @@ abstract final class Routes {
 
   /// Home, with its share-location choices open (the notification's "Share location").
   static const shareLocation = '/share-location';
+
+  /// "Walk me home": a check-in timer that tells a group only when it is missed.
+  static const checkIn = '/checkin';
+
+  /// Ride check: the vehicle's plate and where it goes, for a group (a check-in for a cab or auto).
+  static const ride = '/ride';
+
+  /// Help: the number to call, helplines, the nearest hospital or police, what to do when something is lost
+  /// (`?about=passport` opens one of those).
+  static const help = '/help';
   static const sosCountdown = '/sos/countdown';
 
   /// SOS heard nearby over Bluetooth, and the scanner's state.
@@ -33,6 +43,26 @@ abstract final class Routes {
   /// The update page ("new version" notification, Settings > Check for updates).
   static const update = '/update';
   static const medical = '/medical';
+
+  /// The offline city guides on the phone, and one of them.
+  static const cityGuides = '/guides';
+  static String cityGuide(int cityId) => '/guides/$cityId';
+  static String guidePlace(int cityId, int placeId) => '/guides/$cityId/places/$placeId';
+
+  /// What a traveller needs in the first hour in a city (Home's arrival card, the arrival notification).
+  static String arrival(int cityId) => '/arrival/$cityId';
+
+  /// Saarthi as a guide at a museum, fort, temple or other sight: the tour, read aloud.
+  static String tour(int placeId) => '/tour/$placeId';
+
+  /// The trip: journeys, stays and places by day, with what needs a look.
+  static const trip = '/trip';
+
+  /// Reads tickets, bookings, photos, notes and voice notes into the trip (shared files arrive as `extra`).
+  static const tripImport = '/trip/import';
+
+  /// One risk zone (an area alert tapped in the notification shade).
+  static String zone(int zoneId) => '/zones/$zoneId';
 
   /// Edit the user's own profile (nested under [profile]; opened with `extra: EditProfileArgs`,
   /// so it is not a deep link and is not listed in [isKnown]).
@@ -77,7 +107,7 @@ abstract final class Routes {
 
   static final List<RegExp> _patterns = [
     RegExp(
-      r'^/(home|map|groups|chat|assistant|sos|models|settings|profile|medical|welcome|login|register|join|share-location|update)$',
+      r'^/(home|map|groups|chat|assistant|sos|models|settings|profile|medical|welcome|login|register|join|share-location|update|trip|checkin|ride|help)$',
     ),
     RegExp(
       r'^/settings/(storage|safety|permissions|privacy|emergency-profile)$',
@@ -89,6 +119,12 @@ abstract final class Routes {
     RegExp(r'^/people/[^/]+$'),
     RegExp(r'^/chat/[^/]+$'),
     RegExp(r'^/alerts/[^/]+$'),
+    RegExp(r'^/guides(/[0-9]+)?$'),
+    RegExp(r'^/guides/[0-9]+/places/[0-9]+$'),
+    RegExp(r'^/zones/[0-9]+$'),
+    RegExp(r'^/trip/import$'),
+    RegExp(r'^/arrival/[0-9]+$'),
+    RegExp(r'^/tour/[0-9]+$'),
     RegExp(r'^/sos/(countdown|mesh(/[0-9a-fA-F]{8})?)$'),
   ];
 

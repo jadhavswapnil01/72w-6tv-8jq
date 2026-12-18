@@ -6,6 +6,7 @@ import 'package:saarthi_core/saarthi_core.dart';
 import '../../app/theme/tokens.dart';
 import '../../utils/app_colors.dart';
 import '../guardian/guardian_providers.dart';
+import 'area_alerts_tile.dart';
 import 'location_accuracy_settings.dart';
 import 'shake_sos_tile.dart';
 import 'settings_device.dart';
@@ -108,6 +109,9 @@ class _SafetySettingsScreenState extends ConsumerState<SafetySettingsScreen> {
                     },
             ),
             const ShakeSosTile(),
+            const AreaAlertsTile(),
+            const TravelTipsTile(),
+            const MorningBriefTile(),
           ],
         ),
         if (prefs != null) ...[

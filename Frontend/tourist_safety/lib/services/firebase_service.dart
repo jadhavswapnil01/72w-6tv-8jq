@@ -4,6 +4,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 
+import '../features/home/now_card.dart';
 import '../app/auth_state.dart';
 import '../app/router.dart';
 import '../core/notifications/app_event.dart';
@@ -16,6 +17,8 @@ import '../core/push/push_channels.dart';
 import '../core/storage/prefs_string_store.dart';
 import '../features/chat/chat_push.dart';
 import '../features/chat/chat_service.dart';
+import '../features/decisions/decisions.dart';
+import '../features/safety/checkin.dart';
 import '../features/chat/ui/chat_screen.dart';
 import 'api_service.dart';
 import 'sse_manager.dart';
@@ -111,7 +114,22 @@ class FirebaseService {
       return;
     }
 
+    // A change Saarthi suggests (Yes / No) or made (Undo): Home's card and a notification with buttons.
+    if (type == 'decision' || type == 'decision_done') {
+      unawaited(Decisions.instance.onPush(data));
+      return;
+    }
+
+    // "Walk me home": the "Are you safe?" question is drawn with its buttons; Home's card follows the server.
+    if (type == 'checkin_due') {
+      unawaited(CheckIns.instance.onPush(data));
+      return;
+    }
+    if (type == 'checkin_missed') unawaited(CheckIns.instance.refresh());
+
     final route = data['route'] as String?;
+    // The morning brief: Home's "Right now" card shows the same items, fresh.
+    if (type == 'daily_brief') NowCard.reload.value++;
     if (type == 'group_sos' || type == 'mesh_sos') {
       GroupSosAlerts.instance.show(SosAlert(
         key: tag ?? data['sos_id']?.toString() ?? data['tourist_id']?.toString() ?? message.messageId ?? 'push-sos',
@@ -127,10 +145,19 @@ class FirebaseService {
       id: tag ?? 'push-${message.messageId ?? DateTime.now().microsecondsSinceEpoch}',
       kind: switch (type) {
         'chat' => AppEventKind.chat,
-        'geofence_alert' || 'authority_alert' || 'sos_resolved' || 'rendezvous' => AppEventKind.safety,
+        'geofence_alert' || 'authority_alert' || 'zone_alert' || 'sos_resolved' || 'rendezvous' ||
+        'checkin_alert' || 'checkin_missed' || 'checkin_safe' || 'ride_shared' =>
+          AppEventKind.safety,
         _ => AppEventKind.system,
       },
-      severity: type == 'geofence_alert' || type == 'authority_alert' ? AppEventSeverity.warning : AppEventSeverity.info,
+      severity: switch (type) {
+        // An area alert from the alerts engine: critical when the danger is where the traveller is.
+        'zone_alert' => data['critical'] == '1' ? AppEventSeverity.critical : AppEventSeverity.warning,
+        // Someone in a group missed their check-in: their location is now on the group map.
+        'checkin_alert' => AppEventSeverity.critical,
+        'geofence_alert' || 'authority_alert' || 'checkin_missed' => AppEventSeverity.warning,
+        _ => AppEventSeverity.info,
+      },
       title: title ?? 'Saarthi',
       body: body,
       channelId: PushChannels.resolve(androidChannelId: n?.android?.channelId, type: type),
@@ -148,7 +175,13 @@ class FirebaseService {
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   await Firebase.initializeApp();
-  if (message.data['type'] == 'chat' && message.notification == null) {
+  final type = message.data['type'];
+  if (type == 'chat' && message.notification == null) {
     await ChatPush.showInBackground(message.data);
+  } else if ((type == 'decision' || type == 'decision_done') && message.notification == null) {
+    await DecisionNotes.show(message.data);
+    Decisions.tellApp(plan: type == 'decision_done');
+  } else if (type == 'checkin_due' && message.notification == null) {
+    await CheckInNotes.showDue(message.data);
   }
 }

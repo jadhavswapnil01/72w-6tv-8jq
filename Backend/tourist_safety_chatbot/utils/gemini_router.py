@@ -113,17 +113,39 @@ class _ModelState:
     day_reset_at: float = 0.0
     cooldown_until: float = 0.0
     last_error: str = ""
+    send: Optional[Transport] = None                # this key's transport (None: the router's own)
+    key_no: int = 1
+
+
+def env_keys() -> list[str]:
+    """GEMINI_API_KEY, GEMINI_API_KEY_2 ... _9, then GEMINI_API_KEYS (comma separated), without repeats. Google
+    counts the free tier per Cloud project, so keys from different projects each bring their own quota."""
+    raw = [os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or ""]
+    raw += [os.getenv(f"GEMINI_API_KEY_{i}") or "" for i in range(2, 10)]
+    raw += (os.getenv("GEMINI_API_KEYS") or "").split(",")
+    out: list[str] = []
+    for k in (r.strip() for r in raw):
+        if k and k not in out:
+            out.append(k)
+    return out
 
 
 class GeminiRouter:
     def __init__(self, api_key: Optional[str] = None, chain: Optional[list[ModelQuota]] = None,
                  transport: Optional[Transport] = None, clock: Callable[[], float] = time.time,
                  request_timeout: float = 45.0):
-        key = api_key or os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or ""
-        self._transport = transport or _http_transport(key)
         self._clock = clock
         self._timeout = request_timeout
-        self._states = [_ModelState(q) for q in (chain or DEFAULT_CHAIN)]
+        chain = chain or DEFAULT_CHAIN
+        if transport is not None or api_key:
+            self._transport = transport or _http_transport(api_key or "")
+            self._states = [_ModelState(q) for q in chain]
+        else:
+            # Every key from the environment: each model is tried on each key before the next model.
+            keys = env_keys() or [""]
+            self._transport = _http_transport(keys[0])
+            self._states = [_ModelState(q, send=_http_transport(k), key_no=i + 1)
+                            for q in chain for i, k in enumerate(keys)]
         self._lock = threading.Lock()
 
     # -- budget bookkeeping -------------------------------------------------
@@ -197,10 +219,10 @@ class GeminiRouter:
                     continue
                 self._reserve(st, now)
             model = st.quota.model
+            send = st.send or self._transport
             try:
-                status, body = self._transport(model, self._payload(model, prompt, system,
-                                                                     max_output_tokens, temperature),
-                                               timeout)
+                status, body = send(model, self._payload(model, prompt, system, max_output_tokens, temperature),
+                                    timeout)
             except (httpx.HTTPError, OSError) as exc:
                 st.last_error = f"network: {exc}"
                 st.cooldown_until = self._clock() + 20
@@ -246,6 +268,7 @@ class GeminiRouter:
         with self._lock:
             return [{
                 "model": st.quota.model,
+                "key": st.key_no,
                 "available": self._available(st, now, 0),
                 "requests_last_minute": len(st.minute),
                 "requests_today": st.day_count,

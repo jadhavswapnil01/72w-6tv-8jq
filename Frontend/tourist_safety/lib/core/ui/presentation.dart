@@ -192,8 +192,9 @@ class _InlineExpandState extends State<InlineExpand> {
     final duration = MediaQuery.disableAnimationsOf(context) ? Duration.zero : AppMotion.medium;
     return LayoutBuilder(
       builder: (context, box) {
+        // Measured with the font the Text below will use (the theme's family), not the engine default.
         final painter = TextPainter(
-          text: TextSpan(text: widget.text, style: style),
+          text: TextSpan(text: widget.text, style: DefaultTextStyle.of(context).style.merge(style)),
           textDirection: Directionality.of(context),
           textScaler: MediaQuery.textScalerOf(context),
           maxLines: widget.collapsedLines,
@@ -202,6 +203,8 @@ class _InlineExpandState extends State<InlineExpand> {
         painter.dispose();
         return Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment:
+              widget.textAlign == TextAlign.center ? CrossAxisAlignment.center : CrossAxisAlignment.start,
           children: [
             SizedBox(
               width: double.infinity,
@@ -214,12 +217,19 @@ class _InlineExpandState extends State<InlineExpand> {
                   style: style,
                   textAlign: widget.textAlign,
                   maxLines: _open || !overflows ? null : widget.collapsedLines,
-                  overflow: TextOverflow.ellipsis,
+                  // An ellipsis with no line limit cuts the text to one line, so only when cut.
+                  overflow: _open || !overflows ? TextOverflow.visible : TextOverflow.ellipsis,
                 ),
               ),
             ),
             if (overflows)
               TextButton(
+                style: widget.textAlign == TextAlign.center
+                    ? null
+                    : TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+                        visualDensity: VisualDensity.compact,
+                      ),
                 onPressed: () => setState(() => _open = !_open),
                 child: Text(_open ? 'Show less' : 'Read more'),
               ),

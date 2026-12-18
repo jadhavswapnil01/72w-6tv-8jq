@@ -44,6 +44,7 @@ celery_app = Celery(
         "server.tasks.face_tasks",
         "server.tasks.geofence_tasks",
         "server.tasks.notification_tasks",
+        "server.tasks.intel_tasks",
     ]
 )
 
@@ -75,6 +76,7 @@ celery_app.conf.update(
         "server.tasks.face_tasks.*": {"queue": "face"},
         "server.tasks.geofence_tasks.*": {"queue": "geofence"},
         "server.tasks.notification_tasks.*": {"queue": "notifications"},
+        "intel.*": {"queue": "intel"},
     },
     
     # Default queue for tasks without explicit route
@@ -89,14 +91,33 @@ celery_app.conf.update(
 # Scheduled Tasks (Celery Beat)
 # ============================================
 
+INTEL = {"queue": "intel"}
+
 celery_app.conf.beat_schedule = {
-    # Scrape news for geofences every 30 minutes
-    "scrape-news-geofences": {
-        "task": "server.tasks.geofence_tasks.scrape_all_cities",
-        "schedule": timedelta(minutes=30),
-        "options": {"queue": "geofence"},
-    },
-    
+    # ---- intelligence layer (docs/superpowers/plans/2026-12-17-saarthi-intelligence-upgrade.md) ----
+    "intel-seed-pilots": {"task": "intel.cities.seed_pilots", "schedule": timedelta(hours=12), "options": INTEL},
+    "intel-enrich-cities": {"task": "intel.cities.enrich_pending", "schedule": timedelta(minutes=20),
+                            "options": INTEL},
+    "intel-recount-trips": {"task": "intel.cities.recount_trips", "schedule": crontab(hour=2, minute=17),
+                            "options": INTEL},
+    "intel-official-alerts": {"task": "intel.signals.official", "schedule": timedelta(minutes=15),
+                              "options": INTEL},
+    "intel-city-news": {"task": "intel.signals.news", "schedule": timedelta(minutes=30), "options": INTEL},
+    "intel-rebuild-zones": {"task": "intel.zones.rebuild", "schedule": crontab(minute="7,22,37,52"),
+                            "options": INTEL},
+    # The research agent checks the events Saarthi is unsure of (re-checks at 10 min, 30 min, 2 h, 6 h).
+    "intel-investigate": {"task": "intel.signals.investigate", "schedule": timedelta(minutes=5), "options": INTEL},
+    # Alerts v2: the zones that changed, scored for each traveller who may care.
+    "intel-alerts": {"task": "intel.alerts.run", "schedule": timedelta(minutes=3), "options": INTEL},
+    # The morning brief: every 15 minutes, it sends only between 7:15 and 9:30 in India, once a day each.
+    "intel-brief": {"task": "intel.brief.morning", "schedule": timedelta(minutes=15), "options": INTEL},
+    # City guides: one bounded step every 10 minutes on the city that needs it most (overlapping ticks skip).
+    "intel-cells-seed": {"task": "intel.cells.seed", "schedule": timedelta(minutes=30), "options": INTEL},
+    "intel-kb-step": {"task": "intel.kb.tick", "schedule": timedelta(minutes=10), "options": INTEL},
+    # Reads BigQuery at most once in six days, and only when a city's history is missing or a month old.
+    "intel-checkin": {"task": "intel.checkin.tick", "schedule": timedelta(minutes=1), "options": INTEL},
+    "intel-history": {"task": "intel.history.refresh", "schedule": crontab(hour=3, minute=41), "options": INTEL},
+
     # Clean up expired geofences daily at midnight
     "cleanup-expired-geofences": {
         "task": "server.tasks.geofence_tasks.cleanup_expired",

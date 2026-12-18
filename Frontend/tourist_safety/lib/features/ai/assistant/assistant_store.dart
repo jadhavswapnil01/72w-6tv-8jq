@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
@@ -7,6 +8,7 @@ import 'package:uuid/uuid.dart';
 
 import 'assistant_models.dart';
 import 'assistant_router.dart';
+import 'chat_v2.dart';
 
 /// Saarthi conversations on the phone, in their own database file so the main app database (and its
 /// migrations) stay untouched. Chats can mention health and travel plans: they are cleared at
@@ -26,8 +28,15 @@ class AssistantStore {
     final path = p.join(await getDatabasesPath(), 'saarthi_assistant.db');
     return openDatabase(
       path,
-      version: 1,
+      version: 2,
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
+      // 2: cards and buttons of online answers (JSON).
+      onUpgrade: (db, from, _) async {
+        if (from < 2)
+          await db.execute(
+            "ALTER TABLE messages ADD COLUMN extras TEXT NOT NULL DEFAULT ''",
+          );
+      },
       onCreate: (db, _) async {
         await db.execute('''
           CREATE TABLE conversations (
@@ -45,6 +54,7 @@ class AssistantStore {
             source TEXT NOT NULL,
             failed INTEGER NOT NULL DEFAULT 0,
             shared TEXT NOT NULL DEFAULT '',
+            extras TEXT NOT NULL DEFAULT '',
             created_at INTEGER NOT NULL,
             FOREIGN KEY (conversation_id) REFERENCES conversations (id) ON DELETE CASCADE
           )''');
@@ -130,9 +140,27 @@ class AssistantStore {
           shared: ((r['shared'] as String?) ?? '').isEmpty
               ? const []
               : (r['shared']! as String).split('|'),
+          cards: _extras(r['extras'], 'cards')
+              .whereType<Map>()
+              .map((c) => c.cast<String, Object?>())
+              .toList(),
+          actions: [
+            for (final a in _extras(r['extras'], 'actions').whereType<Map>())
+              ChatAction.fromJson(a.cast<String, Object?>()),
+          ],
           createdAt: r['created_at']! as int,
         ),
     ];
+  }
+
+  static List<Object?> _extras(Object? raw, String key) {
+    if (raw is! String || raw.isEmpty) return const [];
+    try {
+      final j = jsonDecode(raw);
+      return j is Map && j[key] is List ? j[key] as List : const [];
+    } on FormatException {
+      return const [];
+    }
   }
 
   /// Saves [m] (insert or update) and bumps its conversation. The title is the first question.
@@ -147,6 +175,12 @@ class AssistantStore {
         'source': m.source.name,
         'failed': m.failed ? 1 : 0,
         'shared': m.shared.join('|'),
+        'extras': m.cards.isEmpty && m.actions.isEmpty
+            ? ''
+            : jsonEncode({
+                'cards': m.cards,
+                'actions': [for (final a in m.actions) a.toJson()],
+              }),
         'created_at': m.createdAt,
       }, conflictAlgorithm: ConflictAlgorithm.replace);
       await txn.update(

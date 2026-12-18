@@ -38,7 +38,9 @@ export 'src/messages.g.dart'
         SystemSetting,
         TrackingMode,
         TrackingPrefs,
-        TripPlace;
+        TripLine,
+        TripPlace,
+        ZoneFenceStatus;
 
 /// Tracking preferences for a mode with the spec multipliers
 /// (distance: battery saver 2.0, balanced 1.0, precise 0.5; staleness the same).
@@ -101,12 +103,24 @@ abstract final class SaarthiCore {
   static Future<void> setTripPlaces(List<TripPlace> places) =>
       _api.setTripPlaces(places);
 
+  /// The trip's lines in the always-on notification (the next steps, or the place being toured), each shown
+  /// from its start time; empty clears them.
+  static Future<void> setTripLines(List<TripLine> lines) => _api.setTripLines(lines);
+
   /// The tracking preferences in use (Balanced until changed).
   static Future<TrackingPrefs> getTrackingPrefs() => _api.getTrackingPrefs();
 
   /// Zones used by the offline estimate when the server cannot be reached.
   static Future<void> setDangerZones(List<DangerZone> zones) =>
       _api.setDangerZones(zones);
+
+  /// Zone alerts while Saarthi is closed (Android geofences): on or off; the set refreshes in the background.
+  static Future<ZoneFenceStatus> setZoneFences(bool enabled) => _api.setZoneFences(enabled);
+
+  static Future<ZoneFenceStatus> getZoneFenceStatus() => _api.getZoneFenceStatus();
+
+  /// Arrival briefs and place tips while Saarthi is closed (Android geofences); quiet, at most 3 tips a day.
+  static Future<ZoneFenceStatus> setFenceTips(bool enabled) => _api.setFenceTips(enabled);
 
   /// Opens a system screen; false when this device has no such screen.
   static Future<bool> openSystemSettings(SystemSetting setting) =>

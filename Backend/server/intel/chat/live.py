@@ -1,0 +1,108 @@
+"""Live conditions for the chat: weather now and for the next hours (Google Weather API) and air quality (Google
+Air Quality API, the Indian CPCB index when available). Both use the server key and are cached briefly."""
+from __future__ import annotations
+
+import logging
+from typing import Optional
+
+from ..common import cache
+from ..common.http import client
+from ..geo import google
+
+logger = logging.getLogger(__name__)
+WEATHER = "https://weather.googleapis.com/v1"
+AIR = "https://airquality.googleapis.com/v1/currentConditions:lookup"
+
+# Condition types to Material icon names (the app draws icons, never emojis).
+ICONS = [
+    ("THUNDER", "thunderstorm"), ("SNOW", "ac_unit"), ("HAIL", "ac_unit"), ("RAIN", "rainy"),
+    ("SHOWER", "rainy"), ("DRIZZLE", "rainy"), ("FOG", "foggy"), ("HAZE", "foggy"), ("WIND", "air"),
+    ("PARTLY", "partly_cloudy_day"), ("CLOUD", "cloud"), ("CLEAR", "clear_day"), ("SUNNY", "clear_day"),
+]
+
+
+def icon_of(kind: Optional[str], day: bool = True) -> str:
+    k = (kind or "").upper()
+    for word, icon in ICONS:
+        if word in k:
+            if icon == "clear_day" and not day:
+                return "clear_night"
+            return icon
+    return "cloud"
+
+
+def _deg(x: Optional[dict]) -> Optional[float]:
+    return round(float(x["degrees"]), 1) if x and x.get("degrees") is not None else None
+
+
+async def _get(url: str, params: dict) -> Optional[dict]:
+    try:
+        r = await client().get(url, params=params, timeout=12)
+        return r.json() if r.status_code == 200 else None
+    except Exception as exc:  # noqa: BLE001
+        logger.info("weather: %s", exc)
+        return None
+
+
+async def weather(lat: float, lng: float, hours: int = 12) -> Optional[dict]:
+    key = google.server_key()
+    if not key:
+        return None
+
+    async def fetch():
+        loc = {"key": key, "location.latitude": f"{lat:.3f}", "location.longitude": f"{lng:.3f}"}
+        now = await _get(f"{WEATHER}/currentConditions:lookup", loc)
+        fc = await _get(f"{WEATHER}/forecast/hours:lookup", {**loc, "hours": hours, "pageSize": hours})
+        if not now:
+            return None
+        cond = now.get("weatherCondition") or {}
+        out = {
+            "now": {"temp_c": _deg(now.get("temperature")), "feels_c": _deg(now.get("feelsLikeTemperature")),
+                    "text": (cond.get("description") or {}).get("text"),
+                    "icon": icon_of(cond.get("type"), now.get("isDaytime", True)),
+                    "humidity": now.get("relativeHumidity"), "uv": now.get("uvIndex"),
+                    "rain_pct": ((now.get("precipitation") or {}).get("probability") or {}).get("percent"),
+                    "wind_kmh": ((now.get("wind") or {}).get("speed") or {}).get("value")},
+            "hours": [],
+        }
+        for h in (fc or {}).get("forecastHours") or []:
+            c = h.get("weatherCondition") or {}
+            out["hours"].append({
+                "hour": (h.get("displayDateTime") or {}).get("hours"), "temp_c": _deg(h.get("temperature")),
+                "icon": icon_of(c.get("type"), h.get("isDaytime", True)),
+                "text": (c.get("description") or {}).get("text"),
+                "rain_pct": ((h.get("precipitation") or {}).get("probability") or {}).get("percent"),
+            })
+        return out
+
+    return await cache.cached(cache.key("chatwx", round(lat, 2), round(lng, 2), hours), 20 * 60, fetch,
+                              keep=lambda v: v is not None)
+
+
+async def air(lat: float, lng: float) -> Optional[dict]:
+    key = google.server_key()
+    if not key:
+        return None
+
+    async def fetch():
+        try:
+            r = await client().post(AIR, params={"key": key}, timeout=12, json={
+                "location": {"latitude": round(lat, 3), "longitude": round(lng, 3)},
+                "extraComputations": ["LOCAL_AQI", "HEALTH_RECOMMENDATIONS"], "languageCode": "en"})
+            if r.status_code != 200:
+                return None
+            data = r.json()
+        except Exception as exc:  # noqa: BLE001
+            logger.info("air quality: %s", exc)
+            return None
+        idx = data.get("indexes") or []
+        best = next((i for i in idx if str(i.get("code", "")).startswith("ind")), None) or (idx[0] if idx else None)
+        if not best:
+            return None
+        recs = data.get("healthRecommendations") or {}
+        return {"aqi": best.get("aqi"), "index": best.get("displayName"), "category": best.get("category"),
+                "dominant": best.get("dominantPollutant"),
+                "advice": recs.get("generalPopulation"), "sensitive_advice": recs.get("lungDiseasePopulation")}
+
+    return await cache.cached(cache.key("chataqi", round(lat, 2), round(lng, 2)), 30 * 60, fetch,
+                              keep=lambda v: v is not None)

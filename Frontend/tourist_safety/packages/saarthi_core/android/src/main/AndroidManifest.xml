@@ -85,5 +85,9 @@
         <receiver
             android:name="com.example.saarthi_core.guardian.ActivityTransitionReceiver"
             android:exported="false" />
+
+        <receiver
+            android:name="com.example.saarthi_core.fences.ZoneFenceReceiver"
+            android:exported="false" />
     </application>
 </manifest>

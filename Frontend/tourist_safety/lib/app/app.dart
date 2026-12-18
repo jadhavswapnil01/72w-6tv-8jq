@@ -9,6 +9,8 @@ import '../core/notifications/app_notifications.dart';
 import '../features/chat/chat_service.dart';
 import '../features/map/geofence_repository.dart';
 import '../features/mesh/mesh_keys_sync.dart';
+import '../features/trips/share_inbox.dart';
+import '../features/trips/trip_line.dart';
 import '../services/api_service.dart';
 import '../services/sse_manager.dart';
 import '../utils/theme_manager.dart';
@@ -17,6 +19,7 @@ import 'bootstrap.dart';
 import 'router.dart';
 import 'theme/app_theme.dart';
 import 'theme/tokens.dart';
+import '../features/safety/checkin.dart';
 
 class SaarthiApp extends ConsumerStatefulWidget {
   const SaarthiApp({super.key});
@@ -38,6 +41,8 @@ class _SaarthiAppState extends ConsumerState<SaarthiApp> {
     AppNotifications.instance.dispatcher.setRouteHandler(
       appDeepLinks.handlePayload,
     );
+    // "Add to trip" from another app's Share menu: opens the trip import (after sign-in when needed).
+    unawaited(ShareInbox.instance.start(openLocation));
     AuthState.instance.addListener(_onAuthChanged);
     _lifecycle = AppLifecycleListener(onStateChange: _onLifecycle);
   }
@@ -51,6 +56,9 @@ class _SaarthiAppState extends ConsumerState<SaarthiApp> {
       // offline-chat notification's "Turn off" paused it.
       if (AuthState.instance.status == AuthStatus.signedIn) {
         unawaited(MeshKeysSync.instance.syncIfStale());
+        unawaited(TripLineSync.instance.refresh());
+        // A check-in answered or moved on while away: the card, the alarm and the positions follow.
+        unawaited(CheckIns.instance.refresh());
         ChatService.instance.current.value?.resumed();
       }
     }
@@ -65,6 +73,9 @@ class _SaarthiAppState extends ConsumerState<SaarthiApp> {
     _lastStatus = status;
     if (status == AuthStatus.signedIn) {
       WidgetsBinding.instance.addPostFrameCallback((_) => postFrameInit(ref));
+      TripLineSync.instance.start();
+      CheckIns.instance.listen();
+      unawaited(CheckIns.instance.refresh());
     }
   }
 

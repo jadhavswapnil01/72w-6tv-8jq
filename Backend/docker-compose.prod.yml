@@ -55,7 +55,10 @@ services:
       start_period: 40s
 
   postgres:
-    image: postgres:15-alpine
+    # Postgres 15 + PostGIS + pgvector (db/postgres/Dockerfile); same data directory as the old postgres:15-alpine.
+    build:
+      context: ./db/postgres
+    image: saarthi-postgres:local
     container_name: dtid_postgres
     restart: unless-stopped
     environment:
@@ -161,6 +164,8 @@ services:
     image: saarthi-worker:local
     container_name: dtid_worker
     restart: unless-stopped
+    # "intel": city registry, signals, zones and knowledge base work (mostly waiting on the network).
+    command: celery -A server.worker.celery_app worker --loglevel=info --concurrency=3 -Q celery,face_tasks,intel
     <<: *app-env
     volumes:
       - ${DATA_DIR:-/opt/saarthi/data}/storage:/app/storage

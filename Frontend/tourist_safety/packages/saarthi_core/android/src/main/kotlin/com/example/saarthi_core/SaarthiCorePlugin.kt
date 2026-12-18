@@ -1,5 +1,6 @@
 package com.example.saarthi_core
 
+import com.example.saarthi_core.fences.ZoneFences
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
 
@@ -227,9 +228,21 @@ class SaarthiCorePlugin : FlutterPlugin, ActivityAware, SaarthiCoreHostApi {
         store.tripPlaces = places
     }
 
+    override fun setTripLines(lines: List<TripLine>) {
+        if (store.tripLines == lines) return
+        store.tripLines = lines
+        com.example.saarthi_core.guardian.GuardianService.send(context, com.example.saarthi_core.guardian.GuardianService.ACTION_UPDATE)
+    }
+
     override fun setDangerZones(zones: List<DangerZone>) {
         store.dangerZones = zones
     }
+
+    override fun setZoneFences(enabled: Boolean): ZoneFenceStatus = ZoneFences.setEnabled(context, enabled)
+
+    override fun getZoneFenceStatus(): ZoneFenceStatus = ZoneFences.status(context)
+
+    override fun setFenceTips(enabled: Boolean): ZoneFenceStatus = ZoneFences.setTips(context, enabled)
 
     override fun openSystemSettings(setting: SystemSetting): Boolean =
         SystemSettingsLauncher.open(context, setting)

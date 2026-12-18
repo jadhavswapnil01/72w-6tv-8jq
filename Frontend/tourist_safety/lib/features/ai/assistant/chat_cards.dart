@@ -1,0 +1,2003 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:iconsax/iconsax.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../../app/routes.dart';
+import '../../../app/theme/tokens.dart';
+import '../../../utils/app_colors.dart';
+import '../../../utils/theme_manager.dart';
+import '../../trips/trip_chat_card.dart';
+import '../../emergency/profile_change_card.dart';
+import 'assistant_language.dart';
+import 'chat_actions.dart';
+import 'chat_v2.dart';
+import 'voice_io.dart';
+
+/// A card was changed on the phone. [summary] (in words) goes to the server so the next answer
+/// knows; null for changes only the phone needs to keep (a ticked checklist item).
+typedef CardChanged =
+    void Function(Map<String, Object?> card, {String? summary});
+
+/// The server's Material icon names, as Flutter icons (cards never carry emojis).
+IconData cardIcon(Object? name) => switch ('$name') {
+  'local_hospital' => Icons.local_hospital_outlined,
+  'medical_services' => Icons.medical_services_outlined,
+  'local_police' => Icons.local_police_outlined,
+  'local_pharmacy' => Icons.local_pharmacy_outlined,
+  'local_atm' => Icons.local_atm_outlined,
+  'wc' => Icons.wc,
+  'local_gas_station' => Icons.local_gas_station_outlined,
+  'info' => Icons.info_outline,
+  'directions_bus' => Icons.directions_bus_outlined,
+  'storefront' => Icons.storefront_outlined,
+  'temple_hindu' => Icons.temple_hindu_outlined,
+  'landscape' => Icons.landscape_outlined,
+  'museum' => Icons.museum_outlined,
+  'pets' => Icons.pets_outlined,
+  'park' => Icons.park_outlined,
+  'forest' => Icons.forest_outlined,
+  'account_balance' => Icons.account_balance_outlined,
+  'attractions' => Icons.attractions_outlined,
+  'hotel' => Icons.hotel_outlined,
+  'restaurant' => Icons.restaurant_outlined,
+  'back_hand' => Icons.back_hand_outlined,
+  'front_hand' => Icons.front_hand_outlined,
+  'campaign' => Icons.campaign_outlined,
+  'currency_rupee' => Icons.currency_rupee,
+  'flood' => Icons.flood_outlined,
+  'gpp_maybe' => Icons.gpp_maybe_outlined,
+  'groups' => Icons.groups_outlined,
+  'landslide' => Icons.landslide_outlined,
+  'local_fire_department' => Icons.local_fire_department_outlined,
+  'masks' => Icons.masks_outlined,
+  'nights_stay' => Icons.nights_stay_outlined,
+  'traffic' => Icons.traffic_outlined,
+  'verified_user' => Icons.verified_user_outlined,
+  'warning' => Icons.warning_amber_rounded,
+  'thunderstorm' => Icons.thunderstorm_outlined,
+  'ac_unit' => Icons.ac_unit,
+  'rainy' => Icons.umbrella_outlined,
+  'foggy' => Icons.foggy,
+  'air' => Icons.air,
+  'partly_cloudy_day' => Icons.wb_cloudy_outlined,
+  'cloud' => Icons.cloud_outlined,
+  'clear_day' => Icons.wb_sunny_outlined,
+  'clear_night' => Icons.nightlight_outlined,
+  'break' || 'lunch' => Icons.restaurant_outlined,
+  'event' => Icons.event_outlined,
+  'flight_land' => Icons.flight_land,
+  'shopping_bag' => Icons.shopping_bag_outlined,
+  'health_and_safety' => Icons.health_and_safety_outlined,
+  'handshake' => Icons.handshake_outlined,
+  'payments' => Icons.payments_outlined,
+  'route' => Icons.route_outlined,
+  'alt_route' => Icons.alt_route,
+  'location_off' => Icons.location_off_outlined,
+  'flight' => Icons.flight_outlined,
+  'two_wheeler' => Icons.two_wheeler_outlined,
+  'directions_car' => Icons.directions_car_outlined,
+  'local_taxi' => Icons.local_taxi_outlined,
+  'car_rental' => Icons.car_rental_outlined,
+  'electric_rickshaw' => Icons.electric_rickshaw_outlined,
+  'subway' => Icons.subway_outlined,
+  'directions_boat' => Icons.directions_boat_outlined,
+  'event_busy' => Icons.event_busy_outlined,
+  // Key points in the city guide (server kb/guide.py POINT_ICONS).
+  'schedule' => Icons.schedule,
+  'directions_walk' => Icons.directions_walk,
+  'train' => Icons.train_outlined,
+  'lightbulb' => Icons.lightbulb_outline,
+  'call' => Icons.call_outlined,
+  'confirmation_number' => Icons.confirmation_number_outlined,
+  'checkroom' => Icons.checkroom_outlined,
+  'photo_camera' => Icons.photo_camera_outlined,
+  'wifi' => Icons.wifi,
+  // Guided tours (server kb/tour.py ICONS).
+  'church' => Icons.church_outlined,
+  'mosque' => Icons.mosque_outlined,
+  'castle' => Icons.castle_outlined,
+  'palette' => Icons.palette_outlined,
+  'history_edu' => Icons.history_edu_outlined,
+  'architecture' => Icons.architecture_outlined,
+  'menu_book' => Icons.menu_book_outlined,
+  'water' => Icons.water_outlined,
+  'star' => Icons.star_outline,
+  'visibility' => Icons.visibility_outlined,
+  'local_florist' => Icons.local_florist_outlined,
+  'terrain' => Icons.terrain_outlined,
+  'music_note' => Icons.music_note_outlined,
+  _ => Icons.place_outlined,
+};
+
+String _km(Object? meters) {
+  if (meters is! num) return '';
+  return meters < 1000
+      ? '${(meters / 10).round() * 10} m'
+      : '${(meters / 1000).toStringAsFixed(meters < 10000 ? 1 : 0)} km';
+}
+
+String? _s(Object? v) => v == null || '$v'.trim().isEmpty ? null : '$v'.trim();
+
+List<Map<String, Object?>> _maps(Object? v) => [
+  for (final x in (v as List? ?? const []).whereType<Map>())
+    x.cast<String, Object?>(),
+];
+
+/// The cards and buttons under an online answer.
+class ChatCards extends StatelessWidget {
+  const ChatCards({
+    super.key,
+    required this.cards,
+    required this.actions,
+    required this.onChanged,
+  });
+
+  final List<Map<String, Object?>> cards;
+  final List<ChatAction> actions;
+  final CardChanged onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final sources = cards.where((c) => c['type'] == 'source_list');
+    final shown = cards.where((c) => c['type'] != 'source_list');
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxWidth: math.min(MediaQuery.sizeOf(context).width * 0.9, 440),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final c in shown)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.sm),
+              child: _card(context, c),
+            ),
+          if (actions.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.sm),
+              child: _ActionButtons(actions: actions, cards: cards),
+            ),
+          for (final c in sources) _SourceList(card: c),
+        ],
+      ),
+    );
+  }
+
+  Widget _card(BuildContext context, Map<String, Object?> c) =>
+      switch (c['type']) {
+        'place_card' => _PlaceCard(card: c, cards: cards),
+        'place_list' => _PlaceList(card: c, cards: cards),
+        'map_preview' => _MapPreview(card: c),
+        'safety_brief' => _SafetyBrief(card: c),
+        'weather_strip' => _WeatherStrip(card: c),
+        'day_timeline' => _DayTimeline(card: c, onChanged: onChanged),
+        'checklist' => _Checklist(card: c, onChanged: onChanged),
+        'phrase_card' => _PhraseCard(card: c),
+        'trip_change' => TripChangeCard(card: c, onChanged: onChanged),
+        'profile_change' => ProfileChangeCard(card: c, onChanged: onChanged),
+        'tour_card' => _TourCard(card: c),
+        _ => _Shell(
+          child: Text(
+            _s(c['fallback']) ?? '',
+            style: TextStyle(fontSize: 13.5, color: AppColors.textPrimary),
+          ),
+        ),
+      };
+}
+
+/// The frame every card shares: surface, hairline border, rounded corners.
+class _Shell extends StatelessWidget {
+  const _Shell({required this.child, this.padding, this.accent});
+
+  final Widget child;
+  final EdgeInsetsGeometry? padding;
+
+  /// A coloured left edge (safety level).
+  final Color? accent;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: double.infinity,
+    clipBehavior: Clip.antiAlias,
+    decoration: BoxDecoration(
+      color: AppColors.surface,
+      borderRadius: AppRadii.lgAll,
+      border: Border.all(color: accent ?? AppColors.border),
+    ),
+    child: Padding(
+      padding: padding ?? const EdgeInsets.all(AppSpacing.md),
+      child: child,
+    ),
+  );
+}
+
+/// Saarthi's guided tour of a place: what it covers, then "Start the tour".
+class _TourCard extends StatelessWidget {
+  const _TourCard({required this.card});
+
+  final Map<String, Object?> card;
+
+  @override
+  Widget build(BuildContext context) {
+    final id = card['place_id'];
+    final stops = [for (final s in (card['stops'] as List?) ?? const []) '$s'];
+    final meta = [
+      if (stops.isNotEmpty) '${stops.length} stops',
+      ?_s(card['time_needed']),
+      ?_s(card['era']),
+    ].join('  ·  ');
+    return _Shell(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              _IconTile(cardIcon(card['icon'])),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'GUIDED TOUR',
+                      style: TextStyle(
+                        fontSize: 10,
+                        letterSpacing: 0.7,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                    Text(
+                      _s(card['name']) ?? 'This place',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+                    ),
+                    if (meta.isNotEmpty)
+                      Text(meta, style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (_s(card['hook']) case final h?) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Text(h, style: TextStyle(fontSize: 13.5, height: 1.35, color: AppColors.textPrimary)),
+          ],
+          if (stops.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.sm),
+            for (final (i, s) in stops.take(4).indexed)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 20,
+                      height: 20,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: AppColors.primary.withValues(alpha: 0.12),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Text(
+                        '${i + 1}',
+                        style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: AppColors.primary),
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Text(
+                        s,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 13, color: AppColors.textPrimary),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            if (stops.length > 4)
+              Text(
+                'and ${stops.length - 4} more',
+                style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+              ),
+          ],
+          const SizedBox(height: AppSpacing.sm),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: id is num ? () => unawaited(context.push(Routes.tour(id.toInt()))) : null,
+              icon: const Icon(Iconsax.headphone, size: 18),
+              label: Text(card['ready'] == true ? 'Start the tour' : 'Prepare the tour'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _IconTile extends StatelessWidget {
+  const _IconTile(this.icon, {this.color, this.size = 40});
+
+  final IconData icon;
+  final Color? color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = color ?? AppColors.primary;
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: c.withValues(alpha: 0.12),
+        borderRadius: AppRadii.mdAll,
+      ),
+      child: Icon(icon, size: size * 0.5, color: c),
+    );
+  }
+}
+
+class _Title extends StatelessWidget {
+  const _Title(this.text, {this.subtitle});
+
+  final String text;
+  final String? subtitle;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        text,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: 15,
+          fontWeight: FontWeight.w700,
+          color: AppColors.textPrimary,
+        ),
+      ),
+      if (subtitle != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 2),
+          child: Text(
+            subtitle!,
+            style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+          ),
+        ),
+    ],
+  );
+}
+
+class _InfoRow extends StatelessWidget {
+  const _InfoRow(this.icon, this.label, this.value);
+
+  final IconData icon;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: AppSpacing.sm),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, size: 16, color: AppColors.textSecondary),
+        const SizedBox(width: AppSpacing.sm),
+        Expanded(
+          child: Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: '$label  ',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                TextSpan(
+                  text: value,
+                  style: TextStyle(color: AppColors.textPrimary),
+                ),
+              ],
+            ),
+            style: const TextStyle(fontSize: 13, height: 1.35),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _Note extends StatelessWidget {
+  const _Note(this.text, {required this.warning});
+
+  final String text;
+  final bool warning;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = warning ? AppColors.warningText : AppColors.primary;
+    return Container(
+      margin: const EdgeInsets.only(top: AppSpacing.sm),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.sm + 2,
+        vertical: AppSpacing.sm,
+      ),
+      decoration: BoxDecoration(
+        color: c.withValues(alpha: 0.08),
+        borderRadius: AppRadii.mdAll,
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            warning ? Iconsax.warning_2 : Iconsax.lamp_on,
+            size: 16,
+            color: c,
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.35,
+                color: AppColors.textPrimary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ------------------------------------------------------------------------------------- places
+
+class _PlaceCard extends StatefulWidget {
+  const _PlaceCard({required this.card, required this.cards});
+
+  final Map<String, Object?> card;
+  final List<Map<String, Object?>> cards;
+
+  @override
+  State<_PlaceCard> createState() => _PlaceCardState();
+}
+
+class _PlaceCardState extends State<_PlaceCard> {
+  bool _facts = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.card;
+    final name = _s(c['name']) ?? 'Place';
+    final category = _s(c['category'])?.replaceAll('_', ' ');
+    final facts = _maps(c['facts']);
+    final tips = [for (final t in (c['tips'] as List? ?? const [])) '$t'];
+    final warnings = [for (final t in (c['warnings'] as List? ?? const [])) '$t'];
+    final phone = _s(c['phone']);
+    return _Shell(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              _IconTile(cardIcon(c['icon'])),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: _Title(
+                  name,
+                  subtitle: category == null
+                      ? null
+                      : '${category[0].toUpperCase()}${category.substring(1)}',
+                ),
+              ),
+            ],
+          ),
+          if (_s(c['summary']) case final summary?)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.sm + 2),
+              child: Text(
+                summary,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  height: 1.45,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+            ),
+          if (_s(c['hours']) case final v?) _InfoRow(Iconsax.clock, 'Open', v),
+          if (_s(c['tickets']) case final v?)
+            _InfoRow(Iconsax.ticket, 'Tickets', v),
+          if (_s(c['time_needed']) case final v?)
+            _InfoRow(Iconsax.timer_1, 'Time needed', v),
+          if (_s(c['best_time']) case final v?)
+            _InfoRow(Iconsax.sun_1, 'Best time', v),
+          if (_s(c['how_to_reach']) case final v?)
+            _InfoRow(Iconsax.bus, 'Getting there', v),
+          for (final w in warnings) _Note(w, warning: true),
+          for (final t in tips) _Note(t, warning: false),
+          if (facts.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.xs),
+            InkWell(
+              borderRadius: AppRadii.smAll,
+              onTap: () => setState(() => _facts = !_facts),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+                child: Row(
+                  children: [
+                    Icon(
+                      Iconsax.document_text,
+                      size: 16,
+                      color: AppColors.primary,
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Text(
+                      _facts
+                          ? 'Hide the details'
+                          : 'What Saarthi knows (${facts.length})',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                    const Spacer(),
+                    AnimatedRotation(
+                      turns: _facts ? 0.5 : 0,
+                      duration: AppMotion.short,
+                      child: Icon(
+                        Iconsax.arrow_down_1,
+                        size: 16,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            AnimatedSize(
+              duration: AppMotion.medium,
+              curve: AppMotion.standard,
+              alignment: Alignment.topCenter,
+              child: _facts
+                  ? Column(children: [for (final f in facts) _Fact(fact: f)])
+                  : const SizedBox(width: double.infinity),
+            ),
+          ],
+          const SizedBox(height: AppSpacing.sm),
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.xs,
+            children: [
+              _SmallButton(
+                icon: Iconsax.routing_2,
+                label: 'Directions',
+                onTap: () => runChatAction(
+                  context,
+                  ChatAction(
+                    id: 'card',
+                    kind: 'open_map',
+                    label: 'Directions',
+                    params: {'place': name},
+                    confirm: false,
+                  ),
+                  cards: widget.cards,
+                ),
+              ),
+              if (phone != null)
+                _SmallButton(
+                  icon: Iconsax.call,
+                  label: 'Call',
+                  onTap: () => runChatAction(
+                    context,
+                    ChatAction(
+                      id: 'card',
+                      kind: 'call',
+                      label: 'Call',
+                      params: {'number': phone},
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Fact extends StatelessWidget {
+  const _Fact({required this.fact});
+
+  final Map<String, Object?> fact;
+
+  @override
+  Widget build(BuildContext context) {
+    final seen = _s(fact['seen']);
+    final n = fact['sources'];
+    final disputed = fact['conflicting'] == true;
+    final meta = [
+      if (seen != null) 'as of $seen',
+      if (n is num && n > 1) '$n sources',
+    ].join(' · ');
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Container(
+              width: 5,
+              height: 5,
+              decoration: BoxDecoration(
+                color: disputed ? AppColors.warning : AppColors.textHint,
+                shape: BoxShape.circle,
+              ),
+            ),
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _s(fact['text']) ?? '',
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1.4,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+                if (meta.isNotEmpty || disputed)
+                  Text(
+                    [
+                      if (disputed) 'Sources disagree',
+                      if (meta.isNotEmpty) meta,
+                    ].join(' · '),
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: disputed
+                          ? AppColors.warningText
+                          : AppColors.textSecondary,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SmallButton extends StatelessWidget {
+  const _SmallButton({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => OutlinedButton.icon(
+    onPressed: () {
+      HapticFeedback.selectionClick();
+      onTap();
+    },
+    icon: Icon(icon, size: 16),
+    label: Text(label),
+    style: OutlinedButton.styleFrom(
+      visualDensity: VisualDensity.compact,
+      minimumSize: const Size(0, 36),
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+      textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+      shape: const RoundedRectangleBorder(borderRadius: AppRadii.pillAll),
+    ),
+  );
+}
+
+class _PlaceList extends StatelessWidget {
+  const _PlaceList({required this.card, required this.cards});
+
+  final Map<String, Object?> card;
+  final List<Map<String, Object?>> cards;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = _maps(card['items']);
+    return _Shell(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.md,
+        AppSpacing.md,
+        AppSpacing.xs,
+        AppSpacing.xs,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            _s(card['title']) ?? 'Places',
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+              color: AppColors.textPrimary,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          for (final it in items.take(8))
+            _PlaceRow(item: it, cards: cards),
+        ],
+      ),
+    );
+  }
+}
+
+class _PlaceRow extends StatelessWidget {
+  const _PlaceRow({required this.item, required this.cards});
+
+  final Map<String, Object?> item;
+  final List<Map<String, Object?>> cards;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = _s(item['name']) ?? 'Place';
+    final phone = _s(item['phone']);
+    final sub = [
+      if (_km(item['distance_m']) case final d when d.isNotEmpty) d,
+      ?_s(item['hours']),
+    ].join(' · ');
+    return InkWell(
+      borderRadius: AppRadii.mdAll,
+      onTap: () => runChatAction(
+        context,
+        ChatAction(
+          id: 'row',
+          kind: 'open_map',
+          label: 'Directions',
+          params: {'place': name},
+          confirm: false,
+        ),
+        cards: cards,
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+        child: Row(
+          children: [
+            _IconTile(cardIcon(item['icon']), size: 34),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                  if (sub.isNotEmpty)
+                    Text(
+                      sub,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            if (phone != null)
+              IconButton(
+                tooltip: 'Call $name',
+                icon: Icon(Iconsax.call, size: 18, color: AppColors.primary),
+                onPressed: () => runChatAction(
+                  context,
+                  ChatAction(
+                    id: 'row',
+                    kind: 'call',
+                    label: 'Call',
+                    params: {'number': phone},
+                  ),
+                ),
+              )
+            else
+              Padding(
+                padding: const EdgeInsets.only(right: AppSpacing.sm),
+                child: Icon(
+                  Iconsax.routing_2,
+                  size: 18,
+                  color: AppColors.textHint,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------------------- map
+
+class _MapPreview extends StatelessWidget {
+  const _MapPreview({required this.card});
+
+  final Map<String, Object?> card;
+
+  static Future<String?>? _style;
+  static bool? _styleDark;
+
+  static Future<String?> _loadStyle() {
+    final dark = ThemeManager().isDarkMode;
+    if (_style == null || _styleDark != dark) {
+      _styleDark = dark;
+      _style = rootBundle
+          .loadString(
+            dark ? 'assets/map_style_dark.json' : 'assets/map_style.json',
+          )
+          .then<String?>((s) => s, onError: (_) => null);
+    }
+    return _style!;
+  }
+
+  List<LatLng> get _points => [
+    for (final p in _maps(card['pins']))
+      if (p['lat'] is num && p['lng'] is num)
+        LatLng((p['lat']! as num).toDouble(), (p['lng']! as num).toDouble()),
+  ];
+
+  CameraPosition _camera() {
+    final pts = _points;
+    final c = (card['center'] as Map?)?.cast<String, Object?>();
+    var center = pts.isNotEmpty
+        ? LatLng(
+            pts.map((p) => p.latitude).reduce((a, b) => a + b) / pts.length,
+            pts.map((p) => p.longitude).reduce((a, b) => a + b) / pts.length,
+          )
+        : const LatLng(20.6, 78.9);
+    if (c != null && c['lat'] is num && c['lng'] is num && pts.length < 2) {
+      center = LatLng(
+        (c['lat']! as num).toDouble(),
+        (c['lng']! as num).toDouble(),
+      );
+    }
+    var span = 0.01;
+    for (final p in pts) {
+      span = math.max(span, (p.latitude - center.latitude).abs() * 2);
+      span = math.max(span, (p.longitude - center.longitude).abs() * 2);
+    }
+    final zoom = (math.log(360 / (span * 1.6)) / math.ln2).clamp(8.0, 15.5);
+    return CameraPosition(target: center, zoom: zoom);
+  }
+
+  Future<void> _open() async {
+    final pts = _points;
+    if (pts.isEmpty) return;
+    String ll(LatLng p) => '${p.latitude},${p.longitude}';
+    final uri = pts.length == 1
+        ? Uri.https('www.google.com', '/maps/search/', {
+            'api': '1',
+            'query': ll(pts.first),
+          })
+        : Uri.https('www.google.com', '/maps/dir/', {
+            'api': '1',
+            'origin': ll(pts.first),
+            'destination': ll(pts.last),
+            if (pts.length > 2)
+              'waypoints': pts
+                  .sublist(1, pts.length - 1)
+                  .take(8)
+                  .map(ll)
+                  .join('|'),
+          });
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pins = _maps(card['pins']);
+    final line = [
+      for (final p in (card['line'] as List? ?? const []).whereType<List>())
+        if (p.length >= 2 && p[0] is num && p[1] is num)
+          LatLng((p[0] as num).toDouble(), (p[1] as num).toDouble()),
+    ];
+    final title = _s(card['title']);
+    return _Shell(
+      padding: EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            height: 170,
+            child: Stack(
+              children: [
+                FutureBuilder<String?>(
+                  future: _loadStyle(),
+                  builder: (context, snap) => GoogleMap(
+                    initialCameraPosition: _camera(),
+                    // A picture of the map, cheap enough to sit in a chat list.
+                    liteModeEnabled: true,
+                    style: snap.data,
+                    mapToolbarEnabled: false,
+                    zoomControlsEnabled: false,
+                    myLocationButtonEnabled: false,
+                    markers: {
+                      for (final (i, p) in pins.indexed)
+                        if (p['lat'] is num && p['lng'] is num)
+                          Marker(
+                            markerId: MarkerId('p$i'),
+                            position: LatLng(
+                              (p['lat']! as num).toDouble(),
+                              (p['lng']! as num).toDouble(),
+                            ),
+                            infoWindow: InfoWindow(title: _s(p['label'])),
+                          ),
+                    },
+                    polylines: {
+                      if (line.length >= 2)
+                        Polyline(
+                          polylineId: const PolylineId('route'),
+                          points: line,
+                          width: 4,
+                          color: AppColors.primary,
+                        ),
+                    },
+                  ),
+                ),
+                Positioned.fill(
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: InkWell(onTap: _open),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.md,
+              AppSpacing.sm,
+              AppSpacing.sm,
+              AppSpacing.sm,
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    title ?? (pins.length == 1 ? 'On the map' : 'The route'),
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: _open,
+                  icon: const Icon(Iconsax.export_3, size: 16),
+                  label: Text(pins.length > 1 ? 'Open route' : 'Open map'),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ------------------------------------------------------------------------------------- safety
+
+class _SafetyBrief extends StatelessWidget {
+  const _SafetyBrief({required this.card});
+
+  final Map<String, Object?> card;
+
+  static (Color, String, IconData) _look(String level) => switch (level) {
+    'danger' => (AppColors.errorText, 'Danger', Iconsax.danger),
+    'avoid' => (const Color(0xFFEA580C), 'Best avoided', Iconsax.shield_cross),
+    'caution' => (AppColors.warningText, 'Take care', Iconsax.shield_search),
+    _ => (AppColors.successText, 'All clear', Iconsax.shield_tick),
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final (color, label, icon) = _look(_s(card['level']) ?? 'clear');
+    final points = _maps(card['points']);
+    final zones = _maps(card['zones']);
+    return _Shell(
+      accent: color.withValues(alpha: 0.45),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              _IconTile(icon, color: color),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.sm,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: color.withValues(alpha: 0.12),
+                        borderRadius: AppRadii.pillAll,
+                      ),
+                      child: Text(
+                        label,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: color,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      _s(card['headline']) ?? '',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        height: 1.3,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (points.isNotEmpty) const SizedBox(height: AppSpacing.xs),
+          for (final p in points)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.sm),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    cardIcon(p['icon']),
+                    size: 17,
+                    color: AppColors.textSecondary,
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Text(
+                      _s(p['text']) ?? '',
+                      style: TextStyle(
+                        fontSize: 13,
+                        height: 1.4,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          if (zones.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Divider(height: 1, color: AppColors.divider),
+            for (final z in zones.take(4))
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.sm),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: _look(_s(z['level']) ?? 'caution').$1,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Text(
+                        _s(z['title']) ?? 'Zone',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      [
+                        ?_s(z['when']),
+                        if (_km(z['distance_m']) case final d
+                            when d.isNotEmpty)
+                          d,
+                      ].join(' · '),
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+// ------------------------------------------------------------------------------------ weather
+
+class _WeatherStrip extends StatelessWidget {
+  const _WeatherStrip({required this.card});
+
+  final Map<String, Object?> card;
+
+  static String _deg(Object? v) => v is num ? '${v.round()}°' : '--';
+
+  static (Color, String) _aqiLook(num aqi) => switch (aqi) {
+    <= 50 => (AppColors.successText, 'Good'),
+    <= 100 => (const Color(0xFF65A30D), 'Satisfactory'),
+    <= 200 => (AppColors.warningText, 'Moderate'),
+    <= 300 => (const Color(0xFFEA580C), 'Poor'),
+    _ => (AppColors.errorText, 'Very poor'),
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final now = (card['now'] as Map?)?.cast<String, Object?>() ?? const {};
+    final hours = _maps(card['hours']);
+    final aqi = (card['aqi'] as Map?)?.cast<String, Object?>();
+    final aqiValue = aqi?['aqi'];
+    final details = [
+      if (now['feels_c'] is num) 'Feels ${_deg(now['feels_c'])}',
+      if (now['rain_pct'] is num) 'Rain ${now['rain_pct']}%',
+      if (now['wind_kmh'] is num) 'Wind ${(now['wind_kmh']! as num).round()} km/h',
+    ].join(' · ');
+    return _Shell(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(cardIcon(now['icon']), size: 36, color: AppColors.primary),
+              const SizedBox(width: AppSpacing.md),
+              Text(
+                _deg(now['temp_c']),
+                style: TextStyle(
+                  fontSize: 30,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      [?_s(now['text']), ?_s(card['place'])].join(', '),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                    if (details.isNotEmpty)
+                      Text(
+                        details,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (aqiValue is num) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Builder(
+              builder: (context) {
+                final (color, label) = _aqiLook(aqiValue);
+                return Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.sm,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: color.withValues(alpha: 0.12),
+                        borderRadius: AppRadii.pillAll,
+                      ),
+                      child: Text(
+                        'Air ${aqiValue.round()} · ${_s(aqi?['category']) ?? label}',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: color,
+                        ),
+                      ),
+                    ),
+                    if (_s(aqi?['advice']) case final advice?) ...[
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: Text(
+                          advice,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                );
+              },
+            ),
+          ],
+          if (hours.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.md),
+            SizedBox(
+              height: 78,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: hours.length,
+                separatorBuilder: (_, _) => const SizedBox(width: AppSpacing.xs),
+                itemBuilder: (context, i) {
+                  final h = hours[i];
+                  final hour = h['hour'];
+                  final label = hour is num
+                      ? MaterialLocalizations.of(context)
+                            .formatTimeOfDay(
+                              TimeOfDay(hour: hour.toInt() % 24, minute: 0),
+                            )
+                            .replaceAll(':00', '')
+                      : _s(h['time']) ?? '';
+                  final rain = h['rain_pct'];
+                  return Container(
+                    width: 54,
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    decoration: BoxDecoration(
+                      color: AppColors.surfaceVariant,
+                      borderRadius: AppRadii.mdAll,
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          label,
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                        Icon(
+                          cardIcon(h['icon']),
+                          size: 18,
+                          color: AppColors.textPrimary,
+                        ),
+                        Text(
+                          _deg(h['temp_c']),
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                        if (rain is num && rain >= 20)
+                          Text(
+                            '$rain%',
+                            style: TextStyle(
+                              fontSize: 9.5,
+                              color: AppColors.info,
+                            ),
+                          ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+// ----------------------------------------------------------------------------------- day plan
+
+/// Minutes between two places on the same rules as the server's planner: walk under 1.2 km,
+/// otherwise a ride at city speed plus time to find one.
+int _travelMinutes(Map<String, Object?> a, Map<String, Object?> b) {
+  final la = a['lat'], lo = a['lng'], lb = b['lat'], lob = b['lng'];
+  if (la is! num || lo is! num || lb is! num || lob is! num) return 15;
+  const r = 6371.0;
+  double rad(num d) => d * math.pi / 180;
+  final dl = rad(lb - la), dn = rad(lob - lo);
+  final h =
+      math.pow(math.sin(dl / 2), 2) +
+      math.cos(rad(la)) * math.cos(rad(lb)) * math.pow(math.sin(dn / 2), 2);
+  final km = 2 * r * math.asin(math.sqrt(h)) * 1.3;
+  return km < 1.2 ? (km / 4.5 * 60).round() + 2 : (km / 20 * 60).round() + 8;
+}
+
+int? _minutes(Object? hm) {
+  final m = RegExp(r'^(\d{1,2}):(\d{2})').firstMatch('${hm ?? ''}');
+  return m == null ? null : int.parse(m[1]!) * 60 + int.parse(m[2]!);
+}
+
+String _hm(int minutes) {
+  final m = minutes % (24 * 60);
+  return '${(m ~/ 60).toString().padLeft(2, '0')}:${(m % 60).toString().padLeft(2, '0')}';
+}
+
+/// Times again after the traveller reordered or removed stops: the first stop keeps its start,
+/// every stop keeps its length, travel between stops is estimated afresh.
+List<Map<String, Object?>> retimeStops(List<Map<String, Object?>> stops) {
+  if (stops.isEmpty) return stops;
+  var clock = _minutes(stops.first['start']) ?? 9 * 60;
+  final out = <Map<String, Object?>>[];
+  Map<String, Object?>? prev;
+  for (final s in stops) {
+    final start0 = _minutes(s['start']), end0 = _minutes(s['end']);
+    final length = start0 != null && end0 != null && end0 > start0
+        ? end0 - start0
+        : 45;
+    int? travel;
+    String? mode;
+    if (prev != null && s['kind'] != 'break' && prev['kind'] != 'break') {
+      travel = _travelMinutes(prev, s);
+      mode = travel <= 20 ? 'walk' : 'ride';
+      clock += travel;
+    }
+    out.add({
+      ...s,
+      'start': _hm(clock),
+      'end': _hm(clock + length),
+      'travel_min': travel,
+      'mode': mode,
+    });
+    clock += length;
+    prev = s;
+  }
+  return out;
+}
+
+class _DayTimeline extends StatelessWidget {
+  const _DayTimeline({required this.card, required this.onChanged});
+
+  final Map<String, Object?> card;
+  final CardChanged onChanged;
+
+  Future<void> _edit(BuildContext context) async {
+    final stops = _maps(card['stops']);
+    final edited = await showModalBottomSheet<List<Map<String, Object?>>>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => _TimelineEditor(stops: stops),
+    );
+    if (edited == null) return;
+    final names = [for (final s in stops) '${s['name']}'];
+    final kept = [for (final s in edited) '${s['name']}'];
+    final removed = names.where((n) => !kept.contains(n)).toList();
+    final retimed = retimeStops(edited);
+    final summary = [
+      'Changed the day plan "${card['title'] ?? 'Day plan'}"',
+      if (removed.isNotEmpty) 'removed ${removed.join(', ')}',
+      'now: ${[for (final s in retimed) '${s['start']} ${s['name']}'].join('; ')}',
+    ].join('; ');
+    onChanged({...card, 'stops': retimed}, summary: summary);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final stops = _maps(card['stops']);
+    final notes = [for (final n in (card['notes'] as List? ?? const [])) '$n'];
+    return _Shell(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              _IconTile(Iconsax.calendar_1, size: 36),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: _Title(
+                  _s(card['title']) ?? 'Day plan',
+                  subtitle: _s(card['date']),
+                ),
+              ),
+              if (card['editable'] == true && stops.length > 1)
+                TextButton.icon(
+                  onPressed: () => _edit(context),
+                  icon: const Icon(Iconsax.edit_2, size: 16),
+                  label: const Text('Edit'),
+                ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          for (final (i, s) in stops.indexed)
+            _TimelineStop(stop: s, last: i == stops.length - 1),
+          for (final n in notes) _Note(n, warning: false),
+        ],
+      ),
+    );
+  }
+}
+
+class _TimelineStop extends StatelessWidget {
+  const _TimelineStop({required this.stop, required this.last});
+
+  final Map<String, Object?> stop;
+  final bool last;
+
+  @override
+  Widget build(BuildContext context) {
+    final isBreak = stop['kind'] == 'break';
+    final travel = stop['travel_min'];
+    final mode = _s(stop['mode']);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (travel is num && travel > 0)
+          Padding(
+            padding: const EdgeInsets.only(left: 52, bottom: 4),
+            child: Row(
+              children: [
+                Icon(
+                  mode == 'walk' ? Icons.directions_walk : Icons.local_taxi,
+                  size: 14,
+                  color: AppColors.textHint,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  '${travel.round()} min ${mode == 'walk' ? 'walk' : 'by road'}',
+                  style: TextStyle(fontSize: 11.5, color: AppColors.textHint),
+                ),
+              ],
+            ),
+          ),
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                width: 44,
+                child: Text(
+                  _s(stop['start']) ?? '',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textSecondary,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+              Column(
+                children: [
+                  Container(
+                    width: 10,
+                    height: 10,
+                    margin: const EdgeInsets.only(top: 3),
+                    decoration: BoxDecoration(
+                      color: isBreak ? AppColors.surface : AppColors.primary,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: AppColors.primary, width: 2),
+                    ),
+                  ),
+                  if (!last)
+                    Expanded(
+                      child: Container(
+                        width: 2,
+                        color: AppColors.primary.withValues(alpha: 0.25),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.md),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            cardIcon(isBreak ? 'break' : stop['icon']),
+                            size: 15,
+                            color: AppColors.textSecondary,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              _s(stop['name']) ?? '',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.textPrimary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      Text(
+                        [
+                          if (_s(stop['end']) case final end?) 'until $end',
+                          ?_s(stop['note']),
+                        ].join(' · '),
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _TimelineEditor extends StatefulWidget {
+  const _TimelineEditor({required this.stops});
+
+  final List<Map<String, Object?>> stops;
+
+  @override
+  State<_TimelineEditor> createState() => _TimelineEditorState();
+}
+
+class _TimelineEditorState extends State<_TimelineEditor> {
+  late final List<Map<String, Object?>> _stops = List.of(widget.stops);
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    child: ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.75,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              0,
+              AppSpacing.lg,
+              AppSpacing.xs,
+            ),
+            child: Text(
+              'Edit the day',
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+                color: AppColors.textPrimary,
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+            child: Text(
+              'Drag to change the order, or remove a stop. Times are worked out again.',
+              style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Flexible(
+            child: ReorderableListView.builder(
+              shrinkWrap: true,
+              itemCount: _stops.length,
+              onReorderItem: (from, to) =>
+                  setState(() => _stops.insert(to, _stops.removeAt(from))),
+              itemBuilder: (context, i) {
+                final s = _stops[i];
+                return ListTile(
+                  key: ValueKey('${s['name']}-$i'),
+                  leading: Icon(
+                    cardIcon(s['kind'] == 'break' ? 'break' : s['icon']),
+                  ),
+                  title: Text(_s(s['name']) ?? ''),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        tooltip: 'Remove',
+                        icon: Icon(
+                          Iconsax.trash,
+                          size: 18,
+                          color: AppColors.errorText,
+                        ),
+                        onPressed: _stops.length <= 1
+                            ? null
+                            : () => setState(() => _stops.removeAt(i)),
+                      ),
+                      ReorderableDragStartListener(
+                        index: i,
+                        child: const Padding(
+                          padding: EdgeInsets.all(AppSpacing.sm),
+                          child: Icon(Icons.drag_handle),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(AppSpacing.lg),
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: () => Navigator.pop(context, _stops),
+                child: const Text('Save the plan'),
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+// ---------------------------------------------------------------------- checklist and phrases
+
+class _Checklist extends StatelessWidget {
+  const _Checklist({required this.card, required this.onChanged});
+
+  final Map<String, Object?> card;
+  final CardChanged onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = _maps(card['items']);
+    final done = items.where((i) => i['done'] == true).length;
+    return _Shell(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.md,
+        AppSpacing.md,
+        AppSpacing.md,
+        AppSpacing.xs,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              _IconTile(Iconsax.task_square, size: 36),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: _Title(
+                  _s(card['title']) ?? 'Checklist',
+                  subtitle: '$done of ${items.length} done',
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          for (final (i, it) in items.indexed)
+            CheckboxListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              visualDensity: VisualDensity.compact,
+              value: it['done'] == true,
+              title: Text(
+                _s(it['text']) ?? '',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  color: it['done'] == true
+                      ? AppColors.textSecondary
+                      : AppColors.textPrimary,
+                  decoration: it['done'] == true
+                      ? TextDecoration.lineThrough
+                      : null,
+                ),
+              ),
+              onChanged: (v) {
+                HapticFeedback.selectionClick();
+                final next = [
+                  for (final (j, x) in items.indexed)
+                    j == i ? {...x, 'done': v ?? false} : x,
+                ];
+                onChanged({...card, 'items': next});
+              },
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PhraseCard extends StatelessWidget {
+  const _PhraseCard({required this.card});
+
+  final Map<String, Object?> card;
+
+  static const _locales = {
+    'hindi': ('hi', 'hi-IN'),
+    'tamil': ('ta', 'ta-IN'),
+    'kannada': ('kn', 'kn-IN'),
+    'telugu': ('te', 'te-IN'),
+    'malayalam': ('ml', 'ml-IN'),
+    'marathi': ('mr', 'mr-IN'),
+    'bengali': ('bn', 'bn-IN'),
+    'gujarati': ('gu', 'gu-IN'),
+    'punjabi': ('pa', 'pa-IN'),
+    'odia': ('or', 'or-IN'),
+    'urdu': ('ur', 'ur-IN'),
+    'assamese': ('as', 'as-IN'),
+  };
+
+  AssistantLanguage get _language {
+    final name = (_s(card['language']) ?? 'Hindi').toLowerCase();
+    final hit =
+        _locales[name] ??
+        _locales.values.where((v) => v.$1 == name).firstOrNull ??
+        ('hi', 'hi-IN');
+    return AssistantLanguage(
+      hit.$1,
+      _s(card['language']) ?? 'Hindi',
+      speechLocale: hit.$2,
+    );
+  }
+
+  void _show(BuildContext context) {
+    unawaited(
+      showDialog<void>(
+        context: context,
+        useSafeArea: false,
+        builder: (ctx) => GestureDetector(
+          onTap: () => Navigator.pop(ctx),
+          child: Scaffold(
+            backgroundColor: AppColors.surface,
+            body: SafeArea(
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(AppSpacing.xl),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: MediaQuery.sizeOf(ctx).width - 48,
+                          ),
+                          child: Text(
+                            _s(card['local']) ?? '',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 44,
+                              height: 1.3,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.xl),
+                      Text(
+                        _s(card['english']) ?? '',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 16,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.xxl),
+                      Text(
+                        'Tap anywhere to close',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppColors.textHint,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final local = _s(card['local']) ?? '';
+    final translit = _s(card['transliteration']);
+    return _Shell(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Iconsax.translate, size: 16, color: AppColors.primary),
+              const SizedBox(width: AppSpacing.sm),
+              Text(
+                _s(card['language']) ?? 'Local language',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.primary,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            local,
+            style: TextStyle(
+              fontSize: 22,
+              height: 1.35,
+              fontWeight: FontWeight.w700,
+              color: AppColors.textPrimary,
+            ),
+          ),
+          if (translit != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                translit,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontStyle: FontStyle.italic,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ),
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              _s(card['english']) ?? '',
+              style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.xs,
+            children: [
+              _SmallButton(
+                icon: Iconsax.maximize_4,
+                label: 'Show',
+                onTap: () => _show(context),
+              ),
+              _SmallButton(
+                icon: Iconsax.volume_high,
+                label: 'Read aloud',
+                onTap: () => unawaited(
+                  VoiceIo.instance.speak(local, language: _language),
+                ),
+              ),
+              _SmallButton(
+                icon: Iconsax.copy,
+                label: 'Copy',
+                onTap: () =>
+                    unawaited(Clipboard.setData(ClipboardData(text: local))),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ------------------------------------------------------------------------- buttons and sources
+
+class _ActionButtons extends StatelessWidget {
+  const _ActionButtons({required this.actions, required this.cards});
+
+  final List<ChatAction> actions;
+  final List<Map<String, Object?>> cards;
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    spacing: AppSpacing.sm,
+    runSpacing: AppSpacing.sm,
+    children: [
+      for (final a in actions)
+        if (a.kind == 'show_sos')
+          FilledButton.icon(
+            onPressed: () => runChatAction(context, a, cards: cards),
+            icon: Icon(chatActionIcon(a.kind), size: 18),
+            label: Text(a.label),
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.error,
+              foregroundColor: Colors.white,
+              minimumSize: const Size(0, 40),
+            ),
+          )
+        else
+          FilledButton.tonalIcon(
+            onPressed: () => runChatAction(context, a, cards: cards),
+            icon: Icon(chatActionIcon(a.kind), size: 18),
+            label: Text(a.label),
+            style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
+          ),
+    ],
+  );
+}
+
+class _SourceList extends StatelessWidget {
+  const _SourceList({required this.card});
+
+  final Map<String, Object?> card;
+
+  @override
+  Widget build(BuildContext context) {
+    final sources = _maps(card['sources']);
+    if (sources.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.sm),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(
+            'Sources',
+            style: TextStyle(fontSize: 11.5, color: AppColors.textHint),
+          ),
+          for (final s in sources)
+            ActionChip(
+              visualDensity: VisualDensity.compact,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              avatar: Icon(Iconsax.link_2, size: 14, color: AppColors.primary),
+              label: Text(
+                _s(s['title']) ?? Uri.tryParse('${s['url']}')?.host ?? 'Source',
+                style: TextStyle(fontSize: 11.5, color: AppColors.textPrimary),
+                overflow: TextOverflow.ellipsis,
+              ),
+              onPressed: () {
+                final uri = Uri.tryParse('${s['url']}');
+                if (uri != null && uri.hasScheme) {
+                  unawaited(
+                    launchUrl(uri, mode: LaunchMode.externalApplication),
+                  );
+                }
+              },
+            ),
+        ],
+      ),
+    );
+  }
+}

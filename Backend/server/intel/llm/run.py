@@ -1,0 +1,457 @@
+"""Calling models: one async entry point for every task, structured output, escalation, caching, budgets.
+
+    result = await run_json("extract_signals", prompt, ExtractionBatch, priority="batch")
+    result.data       # validated pydantic object
+    result.model      # which model answered; result.cached; result.escalated
+
+Model chains come from the task registry (tasks.py). A model that is cooling down, over its minute or day budget,
+or failing is skipped; a parse failure retries once on the same model and then moves on; an answer whose
+`confidence` is below the task's threshold is checked once by the next model up.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import logging
+import os
+import re
+import time
+from dataclasses import dataclass, field
+from typing import Any, Optional, Type, TypeVar
+
+import httpx
+from pydantic import BaseModel, ValidationError
+
+from ..common import cache
+from ..common.http import client
+from . import catalog, quota
+from .tasks import TASKS, TaskSpec
+
+logger = logging.getLogger(__name__)
+
+API_ROOT = "https://generativelanguage.googleapis.com/v1beta/models"
+T = TypeVar("T", bound=BaseModel)
+
+
+class LLMError(RuntimeError):
+    """No model in the chain could answer."""
+
+
+def quota_hit(exc: Exception) -> bool:
+    """True when a task failed only because every model was busy, rate limited or out of today's quota: the
+    work should wait and run again, not be recorded as failed."""
+    m = str(exc)
+    return any(w in m for w in ("busy", "daily budget", " 429 ", "no model available", "out of time"))
+
+
+@dataclass
+class LLMResult:
+    data: Any
+    text: str
+    model: str
+    cached: bool = False
+    escalated: bool = False
+    tokens_in: int = 0
+    tokens_out: int = 0
+    raw: dict = field(default_factory=dict)
+
+
+MAX_KEYS = 9
+
+
+def api_keys() -> list[tuple[str, str]]:
+    """Every AI Studio key, in order of use: GEMINI_API_KEY, then GEMINI_API_KEY_2 ... GEMINI_API_KEY_9, then any
+    in GEMINI_API_KEYS (comma separated). Each with its slot: a short hash that names its counters (never the key).
+    Keys from different Google Cloud projects add up; keys of one project share that project's quota."""
+    raw = [os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or ""]
+    raw += [os.getenv(f"GEMINI_API_KEY_{i}") or "" for i in range(2, MAX_KEYS + 1)]
+    raw += (os.getenv("GEMINI_API_KEYS") or "").split(",")
+    out: list[tuple[str, str]] = []
+    for k in (r.strip() for r in raw):
+        if k and all(k != have for _, have in out):
+            out.append((hashlib.sha256(k.encode()).hexdigest()[:8], k))
+    return out
+
+
+def api_key() -> str:
+    """The first key (model listing, health checks)."""
+    keys = api_keys()
+    return keys[0][1] if keys else ""
+
+
+# ------------------------------------------------------------------------------------------- model capabilities
+# Learned per model (kept a day in Redis): a 400 that names a feature turns that feature off for the model.
+_CAP_TTL = 24 * 3600
+
+
+async def _cap_off(model: str, feature: str) -> None:
+    await cache.set_json(f"intel:llm:capoff:{model}:{feature}", True, _CAP_TTL)
+
+
+async def _cap_on(model: str, feature: str) -> bool:
+    return not await cache.get_json(f"intel:llm:capoff:{model}:{feature}")
+
+
+def _family(model: str) -> str:
+    if model.startswith("gemma-4"):
+        return "gemma4"
+    if model.startswith("gemma"):
+        return "gemma"
+    if model.startswith("gemini-2"):
+        return "gemini2"
+    return "gemini3"
+
+
+def _thinking(model: str, level: str) -> Optional[dict]:
+    """level: off | low | high. Thinking tokens count against tokens-per-minute, so batch work turns it off."""
+    fam = _family(model)
+    if fam == "gemma4":
+        return {"thinkingLevel": "high" if level == "high" else "minimal"}
+    if fam == "gemini3":
+        return {"thinkingLevel": {"off": "minimal", "low": "low", "high": "high"}[level]}
+    if fam == "gemini2":
+        if "lite" in model:
+            return {"thinkingBudget": 0 if level == "off" else (1024 if level == "low" else 8192)}
+        return {"thinkingBudget": 0 if level == "off" else (1024 if level == "low" else 8192)}
+    return None
+
+
+# ------------------------------------------------------------------------------------------------ payloads
+
+def text_part(text: str) -> dict:
+    return {"text": text}
+
+
+def image_part(data: bytes, mime: str = "image/jpeg") -> dict:
+    return {"inlineData": {"mimeType": mime, "data": base64.b64encode(data).decode()}}
+
+
+def video_url_part(url: str, start_s: Optional[int] = None, end_s: Optional[int] = None, fps: Optional[float] = None) -> dict:
+    part: dict = {"fileData": {"fileUri": url, "mimeType": "video/*"}}
+    meta = {}
+    if start_s is not None:
+        meta["startOffset"] = f"{int(start_s)}s"
+    if end_s is not None:
+        meta["endOffset"] = f"{int(end_s)}s"
+    if fps:
+        meta["fps"] = fps
+    if meta:
+        part["videoMetadata"] = meta
+    return part
+
+
+def _estimate_tokens(contents: list[dict], system: Optional[str]) -> int:
+    n = len(system or "") // 4
+    for c in contents:
+        for p in c.get("parts", []):
+            if "text" in p:
+                n += len(p["text"]) // 4
+            elif "inlineData" in p:
+                n += 260
+            elif "fileData" in p:
+                n += 2000            # video: counted against TPM by Google after the fact; reserve some
+            else:
+                n += len(json.dumps(p)) // 4
+    return n + 1
+
+
+async def _payload(model: str, contents: list[dict], system: Optional[str], spec: TaskSpec,
+                   schema: Optional[dict], tools: Optional[list], tool_config: Optional[dict],
+                   max_tokens: Optional[int], thinking: Optional[str]) -> dict:
+    gen: dict = {"maxOutputTokens": max_tokens or spec.max_tokens, "temperature": spec.temperature}
+    if schema is not None and await _cap_on(model, "json"):
+        gen["responseMimeType"] = "application/json"
+        if await _cap_on(model, "schema"):
+            gen["responseJsonSchema"] = schema
+    th = _thinking(model, thinking or spec.thinking)
+    if th and await _cap_on(model, "thinking"):
+        gen["thinkingConfig"] = th
+    if spec.media_resolution and _family(model) in ("gemini3", "gemini2"):
+        gen["mediaResolution"] = spec.media_resolution
+    payload: dict = {"contents": contents, "generationConfig": gen}
+    if system:
+        if await _cap_on(model, "system"):
+            payload["systemInstruction"] = {"parts": [{"text": system}]}
+        else:
+            first = json.loads(json.dumps(contents))
+            for c in first:
+                if c.get("role", "user") == "user":
+                    c["parts"] = [{"text": system + "\n\n"}] + c["parts"]
+                    break
+            payload["contents"] = first
+    if tools:
+        payload["tools"] = tools
+        if tool_config:
+            payload["toolConfig"] = tool_config
+    if spec.safety_off:
+        payload["safetySettings"] = [{"category": c, "threshold": "BLOCK_ONLY_HIGH"} for c in (
+            "HARM_CATEGORY_HARASSMENT", "HARM_CATEGORY_HATE_SPEECH", "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+            "HARM_CATEGORY_DANGEROUS_CONTENT")]
+    return payload
+
+
+def _retry_delay(error: dict) -> Optional[float]:
+    for d in error.get("details", []) or []:
+        if str(d.get("@type", "")).endswith("RetryInfo"):
+            m = re.match(r"^\s*([\d.]+)s\s*$", str(d.get("retryDelay", "")))
+            if m:
+                return float(m.group(1))
+    return None
+
+
+def _daily(error: dict) -> bool:
+    for d in error.get("details", []) or []:
+        for v in d.get("violations", []) or []:
+            if "perday" in str(v.get("quotaId", "")).lower():
+                return True
+    return "per day" in str(error.get("message", "")).lower()
+
+
+def parse_json(text: str) -> Any:
+    """JSON from a model answer: tolerates code fences and prose around one object or array."""
+    t = text.strip()
+    if t.startswith("```"):
+        t = re.sub(r"^```[a-zA-Z]*\s*", "", t)
+        t = re.sub(r"\s*```\s*$", "", t)
+    try:
+        return json.loads(t)
+    except ValueError:
+        pass
+    starts = [i for i in (t.find("{"), t.find("[")) if i >= 0]
+    if not starts:
+        raise ValueError("no JSON in answer")
+    start = min(starts)
+    closer = "}" if t[start] == "{" else "]"
+    end = t.rfind(closer)
+    if end <= start:
+        raise ValueError("unterminated JSON")
+    return json.loads(t[start:end + 1])
+
+
+def _text_of(body: dict) -> tuple[str, list[dict], Optional[str]]:
+    """(answer text without thoughts, function calls, finish reason)."""
+    cands = body.get("candidates") or []
+    if not cands:
+        return "", [], (body.get("promptFeedback") or {}).get("blockReason")
+    cand = cands[0]
+    parts = (cand.get("content") or {}).get("parts") or []
+    text = "".join(p.get("text", "") for p in parts if not p.get("thought"))
+    calls = [p["functionCall"] for p in parts if "functionCall" in p]
+    return text.strip(), calls, cand.get("finishReason")
+
+
+# --------------------------------------------------------------------------------------------- one call
+
+async def _call(model: str, payload: dict, timeout: float, key: str) -> tuple[int, dict]:
+    if not key:
+        return 401, {"error": {"message": "GEMINI_API_KEY is not set"}}
+    try:
+        rid = await catalog.real_id(model, key)
+        resp = await client().post(f"{API_ROOT}/{rid}:generateContent", json=payload, timeout=timeout,
+                                   headers={"x-goog-api-key": key})
+    except (httpx.HTTPError, OSError) as exc:
+        return 599, {"error": {"message": f"network: {exc}"}}
+    try:
+        return resp.status_code, resp.json()
+    except ValueError:
+        return resp.status_code, {"error": {"message": resp.text[:300]}}
+
+
+async def _feature_rejected(model: str, message: str) -> bool:
+    """On a 400, turns off the feature the message names and says whether a retry makes sense."""
+    m = message.lower()
+    if any(w in m for w in ("function calling", "function_calling", "functioncalling", "function declaration",
+                            "tools are not", "tool use is not", "tool_use")):
+        # No retry without tools: the task needs them. The chain moves on, and skips this model for tool calls.
+        if await _cap_on(model, "tools"):
+            await _cap_off(model, "tools")
+            logger.info("LLM: %s does not take tools; skipped for tool calls", model)
+        return False
+    for feature, words in (("schema", ("response_json_schema", "responsejsonschema", "json schema")),
+                           ("json", ("json mode", "response_mime_type", "responsemimetype", "mime type")),
+                           ("thinking", ("thinking",)),
+                           ("system", ("system instruction", "developer instruction", "systeminstruction"))):
+        if any(w in m for w in words) and await _cap_on(model, feature):
+            await _cap_off(model, feature)
+            logger.info("LLM: %s does not take %s; turned off", model, feature)
+            return True
+    return False
+
+
+async def generate(task: str, contents: list[dict], *, system: Optional[str] = None, schema: Optional[dict] = None,
+                   tools: Optional[list] = None, tool_config: Optional[dict] = None, priority: Optional[str] = None,
+                   max_tokens: Optional[int] = None, thinking: Optional[str] = None,
+                   models: Optional[list[str]] = None, deadline_s: Optional[float] = None,
+                   skip: tuple[str, ...] = ()) -> LLMResult:
+    """Raw generation for a task (text or function calls), walking its model chain. Raises LLMError."""
+    spec = TASKS[task]
+    prio = priority or spec.priority
+    keys = api_keys()
+    if not keys:
+        raise LLMError(f"{task}: GEMINI_API_KEY is not set")
+    if spec.daily_limit:
+        # The task's share of the day grows with the keys (each brings its own free tier).
+        limit = spec.daily_limit * len(keys)
+        used = await cache.incr_window(f"intel:llm:task:{task}:{quota.pacific_day()}", 26 * 3600)
+        if used and used > limit:
+            raise LLMError(f"{task}: daily budget of {limit} calls used")
+    est = _estimate_tokens(contents, system) + (max_tokens or spec.max_tokens) // 3
+    errors: list[str] = []
+    started = time.monotonic()
+    for model in models or spec.models:
+        if model in skip or (tools and not await _cap_on(model, "tools")):
+            continue
+        # The same model on the next key before a weaker model: quality first, the keys only add room.
+        next_model = False
+        for n, (slot, key) in enumerate(keys, 1):
+            if next_model:
+                break
+            if deadline_s is not None and time.monotonic() - started > deadline_s - 4:
+                errors.append("out of time")
+                raise LLMError(f"{task}: " + "; ".join(errors))
+            if not await quota.acquire(model, est, prio, slot):
+                errors.append(f"{model} (key {n}): busy")
+                continue
+            for attempt in range(3):               # feature-rejection retries on the same model
+                payload = await _payload(model, contents, system, spec, schema, tools, tool_config, max_tokens,
+                                         thinking)
+                timeout = spec.timeout_s
+                if deadline_s is not None:
+                    timeout = max(4.0, min(timeout, deadline_s - (time.monotonic() - started)))
+                status, body = await _call(model, payload, timeout, key)
+                if status == 400 and attempt < 2 and await _feature_rejected(
+                        model, str((body.get("error") or {}).get("message", ""))):
+                    continue
+                break
+            usage = body.get("usageMetadata") or {}
+            t_in = int(usage.get("promptTokenCount") or 0)
+            t_out = int(usage.get("candidatesTokenCount") or 0) + int(usage.get("thoughtsTokenCount") or 0)
+            await quota.settle_tokens(model, est, t_in + t_out, slot)
+            if status == 200:
+                text, calls, finish = _text_of(body)
+                if finish in ("SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII") and not text:
+                    await quota.record_usage(task, model, t_in, t_out, False)
+                    errors.append(f"{model}: blocked ({finish})")
+                    next_model = True
+                    continue
+                if text or calls:
+                    await quota.record_usage(task, model, t_in, t_out, True)
+                    # The model's parts exactly as sent (function calls carry thought signatures that must go
+                    # back unchanged in the next request of the same turn).
+                    cand = (body.get("candidates") or [{}])[0]
+                    parts = ((cand.get("content") or {}).get("parts")) or []
+                    return LLMResult(data=calls or None, text=text, model=model, tokens_in=t_in, tokens_out=t_out,
+                                     raw={"finish": finish, "calls": calls, "parts": parts,
+                                          "grounding": cand.get("groundingMetadata")})
+                await quota.record_usage(task, model, t_in, t_out, False)
+                errors.append(f"{model}: empty ({finish})")
+                next_model = True
+                continue
+            error = body.get("error") or {}
+            msg = str(error.get("message", ""))[:200]
+            errors.append(f"{model} (key {n}): {status} {msg}")
+            await quota.record_usage(task, model, t_in, t_out, False)
+            low = msg.lower()
+            if status == 429:
+                # This key's quota for the model: the next key may still have room.
+                if _daily(error):
+                    await quota.exhaust_day(model, slot)
+                    await quota.cool_down(model, quota.seconds_to_pacific_midnight(), "daily quota", slot)
+                else:
+                    await quota.cool_down(model, _retry_delay(error) or 60, "rate limited", slot)
+            elif status in (401, 403) or (status == 400 and "api key" in low):
+                if "api key" in low or "api_key" in low or status == 401:
+                    await quota.cool_key(slot, 3600, "key refused")
+                    logger.warning("LLM: key %s refused (%s); the other keys serve", n, status)
+                else:
+                    await quota.cool_down(model, 600, "not allowed", slot)
+            elif status == 404:
+                await quota.cool_down(model, 6 * 3600, "model not found", slot)
+            elif status >= 500:
+                await quota.cool_down(model, 20, "server error")
+                next_model = True
+            else:
+                next_model = True                  # a 400 about the request: another key would say the same
+            logger.info("LLM %s: %s on key %s failed (%s %s)", task, model, n, status, msg[:120])
+    raise LLMError(f"{task}: " + ("; ".join(errors) or "no model available"))
+
+
+def _user(prompt: str | list[dict]) -> list[dict]:
+    parts = [text_part(prompt)] if isinstance(prompt, str) else prompt
+    return [{"role": "user", "parts": parts}]
+
+
+def _schema_hint(model_cls: Type[BaseModel]) -> str:
+    return ("\n\nReply with one JSON object only, no prose, matching this JSON schema:\n"
+            + json.dumps(model_cls.model_json_schema(), separators=(",", ":"))[:6000])
+
+
+async def run_json(task: str, prompt: str | list[dict], output: Type[T], *, system: Optional[str] = None,
+                   priority: Optional[str] = None, max_tokens: Optional[int] = None,
+                   cache_key_extra: Any = None, use_cache: bool = True, deadline_s: Optional[float] = None) -> LLMResult:
+    """A validated `output` object. Caches by task + input; escalates on parse failure or low confidence."""
+    spec = TASKS[task]
+    ck = None
+    if use_cache and spec.cache_ttl and isinstance(prompt, str):
+        ck = cache.key("llm", task, spec.version, system, prompt, cache_key_extra)
+        hit = await cache.get_json(ck)
+        if hit is not None:
+            try:
+                await quota.record_usage(task, hit.get("model", "?"), 0, 0, True, cached=True)
+                return LLMResult(data=output.model_validate(hit["data"]), text="", model=hit.get("model", "?"),
+                                 cached=True)
+            except ValidationError:
+                pass
+    contents = _user(prompt)
+    if isinstance(prompt, str):
+        contents = _user(prompt + _schema_hint(output))
+    else:
+        contents = _user(prompt + [text_part(_schema_hint(output))])
+    schema = output.model_json_schema()
+    tried: list[str] = []
+    result: Optional[LLMResult] = None
+    escalated = False
+    for _round in range(len(spec.models)):
+        try:
+            res = await generate(task, contents, system=system, schema=schema, priority=priority,
+                                 max_tokens=max_tokens, deadline_s=deadline_s, skip=tuple(tried))
+        except LLMError:
+            break
+        tried.append(res.model)
+        try:
+            data = output.model_validate(parse_json(res.text))
+        except (ValueError, ValidationError) as exc:
+            logger.info("LLM %s: %s gave unusable JSON (%s)", task, res.model, str(exc)[:160])
+            continue
+        res.data, res.escalated = data, escalated
+        conf = getattr(data, "confidence", None)
+        if result is None and spec.escalate_below and conf is not None and conf < spec.escalate_below \
+                and len(tried) < len(spec.models):
+            result = res                 # keep it; ask the next model up once
+            escalated = True
+            continue
+        result = res
+        break
+    if result is None:
+        raise LLMError(f"{task}: no usable answer from {', '.join(tried) or 'any model'}")
+    if ck and result.data is not None:
+        await cache.set_json(ck, {"data": result.data.model_dump(mode="json"), "model": result.model}, spec.cache_ttl)
+    return result
+
+
+async def run_text(task: str, prompt: str | list[dict], *, system: Optional[str] = None,
+                   priority: Optional[str] = None, max_tokens: Optional[int] = None,
+                   use_cache: bool = True, deadline_s: Optional[float] = None) -> LLMResult:
+    spec = TASKS[task]
+    ck = None
+    if use_cache and spec.cache_ttl and isinstance(prompt, str):
+        ck = cache.key("llmt", task, spec.version, system, prompt)
+        hit = await cache.get_json(ck)
+        if hit:
+            return LLMResult(data=None, text=hit["text"], model=hit["model"], cached=True)
+    res = await generate(task, _user(prompt), system=system, priority=priority, max_tokens=max_tokens,
+                         deadline_s=deadline_s)
+    if ck and res.text:
+        await cache.set_json(ck, {"text": res.text, "model": res.model}, spec.cache_ttl)
+    return res

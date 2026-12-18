@@ -773,6 +773,17 @@ async def group_live_shares(
                 .limit(1)
             )
         ).scalars().first()
+        if last is None and shared.get("checkin"):
+            # A missed check-in whose phone was sharing another session: its newest point is where they were.
+            last = (
+                await db.execute(
+                    select(LocationSample)
+                    .where(LocationSample.tourist_id == s.tourist_id,
+                           LocationSample.timestamp > (s.start_ts or 0) - 3_600_000)
+                    .order_by(LocationSample.timestamp.desc())
+                    .limit(1)
+                )
+            ).scalars().first()
         who_row = (await db.execute(select(Tourist).where(Tourist.id == s.tourist_id))).scalars().first()
         who = await get_decrypted_user_name(who_row) if who_row else None
         out.append({
@@ -785,5 +796,8 @@ async def group_live_shares(
             "lon": last.lon if last else None,
             "accuracy": last.accuracy if last else None,
             "timestamp": last.timestamp if last else None,
+            # Set when this is a check-in the member missed: the map says so and shows the deadline.
+            "checkin": {k: shared["checkin"].get(k) for k in ("deadline", "note", "state", "ride", "live")}
+            if isinstance(shared.get("checkin"), dict) else None,
         })
     return {"group_id": group_id, "sharing": out}

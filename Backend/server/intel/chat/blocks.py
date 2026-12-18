@@ -1,0 +1,137 @@
+"""UI blocks the chat can show (plan section 13.2). A whitelisted catalogue: each block is plain JSON with a
+`type`, a version `v` and an `id`; the app renders the types and versions it knows and shows the rest as text
+(`fallback`). Blocks are built from tool results by the server, never written by the model, so what a card says
+is what the data says.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from typing import Any, Optional
+
+CATALOGUE = {
+    "place_card": 1, "place_list": 1, "map_preview": 1, "safety_brief": 1, "weather_strip": 1,
+    "day_timeline": 1, "checklist": 1, "phrase_card": 1, "source_list": 1, "trip_change": 1,
+    "profile_change": 1, "tour_card": 1,
+}
+
+CATEGORY_ICONS = {
+    "hospital": "local_hospital", "clinic": "medical_services", "police": "local_police", "pharmacy": "local_pharmacy",
+    "atm": "local_atm", "toilets": "wc", "fuel": "local_gas_station", "information": "info",
+    "transport": "directions_bus", "market": "storefront", "religious": "temple_hindu", "viewpoint": "landscape",
+    "museum": "museum", "zoo": "pets", "park": "park", "nature": "forest", "heritage": "account_balance",
+    "activity": "attractions", "sight": "place", "accommodation": "hotel",
+}
+
+
+def _id(kind: str, payload: Any) -> str:
+    h = hashlib.sha1(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()[:10]
+    return f"{kind}:{h}"
+
+
+def _block(kind: str, fallback: str, **data) -> dict:
+    data = {k: v for k, v in data.items() if v not in (None, [], {}, "")}
+    return {"type": kind, "v": CATALOGUE[kind], "id": _id(kind, data), "fallback": fallback, **data}
+
+
+def place_card(p, facts: Optional[list] = None) -> dict:
+    d = p.details or {}
+    c = d.get("card") or {}
+    hours = c.get("hours") or d.get("opening_hours")
+    summary = c.get("summary") or p.summary
+    return _block(
+        "place_card", f"{p.name}: {summary or p.category}",
+        place_id=p.id, name=p.name, category=p.category, icon=CATEGORY_ICONS.get(p.category, "place"),
+        lat=p.lat, lng=p.lng, summary=summary, tickets=c.get("tickets"), hours=hours,
+        time_needed=c.get("time_needed"), best_time=c.get("best_time"), how_to_reach=c.get("how_to_reach"),
+        tips=(c.get("tips") or [])[:3], warnings=(c.get("warnings") or [])[:2], phone=d.get("phone"),
+        facts=[{"text": f.text, "seen": f.observed_at.strftime("%b %Y") if f.observed_at else None,
+                "sources": f.n_sources, "conflicting": f.status == "conflicting"} for f in (facts or [])[:6]],
+    )
+
+
+def place_list(title: str, items: list[dict]) -> dict:
+    """items: {place_id, name, category, lat, lng, distance_m, phone, hours}."""
+    for it in items:
+        it.setdefault("icon", CATEGORY_ICONS.get(it.get("category"), "place"))
+    lines = "; ".join(f"{i['name']} ({i['distance_m'] / 1000:.1f} km)" if i.get("distance_m") is not None
+                      else i["name"] for i in items[:6])
+    return _block("place_list", f"{title}: {lines}", title=title, items=items)
+
+
+def map_preview(center: tuple[float, float], pins: list[dict], zone_ids: Optional[list[int]] = None,
+                line: Optional[list[list[float]]] = None, title: Optional[str] = None) -> dict:
+    """pins: {lat, lng, label, icon}; line: [[lat, lng], ...] (a route); zones are drawn from the phone's
+    synced zones by id."""
+    return _block("map_preview", title or "Map", title=title, center={"lat": center[0], "lng": center[1]},
+                  pins=pins[:20], zone_ids=zone_ids or [], line=line)
+
+
+def safety_brief(level: str, headline: str, points: list[dict], zones: list[dict]) -> dict:
+    """level: clear | caution | avoid | danger; points: {icon, text}; zones: {id, level, title, when, distance_m}."""
+    return _block("safety_brief", headline, level=level, headline=headline, points=points[:5], zones=zones[:6])
+
+
+def weather_strip(place: str, w: dict, aqi: Optional[dict] = None) -> dict:
+    now = w.get("now") or {}
+    bits = [now.get("text"), f"{now['temp_c']} C" if now.get("temp_c") is not None else None]
+    fb = f"{place}: " + ", ".join(b for b in bits if b)
+    return _block("weather_strip", fb.strip(), place=place, now=now, hours=(w.get("hours") or [])[:12], aqi=aqi)
+
+
+def day_timeline(title: str, date: Optional[str], stops: list[dict], notes: Optional[list[str]] = None) -> dict:
+    """stops: {start, end, name, place_id, lat, lng, note, travel_min, mode}. Editable on the phone; changes come
+    back as block events."""
+    fb = "; ".join(f"{s['start']} {s['name']}" for s in stops)
+    return _block("day_timeline", f"{title}: {fb}", title=title, date=date, stops=stops, notes=notes or [],
+                  editable=True)
+
+
+def checklist(title: str, items: list[str]) -> dict:
+    return _block("checklist", f"{title}: " + "; ".join(items), title=title,
+                  items=[{"text": t, "done": False} for t in items[:30]], editable=True)
+
+
+def phrase_card(english: str, local: str, language: str, transliteration: Optional[str] = None) -> dict:
+    """Big text to show a driver, a shopkeeper or a guard; the app can read it aloud."""
+    return _block("phrase_card", f"{local} ({english})", english=english, local=local, language=language,
+                  transliteration=transliteration)
+
+
+def source_list(sources: list[dict]) -> dict:
+    """sources: {title, url, kind, seen}."""
+    seen, out = set(), []
+    for x in sources:
+        if x.get("url") and x["url"] not in seen:
+            seen.add(x["url"])
+            out.append({k: x.get(k) for k in ("title", "url", "kind", "seen", "at") if x.get(k)})
+    return _block("source_list", "Sources: " + ", ".join(o.get("title") or o["url"] for o in out[:5]),
+                  sources=out[:8])
+
+
+def trip_change(title: str, base_rev: int, changes: list[dict], plan: dict, notes: Optional[list[dict]] = None) -> dict:
+    """A proposed change to the trip plan: one row per item added, changed or removed (with before and after), and
+    the whole plan as it would become, which the phone keeps with one tap (PUT /v2/trip with base_rev)."""
+    fb = f"{title}: " + "; ".join(f"{c['op']} {c['title']}" for c in changes[:6])
+    return _block("trip_change", fb, title=title, base_rev=base_rev, changes=changes[:20], plan=plan,
+                  notes=(notes or [])[:4])
+
+
+def profile_change(title: str, rows: list[dict]) -> dict:
+    """A proposed change to the emergency profile (contacts and health notes). The phone applies it to the profile
+    it holds when the traveller taps Keep, and can undo it."""
+    def line(r: dict) -> str:
+        what = f"{r['name']} {r['phone']}".strip() if r["what"] == "contact" else r["text"]
+        return f"{r['op']} {r['what']} {what}"
+    fb = f"{title}: " + "; ".join(line(r) for r in rows[:6])
+    return _block("profile_change", fb, title=title, changes=rows[:10])
+
+
+def tour_card(p, t: Optional[dict]) -> dict:
+    """Saarthi's guided tour of a place, opened from chat; [t] is None while it is still to be written."""
+    stops = [s["title"] for s in (t or {}).get("stops", [])]
+    fb = f"Guided tour of {p.name}" + (f": {', '.join(stops[:6])}" if stops else "")
+    return _block("tour_card", fb, place_id=p.id, name=p.name, category=p.category,
+                  icon=(t or {}).get("icon") or CATEGORY_ICONS.get(p.category, "museum"), hook=(t or {}).get("hook"),
+                  stops=stops[:8], time_needed=(t or {}).get("time_needed"), era=(t or {}).get("era"),
+                  ready=t is not None)

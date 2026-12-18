@@ -13,6 +13,11 @@ import 'package:tourist_safety/app/shell/saarthi_top_bar.dart';
 import 'package:tourist_safety/app/theme/app_layout.dart';
 import 'package:tourist_safety/core/ui/shared_avatar.dart';
 import 'package:tourist_safety/features/chat/chat_service.dart';
+import 'package:tourist_safety/features/guide/city_guide_card.dart';
+import 'package:tourist_safety/features/decisions/decisions.dart';
+import 'package:tourist_safety/features/decisions/decisions_card.dart';
+import 'package:tourist_safety/features/safety/checkin_ui.dart';
+import 'package:tourist_safety/features/home/now_card.dart';
 import 'package:tourist_safety/features/home/trip_today_card.dart';
 import 'package:go_router/go_router.dart';
 import 'package:tourist_safety/app/routes.dart';
@@ -306,6 +311,8 @@ Future<void> _loadUserInfo() async {
 
 Future<void> _refreshAll() async {
   HapticFeedback.selectionClick();
+  NowCard.reload.value++;
+  unawaited(Decisions.instance.refresh());
   final chat = ChatService.instance.current.value;
   await Future.wait<void>([
     _loadUserInfo(),
@@ -390,6 +397,12 @@ Future<void> _refreshAll() async {
                       // shows the score once the ring is under it.
                       child: Entrance(child: _buildSafetyCard()),
                     ),
+                    // A running "Walk me home" check-in (time left, I'm safe), or at night an invitation to start one.
+                    const CheckInCard(),
+                    // What Saarthi wants to change (Yes / No) and what it changed lately (Undo).
+                    const DecisionsCard(),
+                    // The few things that matter in the next hours: a zone, the weather turning, Plan B.
+                    const NowCard(),
                     Entrance(order: 1, child: _sectionTitle('Quick actions', Iconsax.flash_1)),
                     KeyedSubtree(
                       key: _tourSOS,
@@ -423,9 +436,11 @@ Future<void> _refreshAll() async {
                     Entrance(
                       order: 4,
                       child: PressScale(
-                        child: TripTodayCard(destinations: _trip, onOpen: () => context.go(Routes.map)),
+                        child: TripTodayCard(destinations: _trip, onOpen: () => context.push(Routes.trip)),
                       ),
                     ),
+                    // The offline guide for where the traveller is, or where the trip goes next.
+                    CityGuideCard(trip: _trip),
                     const SizedBox(height: AppSpacing.xl),
                     // The latest group and direct chats (nothing before the first one).
                     Entrance(

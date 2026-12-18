@@ -2,6 +2,7 @@ package com.example.saarthi_core.guardian
 
 import com.example.saarthi_core.SafetyScoreSnapshot
 import com.example.saarthi_core.ScoreSource
+import com.example.saarthi_core.TripLine
 import com.example.saarthi_core.guardian.NotificationModel.of
 import com.example.saarthi_core.mesh.SessionState
 import com.example.saarthi_core.mesh.SosSession
@@ -36,14 +37,44 @@ private fun share() = ShareInfo("Trek group", now + 80 * 60_000)
 private fun input(
     score: SafetyScoreSnapshot? = null, place: String? = null, locationOn: Boolean = true, bluetoothOn: Boolean = true,
     offline: Boolean = false, ownSos: SosSession? = null, riskAlert: RiskAlert? = null, sharing: ShareInfo? = null,
-    gatewayUploads: Int = 0, gatewayAtMs: Long? = null,
+    gatewayUploads: Int = 0, gatewayAtMs: Long? = null, trip: TripLine? = null,
 ) = NotiInput(
     nowMs = now, score = score, place = place, estimate = null, locationOn = locationOn, bluetoothOn = bluetoothOn,
     offline = offline, ownSos = ownSos, ownSosServerHas = true, contactsTold = 3, phonesHeard = 2, riskAlert = riskAlert,
     nearbySos = 0, sharing = sharing, chatDuty = 0, gpsReason = null, gatewayUploads = gatewayUploads, gatewayAtMs = gatewayAtMs,
+    trip = trip,
 )
 
 class NotificationModelTest {
+    private val next = TripLine("next", "Next: Botanical Garden · 2:30 pm", "trip", now - 60_000, now + 3_600_000)
+    private val guide = TripLine("guide", "Guiding at Government Museum", "tour/842", now - 60_000, now + 3_600_000)
+
+    @Test fun `the trip's next step leads the calm state and the score's reason becomes a tile`() {
+        val v = of(input(score = score(88, reasons = listOf("Low crime area")), place = "Ooty", trip = next))
+        assertEquals(NotiMode.NORMAL, v.mode)
+        assertEquals("Next: Botanical Garden · 2:30 pm", v.line)
+        assertTrue("Low crime area" in v.extra, v.extra.toString())
+        assertEquals(listOf("sos", "share", "stop"), v.actions.map { it.id })
+    }
+
+    @Test fun `a past trip line is ignored and an SOS hides it`() {
+        val old = next.copy(untilMs = now - 1)
+        assertNotEquals(old.text, of(input(score = score(88), trip = old)).line)
+        val later = next.copy(fromMs = now + 60_000)
+        assertNotEquals(later.text, of(input(score = score(88), trip = later)).line)
+        val sos = of(input(score = score(88), ownSos = active(), trip = next))
+        assertFalse(sos.extra.any { "Botanical" in it }, sos.extra.toString())
+    }
+
+    @Test fun `at a sight the middle button opens the tour, and an alert keeps the trip as a tile`() {
+        val v = of(input(score = score(88), trip = guide))
+        assertEquals(listOf("sos", "guide", "stop"), v.actions.map { it.id })
+        assertEquals("tour/842", v.actions[1].route)
+        val alerted = of(input(score = score(60), riskAlert = alert(), trip = guide))
+        assertEquals(NotiMode.RISK_ALERT, alerted.mode)
+        assertEquals(LineIcon.GUIDE, alerted.extraIcons[alerted.extra.indexOf("Guiding at Government Museum")])
+    }
+
     @Test fun `the tile grid always holds two or four tiles, never one or three`() {
         val cases = listOf(
             input(), input(score = score(88)), input(score = score(40), place = "Panjim"),

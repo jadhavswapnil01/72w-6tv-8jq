@@ -369,6 +369,78 @@ async def get_my_itinerary(current_user: Tourist = Depends(get_current_user)):
             detail="Failed to retrieve itinerary"
         )
 
+class AddDestinationRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=200)
+    latitude: float = Field(..., ge=-90, le=90)
+    longitude: float = Field(..., ge=-180, le=180)
+    city: Optional[str] = Field(None, max_length=120)
+    place_id: Optional[str] = Field(None, max_length=120)
+    date_range_start: Optional[str] = Field(None, max_length=40)
+    date_range_end: Optional[str] = Field(None, max_length=40)
+    is_ai_suggestion: bool = True
+
+
+@router.post("/my-itinerary/destinations")
+async def add_my_destination(
+    request: AddDestinationRequest,
+    current_user: Tourist = Depends(get_current_user),
+    db: AsyncSession = Depends(get_async_db)
+):
+    """Add one stop to the traveller's itinerary (Saarthi's "Add to trip" button), keeping everything else in the
+    encrypted profile as it is. A stop already there (same name, or within about 100 m) is not added twice."""
+    from ..crypto_utils import unwrap_dek, decrypt_json
+    import binascii
+    import uuid
+
+    master_key_hex = os.getenv("MASTER_KEY")
+    if not master_key_hex:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Master key not configured")
+    try:
+        master_key = binascii.unhexlify(master_key_hex)
+        dek = await run_in_threadpool(unwrap_dek, json.loads(current_user.profile_dek_wrapped), master_key)
+        profile_data = await run_in_threadpool(decrypt_json, json.loads(current_user.encrypted_profile), dek)
+        itinerary = profile_data.get("itinerary") or {}
+        if not isinstance(itinerary, dict):
+            itinerary = {"destinations": []}
+        destinations = list(itinerary.get("destinations") or [])
+        name = request.name.strip()
+        for d in destinations:
+            near = abs(float(d.get("latitude") or 0) - request.latitude) < 0.001 and \
+                abs(float(d.get("longitude") or 0) - request.longitude) < 0.001
+            if near or str(d.get("name") or "").strip().lower() == name.lower():
+                return {"success": True, "added": False, "destination": d}
+        dest = {
+            "id": f"dest_{uuid.uuid4().hex[:12]}", "name": name,
+            "latitude": request.latitude, "longitude": request.longitude,
+            "city": request.city, "place_id": request.place_id,
+            "date_range_start": request.date_range_start, "date_range_end": request.date_range_end,
+            "is_ai_suggestion": request.is_ai_suggestion,
+        }
+        destinations.append(dest)
+        itinerary["destinations"] = destinations
+        profile_data["itinerary"] = itinerary
+        now_ms = int(time.time() * 1000)
+        profile_data["last_updated"] = now_ms
+        encrypted_profile = await run_in_threadpool(encrypt_json, profile_data, dek)
+        profile_json = json.dumps(encrypted_profile, separators=(',', ':'), sort_keys=True)
+        new_hash = await run_in_threadpool(sha256_hex, profile_json.encode('utf-8'))
+        current_user.encrypted_profile = json.dumps(encrypted_profile)
+        current_user.profile_hash = new_hash
+        current_user.updated_at = now_ms
+        await db.commit()
+    except HTTPException:
+        raise
+    except Exception as e:
+        await db.rollback()
+        logger.error(f"Adding a destination failed for {current_user.id}: {e}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Could not add the stop")
+    try:
+        await run_in_threadpool(get_blockchain_manager().update_data_hash, current_user.id, new_hash)
+    except Exception as e:  # noqa: BLE001 - the stop is saved; the chain hash catches up on the next update
+        logger.warning(f"Failed to update blockchain hash: {e}")
+    return {"success": True, "added": True, "destination": dest}
+
+
 @router.put("/my-profile")
 async def update_my_profile(
     request: UpdateProfileRequest,
@@ -414,7 +486,11 @@ async def update_my_profile(
             updates_made.append("medical_conditions")
         
         if request.itinerary is not None:
+            kept_plan = (profile_data.get("itinerary") or {}).get("plan") \
+                if isinstance(profile_data.get("itinerary"), dict) else None
             profile_data["itinerary"] = request.itinerary
+            if kept_plan and isinstance(request.itinerary, dict) and "plan" not in request.itinerary:
+                profile_data["itinerary"] = {**request.itinerary, "plan": kept_plan}
             updates_made.append("itinerary")
 
         if request.consent is not None:

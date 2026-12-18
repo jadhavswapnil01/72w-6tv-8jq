@@ -223,7 +223,14 @@ async def update_and_encrypt_profile(tourist: Tourist, profile_data: dict, dek: 
             new_profile_hash)
         except Exception as e:
             logger.warning(f"Failed to update blockchain: {e}")
-        
+
+        # The trip's cities join the city registry (no user id goes with them); runs after the response.
+        try:
+            from ..intel.cities import register_in_background
+            register_in_background(((profile_data.get("itinerary") or {}).get("destinations")) or [])
+        except Exception as e:
+            logger.warning(f"City registry hook failed: {e}")
+
         return new_profile_hash
     except Exception as e:
         await db.rollback()
@@ -284,6 +291,21 @@ def merge_trips(mine: List[Dict[str, Any]], theirs: List[Dict[str, Any]], mode: 
     return out, added
 
 
+def _copy_plan(itinerary: Dict[str, Any], theirs: Dict[str, Any]) -> None:
+    """With a groupmate's trip taken in place of one's own, their plan comes too (legs, stays and visits), without
+    their booking references, seats or notes."""
+    from ..intel.trips import plan as plan_mod
+
+    their_plan = plan_mod.load((theirs.get("itinerary") or {}).get("plan"))
+    if their_plan is None:
+        itinerary.pop("plan", None)    # the stops are the whole trip; the plan is drawn from them when read
+        return
+    mine = plan_mod.load(itinerary.get("plan")) or plan_mod.Plan()
+    copy = plan_mod.shareable(their_plan)
+    copy.rev = mine.rev + 1
+    itinerary["plan"] = plan_mod.dump(copy)
+
+
 async def _co_members(db: AsyncSession, group_id: str, a: str, b: str) -> bool:
     rows = (
         await db.execute(
@@ -316,6 +338,7 @@ async def refresh_followed_trip(current_user: Tourist, profile_data: dict, dek: 
         stops = [_clean_stop(d, i) for i, d in enumerate((theirs.get("itinerary") or {}).get("destinations") or [])]
         if _trip_key(stops) != _trip_key(itinerary.get("destinations") or []):
             itinerary["destinations"] = stops
+            _copy_plan(itinerary, theirs)
             profile_data["itinerary"] = itinerary
             await update_and_encrypt_profile(current_user, profile_data, dek, master_key, db)
         return {**follow, "name": theirs.get("name")}
@@ -394,6 +417,8 @@ async def copy_trip(
     mode = "replace" if request.keep_in_sync else request.mode
     trip, added = merge_trips(itinerary.get("destinations") or [], their_stops, mode)
     itinerary["destinations"] = trip
+    if mode == "replace":
+        _copy_plan(itinerary, theirs)
     if request.keep_in_sync:
         itinerary["follow"] = {"tourist_id": leader.id, "group_id": request.group_id}
     else:
@@ -750,7 +775,9 @@ async def bulk_update_itinerary(
             if "is_ai_suggestion" not in dest:
                 dest["is_ai_suggestion"] = False
         
-        profile_data["itinerary"] = {"destinations": destinations}
+        # The trip plan stays: the stops are taken back into it when it is read (trip_v2).
+        kept_plan = (profile_data.get("itinerary") or {}).get("plan")
+        profile_data["itinerary"] = {"destinations": destinations, **({"plan": kept_plan} if kept_plan else {})}
         
         # Save
         new_hash = await update_and_encrypt_profile(current_user, profile_data, dek, master_key, db)

@@ -8,6 +8,8 @@ import 'package:go_router/go_router.dart';
 
 import '../core/deeplinks/deep_link_service.dart';
 import '../features/dev/developer_page.dart';
+import '../features/trips/trip_import_screen.dart';
+import '../features/trips/trip_screen.dart';
 import '../features/ai/ui/model_hub_screen.dart';
 import '../features/ai/assistant/saarthi_settings_screen.dart';
 import '../features/chat/ui/chat_screen.dart';
@@ -21,6 +23,10 @@ import '../screens/auth/welcome_screen.dart';
 import '../screens/groups/group_detail_screen.dart';
 import '../screens/groups/group_settings_screen.dart';
 import '../screens/groups/live_tracking_screen.dart';
+import '../features/guide/arrival_screen.dart';
+import '../features/guide/tour/tour_screen.dart';
+import '../features/guide/city_guide_screen.dart';
+import '../features/map/zone_screen.dart';
 import '../features/mesh/mesh_status_screen.dart';
 import '../features/sos/mesh_sos_detail_screen.dart';
 import '../features/sos/sos_screen.dart';
@@ -40,6 +46,9 @@ import 'route_loaders.dart';
 import 'routes.dart';
 import 'splash_screen.dart';
 import '../screens/groups/join_group_screen.dart';
+import '../features/safety/checkin_ui.dart';
+import '../features/safety/ride_check.dart';
+import '../features/emergency/help_hub.dart';
 export 'routes.dart';
 
 final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>(
@@ -338,6 +347,61 @@ GoRouter buildRouter(AuthState auth) {
         ],
       ),
       screen(Routes.models, (state) => const ModelHubScreen()),
+      screen(
+        Routes.cityGuides,
+        (state) => const CityGuideListScreen(),
+        routes: [
+          GoRoute(
+            path: ':cityId',
+            builder: (context, state) {
+              final id = int.tryParse(state.pathParameters['cityId'] ?? '');
+              return id == null ? const CityGuideListScreen() : CityGuideScreen(cityId: id);
+            },
+            routes: [
+              GoRoute(
+                path: 'places/:placeId',
+                builder: (context, state) {
+                  final id = int.tryParse(state.pathParameters['cityId'] ?? '');
+                  final place = int.tryParse(state.pathParameters['placeId'] ?? '');
+                  return id == null ? const CityGuideListScreen() : CityGuideScreen(cityId: id, placeId: place);
+                },
+              ),
+            ],
+          ),
+        ],
+      ),
+      screen(
+        '/arrival/:cityId',
+        (state) => ArrivalScreen(
+          cityId: int.tryParse(state.pathParameters['cityId'] ?? '') ?? 0,
+        ),
+      ),
+      screen('/tour/:placeId', (state) {
+        // The guide passes its copy of the place (the tour opens offline from it); a link does not.
+        final args = state.extra is TourArgs ? state.extra! as TourArgs : null;
+        return TourScreen(
+          placeId: int.tryParse(state.pathParameters['placeId'] ?? '') ?? 0,
+          pack: args?.place,
+          city: args?.city,
+          cityId: args?.cityId,
+        );
+      }),
+      screen(
+        Routes.trip,
+        (state) => const TripScreen(),
+        routes: [
+          GoRoute(
+            path: 'import',
+            builder: (context, state) => const TripImportScreen(),
+          ),
+        ],
+      ),
+      screen(
+        '/zones/:zoneId',
+        (state) => ZoneScreen(
+          zoneId: int.tryParse(state.pathParameters['zoneId'] ?? '') ?? 0,
+        ),
+      ),
       screen(Routes.saarthiSettings, (state) => const SaarthiSettingsScreen()),
       screen(
         Routes.settings,
@@ -410,6 +474,9 @@ GoRouter buildRouter(AuthState auth) {
       ),
       screen(Routes.medical, (state) => const MedicalRecordsScreen()),
       screen(Routes.update, (state) => const UpdateScreen()),
+      screen(Routes.checkIn, (state) => const CheckInScreen()),
+      screen(Routes.ride, (state) => const RideCheckScreen()),
+      screen(Routes.help, (state) => HelpHubScreen(focus: state.uri.queryParameters['about'])),
     ],
   );
 }

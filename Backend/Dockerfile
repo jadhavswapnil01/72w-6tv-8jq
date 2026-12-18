@@ -62,7 +62,9 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     && pip install -r requirements.txt \
     # ── 5. Pre-download facenet-pytorch models (~100 MB) ─────────────────────
     #    Baked into the image so there is no cold-start download in production.
+    #    torch 2.6+ loads weights_only by default; facenet's own files are in the old pickle format.
     && python -c "\
+import torch; _load = torch.load; torch.load = lambda *a, **k: _load(*a, **{'weights_only': False, **k}); \
 from facenet_pytorch import MTCNN, InceptionResnetV1; \
 print('Downloading MTCNN...'); MTCNN(device='cpu'); \
 print('Downloading InceptionResnetV1...'); InceptionResnetV1(pretrained='vggface2').eval(); \

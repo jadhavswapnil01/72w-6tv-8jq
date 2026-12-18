@@ -41,6 +41,13 @@ class _Member {
   int? battery;
   DateTime? endsAt;
   DateTime seen = DateTime.now();
+
+  /// Shown because they missed a "Walk me home" check-in (not a live share they started), with their note.
+  bool missedCheckIn = false;
+  String checkInNote = '';
+
+  /// Shown because they shared a ride (ride check): the note has the vehicle and the plate.
+  bool onRide = false;
   bool get placed => lat != null && lon != null;
   bool get live => placed && DateTime.now().difference(seen) < const Duration(minutes: 2);
 }
@@ -131,6 +138,12 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
         final m = _members.putIfAbsent(id, () => _Member(id));
         final ends = (row['ends_at'] as num?)?.toInt();
         m.endsAt = ends == null ? null : DateTime.fromMillisecondsSinceEpoch(ends);
+        if (row['checkin'] case final Map c) {
+          m
+            ..missedCheckIn = c['state'] == 'escalated'
+            ..checkInNote = '${c['note'] ?? ''}'
+            ..onRide = c['ride'] is Map;
+        }
         final lat = (row['lat'] as num?)?.toDouble();
         final lon = (row['lon'] as num?)?.toDouble();
         if (lat != null && lon != null) {
@@ -332,8 +345,14 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
   void _focus(double lat, double lon) => _map?.animateCamera(CameraUpdate.newLatLngZoom(LatLng(lat, lon), 17));
 
   String _memberLine(_Member m) {
-    if (!m.placed) return 'Started sharing · waiting for the first position';
+    if (!m.placed) {
+      return m.missedCheckIn ? 'Missed a check-in · no position yet' : 'Started sharing · waiting for the first position';
+    }
     final parts = [
+      if (m.missedCheckIn)
+        m.checkInNote.isEmpty ? 'Missed a check-in' : 'Missed a check-in: ${m.checkInNote}'
+      else if (m.onRide && m.checkInNote.isNotEmpty)
+        m.checkInNote,
       _ago(m.seen),
       if ((m.accuracy ?? 0) > 50) 'within ${m.accuracy!.round()} m',
       if (m.battery != null) 'battery ${m.battery}%',
@@ -459,6 +478,8 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
                       title: _nameOf(m.id),
                       subtitle: _memberLine(m),
                       live: m.live,
+                      alert: m.missedCheckIn ? 'Check-in missed' : null,
+                      badge: m.onRide && !m.missedCheckIn ? 'On a ride' : null,
                       onTap: m.placed ? () => _focus(m.lat!, m.lon!) : null,
                     ),
                   const SizedBox(height: 12),
@@ -539,8 +560,16 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
   }
 
   Widget _tile(ThemeData theme,
-      {required Widget leading, required String title, required String subtitle, required bool live, required VoidCallback? onTap}) {
+      {required Widget leading,
+      required String title,
+      required String subtitle,
+      required bool live,
+      required VoidCallback? onTap,
+      String? alert,
+      String? badge}) {
     final scheme = theme.colorScheme;
+    final label = alert ?? badge ?? (live ? 'Live' : 'Last seen');
+    final tone = alert != null ? scheme.error : (live || badge != null ? scheme.primary : scheme.outline);
     return ListTile(
       contentPadding: EdgeInsets.zero,
       leading: leading,
@@ -549,11 +578,10 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
       trailing: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
         decoration: BoxDecoration(
-          color: (live ? scheme.primary : scheme.outline).withValues(alpha: 0.12),
+          color: tone.withValues(alpha: 0.12),
           borderRadius: BorderRadius.circular(8),
         ),
-        child: Text(live ? 'Live' : 'Last seen',
-            style: theme.textTheme.labelSmall?.copyWith(color: live ? scheme.primary : scheme.outline)),
+        child: Text(label, style: theme.textTheme.labelSmall?.copyWith(color: tone)),
       ),
       onTap: onTap,
     );

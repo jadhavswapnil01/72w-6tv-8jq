@@ -31,6 +31,9 @@ import 'assistant_sheets.dart';
 import 'assistant_store.dart';
 import 'assistant_suggestions.dart';
 import 'assistant_tools.dart';
+import 'chat_cards.dart';
+import 'chat_v2.dart';
+import 'chat_v2_api.dart';
 import 'city_context.dart';
 import 'local_llm.dart';
 import 'online_assistant.dart';
@@ -57,8 +60,9 @@ class _AssistantScreenState extends State<AssistantScreen>
   final _messages = <AssistantMessage>[];
   final _store = AssistantStore.instance;
   final _local = LocalAssistant(tools: const AssistantTools());
+  final _online = OnlineAssistant();
   late final _router = AssistantRouter(
-    online: OnlineAssistant(),
+    online: _online,
     local: _local,
     // A photo is read by the phone's own model, so a question with one stays on the phone.
     isOnline: () =>
@@ -68,6 +72,10 @@ class _AssistantScreenState extends State<AssistantScreen>
   /// Photos attached to the question being written (only with a model that can see).
   final _images = <Uint8List>[];
   VoidCallback? _stepsListener;
+
+  /// Cards, buttons and suggestions of the online answer being written.
+  RichTurn? _turn;
+  VoidCallback? _turnListener;
 
   bool get _canSee =>
       ActiveModel.instance.state.value.entry?.caps.contains(ModelCap.vision) ??
@@ -416,6 +424,13 @@ class _AssistantScreenState extends State<AssistantScreen>
     _stepsListener = () =>
         answer.update(steps: List.of(ToolActivity.instance.steps.value));
     ToolActivity.instance.steps.addListener(_stepsListener!);
+    final turn = _turn = RichTurn(conversationId: cid);
+    _online.turn = turn;
+    _turnListener = () {
+      answer.update(cards: List.of(turn.cards), actions: List.of(turn.actions));
+      _toBottom();
+    };
+    turn.addListener(_turnListener!);
     setState(() => _messages.add(answer));
     _toBottom(force: true);
     final pump = _pump = ChunkPump(
@@ -463,6 +478,17 @@ class _AssistantScreenState extends State<AssistantScreen>
       ToolActivity.instance.steps.removeListener(_stepsListener!);
       _stepsListener = null;
     }
+    final turn = _turn;
+    if (turn != null && _turnListener != null) {
+      turn.removeListener(_turnListener!);
+      _turnListener = null;
+    }
+    _turn = null;
+    _online.turn = null;
+    // Cards from an answer that fell back to the phone's own model would not match its text.
+    if (answer.source != AnswerSource.online &&
+        (answer.cards.isNotEmpty || answer.actions.isNotEmpty))
+      answer.update(cards: const [], actions: const []);
     _local.images = const [];
     if (_running == answer) {
       _pump?.dispose();
@@ -472,7 +498,37 @@ class _AssistantScreenState extends State<AssistantScreen>
     answer.update(streaming: false);
     if (mounted) setState(() => _answer = null);
     unawaited(_store.save(answer));
-    _refreshSuggestions();
+    final next = turn?.suggestions ?? const <String>[];
+    if (next.isNotEmpty && answer.source == AnswerSource.online && !answer.failed) {
+      // Follow-ups that fit this answer ("How do I get there?"), until something else changes.
+      _suggestTimer?.cancel();
+      if (mounted) setState(() => _suggestions = next);
+    } else {
+      _refreshSuggestions();
+    }
+  }
+
+  /// The traveller changed a card (ticked an item, edited the day plan): keep it, and tell the
+  /// server in words when the next answer should know.
+  void _cardChanged(
+    AssistantMessage m,
+    Map<String, Object?> card, {
+    String? summary,
+  }) {
+    m.update(
+      cards: [
+        for (final c in m.cards) c['id'] == card['id'] ? card : c,
+      ],
+    );
+    unawaited(_store.save(m));
+    if (summary != null && card['id'] != null)
+      unawaited(
+        ChatV2Api.instance.cardChanged(
+          m.conversationId,
+          '${card['id']}',
+          summary,
+        ),
+      );
   }
 
   Future<void> _stop() async {
@@ -482,6 +538,11 @@ class _AssistantScreenState extends State<AssistantScreen>
     _pump?.dispose();
     _pump = null;
     _running = null;
+    if (_turn != null && _turnListener != null)
+      _turn!.removeListener(_turnListener!);
+    _turn = null;
+    _turnListener = null;
+    _online.turn = null;
     if (mounted) setState(() => _answer = null);
     if (answer != null) {
       answer.update(
@@ -697,6 +758,8 @@ class _AssistantScreenState extends State<AssistantScreen>
                               onCopy: () => _copy(m.text),
                               onEdit: m.fromUser ? () => _edit(m) : null,
                               onRegenerate: _regenerate,
+                              onCardChanged: (card, {summary}) =>
+                                  _cardChanged(m, card, summary: summary),
                             );
                           },
                         ),
@@ -850,6 +913,7 @@ class _Bubble extends StatelessWidget {
     required this.busy,
     required this.onCopy,
     required this.onRegenerate,
+    required this.onCardChanged,
     this.onEdit,
   });
 
@@ -858,6 +922,7 @@ class _Bubble extends StatelessWidget {
   final bool busy;
   final VoidCallback onCopy;
   final VoidCallback onRegenerate;
+  final CardChanged onCardChanged;
   final VoidCallback? onEdit;
 
   @override
@@ -942,6 +1007,13 @@ class _Bubble extends StatelessWidget {
             onLongPress: waiting ? null : () => _menu(context),
             child: bubble,
           ),
+          if (!user &&
+              (message.cards.isNotEmpty || message.actions.isNotEmpty))
+            ChatCards(
+              cards: message.cards,
+              actions: message.actions,
+              onChanged: onCardChanged,
+            ),
           if (!user && !message.streaming)
             _Footer(
               message: message,
@@ -1046,7 +1118,7 @@ class _Steps extends StatelessWidget {
                     ],
                   ),
                 ),
-                if (s.card case final card?) _ToolCardView(card: card),
+                for (final card in s.cards) _ToolCardView(card: card),
               ],
             ),
           ),
@@ -1116,6 +1188,15 @@ class _ToolCardView extends StatelessWidget {
           ),
         ),
         const SizedBox(width: AppSpacing.sm),
+        if (card.second case final second?) ...[
+          IconButton.outlined(
+            tooltip: second.label,
+            onPressed: () => unawaited(second.run()),
+            visualDensity: VisualDensity.compact,
+            icon: Icon(second.icon, size: 18),
+          ),
+          const SizedBox(width: 4),
+        ],
         FilledButton.tonal(
           onPressed: () => unawaited(card.action()),
           style: FilledButton.styleFrom(

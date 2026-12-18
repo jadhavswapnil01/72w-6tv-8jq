@@ -105,6 +105,32 @@ class UserContextService {
     }
   }
 
+  /// Stops that have not ended, with coordinates and dates, for fetching city guides ahead of the
+  /// trip: `{name, lat, lng, start, end}`. Stops without coordinates are left out.
+  Future<List<Map<String, Object?>>> tripStops() async {
+    try {
+      final profile = await _db.getUserProfile();
+      final id = profile?.id;
+      if (id == null) return const [];
+      return [
+        for (final r in upcomingStops(await _db.getDestinations(id), _now()))
+          if (r['latitude'] case final num lat)
+            if (r['longitude'] case final num lng)
+              if (lat != 0 || lng != 0)
+                {
+                  'name': '${r['city'] ?? r['name'] ?? ''}'.trim(),
+                  'lat': lat.toDouble(),
+                  'lng': lng.toDouble(),
+                  'start': r['date_range_start']?.toString(),
+                  'end': r['date_range_end']?.toString(),
+                },
+      ];
+    } catch (e) {
+      debugPrint('[assistant] trip stops unavailable: $e');
+      return const [];
+    }
+  }
+
   /// The next stop: its name and city, for suggestions.
   Future<String?> nextStop() async {
     final c = await load();

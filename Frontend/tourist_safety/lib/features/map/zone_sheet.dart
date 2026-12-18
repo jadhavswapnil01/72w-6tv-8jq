@@ -1,0 +1,664 @@
+import 'dart:async';
+
+import 'package:iconsax/iconsax.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../app/theme/tokens.dart';
+import '../../utils/app_colors.dart';
+import '../../core/ui/glance.dart';
+import '../../core/ui/presentation.dart';
+import '../../widgets/app_feedback.dart';
+import '../ai/assistant/chat_cards.dart' show cardIcon;
+import '../alerts/area_alerts.dart';
+import 'zones_v2.dart';
+
+/// The colour of a zone level (null: not in force at that time).
+Color zoneColor(ZoneLevel? level) => switch (level) {
+  ZoneLevel.danger => const Color(0xFFDC2626),
+  ZoneLevel.avoid => const Color(0xFFEA580C),
+  ZoneLevel.caution => const Color(0xFFD97706),
+  null => const Color(0xFF94A3B8),
+};
+
+String _time(BuildContext context, DateTime t) {
+  final now = DateTime.now();
+  final hm = MaterialLocalizations.of(
+    context,
+  ).formatTimeOfDay(TimeOfDay.fromDateTime(t));
+  final today = DateTime(now.year, now.month, now.day);
+  final day = DateTime(t.year, t.month, t.day);
+  final diff = day.difference(today).inDays;
+  return switch (diff) {
+    0 => hm,
+    1 => 'tomorrow $hm',
+    _ => '$hm on ${t.day}/${t.month}',
+  };
+}
+
+String _ago(DateTime t) {
+  final d = DateTime.now().difference(t);
+  if (d.inMinutes < 2) return 'just now';
+  if (d.inMinutes < 60) return '${d.inMinutes} min ago';
+  if (d.inHours < 24) return '${d.inHours} h ago';
+  return '${d.inDays} days ago';
+}
+
+/// Opens what Saarthi knows about a zone: how strong it is now and later today, why, and who
+/// reported it.
+Future<void> showZoneSheet(BuildContext context, ZoneV2 zone, {DateTime? at}) =>
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => SafeArea(child: ZoneDetails(zone: zone, at: at)),
+    );
+
+/// What Saarthi knows about a zone, in a bottom sheet (the map) or a page ([padding] given: an
+/// alert tapped in the notification shade).
+class ZoneDetails extends StatefulWidget {
+  const ZoneDetails({
+    super.key,
+    required this.zone,
+    this.at,
+    this.padding,
+    this.detail,
+  });
+
+  final ZoneV2 zone;
+  final DateTime? at;
+
+  /// The server's detail when the caller already has it (then it is not fetched again).
+  final Map<String, Object?>? detail;
+
+  /// Set on a page: the scroll padding, and no height limit.
+  final EdgeInsets? padding;
+
+  @override
+  State<ZoneDetails> createState() => _ZoneDetailsState();
+}
+
+class _ZoneDetailsState extends State<ZoneDetails> {
+  Map<String, Object?>? _detail;
+  AlertFeedback? _said;
+  bool _sending = false;
+
+  Future<void> _feedback(AlertFeedback kind) async {
+    if (_sending || _said != null) return;
+    setState(() => _sending = true);
+    final ok = await AreaAlerts.instance.feedback(widget.zone.id, kind);
+    if (!mounted) return;
+    setState(() {
+      _sending = false;
+      if (ok) _said = kind;
+    });
+    if (!ok) {
+      AppFeedback.error(context, 'Could not send that. Check the connection and try again.');
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _detail = widget.detail;
+    if (_detail == null && widget.padding == null) unawaited(_loadDetail());
+  }
+
+  @override
+  void didUpdateWidget(ZoneDetails old) {
+    super.didUpdateWidget(old);
+    if (widget.detail != null && widget.detail != old.detail) _detail = widget.detail;
+  }
+
+  Future<void> _loadDetail() async {
+    try {
+      final d = await ZonesV2Store.instance.detail(widget.zone.id);
+      if (mounted && d != null) setState(() => _detail = d);
+    } catch (_) {
+      // offline: the sheet shows what the phone has
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final z = _detail == null ? widget.zone : ZoneV2({...widget.zone.json, ..._detail!});
+    final now = DateTime.now();
+    final at = widget.at ?? now;
+    final level = z.levelAt(at);
+    final color = zoneColor(level ?? z.level);
+    final next = z.nextChange(at);
+    final event = (_detail?['event'] as Map?)?.cast<String, Object?>();
+    final sources = z.sources;
+    final confidence = z.confidence ?? (z.checking ? 0.4 : 0.8);
+    final reports = event?['n_sources'] is num ? (event!['n_sources'] as num).toInt() : null;
+    final glance = <Glance>[
+      Glance(
+        _levelIcon(level),
+        widget.at == null ? 'Now' : 'At that time',
+        level?.label ?? 'Not in force',
+        color: zoneColor(level),
+      ),
+      if (next != null)
+        Glance(
+          Iconsax.clock,
+          next.$2 == null ? 'Ends' : 'Changes',
+          next.$2 == null ? _time(context, next.$1) : '${next.$2!.label} at ${_time(context, next.$1)}',
+          color: AppColors.textSecondary,
+        )
+      else if (z.validUntil case final until? when level != null)
+        Glance(Iconsax.clock, 'Until', _time(context, until.toLocal()), color: AppColors.textSecondary),
+    ];
+    final reasons = z.reasons;
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: widget.padding != null
+            ? double.infinity
+            : MediaQuery.sizeOf(context).height * 0.85,
+      ),
+      child: SingleChildScrollView(
+        padding: widget.padding ??
+            const EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              0,
+              AppSpacing.lg,
+              AppSpacing.xl,
+            ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                IconDisc(cardIcon(z.icon), color: color, size: 48),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        z.title,
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              [
+                                z.categoryLabel,
+                                z.checking
+                                    ? 'being checked'
+                                    : (z.history ? 'from past news' : 'confirmed'),
+                              ].join('  ·  '),
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          SegmentMeter(
+                            value: confidence,
+                            color: z.checking ? AppColors.info : AppColors.successText,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.md),
+            GlanceGrid(glance),
+            if (z.advice case final advice?)
+              Container(
+                width: double.infinity,
+                margin: const EdgeInsets.only(top: AppSpacing.md),
+                padding: const EdgeInsets.all(AppSpacing.md),
+                decoration: BoxDecoration(
+                  color: AppColors.primary.withValues(alpha: 0.08),
+                  borderRadius: AppRadii.mdAll,
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    IconDisc(Iconsax.shield_tick, size: 30, iconSize: 16),
+                    const SizedBox(width: AppSpacing.md),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'What to do',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            advice,
+                            style: TextStyle(
+                              fontSize: 14,
+                              height: 1.4,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            if (z.summary case final summary?) ...[
+              const SizedBox(height: AppSpacing.md),
+              InlineExpand(
+                text: summary,
+                collapsedLines: 2,
+                style: TextStyle(
+                  fontSize: 14,
+                  height: 1.45,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+            ],
+            if (z.timed) ...[
+              const _Heading('Through the day'),
+              _DayStrip(zone: z, day: at),
+            ],
+            if (reasons.isNotEmpty) ...[
+              const _Heading('Why'),
+              for (final r in reasons.take(3)) PointLine(icon: _reasonIcon(r), text: r),
+              if (reasons.length > 3)
+                DetailsLink(
+                  label: '${reasons.length - 3} more',
+                  onTap: () => _showAll(context, 'Why', [
+                    for (final r in reasons) PointLine(icon: _reasonIcon(r), text: r, maxLines: 6),
+                  ]),
+                ),
+            ],
+            if ((event?['check'] as Map?)?.cast<String, Object?>()
+                case final check?)
+              _CheckCard(check: check, checking: z.checking),
+            const SizedBox(height: AppSpacing.md),
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: AppSpacing.xs,
+              children: [
+                Icon(Iconsax.refresh, size: 14, color: AppColors.textSecondary),
+                Text(
+                  [
+                    z.updatedAt == null ? 'Kept up to date' : 'Updated ${_ago(z.updatedAt!)}',
+                    if (reports != null && reports > 1) '$reports reports',
+                  ].join('  ·  '),
+                  style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+                ),
+                if (sources.isNotEmpty)
+                  DetailsLink(
+                    label: sources.length == 1 ? '1 source' : '${sources.length} sources',
+                    icon: Iconsax.link_2,
+                    onTap: () => _showAll(context, 'How Saarthi knows', [
+                      for (final src in sources.take(12)) _SourceRow(src),
+                    ]),
+                  ),
+              ],
+            ),
+            const _Heading('Was this right for you?'),
+            _FeedbackRow(
+              said: _said,
+              busy: _sending,
+              onSay: (k) => unawaited(_feedback(k)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+IconData _levelIcon(ZoneLevel? level) => switch (level) {
+  ZoneLevel.danger => Iconsax.danger,
+  ZoneLevel.avoid => Iconsax.forbidden_2,
+  ZoneLevel.caution => Iconsax.warning_2,
+  null => Iconsax.tick_circle,
+};
+
+/// An icon for a reason, from what it is about (news, traffic, police, weather, people).
+IconData _reasonIcon(String r) {
+  final t = r.toLowerCase();
+  if (RegExp(r'traffic|slower|road|jam|blocked').hasMatch(t)) return Iconsax.car;
+  if (RegExp(r'police|official|government|collector|authority|alert from').hasMatch(t)) {
+    return Iconsax.shield_security;
+  }
+  if (RegExp(r'rain|flood|storm|weather|wind|landslide').hasMatch(t)) return Iconsax.cloud_drizzle;
+  if (RegExp(r'news|report|paper|channel').hasMatch(t)) return Iconsax.document_text;
+  if (RegExp(r'sos|traveller|people|crowd|users').hasMatch(t)) return Iconsax.people;
+  if (RegExp(r'video|youtube').hasMatch(t)) return Iconsax.video_play;
+  if (RegExp(r'night|dark|evening').hasMatch(t)) return Iconsax.moon;
+  return Iconsax.info_circle;
+}
+
+void _showAll(BuildContext context, String title, List<Widget> children) => unawaited(
+  showQuickCard<void>(
+    context,
+    builder: (_) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+        const SizedBox(height: AppSpacing.md),
+        ...children,
+      ],
+    ),
+  ),
+);
+
+class _SourceRow extends StatelessWidget {
+  const _SourceRow(this.source);
+
+  final Map<String, Object?> source;
+
+  @override
+  Widget build(BuildContext context) {
+    final uri = Uri.tryParse('${source['url'] ?? ''}');
+    final open = uri != null && uri.hasScheme;
+    return InkWell(
+      borderRadius: AppRadii.smAll,
+      onTap: open ? () => unawaited(launchUrl(uri, mode: LaunchMode.externalApplication)) : null,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+        child: Row(
+          children: [
+            IconDisc(open ? Iconsax.link_2 : Iconsax.document_text, size: 28, iconSize: 15),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${source['title'] ?? source['name'] ?? source['kind'] ?? 'Source'}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 13.5, color: AppColors.textPrimary),
+                  ),
+                  if (open)
+                    Text(
+                      uri.host.replaceFirst('www.', ''),
+                      style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Useful / Not relevant / Wrong: tunes which alerts this traveller gets, and a few "Wrong" answers
+/// make Saarthi check the report again.
+class _FeedbackRow extends StatelessWidget {
+  const _FeedbackRow({
+    required this.said,
+    required this.busy,
+    required this.onSay,
+  });
+
+  final AlertFeedback? said;
+  final bool busy;
+  final ValueChanged<AlertFeedback> onSay;
+
+  @override
+  Widget build(BuildContext context) {
+    if (said case final s?) {
+      final text = switch (s) {
+        AlertFeedback.useful => 'Thanks. Saarthi keeps alerts like this coming.',
+        AlertFeedback.notRelevant =>
+          'Thanks. You will get fewer alerts like this.',
+        AlertFeedback.wrong =>
+          'Thanks. Saarthi will check this report again.',
+      };
+      return Row(
+        children: [
+          Icon(Iconsax.tick_circle, size: 18, color: AppColors.successText),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+            ),
+          ),
+        ],
+      );
+    }
+    final scheme = Theme.of(context).colorScheme;
+    Widget option(AlertFeedback k, IconData icon, String label) => Expanded(
+      child: OutlinedButton(
+        style: OutlinedButton.styleFrom(
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm + 2, horizontal: AppSpacing.xs),
+          foregroundColor: AppColors.textPrimary,
+          backgroundColor: scheme.surfaceContainer,
+          side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.6)),
+          shape: RoundedRectangleBorder(borderRadius: AppRadii.mdAll),
+        ),
+        onPressed: busy ? null : () => onSay(k),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 20, color: AppColors.textSecondary),
+            const SizedBox(height: AppSpacing.xs),
+            Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5)),
+          ],
+        ),
+      ),
+    );
+    return Row(
+      children: [
+        option(AlertFeedback.useful, Iconsax.like_1, 'Useful'),
+        const SizedBox(width: AppSpacing.sm),
+        option(AlertFeedback.notRelevant, Iconsax.eye_slash, 'Not for me'),
+        const SizedBox(width: AppSpacing.sm),
+        option(AlertFeedback.wrong, Iconsax.flag, 'Wrong'),
+      ],
+    );
+  }
+}
+
+class _Heading extends StatelessWidget {
+  const _Heading(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: AppSpacing.lg, bottom: AppSpacing.sm),
+    child: Text(
+      text,
+      style: TextStyle(
+        fontSize: 14.5,
+        fontWeight: FontWeight.w700,
+        color: AppColors.textPrimary,
+      ),
+    ),
+  );
+}
+
+class _DayStrip extends StatelessWidget {
+  const _DayStrip({required this.zone, required this.day});
+
+  final ZoneV2 zone;
+  final DateTime day;
+
+  @override
+  Widget build(BuildContext context) {
+    final start = DateTime(day.year, day.month, day.day);
+    final mark = (day.hour * 2 + (day.minute >= 30 ? 1 : 0));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          height: 26,
+          child: Row(
+            children: [
+              for (var i = 0; i < 48; i++)
+                Expanded(
+                  child: Container(
+                    margin: const EdgeInsets.symmetric(horizontal: 0.5),
+                    decoration: BoxDecoration(
+                      color: () {
+                        final l = zone.levelAt(
+                          start.add(Duration(minutes: 30 * i + 15)),
+                        );
+                        return l == null
+                            ? AppColors.border.withValues(alpha: 0.6)
+                            : zoneColor(l).withValues(alpha: 0.85);
+                      }(),
+                      borderRadius: BorderRadius.circular(2),
+                      border: i == mark
+                          ? Border.all(color: AppColors.textPrimary, width: 1.5)
+                          : null,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 4),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            for (final h in const [0, 6, 12, 18, 24])
+              Text(
+                h == 24
+                    ? ''
+                    : MaterialLocalizations.of(context)
+                          .formatTimeOfDay(TimeOfDay(hour: h, minute: 0))
+                          .replaceAll(':00', ''),
+                style: TextStyle(fontSize: 10.5, color: AppColors.textHint),
+              ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Wrap(
+          spacing: AppSpacing.md,
+          runSpacing: 4,
+          children: [
+            for (final l in ZoneLevel.values)
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 10,
+                    height: 10,
+                    decoration: BoxDecoration(
+                      color: zoneColor(l),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    l.label,
+                    style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                  ),
+                ],
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+
+/// What the research agent found: what is known, what is not yet, and when it looks again.
+class _CheckCard extends StatelessWidget {
+  const _CheckCard({required this.check, required this.checking});
+
+  final Map<String, Object?> check;
+  final bool checking;
+
+  List<String> _list(String key) => [
+    for (final v in (check[key] as List?) ?? const [])
+      if ('$v'.trim().isNotEmpty) '$v'.trim(),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final known = _list('known');
+    final unknown = _list('unknown');
+    if (known.isEmpty && unknown.isEmpty) return const SizedBox.shrink();
+    final at = DateTime.tryParse('${check['at'] ?? ''}');
+    final next = DateTime.tryParse('${check['next'] ?? ''}');
+    final when = [
+      if (at != null) 'Checked ${_ago(at)}',
+      if (checking && next != null)
+        next.isAfter(DateTime.now())
+            ? 'checking again at ${TimeOfDay.fromDateTime(next.toLocal()).format(context)}'
+            : 'checking again soon',
+    ].join(', ');
+
+    final total = known.length + unknown.length;
+    final shownKnown = known.take(2).toList();
+    final shownUnknown = unknown.take(1).toList();
+    List<Widget> lines(List<String> k, List<String> u, int maxLines) => [
+      for (final t in k)
+        PointLine(icon: Iconsax.tick_circle, text: t, color: AppColors.successText, maxLines: maxLines),
+      for (final t in u)
+        PointLine(icon: Iconsax.message_question, text: t, color: AppColors.warningText, maxLines: maxLines),
+    ];
+
+    return Container(
+      margin: const EdgeInsets.only(top: AppSpacing.lg),
+      padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.md, AppSpacing.md, AppSpacing.xs),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainer,
+        borderRadius: AppRadii.mdAll,
+        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                checking ? Iconsax.search_status : Iconsax.verify,
+                size: 16,
+                color: checking ? AppColors.info : AppColors.successText,
+              ),
+              const SizedBox(width: AppSpacing.xs + 2),
+              Expanded(
+                child: Text(
+                  checking ? 'Saarthi is checking this' : 'What Saarthi found',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+                ),
+              ),
+            ],
+          ),
+          if (when.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(left: 22, top: 2, bottom: AppSpacing.sm),
+              child: Text(when, style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary)),
+            ),
+          ...lines(shownKnown, shownUnknown, 2),
+          if (total > shownKnown.length + shownUnknown.length)
+            DetailsLink(
+              label: 'View details',
+              onTap: () => _showAll(context, checking ? 'Saarthi is checking this' : 'What Saarthi found', [
+                if (when.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: AppSpacing.md),
+                    child: Text(when, style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+                  ),
+                ...lines(known, unknown, 8),
+              ]),
+            ),
+        ],
+      ),
+    );
+  }
+}

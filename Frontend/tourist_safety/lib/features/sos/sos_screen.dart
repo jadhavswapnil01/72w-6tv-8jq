@@ -1,14 +1,18 @@
 import 'dart:async';
 
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:saarthi_core/saarthi_core.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../app/routes.dart';
 import '../../app/theme/tokens.dart';
 import '../../core/emergency/emergency_numbers.dart';
 import '../../utils/app_colors.dart';
 import '../mesh/mesh_radio_actions.dart';
+import '../safety/checkin_ui.dart';
+import '../safety/ride_check.dart';
 import '../mesh/mesh_radio_status.dart';
 import 'sos_controller.dart';
 import 'sos_countdown_dialog.dart';
@@ -204,6 +208,16 @@ class _SosScreenState extends State<SosScreen> {
       ),
       const SizedBox(height: AppSpacing.xl),
       ..._callButtons(),
+      const SizedBox(height: AppSpacing.sm),
+      OutlinedButton.icon(
+        onPressed: () => unawaited(GoRouter.of(context).push(Routes.help)),
+        icon: const Icon(Iconsax.health, size: 18),
+        label: const Text('Nearest hospital, lost passport or phone'),
+        style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+      ),
+      const SizedBox(height: AppSpacing.xl),
+      const WalkMeHomeTile(),
+      const RideCheckTile(),
     ],
   );
 

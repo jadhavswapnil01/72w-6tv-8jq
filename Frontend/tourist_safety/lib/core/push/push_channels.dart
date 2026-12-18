@@ -27,6 +27,7 @@ abstract final class PushChannels {
   static const downloads = 'saarthi_downloads';
   static const assistant = 'saarthi_assistant';
   static const general = 'saarthi_general';
+  static const trip = 'saarthi_trip';
 
   static const all = <PushChannel>[
     // `high` (Android's IMPORTANCE_HIGH) on purpose: the native SosChannel uses the same value.
@@ -35,6 +36,7 @@ abstract final class PushChannels {
     PushChannel(chat, 'Messages', 'Group and direct messages', ChannelImportance.high),
     PushChannel(assistant, 'Assistant answers', 'Saarthi replies that finish while you are away', ChannelImportance.normal),
     PushChannel(downloads, 'Downloads', 'Offline models and guides: ready or failed', ChannelImportance.normal, badge: false),
+    PushChannel(trip, 'Trip questions', 'Changes Saarthi suggests to your plan, and the ones it made', ChannelImportance.normal),
     PushChannel(general, 'General', 'Other updates from Saarthi', ChannelImportance.normal),
     PushChannel(guardian, 'Safety guardian', 'Ongoing safety score and SOS scanner', ChannelImportance.low, badge: false),
   ];
@@ -42,9 +44,12 @@ abstract final class PushChannels {
   static final Set<String> _ids = {for (final c in all) c.id};
 
   static String forType(String? type) => switch (type) {
-        'group_sos' || 'mesh_sos' => sos,
-        'sos_resolved' || 'rendezvous' || 'geofence_alert' || 'authority_alert' || 'live_share' => alerts,
+        'group_sos' || 'mesh_sos' || 'checkin_alert' => sos,
+        'sos_resolved' || 'rendezvous' || 'geofence_alert' || 'authority_alert' || 'zone_alert' ||
+        'live_share' || 'checkin_due' || 'checkin_missed' || 'checkin_safe' || 'ride_shared' =>
+          alerts,
         'chat' => chat,
+        'decision' || 'decision_done' => trip,
         _ => general,
       };
 
