@@ -345,7 +345,7 @@ async def trigger_sos_alert(
             success=True,
             alert_id=alert.id,
             live_session_id=live_session_id,
-            message="SOS alert activated. Live location sharing started. Help is on the way.",
+            message="SOS sent. Your live location is shared. Call 112 if you are in danger now.",
             tourist_info=tourist_info
         )
         

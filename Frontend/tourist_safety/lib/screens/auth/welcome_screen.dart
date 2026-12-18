@@ -20,6 +20,7 @@ import 'package:tourist_safety/utils/app_config.dart';
 import 'package:tourist_safety/utils/constants.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:tourist_safety/app/auth_state.dart';
+import 'package:tourist_safety/features/update/update_sheet.dart';
 
 class WelcomeScreen extends StatefulWidget {
   const WelcomeScreen({super.key});
@@ -111,6 +112,9 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
   @override
   void initState() {
     super.initState();
+    // Signed out, the app shell (which normally asks) is not running: ask here, so a phone that is not signed
+    // in still gets new versions.
+    Future<void>.delayed(const Duration(seconds: 3), _offerUpdate);
     // Signed out by the app itself: say why once, and skip the tour (they have seen it).
     final note = AuthState.instance.signOutNote;
     if (note == null) return;
@@ -135,6 +139,13 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
         ),
       );
     });
+  }
+
+  Future<void> _offerUpdate() async {
+    if (!mounted) return;
+    final offer = await dueUpdate();
+    if (offer == null || !mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    await showUpdateFlow(context, offer);
   }
 
   @override

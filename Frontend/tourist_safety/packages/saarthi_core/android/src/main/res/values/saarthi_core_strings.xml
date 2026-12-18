@@ -13,4 +13,8 @@
     <string name="saarthi_core_sos">SOS</string>
     <string name="saarthi_core_channel_tips">Travel tips</string>
     <string name="saarthi_core_channel_tips_desc">A welcome brief when you reach a trip city, and a short tip when you stay at a known place. Quiet, at most 3 tips a day.</string>
+    <string name="saarthi_core_channel_reminders">Place reminders</string>
+    <string name="saarthi_core_channel_reminders_desc">What you asked to be reminded of when you reach a place or city.</string>
+    <string name="saarthi_core_channel_reminder_alarms">Place alarms</string>
+    <string name="saarthi_core_channel_reminder_alarms_desc">Place reminders set as an alarm: they ring until you tap Done.</string>
 </resources>

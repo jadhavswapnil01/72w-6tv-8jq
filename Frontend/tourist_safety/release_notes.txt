@@ -1,7 +1,8 @@
 # Notes shown in the app's "Update available" for the release that changes this file.
 # One per line: title :: detail :: icon (icons: chat sos map bluetooth shield speed battery location
 # notification assistant group health offline update). At most eight lines are used.
-New sign-up :: Pick your cities and dates, then how Saarthi sets up your trip :: location
-Plan it for me :: Saarthi drafts your days, or reads your tickets, right after sign-up :: assistant
-Your style from the start :: Interests, pace, food and budget shape ideas and plans :: group
-Stays signed in offline :: Only a real answer from Saarthi signs you out, never a weak signal :: offline
+Place reminders :: Get reminded or woken when you reach a place or a city, even with the app closed :: location
+Day plan keeps up :: Running late or missed a stop? Saarthi offers to move it, you decide :: assistant
+SOS follow-up :: If no officer picks up fast, Saarthi tells you to call 112 and checks on you :: sos
+Updates when signed out :: The welcome screen offers new versions too :: update
+Fixes :: Clearer safety notes and smaller fixes across the app :: shield

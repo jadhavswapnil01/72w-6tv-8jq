@@ -27,6 +27,20 @@ Future<void> tidyUpdates() async {
 
 /// Offers [offer] in a sheet, downloads it with progress when the user agrees and opens Android's installer.
 /// "Later" is remembered for a day; a required update has no "Later" and cannot be dismissed.
+/// The update to offer now, or null: the 6-hourly check, and an update that finished downloading in the
+/// background at once (without waiting for the next check or behind a "Later"). Works signed in or out.
+Future<UpdateOffer?> dueUpdate() async {
+  final found = await UpdateService.instance.checkIfDue();
+  if (found != null) return found;
+  try {
+    await UpdateDownload.instance.initialize();
+    if (UpdateDownload.instance.state.value.phase == UpdatePhase.ready) {
+      return await UpdateService.instance.checkIfDue(force: true);
+    }
+  } catch (_) {}
+  return null;
+}
+
 Future<void> showUpdateFlow(BuildContext context, UpdateOffer offer) async {
   final installer = UpdateInstaller(dir: await getTemporaryDirectory());
   if (!context.mounted) return;

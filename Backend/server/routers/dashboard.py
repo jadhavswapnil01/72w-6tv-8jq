@@ -118,6 +118,13 @@ async def get_dashboard_overview(
             detail=str(e)
         )
 
+@router.get("/desk")
+async def desk_view(auth: dict = Depends(verify_authority), limit: int = Query(60, ge=1, le=300)):
+    """The desk on autopilot: what Saarthi handled today, what needs a person, and its recent decisions."""
+    from .. import desk
+    return {"today": await desk.today(), "needs": await desk.needs_list(), "log": await desk.recent(limit)}
+
+
 @router.get("/active-alerts")
 async def get_active_alerts(
     auth: dict = Depends(verify_authority),

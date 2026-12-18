@@ -50,6 +50,7 @@ import '../screens/groups/join_group_screen.dart';
 import '../features/safety/checkin_ui.dart';
 import '../features/safety/ride_check.dart';
 import '../features/emergency/help_hub.dart';
+import '../features/reminders/reminders_screen.dart';
 export 'routes.dart';
 
 final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>(
@@ -131,6 +132,7 @@ String? authRedirect(AuthStatus status, Uri uri, {String? pending}) {
     if (status == AuthStatus.signedOut) return Routes.welcome;
     return returnTarget(uri.queryParameters['from']) ?? Routes.home;
   }
+  if (Routes.isOpen(path)) return null;
   if (status == AuthStatus.signedOut && !Routes.isPublic(path))
     return Routes.welcome;
   if (status == AuthStatus.signedIn && Routes.isPublic(path))
@@ -490,6 +492,7 @@ GoRouter buildRouter(AuthState auth) {
       screen(Routes.medical, (state) => const MedicalRecordsScreen()),
       screen(Routes.update, (state) => const UpdateScreen()),
       screen(Routes.checkIn, (state) => const CheckInScreen()),
+      screen(Routes.reminders, (state) => const RemindersScreen()),
       screen(Routes.ride, (state) => const RideCheckScreen()),
       screen(
         Routes.help,

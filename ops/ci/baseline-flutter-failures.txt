@@ -14,11 +14,7 @@ test/app/theme_test.dart: buildTheme(Brightness.dark) uses Inter, the AppColors 
 test/app/theme_test.dart: buildTheme(Brightness.light) uses Inter, the AppColors palette and shared-axis pages
 test/core/connectivity_test.dart: ConnectivityService reportUnreachable invalidates and re-probes; reportReachable validates without probing
 test/core/permission_orchestrator_test.dart: orchestrator battery and location services open their system screens
-test/core/push_test.dart: PushChannels channel set follows D6 importances
 test/features/chat/chat_session_test.dart: new keys tell the radio which conversations to fetch
-test/features/chat/mesh_transport_test.dart: keys: the group, and a direct conversation with every member who has a key
-test/features/chat/mesh_transport_test.dart: no keys for a conversation, or a voice note too big for Bluetooth: it waits for the internet
-test/features/chat/mesh_transport_test.dart: routing online goes to the backend; offline goes to phones nearby once, then waits for the internet
 test/features/chat/online_transport_test.dart: the backend refusing stops the retries; anything else retries later
 test/features/chat/ui/chat_screens_test.dart: conversations each shows what was said last, when, and how many are unread
 test/features/mesh/mesh_screens_test.dart: mesh SOS detail a cancelled SOS can stop being relayed

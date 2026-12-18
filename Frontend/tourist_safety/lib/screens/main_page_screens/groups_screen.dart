@@ -12,7 +12,6 @@ import 'package:tourist_safety/features/groups/groups_loader.dart';
 import 'package:tourist_safety/features/groups/ui/group_card.dart';
 import 'package:tourist_safety/features/groups/ui/group_exit.dart';
 import 'package:tourist_safety/features/groups/ui/group_page_parts.dart' show memberCountLabel;
-import 'package:tourist_safety/features/people/group_photos.dart';
 import 'package:tourist_safety/widgets/loading_skeleton.dart';
 import 'dart:async';
 import '../../widgets/app_qr_code.dart';
@@ -21,7 +20,6 @@ import 'package:tourist_safety/core/ui/motion.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:tourist_safety/services/tour_service.dart';
 import 'package:tourist_safety/utils/app_colors.dart';
-import 'package:tourist_safety/services/api_service.dart';
 import 'package:tourist_safety/services/database_service.dart';
 import 'package:tourist_safety/models/group_model.dart';
 import 'package:tourist_safety/screens/groups/create_group_screen.dart';
@@ -69,7 +67,6 @@ class _GroupsScreenState extends State<GroupsScreen>
   late Animation<double> _fadeAnimation;
   late Animation<Offset> _slideAnimation;
 
-  final ApiService _apiService = ApiService();
   final DatabaseService _dbService = DatabaseService();
 final GlobalKey _tourActions    = GlobalKey();
   List<GroupModel> _activeGroups = [];
@@ -316,15 +313,6 @@ void _onThemeChanged() {
         );
       },
     );
-  }
-
-  Future<String> _generateInviteToken(String groupId) async {
-    try {
-      final response = await _apiService.createGroupInvite(groupId);
-      return response['invite_token'];
-    } catch (e) {
-      throw Exception('Failed to generate invite: $e');
-    }
   }
 
   void _showSnackBar(String message, {bool isError = false}) {

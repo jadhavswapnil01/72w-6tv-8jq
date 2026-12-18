@@ -50,6 +50,9 @@ const EventCard = ({ ev, onAct, busy }) => {
         <div className="flex-1 min-w-0">
           <div className="flex flex-wrap items-center gap-2 mb-1">
             <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${sevClass}`}>{sevLabel}</span>
+            {ev.needs_person && (
+              <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-red-600 text-white">Needs you</span>
+            )}
             <span className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">
               {(ev.category || '').replace(/_/g, ' ')}
             </span>

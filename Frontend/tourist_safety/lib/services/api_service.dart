@@ -14,7 +14,6 @@ import 'package:tourist_safety/core/config/app_config.dart';
 import 'package:tourist_safety/core/session/session_manager.dart';
 import 'package:tourist_safety/services/database_service.dart';
 import 'package:tourist_safety/models/user_model.dart';
-import 'package:tourist_safety/models/group_model.dart';
 import 'package:tourist_safety/features/mesh/mesh_keys_sync.dart';
 import 'package:tourist_safety/features/people/group_photos.dart';
 import 'package:saarthi_core/saarthi_core.dart';
@@ -278,7 +277,6 @@ Future<Map<String, dynamic>> getMyHealthProfile() async {
 
   Future<Map<String, dynamic>> uploadProfilePhoto(File photoFile) async {
   final url = Uri.parse('$baseUrl/auth/upload-profile-photo');
-  final headers = await getHeaders(includeAuth: true);
   
   final request = http.MultipartRequest('POST', url);
   
