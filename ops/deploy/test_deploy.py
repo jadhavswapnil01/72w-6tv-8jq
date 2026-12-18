@@ -33,6 +33,7 @@ case "$*" in
   *"image inspect"*) [ -f "$FAKE_DIR/no_images" ] && exit 1; exit 0;;
   *"tag saarthi-backend:prev"*) rm -f "$FAKE_DIR/health_fail";;
   *"exec"*"dtid_mysql"*) [ -f "$FAKE_DIR/backup_fail" ] && exit 1; echo "-- mysql dump";;
+  *" build "*) [ -f "$FAKE_DIR/build_fail" ] && exit 1;;
   *"exec"*"dtid_postgres"*) echo "-- postgres dump";;
 esac
 exit 0
@@ -168,6 +169,21 @@ def test_a_failed_backup_stops_the_deploy_before_it_changes_anything(box):
     assert not any(" build " in c or " up " in c for c in box.calls())
     assert box.deployed() == old
     assert git(box.repo, "rev-parse", "HEAD") == old
+
+
+def test_a_failed_build_leaves_the_running_version_and_puts_the_checkout_back(box):
+    deployed_first(box)
+    old = box.deployed()
+    box.commit({"Backend/requirements.txt": "torch\n"})
+    (box.fake / "build_fail").write_text("")
+    r = box.run()
+    assert r.returncode == 1, r.stdout + r.stderr
+    calls = "\n".join(box.calls())
+    assert " up " not in calls
+    assert "tag saarthi-worker:prev saarthi-worker:local" in calls
+    assert box.deployed() == old
+    assert git(box.repo, "rev-parse", "HEAD") == old
+    assert "did not build" in r.stdout + r.stderr
 
 
 def test_only_the_seven_newest_backups_are_kept(box):
