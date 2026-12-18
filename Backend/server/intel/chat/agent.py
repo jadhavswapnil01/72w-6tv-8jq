@@ -22,7 +22,7 @@ from ..common import cache
 from ..llm import LLMError
 from ..llm.run import generate, image_part, quota_hit, run_text
 from ..models import ChatTurn
-from . import memory, tools
+from . import answers, memory, tools
 
 logger = logging.getLogger(__name__)
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -381,6 +381,35 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
 
     mem = await memory.items(s, user_id)
     code = (language or "en").lower()
+    # The same general question asked before in this city: answer at once (see answers.py for the guards).
+    general = (not conversation_id and not client_history and not talk and not emergency and not image
+               and ctx.guide is None and not ctx.health)
+    city_id = ctx.city.id if ctx.city else None
+    if general and not mem:
+        try:
+            hit = await answers.lookup(s, city_id, code, message)
+        except Exception as exc:  # noqa: BLE001 - the cache never stops a chat
+            logger.info("chat v2: answer cache skipped: %s", exc)
+            await s.rollback()
+            hit = None
+        if hit:
+            shown = [b for b in hit["blocks"] if can_render is None or b.get("type") in can_render]
+            for b in shown:
+                yield {"block": b}
+            for piece in _chunks(hit["answer"]):
+                yield {"delta": piece}
+            yield {"suggestions": hit["suggestions"]}
+            try:
+                s.add(ChatTurn(conversation_id=conv, user_id=user_id, role="user", text=message.strip()[:4000]))
+                s.add(ChatTurn(conversation_id=conv, user_id=user_id, role="assistant", text=hit["answer"],
+                               blocks=hit["blocks"], tools=hit["tools"], model="cache"))
+                await s.commit()
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("chat v2: cached turn not saved: %s", exc)
+                await s.rollback()
+            yield {"done": {"conversation_id": conv, "model": "cache", "tools": hit["tools"], "cached": True,
+                            "seconds": round(time.monotonic() - started, 1)}}
+            return
     lang = "Hinglish (Hindi written in Latin letters)" if code == "hi-latn" else \
         LANGUAGES.get(code.split("-")[0], "English")
     system = SYSTEM.format(now=_now_text(), context=_context_text(ctx, mem, city_hint), language=lang)
@@ -460,8 +489,16 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
         yield e
     for piece in _chunks(text.strip()):
         yield {"delta": piece}
-    yield {"suggestions": suggestions(ctx, emergency, talk)}
+    nexts = suggestions(ctx, emergency, talk)
+    yield {"suggestions": nexts}
 
+    if (general and not mem and not ctx.trip and model and answers.askable(message)
+            and answers.storable(ctx.used, ctx.lat is not None, ctx.blocks)):
+        try:
+            await answers.store(s, city_id, code, message, text.strip(), ctx.blocks, nexts, ctx.used)
+        except Exception as exc:  # noqa: BLE001
+            logger.info("chat v2: answer not cached: %s", exc)
+            await s.rollback()
     try:
         s.add(ChatTurn(conversation_id=conv, user_id=user_id, role="user", text=message.strip()[:4000]))
         s.add(ChatTurn(conversation_id=conv, user_id=user_id, role="assistant", text=text.strip()[:8000],

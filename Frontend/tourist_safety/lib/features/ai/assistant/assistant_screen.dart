@@ -58,6 +58,15 @@ class AssistantScreen extends StatefulWidget {
     GoRouter.of(context).go(Routes.assistant);
   }
 
+  /// True while [pending] wants a photo taken first ("Check prices": a menu or a price board).
+  static bool pendingPhoto = false;
+
+  /// Opens the chat, asks for a photo (camera or gallery) and sends it with [question].
+  static void askWithPhoto(BuildContext context, String question) {
+    pendingPhoto = true;
+    ask(context, question);
+  }
+
   @override
   State<AssistantScreen> createState() => _AssistantScreenState();
 }
@@ -147,6 +156,11 @@ class _AssistantScreenState extends State<AssistantScreen>
       return;
     }
     AssistantScreen.pending.value = null;
+    if (AssistantScreen.pendingPhoto) {
+      AssistantScreen.pendingPhoto = false;
+      unawaited(_sendWithPhoto(q));
+      return;
+    }
     unawaited(_send(q));
   }
 
@@ -224,6 +238,24 @@ class _AssistantScreenState extends State<AssistantScreen>
     } else if (picked != _conversationId) {
       await _openConversation(picked);
     }
+  }
+
+  /// A question that needs a photo: the photo is taken first, then both are sent. Without a model
+  /// that can see (offline), the question waits in the box with a short note.
+  Future<void> _sendWithPhoto(String question) async {
+    if (!_canSee) {
+      _input.text = question;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Photos need the online assistant. Connect and try again.')),
+      );
+      return;
+    }
+    final bytes = await pickPhotoForSaarthi(context);
+    if (bytes == null || !mounted) return;
+    setState(() => _images
+      ..clear()
+      ..add(bytes));
+    await _send(question);
   }
 
   /// Adds a photo for a model that can see: from the camera or the gallery.

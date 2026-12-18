@@ -79,6 +79,8 @@ IconData cardIcon(Object? name) => switch ('$name') {
   'shopping_bag' => Icons.shopping_bag_outlined,
   'health_and_safety' => Icons.health_and_safety_outlined,
   'handshake' => Icons.handshake_outlined,
+  'sell' => Icons.sell_outlined,
+  'receipt_long' => Icons.receipt_long_outlined,
   'payments' => Icons.payments_outlined,
   'route' => Icons.route_outlined,
   'alt_route' => Icons.alt_route,
@@ -188,6 +190,7 @@ class ChatCards extends StatelessWidget {
         'tour_card' => _TourCard(card: c),
         'fare_check' => FareCheckCard(card: c),
         'route_compare' => RouteCompareCard(card: c),
+        'price_check' => PriceCheckCard(card: c),
         _ => _Shell(
           child: Text(
             _s(c['fallback']) ?? '',
@@ -2236,6 +2239,323 @@ class FareCheckCard extends StatelessWidget {
               ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Prices read from a photo of a menu, board or ticket counter: a verdict up top, then each item with its
+/// price on a small bar against the usual range there. Flagged items come first.
+class PriceCheckCard extends StatefulWidget {
+  const PriceCheckCard({super.key, required this.card});
+
+  final Map<String, Object?> card;
+
+  @override
+  State<PriceCheckCard> createState() => _PriceCheckCardState();
+}
+
+class _PriceCheckCardState extends State<PriceCheckCard> {
+  bool _all = false;
+
+  static (Color, String, IconData)? _verdict(String? v) => switch (v) {
+    'fair' => (
+      AppColors.successText,
+      'Prices look fair',
+      Icons.check_circle_outline,
+    ),
+    'a_bit_high' => (
+      AppColors.warningText,
+      'Some prices are high',
+      Icons.trending_up,
+    ),
+    'too_high' => (
+      AppColors.errorText,
+      'Overpriced here',
+      Icons.block_outlined,
+    ),
+    _ => null,
+  };
+
+  static IconData _kindIcon(String? k) => switch (k) {
+    'tickets' => Icons.confirmation_number_outlined,
+    'shop' => Icons.storefront_outlined,
+    'rates' => Icons.price_change_outlined,
+    _ => Icons.restaurant_menu_outlined,
+  };
+
+  static int _rank(Map<String, Object?> r) => switch (r['verdict']) {
+    'too_high' => 0,
+    'a_bit_high' => 1,
+    'fair' => 2,
+    'low' => 3,
+    _ => 4,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final card = widget.card;
+    final rows = _maps(card['rows'])
+      ..sort((a, b) => _rank(a).compareTo(_rank(b)));
+    final verdict = _verdict(_s(card['overall']));
+    final tips = _maps(card['tips']);
+    final over = (card['over'] as num?)?.round();
+    final shown = _all ? rows : rows.take(5).toList();
+    final accent = verdict?.$1 ?? AppColors.primary;
+    return Semantics(
+      container: true,
+      label: _s(card['fallback']),
+      child: _Shell(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: accent.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(
+                    verdict?.$3 ?? _kindIcon(_s(card['kind'])),
+                    color: accent,
+                    size: 22,
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        verdict?.$2 ?? 'Prices checked',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                      Text(
+                        [
+                          ?_s(card['venue']),
+                          '${rows.length} item${rows.length == 1 ? '' : 's'}',
+                        ].join(' · '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (over != null && over > 0)
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(
+                        '+\u20B9$over',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.errorText,
+                        ),
+                      ),
+                      Text(
+                        'over usual',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+            if (_s(card['official']) case final official?) ...[
+              const SizedBox(height: AppSpacing.sm),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppColors.primary.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      Icons.verified_outlined,
+                      size: 16,
+                      color: AppColors.primary,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Official rate: $official',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          height: 1.3,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: AppSpacing.sm),
+            for (final r in shown) _PriceRow(row: r),
+            if (rows.length > 5)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: () => setState(() => _all = !_all),
+                  child: Text(_all ? 'Show less' : 'Show all ${rows.length}'),
+                ),
+              ),
+            if (tips.isNotEmpty) const SizedBox(height: AppSpacing.sm),
+            for (final t in tips)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      cardIcon(t['icon']),
+                      size: 16,
+                      color: AppColors.primary,
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Text(
+                        _s(t['text']) ?? '',
+                        style: TextStyle(
+                          fontSize: 13,
+                          height: 1.3,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            Text(
+              'Usual ranges are estimates for this city',
+              style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PriceRow extends StatelessWidget {
+  const _PriceRow({required this.row});
+
+  final Map<String, Object?> row;
+
+  @override
+  Widget build(BuildContext context) {
+    final price = (row['price'] as num?)?.toDouble() ?? 0;
+    final low = (row['low'] as num?)?.toDouble();
+    final high = (row['high'] as num?)?.toDouble();
+    final color = switch (row['verdict']) {
+      'too_high' => AppColors.errorText,
+      'a_bit_high' => AppColors.warningText,
+      'fair' => AppColors.successText,
+      _ => AppColors.textSecondary,
+    };
+    final track = Theme.of(
+      context,
+    ).colorScheme.outlineVariant.withValues(alpha: 0.4);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _s(row['name']) ?? '',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ),
+              Text(
+                '\u20B9${price.round()}',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
+                  color: color,
+                ),
+              ),
+            ],
+          ),
+          if (low != null && high != null && high > 0) ...[
+            const SizedBox(height: 4),
+            LayoutBuilder(
+              builder: (context, box) {
+                final end = math.max(high * 1.8, price * 1.08);
+                final w = box.maxWidth;
+                double at(double v) => (v / end).clamp(0.0, 1.0) * w;
+                return SizedBox(
+                  height: 10,
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        top: 3,
+                        bottom: 3,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: track,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        left: at(low),
+                        width: math.max(2, at(high) - at(low)),
+                        top: 3,
+                        bottom: 3,
+                        child: ColoredBox(
+                          color: AppColors.success.withValues(alpha: 0.7),
+                        ),
+                      ),
+                      Positioned(
+                        left: (at(price) - 1.5).clamp(0.0, w - 3),
+                        width: 3,
+                        top: 0,
+                        bottom: 0,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: color,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 2),
+            Text(
+              'Usual \u20B9${low.round()}${high.round() > low.round() ? ' to ${high.round()}' : ''}${_s(row['unit']) == null ? '' : ' per ${row['unit']}'}',
+              style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+            ),
+          ],
+        ],
       ),
     );
   }

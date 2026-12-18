@@ -42,6 +42,8 @@ TASKS: dict[str, TaskSpec] = {
     "zone_copy": TaskSpec(SMALL, max_tokens=700, cache_ttl=86400, safety_off=True),
     "verdict": TaskSpec(FLASH + LITE, max_tokens=1500, thinking="high", priority="batch", daily_limit=12,
                         safety_off=True, timeout_s=90),
+    "price_norms": TaskSpec(SMALL + LITE[:1], max_tokens=1200, temperature=0.1, priority="interactive",
+                            cache_ttl=30 * 86400, timeout_s=25),
     "incident_score": TaskSpec(SMALL + LITE[:1], max_tokens=300, temperature=0.1, priority="interactive",
                                cache_ttl=7 * 86400, safety_off=True, timeout_s=20),
     "report_check": TaskSpec(LITE + SMALL, max_tokens=800, safety_off=True, priority="interactive"),

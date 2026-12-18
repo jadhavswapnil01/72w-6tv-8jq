@@ -13,6 +13,7 @@ CATALOGUE = {
     "place_card": 1, "place_list": 1, "map_preview": 1, "safety_brief": 1, "weather_strip": 1,
     "day_timeline": 1, "checklist": 1, "phrase_card": 1, "source_list": 1, "trip_change": 1,
     "profile_change": 1, "tour_card": 1, "fare_check": 1, "route_compare": 1,
+    "price_check": 1,
 }
 
 CATEGORY_ICONS = {
@@ -154,3 +155,15 @@ def route_compare(origin: dict, dest: dict, mode: str, when: str, routes: list[d
     note = f", passes {first['zones'][0]['title']}" if first["zones"] else ", no risk zones on the way"
     return _block("route_compare", f"{first['label']}: {first['minutes']} min, {first['km']} km{note}.",
                   origin=origin, dest=dest, mode=mode, when=when, routes=routes)
+
+
+def price_check(kind: str, venue: Optional[str], rows: list[dict], summ: dict, tips: list[dict],
+                official: Optional[str] = None) -> dict:
+    """Prices read from a photo, each against the usual range there, with a verdict and what to do."""
+    words = {"fair": "look fair", "a_bit_high": "are a bit high", "too_high": "are high"}
+    head = f"Prices {words.get(summ.get('overall') or '', 'checked')}"
+    flagged = [f"{r['name']} \u20b9{r['price']} (usual \u20b9{r['low']} to {r['high']})" for r in rows
+               if r.get("verdict") in ("a_bit_high", "too_high")]
+    return _block("price_check", head + (": " + "; ".join(flagged[:4]) if flagged else "") + ".",
+                  kind=kind, venue=venue, rows=rows, overall=summ.get("overall"), high=summ.get("high"),
+                  judged=summ.get("judged"), over=summ.get("over"), official=official, tips=tips)
