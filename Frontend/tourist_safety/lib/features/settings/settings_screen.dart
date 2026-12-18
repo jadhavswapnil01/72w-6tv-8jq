@@ -332,7 +332,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                 applicationName: 'Saarthi',
                 applicationVersion: _version,
                 applicationLegalese:
-                    'Travel safety for tourists: live safety scores, alerts, group SOS and an offline assistant.\n\n'
+                    'Your travel companion: explore, plan and get around like a local, with safety that works even offline.\n\n'
                     'Cell tower locations: OpenCelliD (CC BY-SA 4.0). Place names: GeoNames (CC BY 4.0).',
               ),
             ),
