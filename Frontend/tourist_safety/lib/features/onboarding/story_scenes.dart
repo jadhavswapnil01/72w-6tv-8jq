@@ -167,10 +167,10 @@ class AppScene extends StatelessWidget {
   const AppScene({super.key});
 
   static const _items = [
-    (Iconsax.shield_tick, 'Safety score', Alignment(-1, -0.62)),
-    (Iconsax.danger, 'SOS offline', Alignment(1, -0.30)),
-    (Iconsax.people, 'Your group', Alignment(-1, 0.42)),
-    (Iconsax.cpu, 'Offline answers', Alignment(1, 0.74)),
+    (Iconsax.discover, 'Good near you', Alignment(-1, -0.62)),
+    (Iconsax.routing_2, 'Your trip plan', Alignment(1, -0.30)),
+    (Iconsax.shield_tick, 'Safe, offline too', Alignment(-1, 0.42)),
+    (Iconsax.message_question, 'Ask anything', Alignment(1, 0.74)),
   ];
 
   @override
@@ -1144,4 +1144,377 @@ class _PulsePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_PulsePainter old) => old.t != t || old.color != color;
+}
+
+// ------------------------------------------------------------------------------------------ explore
+
+/// A card of places that are good right now pops in one by one (each with how far it is), then a
+/// "Listen" chip: the story of the place, read aloud when you get there.
+class ExploreScene extends StatelessWidget {
+  const ExploreScene({super.key});
+
+  static const _orange = Color(0xFFF97316);
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    const places = [
+      (Iconsax.sun_1, 'Sunrise point', '2.1 km', _warn),
+      (Iconsax.tree, 'Botanical garden', '900 m', _good),
+      (Iconsax.coffee, 'Tea factory', '1.4 km', _orange),
+    ];
+    return _Stage(
+      tint: _orange,
+      child: StoryLoop(
+        duration: const Duration(milliseconds: 7000),
+        stillAt: 0.85,
+        builder: (context, t) => LayoutBuilder(
+          builder: (context, box) {
+            final s = box.maxWidth;
+            final out = 1 - _span(t, 0.92, 1);
+            return Opacity(
+              opacity: out,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Container(
+                    width: s * 0.74,
+                    padding: EdgeInsets.all(s * 0.045),
+                    decoration: BoxDecoration(
+                      color: scheme.surface,
+                      borderRadius: BorderRadius.circular(s * 0.09),
+                      border: Border.all(color: scheme.outlineVariant),
+                      boxShadow: [
+                        BoxShadow(color: Colors.black.withValues(alpha: 0.08), blurRadius: 20, offset: const Offset(0, 8)),
+                      ],
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(Iconsax.discover, size: s * 0.06, color: _orange),
+                            SizedBox(width: s * 0.02),
+                            Text('Good now', style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w800)),
+                          ],
+                        ),
+                        SizedBox(height: s * 0.03),
+                        for (final (i, (icon, name, far, c)) in places.indexed)
+                          _pop(
+                            _span(t, 0.08 + i * 0.12, 0.2 + i * 0.12),
+                            Container(
+                              margin: EdgeInsets.only(bottom: s * 0.02),
+                              padding: EdgeInsets.all(s * 0.025),
+                              decoration: BoxDecoration(
+                                color: c.withValues(alpha: 0.08),
+                                borderRadius: BorderRadius.circular(s * 0.04),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(icon, size: s * 0.06, color: c),
+                                  SizedBox(width: s * 0.025),
+                                  Expanded(
+                                    child: Text(
+                                      name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.clip,
+                                      style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700),
+                                    ),
+                                  ),
+                                  Text(far, style: theme.textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant)),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  Positioned(
+                    bottom: s * 0.04,
+                    child: _pop(
+                      _span(t, 0.5, 0.6),
+                      const StoryChip(icon: Iconsax.sound, label: 'Listen: its story, 2 min', color: _orange),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+// ------------------------------------------------------------------------------------------ trip
+
+/// A ticket slides in and becomes a day plan: the journey, the stay, a place, each with its time.
+class TripScene extends StatelessWidget {
+  const TripScene({super.key});
+
+  static const _blue = Color(0xFF3B82F6);
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    const rows = [
+      (Iconsax.bus, 'Train to Ooty', '06:10', _blue),
+      (Iconsax.home_2, 'Check in', '14:00', _violet),
+      (Iconsax.tree, 'Rose garden', '16:30', _good),
+    ];
+    return _Stage(
+      tint: _blue,
+      child: StoryLoop(
+        duration: const Duration(milliseconds: 7000),
+        stillAt: 0.85,
+        builder: (context, t) => LayoutBuilder(
+          builder: (context, box) {
+            final s = box.maxWidth;
+            final ticket = _span(t, 0.04, 0.18);
+            final fold = _span(t, 0.22, 0.32);
+            final out = 1 - _span(t, 0.92, 1);
+            return Opacity(
+              opacity: out,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  // The ticket: slides in, then shrinks away into the plan.
+                  Opacity(
+                    opacity: (ticket * (1 - fold)).clamp(0.0, 1.0),
+                    child: Transform.translate(
+                      offset: Offset((1 - ticket) * -s * 0.4, -fold * s * 0.15),
+                      child: Transform.scale(
+                        scale: 1 - 0.4 * fold,
+                        child: Container(
+                          width: s * 0.62,
+                          padding: EdgeInsets.all(s * 0.04),
+                          decoration: BoxDecoration(
+                            color: _blue,
+                            borderRadius: BorderRadius.circular(s * 0.05),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(Iconsax.ticket, color: Colors.white, size: s * 0.08),
+                              SizedBox(width: s * 0.03),
+                              Expanded(
+                                child: Text(
+                                  'Train ticket\nChennai to Ooty',
+                                  style: theme.textTheme.labelMedium?.copyWith(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  // The plan it became.
+                  Opacity(
+                    opacity: fold,
+                    child: Container(
+                      width: s * 0.74,
+                      padding: EdgeInsets.all(s * 0.045),
+                      decoration: BoxDecoration(
+                        color: scheme.surface,
+                        borderRadius: BorderRadius.circular(s * 0.09),
+                        border: Border.all(color: scheme.outlineVariant),
+                        boxShadow: [
+                          BoxShadow(color: Colors.black.withValues(alpha: 0.08), blurRadius: 20, offset: const Offset(0, 8)),
+                        ],
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text('Saturday', style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w800)),
+                          SizedBox(height: s * 0.03),
+                          for (final (i, (icon, name, at, c)) in rows.indexed)
+                            _pop(
+                              _span(t, 0.3 + i * 0.1, 0.4 + i * 0.1),
+                              Padding(
+                                padding: EdgeInsets.only(bottom: s * 0.025),
+                                child: Row(
+                                  children: [
+                                    Text(
+                                      at,
+                                      style: theme.textTheme.labelSmall?.copyWith(
+                                        fontWeight: FontWeight.w700,
+                                        color: scheme.onSurfaceVariant,
+                                      ),
+                                    ),
+                                    SizedBox(width: s * 0.03),
+                                    Container(
+                                      width: s * 0.075,
+                                      height: s * 0.075,
+                                      decoration: BoxDecoration(
+                                        color: c.withValues(alpha: 0.14),
+                                        borderRadius: BorderRadius.circular(s * 0.025),
+                                      ),
+                                      child: Icon(icon, size: s * 0.045, color: c),
+                                    ),
+                                    SizedBox(width: s * 0.025),
+                                    Expanded(
+                                      child: Text(
+                                        name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.clip,
+                                        style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w600),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    bottom: s * 0.06,
+                    child: _pop(
+                      _span(t, 0.62, 0.72),
+                      const StoryChip(icon: Iconsax.calendar_tick, label: 'Planned from your ticket', color: _blue),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+// ------------------------------------------------------------------------------------------ fair price
+
+/// A quote comes in ("Auto to the peak, 300?"), a bar fills from fair to too high, a pin drops at the
+/// quote, and the verdict pops up with the fair range.
+class FareScene extends StatelessWidget {
+  const FareScene({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    const red = Color(0xFFEF4444);
+    return _Stage(
+      tint: _violet,
+      child: StoryLoop(
+        duration: const Duration(milliseconds: 7000),
+        stillAt: 0.8,
+        builder: (context, t) => LayoutBuilder(
+          builder: (context, box) {
+            final s = box.maxWidth;
+            final ask = _span(t, 0.06, 0.16);
+            final bar = _span(t, 0.22, 0.45);
+            final pin = _span(t, 0.48, 0.58, Curves.easeOutBack);
+            final out = 1 - _span(t, 0.92, 1);
+            final w = s * 0.62;
+            return Opacity(
+              opacity: out,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Container(
+                    width: s * 0.74,
+                    padding: EdgeInsets.all(s * 0.045),
+                    decoration: BoxDecoration(
+                      color: scheme.surface,
+                      borderRadius: BorderRadius.circular(s * 0.09),
+                      border: Border.all(color: scheme.outlineVariant),
+                      boxShadow: [
+                        BoxShadow(color: Colors.black.withValues(alpha: 0.08), blurRadius: 20, offset: const Offset(0, 8)),
+                      ],
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: _pop(
+                            ask,
+                            Container(
+                              padding: EdgeInsets.symmetric(horizontal: s * 0.035, vertical: s * 0.022),
+                              decoration: BoxDecoration(color: scheme.primary, borderRadius: BorderRadius.circular(14)),
+                              child: Text(
+                                'Auto to the peak for \u20B9300?',
+                                style: theme.textTheme.labelMedium?.copyWith(
+                                  color: scheme.onPrimary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        SizedBox(height: s * 0.06),
+                        Opacity(
+                          opacity: bar,
+                          child: Text(
+                            'Fair \u20B9140 to 180',
+                            style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                        SizedBox(height: s * 0.04),
+                        SizedBox(
+                          height: s * 0.09,
+                          child: Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              Positioned(
+                                left: 0,
+                                top: s * 0.03,
+                                width: w * bar,
+                                height: s * 0.03,
+                                child: ClipRRect(
+                                  borderRadius: AppRadii.pillAll,
+                                  child: Row(
+                                    children: [
+                                      Expanded(flex: 4, child: Container(color: _good)),
+                                      Expanded(flex: 2, child: Container(color: _warn)),
+                                      Expanded(flex: 3, child: Container(color: red)),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              Positioned(
+                                left: w * 0.82 - 2,
+                                top: 0,
+                                width: 4,
+                                height: s * 0.09 * pin,
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: scheme.onSurface,
+                                    borderRadius: BorderRadius.circular(2),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Positioned(
+                    bottom: s * 0.06,
+                    child: _pop(
+                      _span(t, 0.6, 0.7),
+                      const StoryChip(icon: Iconsax.warning_2, label: 'Too high: offer \u20B9180', color: red),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
 }

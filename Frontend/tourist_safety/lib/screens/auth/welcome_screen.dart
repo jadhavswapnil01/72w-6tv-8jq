@@ -1,7 +1,8 @@
 // lib/screens/auth/welcome_screen.dart
 //
-// The signed-out welcome (spec §5.19): a short introduction, one idea per page with a drawn
-// illustration (what Saarthi is, the live safety score, SOS without internet, travelling as a group),
+// The signed-out welcome (spec §5.19, 3.0): a short introduction, one idea per page with a drawn
+// illustration (what Saarthi is, exploring, the trip planned from tickets, asking and getting it done,
+// safety without signal, travelling as a group),
 // then the way in: "Create account" or "Sign in". Built from the theme's colour roles and tokens like
 // the signed-in app; no motion under reduced motion.
 
@@ -42,54 +43,64 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
 
   static final _pages = <_Page>[
     _Page(
-      title: 'Your travel safety companion',
+      title: 'Meet Saarthi, your local friend',
       color: null,
       points: const [
-        (Iconsax.shield_tick, 'Knows how safe it is around you'),
-        (Iconsax.danger, 'Gets you help, even with no signal'),
-        (Iconsax.people, 'Keeps your group together'),
+        (Iconsax.discover, 'Finds what is good to do right now'),
+        (Iconsax.routing_2, 'Plans your trip from your tickets'),
+        (Iconsax.shield_tick, 'Looks out for you, even offline'),
       ],
       art: (t) => const AppScene(),
     ),
     _Page(
-      title: 'Know how safe it is, wherever you are',
+      title: 'Explore like a local',
+      color: const Color(0xFFF97316),
+      points: const [
+        (Iconsax.sun_1, 'Places that suit this hour'),
+        (Iconsax.book_1, 'A city guide that works offline'),
+        (Iconsax.sound, 'Stories read aloud at the sights'),
+      ],
+      art: (t) => const ExploreScene(),
+    ),
+    _Page(
+      title: 'Your trip, planned for you',
+      color: const Color(0xFF3B82F6),
+      points: const [
+        (Iconsax.ticket, 'Share tickets, reels or map links'),
+        (Iconsax.calendar_tick, 'A day by day plan with times'),
+        (Iconsax.notification_bing, 'Asks before it changes anything'),
+      ],
+      art: (t) => const TripScene(),
+    ),
+    _Page(
+      title: 'Ask anything, get it done',
+      color: const Color(0xFF8B5CF6),
+      points: const [
+        (Iconsax.car, 'Is this fare or price fair?'),
+        (Iconsax.routing, 'The safest way, drawn on the map'),
+        (Iconsax.cpu, 'Answers on your phone, no internet'),
+      ],
+      art: (t) => const FareScene(),
+    ),
+    _Page(
+      title: 'Safe, even with no signal',
       color: const Color(0xFF10B981),
       points: const [
-        (Iconsax.location, 'A live score that follows you'),
-        (Iconsax.warning_2, 'A warning before a risky area'),
-        (Iconsax.chart_2, 'Tap it to see what makes the score'),
+        (Iconsax.location, 'A live score and risky areas ahead'),
+        (Iconsax.finger_scan, 'Hold SOS: nearby phones pass it on'),
+        (Iconsax.timer_1, 'Walk me home: alerts if you are late'),
       ],
       art: (t) => const ScoreScene(),
     ),
     _Page(
-      title: 'Help, even without internet',
-      color: const Color(0xFFEF4444),
-      points: const [
-        (Iconsax.finger_scan, 'Hold SOS to raise the alarm'),
-        (Iconsax.call, 'Your emergency contacts are alerted'),
-        (Iconsax.bluetooth, 'No signal? Nearby phones pass it on'),
-      ],
-      art: (t) => const SosScene(),
-    ),
-    _Page(
       title: 'Travel together',
-      color: const Color(0xFF3B82F6),
+      color: const Color(0xFF0EA5E9),
       points: const [
         (Iconsax.people, 'One group for your trip'),
         (Iconsax.map_1, 'Everyone on one map'),
         (Iconsax.message_text, 'Chat even where there is no network'),
       ],
       art: (t) => const GroupScene(),
-    ),
-    _Page(
-      title: 'Ask Saarthi anything',
-      color: const Color(0xFF8B5CF6),
-      points: const [
-        (Iconsax.message_question, 'Safety, places, transport, what to do'),
-        (Iconsax.mobile, 'Answers right on your phone'),
-        (Iconsax.wifi_square, 'Works with no internet'),
-      ],
-      art: (t) => const AiScene(),
     ),
   ];
 
@@ -385,7 +396,7 @@ class _WayIn extends StatelessWidget {
                 Center(child: SaarthiMark(size: 72, color: scheme.primary, checkColor: scheme.onPrimary)),
                 const SizedBox(height: AppSpacing.lg),
                 Text(
-                  'Travel safe. Stay connected.',
+                  'Explore more. Worry less.',
                   textAlign: TextAlign.center,
                   style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
                 ),
