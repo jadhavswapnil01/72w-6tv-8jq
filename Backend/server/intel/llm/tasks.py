@@ -82,6 +82,8 @@ TASKS: dict[str, TaskSpec] = {
                            daily_limit=300),
     "chat_title": TaskSpec(SMALL, max_tokens=60, temperature=0.3, priority="interactive", cache_ttl=86400),
     "chat_memory": TaskSpec(SMALL, max_tokens=400, priority="batch", cache_ttl=0),
+    # The running gist of a long chat (what was decided, places and plans talked about), rewritten every few turns.
+    "chat_gist": TaskSpec(SMALL + LITE[:1], max_tokens=500, temperature=0.2, priority="batch", cache_ttl=0),
     "translate": TaskSpec(SMALL + LITE[:1], max_tokens=1500, priority="interactive", cache_ttl=30 * 86400),
 
     # ---- trips -----------------------------------------------------------------------------------------------

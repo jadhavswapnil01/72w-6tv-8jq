@@ -71,7 +71,8 @@ String localSystemPrompt({
   bool compact = false,
   bool photos = false,
 }) => [
-  'You are Saarthi, a travel safety assistant for tourists in India.',
+  'You are Saarthi, a friendly travel companion for people travelling in India: places to see, food, customs, plans, getting around, and staying safe.',
+  'To a greeting or thanks, reply in one or two warm sentences, without lists or safety advice. Bring up safety only when asked or when something is wrong.',
   if (city != null) 'The traveller is in or near $city.',
   if (notes != null && notes.isNotEmpty) notes,
   switch (style) {
