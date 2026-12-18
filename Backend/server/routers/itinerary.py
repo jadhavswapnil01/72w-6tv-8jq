@@ -637,11 +637,11 @@ def _generate_safety_warning(safety_info: Dict[str, Any]) -> Optional[str]:
     score = safety_info.get("safety_score", 100)
     
     if score < 50:
-        return "⚠️ CRITICAL: This destination has poor safety conditions for your health profile. Consider alternatives."
+        return "Poor safety conditions for your health profile here. Consider another place."
     elif score < 70:
-        return "⚠️ WARNING: This destination has moderate safety concerns. Take extra precautions."
+        return "Some safety concerns here. Take extra care."
     elif score < 85:
-        return "ℹ️ NOTE: Some environmental factors may affect your health. Monitor conditions."
+        return "Air or weather here may affect your health. Keep an eye on conditions."
     
     return None
 

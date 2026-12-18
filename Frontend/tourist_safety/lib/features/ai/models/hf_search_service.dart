@@ -236,8 +236,7 @@ class HfSearchService {
                 tags
                     .where((t) => t.startsWith('license:'))
                     .map((t) => t.substring(8))
-                    .firstOrNull)
-            as Object?;
+                    .firstOrNull);
     final langRaw = card?['language'];
     final langs = langRaw is String
         ? [langRaw]

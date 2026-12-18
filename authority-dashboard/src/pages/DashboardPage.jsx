@@ -6,6 +6,7 @@ import Tilt from 'react-parallax-tilt'; // 3D Tilt Library
 import { SafetyGauge } from '../components/analytics/SafetyGauge';
 import { useSSEStatus } from '../hooks/useSSEStatus';
 import { DeskPanel } from '../components/analytics/DeskPanel';
+import { deskAPI } from '../api/desk';
 
 const containerVariants = {
   hidden: { opacity: 0 },
@@ -45,6 +46,13 @@ const DashboardPage = () => {
     staleTime: 30000,
   });
 
+  const { data: desk } = useQuery({
+    queryKey: ['desk'],
+    queryFn: () => deskAPI.view(40),
+    refetchInterval: 30000,
+    staleTime: 15000,
+  });
+
   const isLoading = statsLoading || overviewLoading;
 
   if (isLoading) {
@@ -62,7 +70,7 @@ const DashboardPage = () => {
       icon: Users,
       label: 'Active Tourists',
       value: stats?.users?.total || 0,
-      change: '+12%',
+      change: 'Registered',
       trend: 'up',
       color: 'text-blue-600 dark:text-blue-400',
       bg: 'bg-blue-50/80 dark:bg-blue-900/20', // Glassmorphism
@@ -82,9 +90,9 @@ const DashboardPage = () => {
     },
     {
       icon: Activity,
-      label: 'Response Rate',
-      value: '94.2%',
-      change: '+3.1%',
+      label: 'Desk handled today',
+      value: desk?.today?.handled ?? 0,
+      change: desk?.needs?.length ? `${desk.needs.length} need you` : 'Automatic',
       trend: 'up',
       color: 'text-emerald-600 dark:text-emerald-400',
       bg: 'bg-emerald-50/80 dark:bg-emerald-900/20',
@@ -95,7 +103,7 @@ const DashboardPage = () => {
       icon: Shield,
       label: 'Verified Entities',
       value: overview?.overview?.verified_entities || 0,
-      change: '+8%',
+      change: 'Verified',
       trend: 'up',
       color: 'text-teal-600 dark:text-teal-400',
       bg: 'bg-teal-50/80 dark:bg-teal-900/20',

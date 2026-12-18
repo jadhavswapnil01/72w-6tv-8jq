@@ -218,6 +218,7 @@ def analyze_medical_document_task(
         logger.error(f"Medical analysis task failed: {e}", exc_info=True)
         
         # Publish failure notification
+        reason = str(e)
         try:
             import asyncio
             async def notify_failure():
@@ -228,7 +229,7 @@ def analyze_medical_document_task(
                         "event": "analysis_failed",
                         "tourist_id": tourist_id,
                         "file_hash": file_hash,
-                        "error": str(e),
+                        "error": reason,
                     }
                 )
             loop = asyncio.new_event_loop()
