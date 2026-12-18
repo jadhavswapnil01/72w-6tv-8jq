@@ -204,7 +204,11 @@ async def start_import(user: Tourist = Depends(get_current_user),
     inputs: list[extract.Input] = []
     total = 0
     if text and text.strip():
-        inputs.append(extract.Input(kind="text", text=text.strip()[:20000]))
+        from ..intel.trips import links
+        expanded, videos = await links.expand(text.strip()[:20000])
+        inputs.append(extract.Input(kind="text", text=expanded))
+        for v in videos:
+            inputs.append(extract.Input(kind="video", text=v["url"], name=(v.get("title") or "YouTube")[:80]))
     for f in files[: extract.MAX_INPUTS]:
         data = await f.read()
         if not data:
