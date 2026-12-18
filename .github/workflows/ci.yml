@@ -85,6 +85,11 @@ jobs:
           docker exec dtid_backend sh -c 'pip install -q -r requirements-dev.txt'
           docker exec -w /app/test -e PYTHONPATH=/app dtid_backend python -c "import asyncio; from helpers import make_tourists; print('seeded', len(asyncio.run(make_tourists(3))))"
           docker exec dtid_backend python -m pytest test -q
+      - name: The worker image builds and its tasks load
+        # The server builds this image too; it shares the backend's dependency layer, so this takes seconds.
+        run: |
+          docker compose build worker
+          docker compose run --rm --no-deps worker python -c "from server.worker import celery_app as a; a.loader.import_default_modules(); print(len([t for t in a.tasks if not t.startswith('celery.')]), 'tasks,', len(a.conf.beat_schedule), 'scheduled')"
       - name: Logs on failure
         if: failure()
         run: docker compose logs --tail 150 backend db redis postgres

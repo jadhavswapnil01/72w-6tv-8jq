@@ -174,13 +174,26 @@ rollback() {
   return 1
 }
 
+# A failed build changes nothing that runs, but the checkout must go back too: settings and restart work from it, and
+# would otherwise start the new compose file on the old images. An image one target finished before another failed is
+# put back as well.
+build_failed() {
+  say "The new version did not build; the running version ${OLD:0:7} was not touched."
+  for image in saarthi-backend saarthi-worker; do
+    docker tag "$image:prev" "$image:local" 2>/dev/null || true
+  done
+  git -C "$REPO" checkout --quiet --force --detach "${OLD:-$NEW}"
+  install_env
+  exit 1
+}
+
 if [ "$stack" = 1 ] || [ "$backend" != none ]; then
   say "Building the images"
-  compose build backend worker
+  compose build backend worker || build_failed
 fi
 if [ "$stack" = 1 ]; then
   # The database image (PostGIS + pgvector) is built here, not pulled; a cached build takes seconds.
-  compose build postgres
+  compose build postgres || build_failed
 fi
 if [ "$stack" = 1 ]; then
   say "Starting every service"
