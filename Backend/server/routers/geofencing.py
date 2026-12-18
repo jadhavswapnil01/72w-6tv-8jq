@@ -101,7 +101,7 @@ async def analyze_news_and_create_geofence(
     """
     Analyze a news string and automatically create a geofence
     
-    - Uses BERT + LLM to predict severity and radius
+    - Rates severity and radius (rules, refined by the LLM router)
     - Creates geofence in database
     - Returns geofence details with reasoning
     - Supports both tourist and authority authentication

@@ -104,10 +104,12 @@ def _imports(code):
     return out.stdout.strip().splitlines()[-1]
 
 
-def test_importing_the_geofencing_models_loads_no_model():
+def test_the_incident_analyzer_needs_no_ml_framework():
     assert _imports(
-        "import sys, server.geofencing.models as m; print(m.geofencing_models.is_loaded, 'transformers' in sys.modules)"
-    ) == "False False"
+        "import sys, server.geofencing.analyzer as a\n"
+        "print(a.estimate('Chain snatching near the lake'), a.estimate('Ganesh visarjan procession'),"
+        " 'torch' in sys.modules, 'transformers' in sys.modules)"
+    ) == "(0.65, 300) (0.25, 700) False False"
 
 
 def test_importing_face_recognition_loads_no_model():

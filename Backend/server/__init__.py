@@ -3,8 +3,7 @@
 langchain_core imports transformers when it is installed, only to have a GPT-2 tokenizer ready for
 a token-count fallback this backend never calls. That import also pulls in torch, scipy and
 sklearn: about 400 MB and 30 s at every start. Hiding transformers while langchain_core loads
-makes it skip the fallback; transformers stays importable for the geofence models, which load it
-on first use (server/geofencing/models.py).
+makes it skip the fallback; transformers stays importable for anything that wants it later.
 """
 import sys as _sys
 

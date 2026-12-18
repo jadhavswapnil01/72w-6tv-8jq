@@ -5,6 +5,7 @@ Separate from automatic geofencing system
 """
 
 import logging
+import time
 from typing import Optional, List
 from datetime import datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -89,7 +90,7 @@ async def submit_news_alert(
     """
     Submit a news item for AI analysis and automatic geofence creation
     
-    - Uses BERT + LLM to analyze severity
+    - Rates severity and radius (rules, refined by the LLM router)
     - Creates geofence automatically
     - Stores as authority-verified alert
     """
@@ -104,7 +105,7 @@ async def submit_news_alert(
         city_normalized = normalize_city_name(request.city)
         
         # Analyze news using existing geofence analyzer
-        severity_score, radius, reasoning = geofence_analyzer.analyze(
+        severity_score, radius, reasoning = await geofence_analyzer.analyze(
             request.news_text,
             request.category,
             city_normalized

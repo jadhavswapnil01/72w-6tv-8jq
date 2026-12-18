@@ -6,7 +6,7 @@ WHY CELERY?
 Your current setup blocks the main thread when:
 1. Analyzing medical documents (30-60 seconds)
 2. Processing face recognition (5-10 seconds)
-3. Running BERT geofence analysis (2-5 seconds)
+3. Rating incidents for geofences (rules, refined by the LLM router)
 4. Scraping news for geofences (10+ seconds)
 
 With Celery, these tasks run in SEPARATE processes, keeping your API responsive.
