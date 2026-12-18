@@ -131,6 +131,7 @@ String? authRedirect(AuthStatus status, Uri uri, {String? pending}) {
     if (status == AuthStatus.signedOut) return Routes.welcome;
     return returnTarget(uri.queryParameters['from']) ?? Routes.home;
   }
+  if (Routes.isOpen(path)) return null;
   if (status == AuthStatus.signedOut && !Routes.isPublic(path))
     return Routes.welcome;
   if (status == AuthStatus.signedIn && Routes.isPublic(path))

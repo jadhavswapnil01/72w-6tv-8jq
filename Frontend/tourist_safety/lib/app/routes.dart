@@ -112,6 +112,10 @@ abstract final class Routes {
   static int tabIndexOf(String path) => tabs.indexOf(path);
   static bool isPublic(String path) => public.contains(path);
 
+  /// Reachable signed in or out, never redirected: updating must work on the Welcome screen too.
+  static const open = {update};
+  static bool isOpen(String path) => open.contains(path);
+
   static final List<RegExp> _patterns = [
     RegExp(
       r'^/(home|map|groups|chat|assistant|sos|models|settings|profile|medical|welcome|login|register|join|share-location|update|trip|checkin|ride|help)$',

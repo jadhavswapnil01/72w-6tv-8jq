@@ -56,6 +56,10 @@ void main() {
   });
 
   group('authRedirect', () {
+    test('the update page opens signed in or out', () {
+      expect(authRedirect(AuthStatus.signedOut, Uri.parse('/update')), isNull);
+      expect(authRedirect(AuthStatus.signedIn, Uri.parse('/update')), isNull);
+    });
     Uri u(String s) => Uri.parse(s);
 
     test('unknown status parks every route on the splash and remembers it', () {
