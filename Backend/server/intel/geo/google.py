@@ -159,3 +159,25 @@ async def traffic_ratio(start: tuple[float, float], end: tuple[float, float]) ->
         return {"now_s": now, "usual_s": usual, "ratio": round(now / usual, 2)}
 
     return await cache.cached(cache.key("traffic", body), 600, fetch, keep=lambda v: bool(v))
+
+
+async def road_km(start: tuple[float, float], end: tuple[float, float], mode: str = "DRIVE") -> Optional[float]:
+    """Road distance in km between two points (Routes API, Essentials), cached a week; None without a key."""
+    key = server_key()
+    if not key:
+        return None
+    ll = lambda p: {"location": {"latLng": {"latitude": round(p[0], 4), "longitude": round(p[1], 4)}}}
+    body = {"origin": ll(start), "destination": ll(end), "travelMode": mode, "languageCode": "en", "units": "METRIC"}
+
+    async def fetch():
+        try:
+            resp = await client().post(ROUTES_URL, json=body, timeout=12, headers={
+                "X-Goog-Api-Key": key, "X-Goog-FieldMask": "routes.distanceMeters"})
+            routes = resp.json().get("routes") or []
+        except Exception as exc:  # noqa: BLE001
+            logger.info("road distance failed: %s", exc)
+            return None
+        m = routes[0].get("distanceMeters") if routes else None
+        return round(m / 1000, 2) if m else None
+
+    return await cache.cached(cache.key("roadkm", body), 7 * 86400, fetch, keep=lambda v: bool(v))

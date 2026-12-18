@@ -34,6 +34,9 @@ IconData cardIcon(Object? name) => switch ('$name') {
   'wc' => Icons.wc,
   'local_gas_station' => Icons.local_gas_station_outlined,
   'info' => Icons.info_outline,
+  'speed' => Icons.speed_outlined,
+  'phone_android' => Icons.phone_android_outlined,
+  'straighten' => Icons.straighten_outlined,
   'directions_bus' => Icons.directions_bus_outlined,
   'storefront' => Icons.storefront_outlined,
   'temple_hindu' => Icons.temple_hindu_outlined,
@@ -182,6 +185,7 @@ class ChatCards extends StatelessWidget {
         'trip_change' => TripChangeCard(card: c, onChanged: onChanged),
         'profile_change' => ProfileChangeCard(card: c, onChanged: onChanged),
         'tour_card' => _TourCard(card: c),
+        'fare_check' => FareCheckCard(card: c),
         _ => _Shell(
           child: Text(
             _s(c['fallback']) ?? '',
@@ -257,10 +261,20 @@ class _TourCard extends StatelessWidget {
                       _s(card['name']) ?? 'This place',
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+                      style: TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary,
+                      ),
                     ),
                     if (meta.isNotEmpty)
-                      Text(meta, style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                      Text(
+                        meta,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -268,7 +282,14 @@ class _TourCard extends StatelessWidget {
           ),
           if (_s(card['hook']) case final h?) ...[
             const SizedBox(height: AppSpacing.sm),
-            Text(h, style: TextStyle(fontSize: 13.5, height: 1.35, color: AppColors.textPrimary)),
+            Text(
+              h,
+              style: TextStyle(
+                fontSize: 13.5,
+                height: 1.35,
+                color: AppColors.textPrimary,
+              ),
+            ),
           ],
           if (stops.isNotEmpty) ...[
             const SizedBox(height: AppSpacing.sm),
@@ -287,7 +308,11 @@ class _TourCard extends StatelessWidget {
                       ),
                       child: Text(
                         '${i + 1}',
-                        style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: AppColors.primary),
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.primary,
+                        ),
                       ),
                     ),
                     const SizedBox(width: AppSpacing.sm),
@@ -296,7 +321,10 @@ class _TourCard extends StatelessWidget {
                         s,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 13, color: AppColors.textPrimary),
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: AppColors.textPrimary,
+                        ),
                       ),
                     ),
                   ],
@@ -312,9 +340,13 @@ class _TourCard extends StatelessWidget {
           SizedBox(
             width: double.infinity,
             child: FilledButton.icon(
-              onPressed: id is num ? () => unawaited(context.push(Routes.tour(id.toInt()))) : null,
+              onPressed: id is num
+                  ? () => unawaited(context.push(Routes.tour(id.toInt())))
+                  : null,
               icon: const Icon(Iconsax.headphone, size: 18),
-              label: Text(card['ready'] == true ? 'Start the tour' : 'Prepare the tour'),
+              label: Text(
+                card['ready'] == true ? 'Start the tour' : 'Prepare the tour',
+              ),
             ),
           ),
         ],
@@ -483,7 +515,9 @@ class _PlaceCardState extends State<_PlaceCard> {
     final category = _s(c['category'])?.replaceAll('_', ' ');
     final facts = _maps(c['facts']);
     final tips = [for (final t in (c['tips'] as List? ?? const [])) '$t'];
-    final warnings = [for (final t in (c['warnings'] as List? ?? const [])) '$t'];
+    final warnings = [
+      for (final t in (c['warnings'] as List? ?? const [])) '$t',
+    ];
     final phone = _s(c['phone']);
     return _Shell(
       child: Column(
@@ -738,8 +772,7 @@ class _PlaceList extends StatelessWidget {
             ),
           ),
           const SizedBox(height: AppSpacing.xs),
-          for (final it in items.take(8))
-            _PlaceRow(item: it, cards: cards),
+          for (final it in items.take(8)) _PlaceRow(item: it, cards: cards),
         ],
       ),
     );
@@ -1127,8 +1160,7 @@ class _SafetyBrief extends StatelessWidget {
                     Text(
                       [
                         ?_s(z['when']),
-                        if (_km(z['distance_m']) case final d
-                            when d.isNotEmpty)
+                        if (_km(z['distance_m']) case final d when d.isNotEmpty)
                           d,
                       ].join(' · '),
                       style: TextStyle(
@@ -1172,7 +1204,8 @@ class _WeatherStrip extends StatelessWidget {
     final details = [
       if (now['feels_c'] is num) 'Feels ${_deg(now['feels_c'])}',
       if (now['rain_pct'] is num) 'Rain ${now['rain_pct']}%',
-      if (now['wind_kmh'] is num) 'Wind ${(now['wind_kmh']! as num).round()} km/h',
+      if (now['wind_kmh'] is num)
+        'Wind ${(now['wind_kmh']! as num).round()} km/h',
     ].join(' · ');
     return _Shell(
       child: Column(
@@ -1269,7 +1302,8 @@ class _WeatherStrip extends StatelessWidget {
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 itemCount: hours.length,
-                separatorBuilder: (_, _) => const SizedBox(width: AppSpacing.xs),
+                separatorBuilder: (_, _) =>
+                    const SizedBox(width: AppSpacing.xs),
                 itemBuilder: (context, i) {
                   final h = hours[i];
                   final hour = h['hour'];
@@ -1998,6 +2032,313 @@ class _SourceList extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// A ride's fair price: the trip, the fair range as the headline, a bar that places the quote
+/// against fair, a bit high and too high, and up to three things to do.
+class FareCheckCard extends StatelessWidget {
+  const FareCheckCard({super.key, required this.card});
+
+  final Map<String, Object?> card;
+
+  static IconData _modeIcon(String? m) => switch (m) {
+    'taxi' => Icons.local_taxi_outlined,
+    'bike_taxi' => Icons.two_wheeler_outlined,
+    _ => Icons.electric_rickshaw_outlined,
+  };
+
+  static String _modeLabel(String? m) => switch (m) {
+    'taxi' => 'Taxi',
+    'bike_taxi' => 'Bike taxi',
+    _ => 'Auto',
+  };
+
+  static (Color, String, IconData)? _verdict(String? v) => switch (v) {
+    'fair' => (AppColors.successText, 'Fair price', Icons.check_circle_outline),
+    'a_bit_high' => (AppColors.warningText, 'A bit high', Icons.trending_up),
+    'too_high' => (AppColors.errorText, 'Too high', Icons.block_outlined),
+    'low' => (AppColors.info, 'Lower than usual', Icons.info_outline),
+    _ => null,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final low = (card['low'] as num?)?.toDouble() ?? 0;
+    final high = (card['high'] as num?)?.toDouble() ?? 0;
+    final quoted = (card['quoted'] as num?)?.toDouble();
+    final km = card['km'];
+    final verdict = _verdict(_s(card['verdict']));
+    final tips = _maps(card['tips']);
+    final basis = [
+      ?_s(card['basis']),
+      if (card['estimate'] == true) 'estimate',
+    ].join(', ');
+    return Semantics(
+      container: true,
+      label: _s(card['fallback']),
+      child: _Shell(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: AppColors.primary.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(
+                    _modeIcon(_s(card['mode'])),
+                    color: AppColors.primary,
+                    size: 22,
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        switch (_s(card['origin'])) {
+                          null || 'Here' => 'To ${_s(card['dest']) ?? ''}',
+                          final o => '$o to ${_s(card['dest']) ?? ''}',
+                        },
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                      Text(
+                        [
+                          _modeLabel(_s(card['mode'])),
+                          if (km is num) '$km km',
+                          if (card['night'] == true) 'Night fare',
+                        ].join(' · '),
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.md),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Fair price',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                      Text(
+                        '\u20B9${low.round()} to ${high.round()}',
+                        style: TextStyle(
+                          fontSize: 24,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (verdict != null)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: verdict.$1.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(verdict.$3, size: 16, color: verdict.$1),
+                        const SizedBox(width: 4),
+                        Text(
+                          verdict.$2,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: verdict.$1,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+            if (high > 0) ...[
+              const SizedBox(height: AppSpacing.md),
+              _FareBar(
+                low: low,
+                high: high,
+                quoted: quoted,
+                track: scheme.outlineVariant.withValues(alpha: 0.4),
+              ),
+            ],
+            if (tips.isNotEmpty) const SizedBox(height: AppSpacing.md),
+            for (final t in tips)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      cardIcon(t['icon']),
+                      size: 16,
+                      color: AppColors.primary,
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Text(
+                        _s(t['text']) ?? '',
+                        style: TextStyle(
+                          fontSize: 13,
+                          height: 1.3,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            if (basis.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  basis,
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Fair (green) from the meter fare to the top of fair, a bit high (amber) up to 1.4 times that, too
+/// high (red) beyond, with a pin at the price asked.
+class _FareBar extends StatelessWidget {
+  const _FareBar({
+    required this.low,
+    required this.high,
+    required this.quoted,
+    required this.track,
+  });
+
+  final double low;
+  final double high;
+  final double? quoted;
+  final Color track;
+
+  @override
+  Widget build(BuildContext context) {
+    final start = low * 0.6;
+    final end = math.max(high * 1.9, (quoted ?? 0) * 1.08);
+    double at(double v) => ((v - start) / (end - start)).clamp(0.0, 1.0);
+    final q = quoted;
+    return LayoutBuilder(
+      builder: (context, box) {
+        final w = box.maxWidth;
+        Widget band(double from, double to, Color c) => Positioned(
+          left: w * at(from),
+          width: math.max(0, w * (at(to) - at(from))),
+          top: 22,
+          height: 8,
+          child: ColoredBox(color: c),
+        );
+        final pinX = q == null ? null : (w * at(q)).clamp(0.0, w);
+        final label = q == null ? null : 'Asked \u20B9${q.round()}';
+        return SizedBox(
+          height: 46,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Positioned(
+                left: 0,
+                right: 0,
+                top: 22,
+                height: 8,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: track,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
+              band(low, high, AppColors.success),
+              band(high, high * 1.4, AppColors.warning),
+              band(high * 1.4, end, AppColors.error.withValues(alpha: 0.85)),
+              if (pinX != null && label != null) ...[
+                Positioned(
+                  left: (pinX - 60).clamp(0.0, math.max(0.0, w - 120)),
+                  width: 120,
+                  top: 0,
+                  child: Text(
+                    label,
+                    textAlign: pinX < 60
+                        ? TextAlign.left
+                        : pinX > w - 60
+                        ? TextAlign.right
+                        : TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                ),
+                Positioned(
+                  left: pinX - 2,
+                  top: 17,
+                  width: 4,
+                  height: 18,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: AppColors.textPrimary,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+              ],
+              Positioned(
+                left: w * at(low),
+                top: 33,
+                child: Text(
+                  '\u20B9${low.round()}',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

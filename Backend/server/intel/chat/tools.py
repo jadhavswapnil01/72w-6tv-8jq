@@ -134,6 +134,13 @@ DECLARATIONS = [
      "(a driver, a shopkeeper). You write the translation in the local script.",
      "parameters": _s("", english_=STR, local_text_=STR, language_=STR,
                       transliteration={**STR, "description": "in Latin letters, for reading aloud"})},
+    {"name": "fare_check", "description": "Is a ride's price fair? The fair range for an auto, taxi or bike taxi "
+     "between two places (road distance, the state's meter fare, the night rate) and a verdict on a quoted price. "
+     "Use it whenever the traveller mentions a fare, a quote or asks what a ride should cost.",
+     "parameters": _s("", mode_={**STR, "enum": ["auto", "taxi", "bike_taxi"]},
+                      to_={**STR, "description": "where they are going"},
+                      origin={**STR, "description": "where from; empty means where the traveller is"},
+                      quoted={**NUM, "description": "the price asked, in rupees"}, city=STR)},
     {"name": "remember", "description": "Keep a lasting preference the traveller stated about themselves, so later "
      "answers fit (diet, pace, budget, interests, mobility, language, travelling_with, avoid).",
      "parameters": _s("", key_={**STR, "enum": list(memory.KEYS)}, value_=STR)},
@@ -523,6 +530,63 @@ async def t_phrase_card(ctx: Ctx, english: str, local_text: str, language: str,
     return {"shown": True}
 
 
+async def _spot(ctx: Ctx, name: str, city: Optional[City]) -> Optional[tuple[float, float, str]]:
+    p = await find_place(ctx, name, city)
+    if p and p.lat is not None:
+        return p.lat, p.lng, p.name
+    if city:
+        from ..geo.resolve import point_of
+        r = await point_of(name, city)
+        if r:
+            c = r.geom.centroid
+            return c.y, c.x, name.strip()
+    return None
+
+
+async def t_fare_check(ctx: Ctx, mode: str, to: str, origin: Optional[str] = None, quoted: Optional[float] = None,
+                       city: Optional[str] = None) -> dict:
+    from .. import fares
+    from ..geo.google import road_km
+
+    if mode not in fares.MODES:
+        return {"error": "mode must be auto, taxi or bike_taxi"}
+    c = await find_city(ctx, city)
+    dest = await _spot(ctx, to, c)
+    if not dest:
+        return {"error": f"Could not find {to}. Ask for a better-known landmark near it."}
+    if origin and origin.strip():
+        start = await _spot(ctx, origin, c)
+        if not start:
+            return {"error": f"Could not find {origin}."}
+    elif ctx.lat is not None:
+        start = (ctx.lat, ctx.lng, "Here")
+    else:
+        return {"error": "Where are they starting from? Ask, or ask them to share their location."}
+    a, b = (start[0], start[1]), (dest[0], dest[1])
+    road = await road_km(a, b)
+    hill = fares.region(c.name if c else None, c.state if c else None)[1]
+    km_ = road or fares.straight_km(a, b) * (1.5 if hill else 1.3)
+    if km_ < 0.3:
+        return {"error": "Those two places are next to each other: walking is quickest."}
+    r = fares.check(mode, km_, ctx.now, c.name if c else None, c.state if c else None, quoted)
+    tips = []
+    if r.get("verdict") in ("a_bit_high", "too_high"):
+        tips.append({"icon": "speed", "text": f"Ask for the meter, or offer \u20b9{r['high']}"})
+        tips.append({"icon": "phone_android", "text": "Compare on a ride app before you agree"})
+    if r["night"]:
+        tips.append({"icon": "nights_stay", "text": "Night fare: 1.5 times the day fare, 10 pm to 5 am"})
+    if hill and mode == "auto":
+        tips.append({"icon": "handshake", "text": "Hill autos rarely run the meter: agree the fare first"})
+    if r.get("verdict") == "low":
+        tips.append({"icon": "info", "text": "Lower than usual: confirm it is the full fare, not per person"})
+    if not road:
+        tips.append({"icon": "straighten", "text": "Distance is approximate"})
+    ctx.add_block(blocks.fare_check(r, start[2], dest[2], tips[:3]))
+    return {**{k: r[k] for k in ("km", "low", "high", "verdict", "over", "night", "basis") if k in r},
+            "note": "The card shows the range and tips. Say the verdict in one line; offer a phrase card in the local "
+                    "language to ask for the meter or a fair price if they are negotiating."}
+
+
 async def t_remember(ctx: Ctx, key: str, value: str) -> dict:
     saved = await memory.put(ctx.s, ctx.user_id, key, value)
     return {"saved": bool(saved), "note": "They can see and delete it in Saarthi settings."}
@@ -698,7 +762,7 @@ RUN = {
     "weather": t_weather, "web_search": t_web_search, "plan_day": t_plan_day, "checklist": t_checklist,
     "phrase_card": t_phrase_card, "remember": t_remember, "forget": t_forget, "app_action": t_app_action,
     "trip_read": t_trip_read, "trip_change": t_trip_change, "profile_change": t_profile_change,
-    "start_tour": t_start_tour,
+    "start_tour": t_start_tour, "fare_check": t_fare_check,
 }
 
 LABELS = {
@@ -708,7 +772,7 @@ LABELS = {
     "remember": "Noting that", "forget": "Forgetting that", "app_action": "Adding a button",
     "trip_read": "Reading your trip", "trip_change": "Preparing the change",
     "profile_change": "Preparing the change",
-    "start_tour": "Preparing your tour",
+    "start_tour": "Preparing your tour", "fare_check": "Checking the fare",
 }
 
 

@@ -12,7 +12,7 @@ from typing import Any, Optional
 CATALOGUE = {
     "place_card": 1, "place_list": 1, "map_preview": 1, "safety_brief": 1, "weather_strip": 1,
     "day_timeline": 1, "checklist": 1, "phrase_card": 1, "source_list": 1, "trip_change": 1,
-    "profile_change": 1, "tour_card": 1,
+    "profile_change": 1, "tour_card": 1, "fare_check": 1,
 }
 
 CATEGORY_ICONS = {
@@ -135,3 +135,13 @@ def tour_card(p, t: Optional[dict]) -> dict:
                   icon=(t or {}).get("icon") or CATEGORY_ICONS.get(p.category, "museum"), hook=(t or {}).get("hook"),
                   stops=stops[:8], time_needed=(t or {}).get("time_needed"), era=(t or {}).get("era"),
                   ready=t is not None)
+
+
+def fare_check(r: dict, origin: str, dest: str, tips: list[dict]) -> dict:
+    """A ride's fair price: the range for the distance, the quote against it and what to do."""
+    words = {"fair": "fair", "a_bit_high": "a bit high", "too_high": "too high", "low": "lower than usual"}
+    verdict = f"; \u20b9{r['quoted']} is {words[r['verdict']]}" if r.get("verdict") else ""
+    return _block("fare_check", f"{origin} to {dest}, {r['km']} km by {r['mode'].replace('_', ' ')}: fair is "
+                  f"\u20b9{r['low']} to {r['high']}{verdict}.", origin=origin, dest=dest, mode=r["mode"], km=r["km"],
+                  low=r["low"], high=r["high"], meter=r["meter"], quoted=r.get("quoted"), verdict=r.get("verdict"),
+                  night=r["night"] or None, basis=r["basis"], estimate=None if r["notified"] else True, tips=tips)
