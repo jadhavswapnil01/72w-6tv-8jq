@@ -19,6 +19,7 @@ import 'package:tourist_safety/features/decisions/decisions_card.dart';
 import 'package:tourist_safety/features/safety/checkin_ui.dart';
 import 'package:tourist_safety/features/home/now_card.dart';
 import 'package:tourist_safety/features/home/explore_card.dart';
+import 'package:tourist_safety/features/home/saarthi_tools_card.dart';
 import 'package:tourist_safety/features/home/trip_today_card.dart';
 import 'package:go_router/go_router.dart';
 import 'package:tourist_safety/app/routes.dart';
@@ -448,7 +449,7 @@ Future<void> _refreshAll() async {
                     const SizedBox(height: AppSpacing.xl),
                     KeyedSubtree(
                       key: _tourChatbot,
-                      child: Entrance(order: 5, child: PressScale(child: _buildAssistantCard())),
+                      child: const Entrance(order: 5, child: SaarthiToolsCard()),
                     ),
                     const SizedBox(height: AppSpacing.xl),
                     // The latest group and direct chats (nothing before the first one).
@@ -563,50 +564,6 @@ Future<void> _useGpsOnce() async {
 }
 
 /// The assistant, honestly: what it does and a way in (no sample answers dressed as real ones).
-Widget _buildAssistantCard() {
-  final theme = Theme.of(context);
-  final scheme = theme.colorScheme;
-  return Material(
-    color: scheme.surfaceContainer,
-    shape: RoundedRectangleBorder(
-      borderRadius: AppRadii.lgAll,
-      side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.5)),
-    ),
-    clipBehavior: Clip.antiAlias,
-    child: InkWell(
-      onTap: () => context.go(Routes.assistant),
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.lg),
-        child: Row(
-          children: [
-            Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(color: scheme.primary.withValues(alpha: 0.14), shape: BoxShape.circle),
-              child: Icon(Iconsax.message_question, color: scheme.primary, size: 22),
-            ),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Ask Saarthi', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Places, plans, food, getting around and safety. Works offline too.',
-                    style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-                  ),
-                ],
-              ),
-            ),
-            Icon(Iconsax.arrow_right_3, size: 18, color: scheme.onSurfaceVariant),
-          ],
-        ),
-      ),
-    ),
-  );
-}
-
 Widget _buildHeader() {
   return SaarthiTopBar(
     title: _userName, // the bar's name for screen readers
@@ -730,7 +687,6 @@ Widget _buildProfileButton() {
       builder: (context, ref, _) {
         final score = ref.watch(safetyScoreProvider).value;
         final color = score == null ? AppColors.textSecondary : riskColor(score.score);
-        final textColor = score == null ? AppColors.textSecondary : riskTextColor(score.score);
         return Row(
           children: [
             SizedBox(

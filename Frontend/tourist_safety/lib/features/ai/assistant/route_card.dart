@@ -4,11 +4,14 @@ import 'package:flutter/services.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 
+import 'package:go_router/go_router.dart';
+
+import '../../../app/routes.dart';
 import '../../../app/theme/tokens.dart';
 import '../../../utils/app_colors.dart';
 import '../../../utils/theme_manager.dart';
+import '../../map/shown_route.dart';
 import '../../map/zone_sheet.dart' show zoneColor;
 import '../../map/zones_v2.dart' show ZoneLevel;
 
@@ -120,27 +123,39 @@ class _RouteCompareCardState extends State<RouteCompareCard> {
     return CameraPosition(target: LatLng((s + n) / 2, (w + e) / 2), zoom: zoom);
   }
 
-  Future<void> _go() async {
-    final o = _point('origin'), d = _point('dest');
-    if (d == null) return;
-    String ll(LatLng p) => '${p.latitude},${p.longitude}';
-    final via = _routes[_chosen].via;
-    final mode = switch (widget.card['mode']) {
-      'drive' => 'driving',
-      'two_wheeler' => 'two-wheeler',
-      _ => 'walking',
-    };
-    HapticFeedback.selectionClick();
-    await launchUrl(
-      Uri.https('www.google.com', '/maps/dir/', {
-        'api': '1',
-        'origin': ?o == null ? null : ll(o),
-        'destination': ll(d),
-        'waypoints': ?via == null ? null : ll(via),
-        'travelmode': mode,
-      }),
-      mode: LaunchMode.externalApplication,
+  ShownRoute? _shown() {
+    final d = _point('dest');
+    if (d == null) return null;
+    final r = _routes[_chosen];
+    final name = (widget.card['dest'] as Map?)?['label'];
+    return ShownRoute(
+      label: r.label,
+      minutes: r.minutes,
+      km: r.km,
+      line: r.line,
+      destination: (
+        at: d,
+        name: name is String && name.isNotEmpty ? name : 'there',
+      ),
+      origin: _point('origin'),
+      via: r.via,
+      mode: '${widget.card['mode'] ?? 'walk'}',
+      zones: r.zones.length,
+      clear: r.zones.every(
+        (z) => z.level == null || z.level!.index < ZoneLevel.avoid.index,
+      ),
     );
+  }
+
+  Future<void> _go() async => _shown()?.openInMaps();
+
+  /// Draws the chosen way on the main map (with a chip to start it), and goes there.
+  void _onMap() {
+    final r = _shown();
+    if (r == null) return;
+    HapticFeedback.selectionClick();
+    ShownRoute.current.value = r;
+    GoRouter.of(context).go(Routes.map);
   }
 
   @override
@@ -237,15 +252,26 @@ class _RouteCompareCardState extends State<RouteCompareCard> {
               AppSpacing.md,
               AppSpacing.md,
             ),
-            child: SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                onPressed: _go,
-                icon: const Icon(Iconsax.routing_2, size: 18),
-                label: Text(
-                  'Go this way: ${_routes[_chosen].label.toLowerCase()}',
+            child: Row(
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _onMap,
+                  icon: const Icon(Iconsax.map_1, size: 18),
+                  label: const Text('On map'),
                 ),
-              ),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: _go,
+                    icon: const Icon(Iconsax.routing_2, size: 18),
+                    label: Text(
+                      'Go: ${_routes[_chosen].label.toLowerCase()}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ],

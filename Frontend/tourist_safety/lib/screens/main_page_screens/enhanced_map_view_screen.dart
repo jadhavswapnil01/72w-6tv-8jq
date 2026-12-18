@@ -40,6 +40,7 @@ import 'package:tourist_safety/app/screen_tour.dart';
 import 'package:tourist_safety/widgets/app_feedback.dart';
 import 'package:tourist_safety/widgets/trip_dates_sheet.dart';
 import 'package:tourist_safety/core/ui/presentation.dart';
+import 'package:tourist_safety/features/map/shown_route.dart';
 
 // Enums
 enum ViewMode { overview, editing, placeDetail, destinationDetail, geofenceDetail }
@@ -202,6 +203,7 @@ void initState() {
   LocationService.instance.saverMode.addListener(_onSaverChanged);
   ZonesV2Store.instance.revision.addListener(_onZonesV2);
   unawaited(ZonesV2Store.instance.load());
+  ShownRoute.current.addListener(_onShownRoute);
 
   // Kept alive behind other tabs: the location dot and the refresh run only while the map shows.
   _activity = TabActivity(tab: ShellTabs.map, current: MainShell.currentTab)..addListener(_onActivity);
@@ -216,6 +218,52 @@ void _onSaverChanged() {
   if (mounted) setState(() {});
 }
 
+/// A way chosen in chat: drawn, and the camera fits it.
+void _onShownRoute() {
+  if (!mounted) return;
+  setState(() {});
+  _fitShownRoute();
+}
+
+void _fitShownRoute() {
+  final r = ShownRoute.current.value;
+  final c = _mapController;
+  if (r == null || c == null || r.line.length < 2) return;
+  final lats = r.line.map((p) => p.latitude), lngs = r.line.map((p) => p.longitude);
+  final bounds = LatLngBounds(
+    southwest: LatLng(lats.reduce(math.min), lngs.reduce(math.min)),
+    northeast: LatLng(lats.reduce(math.max), lngs.reduce(math.max)),
+  );
+  // After the tab switch settles: a camera move on a map that is not laid out yet is lost.
+  Future<void>.delayed(const Duration(milliseconds: 350), () {
+    if (mounted) unawaited(c.animateCamera(CameraUpdate.newLatLngBounds(bounds, 64)).catchError((_) {}));
+  });
+}
+
+Set<Polyline> _shownRouteLines() {
+  final r = ShownRoute.current.value;
+  if (r == null || r.line.length < 2) return const {};
+  final color = r.clear ? AppColors.success : AppColors.warning;
+  return {
+    Polyline(polylineId: const PolylineId('shown_route_edge'), points: r.line, color: Colors.white, width: 9, zIndex: 3),
+    Polyline(polylineId: const PolylineId('shown_route'), points: r.line, color: color, width: 6, zIndex: 4),
+  };
+}
+
+Set<Marker> _shownRouteMarkers() {
+  final r = ShownRoute.current.value;
+  if (r == null) return const {};
+  return {
+    Marker(
+      markerId: const MarkerId('shown_route_dest'),
+      position: r.destination.at,
+      icon: BitmapDescriptor.defaultMarkerWithHue(r.clear ? BitmapDescriptor.hueGreen : BitmapDescriptor.hueOrange),
+      infoWindow: InfoWindow(title: r.destination.name),
+      zIndexInt: 5,
+    ),
+  };
+}
+
   @override
   void dispose() {
     TourService.replays.removeListener(_scheduleMapTour);
@@ -223,6 +271,7 @@ void _onSaverChanged() {
     ThemeManager().removeListener(_onThemeChanged);
     LocationService.instance.saverMode.removeListener(_onSaverChanged);
     ZonesV2Store.instance.revision.removeListener(_onZonesV2);
+    ShownRoute.current.removeListener(_onShownRoute);
     _zoneChanges?.cancel();
     _zoneReloadDebounce?.cancel();
     _mapController?.dispose();
@@ -1356,14 +1405,17 @@ void _exitEditMode() {
                   )
                 : GoogleMap(
                     style: _mapStyle,
-                    onMapCreated: (controller) => _mapController = controller,
+                    onMapCreated: (controller) {
+                      _mapController = controller;
+                      _fitShownRoute();
+                    },
                     initialCameraPosition: CameraPosition(
                       target: _currentPosition ??
                           const LatLng(28.6139, 77.2090),
                       zoom: 14,
                     ),
-                    markers: {..._markers, if (_showOwnDot) _ownMarker()},
-                    polylines: _polylines,
+                    markers: {..._markers, ..._shownRouteMarkers(), if (_showOwnDot) _ownMarker()},
+                    polylines: {..._polylines, ..._shownRouteLines()},
                     circles: {..._geofenceCircles, if (_showOwnDot) _ownAccuracyCircle()},
                     polygons: _zonePolygons,
                     myLocationEnabled: _canShowLocation && _activity.value && !_showOwnDot,
@@ -1548,6 +1600,10 @@ void _exitEditMode() {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (ShownRoute.current.value case final r? when !_isAddingDestination) ...[
+                    _ShownRouteChip(route: r, onClose: () => ShownRoute.current.value = null),
+                    const SizedBox(height: 8),
+                  ],
                   IgnorePointer(
                     child: AnimatedSwitcher(
                       duration: const Duration(milliseconds: 250),
@@ -3968,6 +4024,72 @@ class _ZoneTimeChips extends StatelessWidget {
                 ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+
+/// The way chosen in chat, on the map: where to, time and distance, whether it passes risk zones, and
+/// "Go" (Google Maps along this way). Closing it takes the line off the map.
+class _ShownRouteChip extends StatelessWidget {
+  const _ShownRouteChip({required this.route, required this.onClose});
+
+  final ShownRoute route;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final color = route.clear ? AppColors.success : AppColors.warning;
+    final zones = route.zones == 0
+        ? 'no risk zones'
+        : '${route.zones} zone${route.zones == 1 ? '' : 's'} on the way';
+    return Material(
+      color: scheme.surface,
+      elevation: 3,
+      shadowColor: Colors.black26,
+      borderRadius: BorderRadius.circular(16),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+        child: Row(
+          children: [
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(color: color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(10)),
+              child: Icon(route.clear ? Iconsax.shield_tick : Iconsax.routing, size: 18, color: color),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '${route.label} to ${route.destination.name}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+                  ),
+                  Text(
+                    '${route.minutes} min · ${route.km.toStringAsFixed(route.km < 10 ? 1 : 0)} km · $zones',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                  ),
+                ],
+              ),
+            ),
+            TextButton(onPressed: () => unawaited(route.openInMaps()), child: const Text('Go')),
+            IconButton(
+              tooltip: 'Close route',
+              visualDensity: VisualDensity.compact,
+              onPressed: onClose,
+              icon: const Icon(Icons.close, size: 18),
+            ),
+          ],
         ),
       ),
     );

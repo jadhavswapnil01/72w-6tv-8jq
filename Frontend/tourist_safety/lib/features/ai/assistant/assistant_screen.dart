@@ -58,6 +58,15 @@ class AssistantScreen extends StatefulWidget {
     GoRouter.of(context).go(Routes.assistant);
   }
 
+  /// True while [pending] is only a start for the traveller to finish ("Safest way to "), not sent.
+  static bool pendingDraft = false;
+
+  /// Opens the chat with [start] in the box and the keyboard up, for the traveller to finish.
+  static void draft(BuildContext context, String start) {
+    pendingDraft = true;
+    ask(context, start);
+  }
+
   /// True while [pending] wants a photo taken first ("Check prices": a menu or a price board).
   static bool pendingPhoto = false;
 
@@ -156,6 +165,15 @@ class _AssistantScreenState extends State<AssistantScreen>
       return;
     }
     AssistantScreen.pending.value = null;
+    if (AssistantScreen.pendingDraft) {
+      AssistantScreen.pendingDraft = false;
+      _input.value = TextEditingValue(
+        text: q,
+        selection: TextSelection.collapsed(offset: q.length),
+      );
+      _focus.requestFocus();
+      return;
+    }
     if (AssistantScreen.pendingPhoto) {
       AssistantScreen.pendingPhoto = false;
       unawaited(_sendWithPhoto(q));
