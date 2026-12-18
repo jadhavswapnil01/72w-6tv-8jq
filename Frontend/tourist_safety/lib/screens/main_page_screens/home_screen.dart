@@ -100,8 +100,8 @@ class _HomeScreenState extends State<HomeScreen> with OnNetworkRestored<HomeScre
         TourStep(
           _tourChatbot,
           title: 'Ask Saarthi',
-          body: 'Your travel safety assistant: nearest hospital, local safety tips, '
-              'transport, emergencies. With no internet it answers on this phone.',
+          body: 'Your local friend: places, plans, food and getting around. One tap for the safest way, '
+              'a fair fare or a price check from a photo. With no internet it answers on this phone.',
         ),
         TourStep(
           _tourMedical,

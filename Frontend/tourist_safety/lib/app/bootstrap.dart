@@ -13,6 +13,7 @@ import '../features/ai/offline_setup.dart';
 import '../features/ai/rag/city_guides_service.dart';
 import '../features/guardian/guardian_session.dart';
 import '../features/onboarding/protection_setup_screen.dart';
+import '../features/onboarding/travel_style.dart';
 import '../features/update/update_download.dart';
 import '../services/api_service.dart';
 import '../services/database_service.dart';
@@ -40,6 +41,7 @@ final StartupRunner _startup = StartupRunner([
       'notifications',
       () => AppNotifications.instance.ensureInitialized(),
     ),
+    StartupStep('travel style', _offerTravelStyle),
     StartupStep(
       'protection setup',
       _offerProtectionSetup,
@@ -110,6 +112,21 @@ Future<void> resetBootstrap() async {
   await LiveAlerts.instance.stop();
   await DownloadEvents.instance.stop();
   await AssistantSession.instance.forget();
+}
+
+/// "Make Saarthi yours" once, first of the first-run pages: a few taps that make ideas and answers
+/// fit the traveller. Picks made offline are sent to Saarthi's memory at the next start.
+Future<void> _offerTravelStyle() async {
+  await TravelStyle.load();
+  if (await TravelStyle.offered()) {
+    if (TravelStyle.picks.value.isNotEmpty && !(await TravelStyle.synced())) {
+      unawaited(TravelStyle.save(TravelStyle.picks.value));
+    }
+    return;
+  }
+  PromptCoordinator.instance.enqueue(
+    PromptTask(id: 'travel-style', priority: 5, run: () async => appRouter.push<void>(Routes.travelStyle)),
+  );
 }
 
 /// Nothing is asked at startup. The first time a signed-in user opens the app, the protection

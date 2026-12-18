@@ -11,6 +11,7 @@ import '../ai/assistant/assistant_screen.dart';
 import '../ai/rag/city_guides_service.dart';
 import '../guide/city_pack.dart';
 import '../guide/guide_sheets.dart' show placeIcon, showPlaceSheet;
+import '../onboarding/travel_style.dart';
 
 /// The part of the day, which decides what is worth suggesting.
 enum DayPart { morning, midday, evening, night }
@@ -88,18 +89,33 @@ List<(PackPlace, double)> pickExplorePlaces(
   DayPart part, {
   int limit = 8,
   double maxKm = 30,
+  Set<String> interests = const {},
 }) {
+  final liked = {for (final i in interests) ...?_interestCategories[i]};
   final scored = <(PackPlace, double, double)>[];
   for (final p in pack.places) {
     final (a, o) = (p.lat, p.lng);
     if (a == null || o == null || !_visitable.contains(p.category)) continue;
     final km = distanceKm(lat, lng, a, o);
     if (km > maxKm) continue;
-    scored.add((p, km, km + _fit(p.category, part)));
+    // What they said they enjoy ("Make Saarthi yours") comes a little closer.
+    scored.add((p, km, km + _fit(p.category, part) - (liked.contains(p.category) ? 1.5 : 0)));
   }
   scored.sort((x, y) => x.$3.compareTo(y.$3));
   return [for (final s in scored.take(limit)) (s.$1, s.$2)];
 }
+
+/// Interests from "Make Saarthi yours" and the guide categories they mean.
+const _interestCategories = <String, List<String>>{
+  'nature': ['park', 'nature', 'viewpoint', 'zoo', 'garden'],
+  'heritage': ['heritage', 'museum', 'monument'],
+  'temples and spiritual places': ['religious'],
+  'food': ['food', 'cafe'],
+  'shopping and markets': ['market', 'shopping'],
+  'adventure': ['activity', 'trek'],
+  'photography': ['viewpoint', 'heritage'],
+  'nightlife': ['nightlife'],
+};
 
 String kmLabel(double km) =>
     km < 1 ? '${(km * 1000 / 50).round() * 50} m' : '${km.toStringAsFixed(km < 10 ? 1 : 0)} km';
@@ -165,7 +181,13 @@ class _ExploreCardState extends State<ExploreCard> {
     setState(() {
       _part = part;
       _pack = found?.$1;
-      _places = found == null ? const [] : pickExplorePlaces(found.$1, found.$2, found.$3, part);
+      _places = found == null ? const [] : pickExplorePlaces(
+              found.$1,
+              found.$2,
+              found.$3,
+              part,
+              interests: TravelStyle.interests,
+            );
     });
   }
 

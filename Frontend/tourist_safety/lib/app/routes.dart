@@ -76,6 +76,9 @@ abstract final class Routes {
   /// First-run protection setup (not a deep link).
   static const protectionSetup = '/setup';
 
+  /// "Make Saarthi yours": interests, pace, food, budget, who with (once after the first sign-in).
+  static const travelStyle = '/setup/you';
+
   static String group(String id) => '/groups/${_seg(id)}';
   static String groupLive(String groupId, String sessionId) =>
       '/groups/${_seg(groupId)}/live/${_seg(sessionId)}';

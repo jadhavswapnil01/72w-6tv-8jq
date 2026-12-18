@@ -24,6 +24,7 @@ import '../screens/groups/group_detail_screen.dart';
 import '../screens/groups/group_settings_screen.dart';
 import '../screens/groups/live_tracking_screen.dart';
 import '../features/guide/arrival_screen.dart';
+import '../features/onboarding/travel_style.dart';
 import '../features/guide/tour/tour_screen.dart';
 import '../features/guide/city_guide_screen.dart';
 import '../features/map/zone_screen.dart';
@@ -485,6 +486,7 @@ GoRouter buildRouter(AuthState auth) {
         Routes.protectionSetup,
         (state) => const ProtectionSetupScreen(firstRun: true),
       ),
+      screen(Routes.travelStyle, (state) => const TravelStyleScreen()),
       screen(Routes.medical, (state) => const MedicalRecordsScreen()),
       screen(Routes.update, (state) => const UpdateScreen()),
       screen(Routes.checkIn, (state) => const CheckInScreen()),
