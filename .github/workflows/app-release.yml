@@ -58,15 +58,26 @@ jobs:
           # into main since the pubspec's "version:" line was last edited (edit it to start 2.1.0, 3.0.0, ...).
           IFS=. read -r major minor patch <<< "$base_name"
           since=$(git log -1 --format=%H -G '^version:' -- "$APP_DIR/pubspec.yaml")
+          steps=0
           if [ -n "$since" ]; then
-            steps=$(git rev-list --count --first-parent "$since..$GITHUB_SHA" -- "$APP_DIR")
-          else
-            steps=0
+            fp=$(git rev-list --first-parent --reverse "$since..$GITHUB_SHA" -- "$APP_DIR")
+            steps=$(printf '%s\n' "$fp" | grep -c . || true)
+            # The merge that brought the version edit into main is that release itself, not a step after it.
+            first=$(printf '%s\n' "$fp" | head -1)
+            if [ -n "$first" ] && [ "$(git rev-list --parents -n1 "$first" | wc -w)" -gt 2 ] \
+               && ! git merge-base --is-ancestor "$since" "$first^1"; then
+              steps=$(( steps - 1 ))
+            fi
           fi
           name="${major:-1}.${minor:-0}.$(( ${patch:-0} + steps ))"
           build=$(( BASE + GITHUB_RUN_NUMBER ))
+          notes_file="$APP_DIR/release_notes.txt"
           if [ -n "$INPUT_NOTES" ]; then
             printf '%s\n' "$INPUT_NOTES" | tr '|' '\n' > "$RUNNER_TEMP/notes.txt"
+          elif [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] && [ -f "$notes_file" ] \
+               && ! git diff --quiet "$BEFORE" "$GITHUB_SHA" -- "$notes_file"; then
+            # Written notes for a big release (one "title :: detail :: icon" per line, # for comments).
+            grep -v '^[[:space:]]*\(#\|$\)' "$notes_file" | head -8 > "$RUNNER_TEMP/notes.txt"
           elif [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ]; then
             git log --no-merges --pretty='%s' "$BEFORE..$GITHUB_SHA" -- "$APP_DIR" | head -8 > "$RUNNER_TEMP/notes.txt"
           fi
