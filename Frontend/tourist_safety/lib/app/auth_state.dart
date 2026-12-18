@@ -7,6 +7,9 @@ import '../services/database_service.dart';
 
 enum AuthStatus { unknown, signedIn, signedOut }
 
+/// Why the app signed the user out by itself, for one line on the Welcome screen.
+enum SignOutNote { expired, accountGone }
+
 /// Sign-in state that drives the router's redirects. Resolved from the locally stored
 /// token (no network), so the first screen never waits on the server.
 class AuthState extends ChangeNotifier {
@@ -57,8 +60,14 @@ class AuthState extends ChangeNotifier {
     return _status;
   }
 
+  /// Set just before an automatic sign-out; Welcome shows it once and clears it.
+  SignOutNote? signOutNote;
+
   /// Call after login/registration has stored the token.
-  void markSignedIn() => _set(AuthStatus.signedIn);
+  void markSignedIn() {
+    signOutNote = null;
+    _set(AuthStatus.signedIn);
+  }
 
   /// Call after logout has cleared local data.
   void markSignedOut() => _set(AuthStatus.signedOut);
@@ -67,6 +76,7 @@ class AuthState extends ChangeNotifier {
   /// during login never bounces the user around.
   Future<void> sessionExpired({Future<void> Function()? clearTokens}) async {
     if (_status != AuthStatus.signedIn) return;
+    signOutNote ??= SignOutNote.expired;
     try {
       await (clearTokens ?? DatabaseService().clearAuthTokens)();
     } catch (e) {

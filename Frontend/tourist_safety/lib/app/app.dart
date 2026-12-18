@@ -20,6 +20,7 @@ import 'router.dart';
 import 'theme/app_theme.dart';
 import 'theme/tokens.dart';
 import '../features/safety/checkin.dart';
+import '../core/session/session_guard.dart';
 
 class SaarthiApp extends ConsumerStatefulWidget {
   const SaarthiApp({super.key});
@@ -60,6 +61,8 @@ class _SaarthiAppState extends ConsumerState<SaarthiApp> {
         // A check-in answered or moved on while away: the card, the alarm and the positions follow.
         unawaited(CheckIns.instance.refresh());
         ChatService.instance.current.value?.resumed();
+        // The account may have been removed while the app slept; only a real answer from the server signs out.
+        SessionGuard.instance.onResume();
       }
     }
     if (state == AppLifecycleState.paused)

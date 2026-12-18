@@ -15,7 +15,6 @@ import '../features/guardian/guardian_session.dart';
 import '../features/onboarding/protection_setup_screen.dart';
 import '../features/onboarding/travel_style.dart';
 import '../features/update/update_download.dart';
-import '../services/api_service.dart';
 import '../services/database_service.dart';
 import '../services/firebase_service.dart';
 import '../services/pending_ops_service.dart';
@@ -25,6 +24,7 @@ import 'prompt_coordinator.dart';
 import 'router.dart';
 import 'routes.dart';
 import 'startup_runner.dart';
+import '../core/session/session_guard.dart';
 
 Future<void> _afterContent() => StartupGates.firstContent;
 
@@ -55,8 +55,9 @@ final StartupRunner _startup = StartupRunner([
   ],
   [
     StartupStep('session', () async {
-      // A 401 signs the user out via ApiService -> AuthState; offline changes nothing.
-      await ApiService().getCurrentUser().timeout(const Duration(seconds: 15));
+      // Only the server saying "no" (401, or the account is gone) signs out; offline or slow changes nothing.
+      SessionGuard.instance.start();
+      await SessionGuard.instance.check();
     }),
     StartupStep('push', () async {
       final user = await DatabaseService().getUserProfile();
