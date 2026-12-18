@@ -6,6 +6,8 @@ ever applied without an answer; anything that contacts other people or shares a 
 
 Kinds:
   trip_swap   today's stop is closed (or inside a zone): visit the nearby alternative of the same kind instead.
+  trip_retime the day is drifting (intel/drift.py): running late, so move the rest of today later; or a stop was
+              missed, so move it to tomorrow. Default Keep: nothing moves without a Yes.
 
 Runs inside the API process (`start()` from the app's lifespan): one tick a minute, under a Redis lock so only one
 worker acts. Applying a change writes the encrypted profile, which the API process already does every request.
@@ -74,7 +76,8 @@ async def create(uid: str, kind: str, *, title: str, line: str, icon: str, yes: 
     if push:
         mins = max(1, int((deadline - now) // 60))
         when = f"in {mins} min" if mins < 90 else datetime.fromtimestamp(deadline, IST).strftime("at %-I:%M %p")
-        await _push(uid, title, f"{line}. Saarthi does it {when} unless you say no.",
+        tail = f"Saarthi does it {when} unless you say no." if default == "yes" else f"Tap {yes} to change it."
+        await _push(uid, title, f"{line}. {tail}",
                     {"type": "decision", "id": d["id"], "yes": yes, "no": no, "route": "/home"}, tag=f"d-{d['id']}")
     return d
 
@@ -170,6 +173,13 @@ async def _apply(d: dict) -> tuple[bool, str]:
         if saved is None:
             return False, "Your plan changed meanwhile, so nothing was swapped"
         return True, f"{a['to']['name']} instead of {a['from']['name']}"
+    if d["kind"] == "trip_retime":
+        from ..routers.trip_v2 import change_for
+        from .drift import retime
+        a = d["action"]
+        if await change_for(d["uid"], lambda p: retime(p, a["edits"])) is None:
+            return False, "Your plan changed meanwhile, so nothing was moved"
+        return True, a.get("what") or "Moved"
     return False, "Unknown"
 
 
@@ -181,6 +191,12 @@ async def _revert(d: dict) -> tuple[bool, str]:
         if saved is None:
             return False, "Your plan changed since, so it was left as it is"
         return True, f"Back to {a['from']['name']}"
+    if d["kind"] == "trip_retime":
+        from ..routers.trip_v2 import change_for
+        from .drift import retime
+        if await change_for(d["uid"], lambda p: retime(p, d["action"]["edits"], back=True)) is None:
+            return False, "Your plan changed since, so it was left as it is"
+        return True, "Back to the times you had"
     return False, "Unknown"
 
 
@@ -279,6 +295,16 @@ async def tick() -> dict:
                 stats["asked"] += await ask_swaps(uid, t)
             except Exception as exc:  # noqa: BLE001 - one traveller never stops the others
                 logger.info("decisions: swaps for %s: %s", uid, exc)
+    # During the day: is the plan drifting (running late, a stop missed)? Each traveller every 10 minutes at most.
+    if (7, 0) <= (local.hour, local.minute) <= (22, 0):
+        from . import drift
+        from .alerts import TRIP_KEY
+        for uid in await r.zrangebyscore(TRIP_KEY, t.timestamp(), "+inf", start=0, num=500):
+            uid = uid.decode() if isinstance(uid, bytes) else uid
+            try:
+                stats["asked"] += await drift.check(uid, t)
+            except Exception as exc:  # noqa: BLE001 - one traveller never stops the others
+                logger.info("decisions: drift for %s: %s", uid, exc)
     return stats
 
 
