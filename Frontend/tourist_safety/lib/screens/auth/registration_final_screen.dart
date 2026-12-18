@@ -672,7 +672,15 @@ class _RegistrationFinalScreenState extends State<RegistrationFinalScreen> {
   }
 
   Widget _summaryCard(String phoneText) {
-    final dests = widget.itineraryDestinations.length;
+    final cities = [
+      for (final d in widget.itineraryDestinations)
+        if (d['is_ai_suggestion'] != true) '${d['city'] ?? d['name']}',
+    ];
+    final sights = widget.itineraryDestinations.length - cities.length;
+    final tripText = cities.isEmpty
+        ? 'Exploring, no fixed plan'
+        : '${cities.take(3).join(', ')}${cities.length > 3 ? ' +${cities.length - 3}' : ''}'
+              '${sights > 0 ? ', $sights sight${sights == 1 ? '' : 's'}' : ''}';
     final contacts = widget.emergencyContacts.length;
     final conds = widget.medicalConditions.length;
     final docs = widget.medicalDocuments.length;
@@ -709,11 +717,7 @@ class _RegistrationFinalScreenState extends State<RegistrationFinalScreen> {
             widget.userModel.email ?? 'Not provided',
             Icons.email_outlined,
           ),
-          _summaryRow(
-            'Travel destinations',
-            '$dests location${dests == 1 ? '' : 's'} planned',
-            Icons.place_outlined,
-          ),
+          _summaryRow('Your trip', tripText, Icons.place_outlined),
           _summaryRow(
             'Emergency contacts',
             '$contacts contact${contacts == 1 ? '' : 's'} added',

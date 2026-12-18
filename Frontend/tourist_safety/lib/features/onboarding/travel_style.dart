@@ -103,6 +103,22 @@ class TravelStyle {
 
   static Future<void> markOffered() async => (await SharedPreferences.getInstance()).setBool(_offeredKey, true);
 
+  /// Keeps [chosen] on the phone only, marked as not yet in Saarthi's memory: sign-up picks, before the
+  /// account can be written to. The start-up after sign-in sends them.
+  static Future<void> keepLocally(Map<String, Set<String>> chosen) async {
+    picks.value = {
+      for (final e in chosen.entries)
+        if (e.value.isNotEmpty) e.key: {...e.value},
+    };
+    final p = await SharedPreferences.getInstance();
+    await p.setStringList(_picksKey, [
+      for (final e in picks.value.entries)
+        for (final v in e.value) '${e.key}=$v',
+    ]);
+    await p.setBool(_syncedKey, false);
+    await p.setBool(_offeredKey, true);
+  }
+
   /// Keeps the picks and sends them to Saarthi's memory. Returns false when the server could not be
   /// reached (the picks stay on the phone and are sent again next time).
   static Future<bool> save(Map<String, Set<String>> chosen) async {
