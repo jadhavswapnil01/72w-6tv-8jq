@@ -367,9 +367,30 @@ class UserMemory(IntelBase):
     updated_at = Column(DateTime(timezone=True), server_default=_now(), onupdate=_now())
 
 
+class ChatCache(IntelBase):
+    """An answer to a general city question, kept so the same question asked again is answered at once
+    (matched by meaning: same city and language, embeddings close, still fresh)."""
+    __tablename__ = "chat_cache"
+
+    id = Column(BigInteger, primary_key=True)
+    city_id = Column(Integer, ForeignKey("cities.id", ondelete="CASCADE"), index=True)
+    language = Column(String(12), nullable=False, default="en")
+    question = Column(Text, nullable=False)
+    words = Column(ARRAY(String), nullable=False, default=list)     # content words, to catch a changed place name
+    embedding = Column(Vector(EMBED_DIM), nullable=False)
+    answer = Column(Text, nullable=False)
+    blocks = Column(JSONB, nullable=False, default=list)
+    suggestions = Column(JSONB, nullable=False, default=list)
+    tools = Column(ARRAY(String), nullable=False, default=list)
+    hits = Column(Integer, nullable=False, default=0)
+    created_at = Column(DateTime(timezone=True), server_default=_now())
+    expires_at = Column(DateTime(timezone=True), nullable=False, index=True)
+
+
 # Statements create_all cannot express; all idempotent.
 POST_CREATE_SQL = [
     "CREATE INDEX IF NOT EXISTS ix_kb_chunks_embedding ON kb_chunks USING hnsw (embedding vector_cosine_ops)",
+    "CREATE INDEX IF NOT EXISTS ix_chat_cache_embedding ON chat_cache USING hnsw (embedding vector_cosine_ops)",
     "CREATE INDEX IF NOT EXISTS ix_places_name_trgm ON places USING gin (lower(name) gin_trgm_ops)",
     "CREATE INDEX IF NOT EXISTS ix_cities_name_trgm ON cities USING gin (lower(name) gin_trgm_ops)",
     "CREATE INDEX IF NOT EXISTS ix_facts_key ON facts (city_id, place_id, key)",

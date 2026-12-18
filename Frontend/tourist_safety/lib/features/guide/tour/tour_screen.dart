@@ -25,9 +25,19 @@ typedef TourArgs = ({PackPlace place, String? city, int? cityId});
 /// Saarthi as a guide at one place: the tour as stops in visiting order, read aloud one after the
 /// other like an audio guide, with a guide to ask about anything (or a photo of it).
 class TourScreen extends StatefulWidget {
-  const TourScreen({super.key, required this.placeId, this.pack, this.city, this.cityId});
+  const TourScreen({
+    super.key,
+    required this.placeId,
+    this.pack,
+    this.city,
+    this.cityId,
+    this.listen = false,
+  });
 
   final int placeId;
+
+  /// Start reading the tour aloud as soon as it is ready (the notification's "Listen").
+  final bool listen;
 
   /// The city guide's copy of the place, when the caller has it: the tour opens offline from it.
   final PackPlace? pack;
@@ -48,23 +58,44 @@ class _TourScreenState extends State<TourScreen> {
   /// The stop being read (-1 is the welcome); null when the guide is quiet.
   int? _at;
   bool _playing = false;
+  bool _autoplayed = false;
 
   @override
   void initState() {
     super.initState();
     _load();
-    unawaited(Tours.instance.seen(widget.placeId).then((s) => mounted ? setState(() => _seen = s) : null));
+    unawaited(
+      Tours.instance
+          .seen(widget.placeId)
+          .then((s) => mounted ? setState(() => _seen = s) : null),
+    );
     VoiceIo.instance.speaking.addListener(_onSpeaking);
   }
 
   void _load() {
     unawaited(_sub?.cancel());
-    _sub = Tours.instance.load(widget.placeId, pack: widget.pack, city: widget.city, cityId: widget.cityId).listen((s) {
-      if (!mounted) return;
-      setState(() => _state = s);
-      // The always-on notification says where Saarthi is guiding, with a button back here.
-      if (s is TourReady) TripLineSync.instance.touring(s.place.id, s.place.name);
-    });
+    _sub = Tours.instance
+        .load(
+          widget.placeId,
+          pack: widget.pack,
+          city: widget.city,
+          cityId: widget.cityId,
+        )
+        .listen((s) {
+          if (!mounted) return;
+          setState(() => _state = s);
+          if (widget.listen && !_autoplayed && s is TourReady) {
+            _autoplayed = true;
+            // After the first frame, so the stops exist to scroll to.
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted && !_playing)
+                unawaited(_play(s.tour.welcome.isNotEmpty ? -1 : 0));
+            });
+          }
+          // The always-on notification says where Saarthi is guiding, with a button back here.
+          if (s is TourReady)
+            TripLineSync.instance.touring(s.place.id, s.place.name);
+        });
   }
 
   @override
@@ -91,7 +122,8 @@ class _TourScreenState extends State<TourScreen> {
       return;
     }
     Future<void>.delayed(const Duration(milliseconds: 1200), () {
-      if (mounted && _playing && !VoiceIo.instance.speaking.value && _at == at) unawaited(_play(at + 1));
+      if (mounted && _playing && !VoiceIo.instance.speaking.value && _at == at)
+        unawaited(_play(at + 1));
     });
   }
 
@@ -109,14 +141,23 @@ class _TourScreenState extends State<TourScreen> {
       _maybeDone();
       final key = _keys[i];
       if (key?.currentContext case final c?) {
-        unawaited(Scrollable.ensureVisible(c, duration: const Duration(milliseconds: 350), alignment: 0.15));
+        unawaited(
+          Scrollable.ensureVisible(
+            c,
+            duration: const Duration(milliseconds: 350),
+            alignment: 0.15,
+          ),
+        );
       }
     }
     await VoiceIo.instance.stopSpeaking();
     // stopSpeaking reports "not speaking"; keep the guide going.
     if (!mounted || _at != i) return;
     setState(() => _playing = true);
-    await VoiceIo.instance.speak(text.isEmpty ? tour.stops.first.spoken(1) : text, language: AssistantLanguage.english);
+    await VoiceIo.instance.speak(
+      text.isEmpty ? tour.stops.first.spoken(1) : text,
+      language: AssistantLanguage.english,
+    );
   }
 
   Future<void> _pause() async {
@@ -141,7 +182,9 @@ class _TourScreenState extends State<TourScreen> {
   }
 
   void _toggleSeen(int i) {
-    setState(() => _seen = _seen.contains(i) ? ({..._seen}..remove(i)) : {..._seen, i});
+    setState(
+      () => _seen = _seen.contains(i) ? ({..._seen}..remove(i)) : {..._seen, i},
+    );
     unawaited(Tours.instance.setSeen(widget.placeId, _seen));
     _maybeDone();
   }
@@ -149,7 +192,8 @@ class _TourScreenState extends State<TourScreen> {
   /// Every stop seen: the notification goes back to the trip.
   void _maybeDone() {
     final tour = _tour;
-    if (tour != null && _seen.where((i) => i < tour.stops.length).length == tour.stops.length) {
+    if (tour != null &&
+        _seen.where((i) => i < tour.stops.length).length == tour.stops.length) {
       TripLineSync.instance.toured();
     }
   }
@@ -174,7 +218,9 @@ class _TourScreenState extends State<TourScreen> {
   @override
   Widget build(BuildContext context) => AppPage(
     title: 'Guided tour',
-    fallbackRoute: widget.cityId != null ? Routes.cityGuide(widget.cityId!) : Routes.home,
+    fallbackRoute: widget.cityId != null
+        ? Routes.cityGuide(widget.cityId!)
+        : Routes.home,
     actions: [
       if (_state is TourReady)
         IconButton(
@@ -191,7 +237,9 @@ class _TourScreenState extends State<TourScreen> {
       ),
       TourMissing(:final message, :final offline) => ListView(
         padding: inset,
-        children: [_Missing(message: message, offline: offline, onRetry: _load)],
+        children: [
+          _Missing(message: message, offline: offline, onRetry: _load),
+        ],
       ),
       TourReady(:final place, :final tour) => Stack(
         children: [
@@ -199,7 +247,13 @@ class _TourScreenState extends State<TourScreen> {
             controller: _scroll,
             padding: inset.copyWith(bottom: inset.bottom + 88),
             children: [
-              _Hero(place: place, tour: tour, playing: _playing, onPlay: _toggle, onAsk: () => _ask()),
+              _Hero(
+                place: place,
+                tour: tour,
+                playing: _playing,
+                onPlay: _toggle,
+                onAsk: () => _ask(),
+              ),
               const SizedBox(height: AppSpacing.md),
               _Tiles(place: place, tour: tour),
               if (tour.etiquette.isNotEmpty) ...[
@@ -217,9 +271,13 @@ class _TourScreenState extends State<TourScreen> {
               _Heading(
                 'The tour',
                 Iconsax.routing_2,
-                trailing: '${_seen.where((i) => i < tour.stops.length).length} of ${tour.stops.length} seen',
+                trailing:
+                    '${_seen.where((i) => i < tour.stops.length).length} of ${tour.stops.length} seen',
               ),
-              _Progress(seen: _seen.where((i) => i < tour.stops.length).length, total: tour.stops.length),
+              _Progress(
+                seen: _seen.where((i) => i < tour.stops.length).length,
+                total: tour.stops.length,
+              ),
               const SizedBox(height: AppSpacing.md),
               for (final (i, stop) in tour.stops.indexed)
                 _StopTile(
@@ -232,7 +290,8 @@ class _TourScreenState extends State<TourScreen> {
                   speaking: _playing && _at == i,
                   onListen: () => _playing && _at == i ? _pause() : _play(i),
                   onSeen: () => _toggleSeen(i),
-                  onAsk: () => _ask(question: 'Tell me more about ${stop.title}.'),
+                  onAsk: () =>
+                      _ask(question: 'Tell me more about ${stop.title}.'),
                 ),
               if (tour.didYouKnow.isNotEmpty) ...[
                 const _Heading('Did you know', Iconsax.lamp_on),
@@ -276,7 +335,9 @@ class _TourScreenState extends State<TourScreen> {
               playing: _playing,
               onToggle: _toggle,
               onPrev: (_at ?? 0) > 0 ? () => _step(-1) : null,
-              onNext: (_at ?? -1) < tour.stops.length - 1 ? () => _step(1) : null,
+              onNext: (_at ?? -1) < tour.stops.length - 1
+                  ? () => _step(1)
+                  : null,
               onAsk: () => _ask(),
             ),
           ),
@@ -292,24 +353,42 @@ void _showSources(BuildContext context, String name, Tour tour) => unawaited(
     builder: (ctx) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Where this tour comes from', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+        Text(
+          'Where this tour comes from',
+          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+        ),
         const SizedBox(height: AppSpacing.xs),
         Text(
           'Saarthi wrote the tour of $name only from these sources. A stop with nothing behind it was left out.',
-          style: TextStyle(fontSize: 12.5, height: 1.4, color: AppColors.textSecondary),
+          style: TextStyle(
+            fontSize: 12.5,
+            height: 1.4,
+            color: AppColors.textSecondary,
+          ),
         ),
         const SizedBox(height: AppSpacing.md),
         for (final s in tour.sources)
           ListTile(
             contentPadding: EdgeInsets.zero,
             dense: true,
-            leading: IconDisc(s.url == null ? Iconsax.book_1 : Iconsax.global, size: 32, iconSize: 16),
+            leading: IconDisc(
+              s.url == null ? Iconsax.book_1 : Iconsax.global,
+              size: 32,
+              iconSize: 16,
+            ),
             title: Text(s.label, maxLines: 2, overflow: TextOverflow.ellipsis),
             subtitle: s.licence == null ? null : Text(s.licence!),
-            trailing: s.url == null ? null : const Icon(Iconsax.export_3, size: 16),
+            trailing: s.url == null
+                ? null
+                : const Icon(Iconsax.export_3, size: 16),
             onTap: s.url == null
                 ? null
-                : () => unawaited(launchUrl(Uri.parse(s.url!), mode: LaunchMode.externalApplication)),
+                : () => unawaited(
+                    launchUrl(
+                      Uri.parse(s.url!),
+                      mode: LaunchMode.externalApplication,
+                    ),
+                  ),
           ),
       ],
     ),
@@ -346,7 +425,10 @@ class _Hero extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [AppColors.primary.withValues(alpha: 0.16), scheme.surfaceContainer],
+          colors: [
+            AppColors.primary.withValues(alpha: 0.16),
+            scheme.surfaceContainer,
+          ],
         ),
         border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5)),
       ),
@@ -385,7 +467,10 @@ class _Hero extends StatelessWidget {
                       sub,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: AppColors.textSecondary,
+                      ),
                     ),
                   ],
                 ),
@@ -396,7 +481,12 @@ class _Hero extends StatelessWidget {
             const SizedBox(height: AppSpacing.md),
             Text(
               tour.hook,
-              style: TextStyle(fontSize: 15, height: 1.35, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+              style: TextStyle(
+                fontSize: 15,
+                height: 1.35,
+                fontWeight: FontWeight.w600,
+                color: AppColors.textPrimary,
+              ),
             ),
           ],
           const SizedBox(height: AppSpacing.md),
@@ -405,7 +495,10 @@ class _Hero extends StatelessWidget {
               Expanded(
                 child: FilledButton.icon(
                   onPressed: onPlay,
-                  icon: Icon(playing ? Iconsax.pause : Iconsax.headphone, size: 18),
+                  icon: Icon(
+                    playing ? Iconsax.pause : Iconsax.headphone,
+                    size: 18,
+                  ),
                   label: Text(playing ? 'Pause' : 'Start tour'),
                 ),
               ),
@@ -435,9 +528,12 @@ class _Tiles extends StatelessWidget {
   Widget build(BuildContext context) {
     final tiles = <Glance>[
       Glance(Iconsax.routing_2, 'Stops', '${tour.stops.length} stops'),
-      if (tour.timeNeeded case final t?) Glance(Iconsax.timer_1, 'Time needed', t),
-      if (place.hours case final h?) Glance(Iconsax.clock, 'Open', h, wide: h.length > 26),
-      if (place.tickets case final t?) Glance(Iconsax.ticket, 'Tickets', t, wide: t.length > 26),
+      if (tour.timeNeeded case final t?)
+        Glance(Iconsax.timer_1, 'Time needed', t),
+      if (place.hours case final h?)
+        Glance(Iconsax.clock, 'Open', h, wide: h.length > 26),
+      if (place.tickets case final t?)
+        Glance(Iconsax.ticket, 'Tickets', t, wide: t.length > 26),
     ];
     return GlanceGrid(tiles);
   }
@@ -458,10 +554,24 @@ class _Heading extends StatelessWidget {
         Icon(icon, size: 18, color: AppColors.primary),
         const SizedBox(width: AppSpacing.sm),
         Expanded(
-          child: Text(text, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
+          child: Text(
+            text,
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              color: AppColors.textPrimary,
+            ),
+          ),
         ),
         if (trailing case final t?)
-          Text(t, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
+          Text(
+            t,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: AppColors.textSecondary,
+            ),
+          ),
       ],
     ),
   );
@@ -492,15 +602,21 @@ class _Etiquette extends StatelessWidget {
 
   static IconData _icon(String l) {
     final t = l.toLowerCase();
-    if (t.contains('no photo') || t.contains('not allowed') && (t.contains('photo') || t.contains('camera'))) {
+    if (t.contains('no photo') ||
+        t.contains('not allowed') &&
+            (t.contains('photo') || t.contains('camera'))) {
       return Icons.no_photography_outlined;
     }
     if (t.contains('photo') || t.contains('camera')) return Iconsax.camera;
-    if (t.contains('shoe') || t.contains('footwear') || t.contains('barefoot')) return Icons.do_not_step_outlined;
-    if (t.contains('dress') || t.contains('cover') || t.contains('shoulder')) return Icons.checkroom_outlined;
-    if (t.contains('silen') || t.contains('quiet')) return Icons.volume_off_outlined;
+    if (t.contains('shoe') || t.contains('footwear') || t.contains('barefoot'))
+      return Icons.do_not_step_outlined;
+    if (t.contains('dress') || t.contains('cover') || t.contains('shoulder'))
+      return Icons.checkroom_outlined;
+    if (t.contains('silen') || t.contains('quiet'))
+      return Icons.volume_off_outlined;
     if (t.contains('touch')) return Icons.do_not_touch_outlined;
-    if (t.contains('guide') || t.contains('₹') || t.contains('rs')) return Iconsax.danger;
+    if (t.contains('guide') || t.contains('₹') || t.contains('rs'))
+      return Iconsax.danger;
     return Iconsax.info_circle;
   }
 
@@ -512,7 +628,11 @@ class _Etiquette extends StatelessWidget {
 
 /// The guide speaking: an avatar and a bubble, with Listen.
 class _GuideSays extends StatelessWidget {
-  const _GuideSays({required this.text, required this.speaking, required this.onListen});
+  const _GuideSays({
+    required this.text,
+    required this.speaking,
+    required this.onListen,
+  });
 
   final String text;
   final bool speaking;
@@ -528,7 +648,12 @@ class _GuideSays extends StatelessWidget {
         const SizedBox(width: AppSpacing.sm + 2),
         Expanded(
           child: Container(
-            padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.sm + 2, AppSpacing.sm, AppSpacing.xs),
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.md,
+              AppSpacing.sm + 2,
+              AppSpacing.sm,
+              AppSpacing.xs,
+            ),
             decoration: BoxDecoration(
               color: AppColors.primary.withValues(alpha: 0.07),
               borderRadius: const BorderRadius.only(
@@ -537,21 +662,32 @@ class _GuideSays extends StatelessWidget {
                 bottomRight: Radius.circular(16),
                 topLeft: Radius.circular(4),
               ),
-              border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.4)),
+              border: Border.all(
+                color: scheme.outlineVariant.withValues(alpha: 0.4),
+              ),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 InlineExpand(
                   text: text,
-                  style: TextStyle(fontSize: 14, height: 1.45, color: AppColors.textPrimary),
+                  style: TextStyle(
+                    fontSize: 14,
+                    height: 1.45,
+                    color: AppColors.textPrimary,
+                  ),
                 ),
                 Align(
                   alignment: Alignment.centerRight,
                   child: TextButton.icon(
-                    style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
                     onPressed: onListen,
-                    icon: Icon(speaking ? Iconsax.pause : Iconsax.volume_high, size: 16),
+                    icon: Icon(
+                      speaking ? Iconsax.pause : Iconsax.volume_high,
+                      size: 16,
+                    ),
                     label: Text(speaking ? 'Pause' : 'Listen'),
                   ),
                 ),
@@ -602,18 +738,27 @@ class _StopTile extends StatelessWidget {
             bottom: 0,
             child: Container(
               width: 2,
-              color: seen ? AppColors.primary.withValues(alpha: 0.5) : scheme.outlineVariant.withValues(alpha: 0.7),
+              color: seen
+                  ? AppColors.primary.withValues(alpha: 0.5)
+                  : scheme.outlineVariant.withValues(alpha: 0.7),
             ),
           ),
         Padding(
           padding: const EdgeInsets.only(left: 40, bottom: AppSpacing.md),
           child: Container(
-            padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.md, AppSpacing.md, AppSpacing.xs),
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.md,
+              AppSpacing.md,
+              AppSpacing.md,
+              AppSpacing.xs,
+            ),
             decoration: BoxDecoration(
               color: scheme.surfaceContainer,
               borderRadius: AppRadii.mdAll,
               border: Border.all(
-                color: current ? AppColors.primary.withValues(alpha: 0.6) : scheme.outlineVariant.withValues(alpha: 0.5),
+                color: current
+                    ? AppColors.primary.withValues(alpha: 0.6)
+                    : scheme.outlineVariant.withValues(alpha: 0.5),
                 width: current ? 1.5 : 1,
               ),
             ),
@@ -652,7 +797,11 @@ class _StopTile extends StatelessWidget {
                   InlineExpand(
                     text: stop.story,
                     collapsedLines: 2,
-                    style: TextStyle(fontSize: 13.5, height: 1.45, color: AppColors.textSecondary),
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      height: 1.45,
+                      color: AppColors.textSecondary,
+                    ),
                   ),
                 ],
                 Row(
@@ -660,16 +809,23 @@ class _StopTile extends StatelessWidget {
                     TextButton.icon(
                       style: TextButton.styleFrom(
                         visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.sm,
+                        ),
                       ),
                       onPressed: onListen,
-                      icon: Icon(speaking ? Iconsax.pause : Iconsax.volume_high, size: 16),
+                      icon: Icon(
+                        speaking ? Iconsax.pause : Iconsax.volume_high,
+                        size: 16,
+                      ),
                       label: Text(speaking ? 'Pause' : 'Listen'),
                     ),
                     TextButton.icon(
                       style: TextButton.styleFrom(
                         visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.sm,
+                        ),
                       ),
                       onPressed: onAsk,
                       icon: const Icon(Iconsax.message_question, size: 16),
@@ -683,7 +839,9 @@ class _StopTile extends StatelessWidget {
                       icon: Icon(
                         seen ? Iconsax.tick_circle5 : Iconsax.tick_circle,
                         size: 20,
-                        color: seen ? AppColors.success : AppColors.textSecondary,
+                        color: seen
+                            ? AppColors.success
+                            : AppColors.textSecondary,
                       ),
                     ),
                   ],
@@ -733,15 +891,29 @@ class _Dot extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.only(top: 7, left: 2, right: AppSpacing.sm + 2),
+          padding: const EdgeInsets.only(
+            top: 7,
+            left: 2,
+            right: AppSpacing.sm + 2,
+          ),
           child: Container(
             width: 5,
             height: 5,
-            decoration: BoxDecoration(color: AppColors.primary, shape: BoxShape.circle),
+            decoration: BoxDecoration(
+              color: AppColors.primary,
+              shape: BoxShape.circle,
+            ),
           ),
         ),
         Expanded(
-          child: Text(text, style: TextStyle(fontSize: 13.5, height: 1.4, color: AppColors.textPrimary)),
+          child: Text(
+            text,
+            style: TextStyle(
+              fontSize: 13.5,
+              height: 1.4,
+              color: AppColors.textPrimary,
+            ),
+          ),
         ),
       ],
     ),
@@ -756,7 +928,10 @@ class _LookFor extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     width: double.infinity,
-    padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm + 2, vertical: AppSpacing.sm),
+    padding: const EdgeInsets.symmetric(
+      horizontal: AppSpacing.sm + 2,
+      vertical: AppSpacing.sm,
+    ),
     decoration: BoxDecoration(
       color: AppColors.warning.withValues(alpha: 0.1),
       borderRadius: AppRadii.smAll,
@@ -772,12 +947,19 @@ class _LookFor extends StatelessWidget {
               children: [
                 TextSpan(
                   text: 'Look for  ',
-                  style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
                 ),
                 TextSpan(text: text),
               ],
             ),
-            style: TextStyle(fontSize: 13, height: 1.35, color: AppColors.textPrimary),
+            style: TextStyle(
+              fontSize: 13,
+              height: 1.35,
+              color: AppColors.textPrimary,
+            ),
           ),
         ),
       ],
@@ -800,24 +982,37 @@ class _DidYouKnow extends StatelessWidget {
         itemCount: lines.length,
         separatorBuilder: (_, _) => const SizedBox(width: AppSpacing.sm),
         itemBuilder: (context, i) => Container(
-          width: lines.length == 1 ? MediaQuery.sizeOf(context).width - AppSpacing.lg * 2 : 248,
+          width: lines.length == 1
+              ? MediaQuery.sizeOf(context).width - AppSpacing.lg * 2
+              : 248,
           padding: const EdgeInsets.all(AppSpacing.md),
           decoration: BoxDecoration(
             color: scheme.surfaceContainer,
             borderRadius: AppRadii.mdAll,
-            border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5)),
+            border: Border.all(
+              color: scheme.outlineVariant.withValues(alpha: 0.5),
+            ),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              IconDisc(Iconsax.lamp_on, color: AppColors.warning, size: 28, iconSize: 15),
+              IconDisc(
+                Iconsax.lamp_on,
+                color: AppColors.warning,
+                size: 28,
+                iconSize: 15,
+              ),
               const SizedBox(height: AppSpacing.sm),
               Expanded(
                 child: Text(
                   lines[i],
                   maxLines: 4,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 13.5, height: 1.35, color: AppColors.textPrimary),
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    height: 1.35,
+                    color: AppColors.textPrimary,
+                  ),
                 ),
               ),
             ],
@@ -863,7 +1058,12 @@ class _AudioBar extends StatelessWidget {
       shadowColor: Colors.black26,
       borderRadius: AppRadii.lgAll,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.sm, AppSpacing.xs, AppSpacing.sm),
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.md,
+          AppSpacing.sm,
+          AppSpacing.xs,
+          AppSpacing.sm,
+        ),
         child: Row(
           children: [
             Expanded(
@@ -884,7 +1084,11 @@ class _AudioBar extends StatelessWidget {
                     title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textPrimary,
+                    ),
                   ),
                 ],
               ),
@@ -929,15 +1133,25 @@ class _Writing extends StatelessWidget {
         const IconDisc(Icons.history_edu_outlined, size: 64),
         const SizedBox(height: AppSpacing.lg),
         Text(
-          name == null ? 'Saarthi is preparing your tour' : 'Preparing your tour of $name',
+          name == null
+              ? 'Saarthi is preparing your tour'
+              : 'Preparing your tour of $name',
           textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+          style: TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+            color: AppColors.textPrimary,
+          ),
         ),
         const SizedBox(height: AppSpacing.sm),
         Text(
           'Reading what is known about the place. Under a minute, and only the first time.',
           textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 13.5, height: 1.4, color: AppColors.textSecondary),
+          style: TextStyle(
+            fontSize: 13.5,
+            height: 1.4,
+            color: AppColors.textSecondary,
+          ),
         ),
         const SizedBox(height: AppSpacing.lg),
         const SizedBox(width: 160, child: LinearProgressIndicator()),
@@ -954,7 +1168,11 @@ class _Writing extends StatelessWidget {
 }
 
 class _Missing extends StatelessWidget {
-  const _Missing({required this.message, required this.offline, required this.onRetry});
+  const _Missing({
+    required this.message,
+    required this.offline,
+    required this.onRetry,
+  });
 
   final String message;
   final bool offline;
@@ -965,21 +1183,37 @@ class _Missing extends StatelessWidget {
     padding: const EdgeInsets.only(top: AppSpacing.xxl),
     child: Column(
       children: [
-        IconDisc(offline ? Iconsax.wifi_square : Iconsax.book_1, size: 64, color: AppColors.textSecondary),
+        IconDisc(
+          offline ? Iconsax.wifi_square : Iconsax.book_1,
+          size: 64,
+          color: AppColors.textSecondary,
+        ),
         const SizedBox(height: AppSpacing.lg),
         Text(
           offline ? 'No tour on this phone yet' : 'No tour for this place yet',
           textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+          style: TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+            color: AppColors.textPrimary,
+          ),
         ),
         const SizedBox(height: AppSpacing.sm),
         Text(
           message,
           textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 13.5, height: 1.4, color: AppColors.textSecondary),
+          style: TextStyle(
+            fontSize: 13.5,
+            height: 1.4,
+            color: AppColors.textSecondary,
+          ),
         ),
         const SizedBox(height: AppSpacing.lg),
-        OutlinedButton.icon(onPressed: onRetry, icon: const Icon(Iconsax.refresh, size: 18), label: const Text('Try again')),
+        OutlinedButton.icon(
+          onPressed: onRetry,
+          icon: const Icon(Iconsax.refresh, size: 18),
+          label: const Text('Try again'),
+        ),
       ],
     ),
   );

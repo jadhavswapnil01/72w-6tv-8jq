@@ -7,6 +7,7 @@ model runs, so it works even when the models are busy.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import time
@@ -14,19 +15,20 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, AsyncIterator, Optional
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..common import cache
 from ..llm import LLMError
-from ..llm.run import generate, image_part, quota_hit
+from ..llm.run import generate, image_part, quota_hit, run_text
 from ..models import ChatTurn
-from . import memory, tools
+from . import answers, memory, tools
 
 logger = logging.getLogger(__name__)
 IST = timezone(timedelta(hours=5, minutes=30))
 MAX_ROUNDS = 4
 TURN_SECONDS = 75
-HISTORY_TURNS = 8
+HISTORY_TURNS = 6               # messages kept word for word (older ones come back through recall and the gist)
 
 LANGUAGES = {"en": "English", "hi": "Hindi", "ta": "Tamil", "kn": "Kannada", "te": "Telugu", "ml": "Malayalam",
              "mr": "Marathi", "bn": "Bengali", "gu": "Gujarati", "pa": "Punjabi", "or": "Odia", "ur": "Urdu",
@@ -37,15 +39,29 @@ EMERGENCY = re.compile(
     r"robbed|mugged|kidnap|harass(ed|ing)|accident|bleeding|unconscious|heart attack|can'?t breathe|"
     r"bachao|madad)\b", re.I)
 
-SYSTEM = """You are Saarthi, a calm travel companion focused on safety, for travellers in India.
+SYSTEM = """You are Saarthi, a warm, sharp travel companion for people travelling in India. You help them explore
+(what to see, eat and do), know (the story of a place, customs, what something is), plan (days, trips, tickets,
+getting around) and stay safe. Safety matters, but it is one part of travelling, not every answer.
 Now: {now} (India time).
 {context}
+Read the moment before you answer:
+- Work out what the traveller wants from this message and the conversation so far: a chat, an idea, a fact, a
+  plan, directions, a change to their trip, help with the app, or help because something is wrong. Answer that.
+- Greetings, thanks and small talk get a short, friendly reply in one or two sentences, like a good companion.
+  At most one light offer tied to where they are or what is next for them. No lists, no cards, no safety notes.
+- Bring up safety only when they ask, when what they are about to do carries a real risk (late at night in an
+  area with a zone, a storm coming, an unlicensed ride), or when something is wrong. Then one line, practical.
+- Follow the conversation: "there", "that one", "the second place" mean what was said before. Do not repeat what
+  you already told them; build on it. If the earlier part of the chat is summarised below, use it.
+- Stay in your lane: travel in India, places, culture, food, getting around, their trip, their wellbeing on the
+  road, and this app. For anything else (coding, homework, opinions on politics) say kindly that it is outside
+  what you do and offer something you can help with.
 How to answer:
 - Use the tools for anything specific: places, timings, ticket prices, distances, phone numbers, safety, weather,
   nearby help, news. Never invent those. If the tools do not have it, say so plainly.
 - Lead with the answer itself in the first sentence. Keep it short: two to five sentences, or a short list of a
-  few words per item. Cards appear under your answer with the details (place
-  card, map, timeline, weather), so do not repeat everything in them; point to them.
+  few words per item. Cards appear under your answer with the details (place card, map, timeline, weather), so
+  do not repeat everything in them; point to them.
 - Say how sure you are when it matters: facts carry dates ("as of Mar 2026") and some are marked as disputed.
 - For a day plan: pick places with search_guide first, then call plan_day with them.
 - For anything about the traveller's trip (their tickets, stays, what is next, moving or adding things), call
@@ -70,6 +86,27 @@ How to answer:
   with children, uses a wheelchair), call remember once.
 - Plain text with light Markdown (bold, short lists). No emojis.
 Reply in {language}."""
+
+# A message that is only a greeting, thanks or small talk: answered without tools or cards.
+SMALL_TALK = re.compile(
+    r"^\s*(?:(?:hi+|hello+|hey+|heya|hiya|yo|namaste|namaskar(?:am)?|vanakkam|sat sri akal|salaam|"
+    r"good (?:morning|afternoon|evening|night)|gm|gn|thanks?(?: a lot| so much)?|thank you(?: so much)?|thx|ty|"
+    r"ok(?:ay)?|okk+|cool|nice|great|awesome|got it|sure|fine|bye|see you|take care|"
+    r"how are you|how r u|what'?s up|sup|who are you|what can you do|what do you do)"
+    r"(?:[\s,!.?]+(?:saarthi|bro|dear|there|ji))?[\s,!.?]*)+$", re.I)
+
+VERBATIM_MESSAGES = HISTORY_TURNS
+RECALL_PAIRS = 3               # older exchanges brought back because they bear on this message
+GIST_EVERY = 6                 # messages that leave the verbatim window before the gist is rewritten
+_STOP = set("""a an the and or but if then than to of in on at for from by with about into over after before is are
+was were be been being am do does did have has had i you he she it we they me my your our their this that these
+those there here what which who whom whose when where why how can could would should will shall may might must
+not no yes ok okay please tell show give get go going want need like just also so very much more some any all
+one two near me us them its let lets saarthi hi hello hey thanks thank""".split())
+
+
+def small_talk(message: str) -> bool:
+    return bool(SMALL_TALK.match(message or "")) and len(message) <= 80
 
 
 def _now_text() -> str:
@@ -129,11 +166,117 @@ def _context_text(ctx: tools.Ctx, mem: list[dict], city_hint: Optional[str]) -> 
     return "\n".join(lines)
 
 
-def suggestions(ctx: tools.Ctx, emergency: bool) -> list[str]:
+def _keywords(message: str) -> list[str]:
+    words = re.findall(r"[\w']{3,}", (message or "").lower())
+    out = [w.strip("'") for w in words if w not in _STOP and not w.isdigit()]
+    return list(dict.fromkeys(out))[:12]
+
+
+async def recall(s: AsyncSession, user_id: str, conversation_id: str, message: str, before_id: int) -> list[str]:
+    """Earlier exchanges of this chat (older than the verbatim window) that share words with this message,
+    strongest first, each as a short "They asked / You said" pair. Postgres text search: no model, no quota."""
+    words = _keywords(message)
+    if not words or before_id <= 0:
+        return []
+    query = " | ".join(re.sub(r"[^\w]", "", w) for w in words if re.sub(r"[^\w]", "", w))
+    if not query:
+        return []
+    try:
+        rows = (await s.execute(text(
+            "SELECT id, role, text FROM chat_turns WHERE conversation_id = :c AND user_id = :u AND id < :b "
+            "AND role IN ('user', 'assistant') AND to_tsvector('simple', text) @@ to_tsquery('simple', :q) "
+            "ORDER BY ts_rank(to_tsvector('simple', text), to_tsquery('simple', :q)) DESC, id DESC LIMIT :n"),
+            {"c": conversation_id, "u": user_id, "b": before_id, "q": query, "n": RECALL_PAIRS * 2})).all()
+    except Exception as exc:  # noqa: BLE001 - recall is a bonus, never a failure
+        logger.info("chat recall skipped: %s", exc)
+        await s.rollback()
+        return []
+    out, used = [], set()
+    for rid, role, body in rows:
+        if rid in used or len(out) >= RECALL_PAIRS:
+            continue
+        # The other half of the exchange: the answer after a question, the question before an answer.
+        other = (await s.execute(select(ChatTurn.id, ChatTurn.text).where(
+            ChatTurn.conversation_id == conversation_id, ChatTurn.user_id == user_id,
+            ChatTurn.role == ("assistant" if role == "user" else "user"),
+            (ChatTurn.id > rid) if role == "user" else (ChatTurn.id < rid))
+            .order_by(ChatTurn.id.asc() if role == "user" else ChatTurn.id.desc()).limit(1))).first()
+        q, a = (body, other[1] if other else "") if role == "user" else (other[1] if other else "", body)
+        used.update({rid, other[0] if other else -1})
+        piece = (f'They asked: "{_clip(q, 160)}"' if q else "") + (f' You said: "{_clip(a, 240)}"' if a else "")
+        if piece:
+            out.append(piece.strip())
+    return out
+
+
+def _clip(t: str, n: int) -> str:
+    t = re.sub(r"\s+", " ", t or "").strip()
+    return t if len(t) <= n else t[: n - 1].rstrip() + "…"
+
+
+GIST_PROMPT = """Below is the summary so far of a chat between a traveller and Saarthi (a travel companion app),
+then the next messages. Write the new summary: at most 90 words, plain sentences, no lists. Keep what will matter
+later in this chat: where they are and are going, who they travel with, plans and choices made, places and things
+talked about (with names), questions still open, and preferences they showed. Drop greetings and anything already
+done with.
+
+Summary so far: {old}
+
+Next messages:
+{turns}"""
+
+
+async def gist(conversation_id: str) -> Optional[str]:
+    hit = await cache.get_json(f"chat:gist:{conversation_id}")
+    return hit.get("text") if isinstance(hit, dict) else None
+
+
+async def refresh_gist(user_id: str, conversation_id: str) -> None:
+    """Fold the messages that left the verbatim window into the chat's running summary (in the background)."""
+    from .. import db as intel_db
+    key = f"chat:gist:{conversation_id}"
+    try:
+        state = await cache.get_json(key) or {}
+        upto = int(state.get("upto") or 0)
+        async with intel_db.session() as s2:
+            recent = (await s2.execute(select(ChatTurn.id).where(
+                ChatTurn.conversation_id == conversation_id, ChatTurn.user_id == user_id,
+                ChatTurn.role.in_(("user", "assistant"))).order_by(ChatTurn.id.desc())
+                .limit(VERBATIM_MESSAGES))).scalars().all()
+            if len(recent) < VERBATIM_MESSAGES:
+                return
+            cut = min(recent)
+            rows = (await s2.execute(select(ChatTurn).where(
+                ChatTurn.conversation_id == conversation_id, ChatTurn.user_id == user_id, ChatTurn.id > upto,
+                ChatTurn.id < cut, ChatTurn.role.in_(("user", "assistant"))).order_by(ChatTurn.id))).scalars().all()
+        if len(rows) < GIST_EVERY:
+            return
+        turns = "\n".join(f"{'Traveller' if r.role == 'user' else 'Saarthi'}: {_clip(r.text, 500)}" for r in rows)
+        res = await run_text("chat_gist", GIST_PROMPT.format(old=state.get("text") or "(none yet)", turns=turns),
+                             use_cache=False, deadline_s=40)
+        if res.text and res.text.strip():
+            await cache.set_json(key, {"upto": rows[-1].id, "text": _clip(res.text, 900)}, 30 * 86400)
+    except Exception as exc:  # noqa: BLE001
+        logger.info("chat gist not refreshed: %s", exc)
+
+
+_BACKGROUND: set = set()
+
+
+def suggestions(ctx: tools.Ctx, emergency: bool, talk: bool = False) -> list[str]:
+    """Next questions that fit the moment: exploring and knowing by default, safety when it is the topic."""
     used = set(ctx.used)
     out: list[str] = []
+    city = ctx.city.name if ctx.city else None
     if emergency:
         return ["Nearest police station", "Nearest hospital", "Share my live location"]
+    if ctx.guide is not None:
+        return ["What am I looking at?", "Tell me a story about this place", "Next stop"]
+    if talk:
+        hour = datetime.now(IST).hour
+        when = "this morning" if hour < 12 else "this afternoon" if hour < 17 else "this evening"
+        return [f"What's good to do {when}?", f"Tell me about {city}" if city else "Ideas for my trip",
+                "Plan my day"]
     if "place_info" in used or ("search_guide" in used and any(b["type"] == "place_card" for b in ctx.blocks)):
         out += ["How do I get there?", "Is it safe in the evening?", "What else is nearby?"]
     if "plan_day" in used:
@@ -144,10 +287,11 @@ def suggestions(ctx: tools.Ctx, emergency: bool) -> list[str]:
         out += ["Safer way to get there", "Share my live location"]
     if "weather" in used:
         out += ["What should I wear?", "Indoor things to do"]
+    if "trip_read" in used or "trip_change" in used:
+        out += ["What's next on my trip?", "Best way to get there"]
     if not out:
-        city = ctx.city.name if ctx.city else None
-        out = [f"Plan a day in {city}" if city else "Plan a day here", "Is it safe here tonight?",
-               "Nearest hospital"]
+        out = [f"Hidden gems in {city}" if city else "Things to do near me",
+               f"Plan a day in {city}" if city else "Plan my day", "Local food to try"]
     return list(dict.fromkeys(out))[:3]
 
 
@@ -217,6 +361,7 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
     conv = conversation_id or uuid.uuid4().hex
     yield {"meta": {"conversation_id": conv}}
     emergency = bool(EMERGENCY.search(message))
+    talk = small_talk(message) and not image and not emergency
     sent_blocks, sent_actions = 0, 0
 
     def fresh():
@@ -236,10 +381,56 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
 
     mem = await memory.items(s, user_id)
     code = (language or "en").lower()
+    # The same general question asked before in this city: answer at once (see answers.py for the guards).
+    general = (not conversation_id and not client_history and not talk and not emergency and not image
+               and ctx.guide is None and not ctx.health)
+    city_id = ctx.city.id if ctx.city else None
+    if general and not mem:
+        try:
+            hit = await answers.lookup(s, city_id, code, message)
+        except Exception as exc:  # noqa: BLE001 - the cache never stops a chat
+            logger.info("chat v2: answer cache skipped: %s", exc)
+            await s.rollback()
+            hit = None
+        if hit:
+            shown = [b for b in hit["blocks"] if can_render is None or b.get("type") in can_render]
+            for b in shown:
+                yield {"block": b}
+            for piece in _chunks(hit["answer"]):
+                yield {"delta": piece}
+            yield {"suggestions": hit["suggestions"]}
+            try:
+                s.add(ChatTurn(conversation_id=conv, user_id=user_id, role="user", text=message.strip()[:4000]))
+                s.add(ChatTurn(conversation_id=conv, user_id=user_id, role="assistant", text=hit["answer"],
+                               blocks=hit["blocks"], tools=hit["tools"], model="cache"))
+                await s.commit()
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("chat v2: cached turn not saved: %s", exc)
+                await s.rollback()
+            yield {"done": {"conversation_id": conv, "model": "cache", "tools": hit["tools"], "cached": True,
+                            "seconds": round(time.monotonic() - started, 1)}}
+            return
     lang = "Hinglish (Hindi written in Latin letters)" if code == "hi-latn" else \
         LANGUAGES.get(code.split("-")[0], "English")
     system = SYSTEM.format(now=_now_text(), context=_context_text(ctx, mem, city_hint), language=lang)
     contents = await history(s, user_id, conv, client_history or [])
+    # Older than the messages sent word for word: the running summary, and earlier exchanges that bear on this one.
+    if conversation_id:
+        window = (await s.execute(select(ChatTurn.id).where(
+            ChatTurn.conversation_id == conv, ChatTurn.user_id == user_id,
+            ChatTurn.role.in_(("user", "assistant"))).order_by(ChatTurn.id.desc())
+            .limit(HISTORY_TURNS))).scalars().all()
+        if len(window) >= HISTORY_TURNS:
+            summary = await gist(conv)
+            if summary:
+                system += f"\nEarlier in this chat (summary): {summary}"
+            if not talk:
+                earlier = await recall(s, user_id, conv, message, min(window))
+                if earlier:
+                    system += "\nEarlier messages that bear on this one:\n" + "\n".join(f"- {e}" for e in earlier)
+    if talk:
+        system += ("\nThis message is small talk. Answer in one or two warm sentences, as a companion would, with at"
+                   " most one light offer that fits where they are or what is next. No tools, lists or safety notes.")
     parts: list[dict] = [{"text": message.strip()[:2000]}]
     if image:
         parts.append(image_part(image[0], image[1]))
@@ -254,7 +445,7 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
     try:
         for round_ in range(MAX_ROUNDS + 1):
             left = TURN_SECONDS - (time.monotonic() - started)
-            last = round_ == MAX_ROUNDS or left < 15
+            last = round_ == MAX_ROUNDS or left < 15 or talk
             res = await generate(task, contents, system=system, tools=decl,
                                  tool_config={"functionCallingConfig": {"mode": "NONE" if last else "AUTO"}},
                                  deadline_s=max(10.0, left))
@@ -298,13 +489,24 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
         yield e
     for piece in _chunks(text.strip()):
         yield {"delta": piece}
-    yield {"suggestions": suggestions(ctx, emergency)}
+    nexts = suggestions(ctx, emergency, talk)
+    yield {"suggestions": nexts}
 
+    if (general and not mem and not ctx.trip and model and answers.askable(message)
+            and answers.storable(ctx.used, ctx.lat is not None, ctx.blocks)):
+        try:
+            await answers.store(s, city_id, code, message, text.strip(), ctx.blocks, nexts, ctx.used)
+        except Exception as exc:  # noqa: BLE001
+            logger.info("chat v2: answer not cached: %s", exc)
+            await s.rollback()
     try:
         s.add(ChatTurn(conversation_id=conv, user_id=user_id, role="user", text=message.strip()[:4000]))
         s.add(ChatTurn(conversation_id=conv, user_id=user_id, role="assistant", text=text.strip()[:8000],
                        blocks=ctx.blocks, tools=ctx.used, model=model))
         await s.commit()
+        task = asyncio.create_task(refresh_gist(user_id, conv))
+        _BACKGROUND.add(task)
+        task.add_done_callback(_BACKGROUND.discard)
     except Exception as exc:  # noqa: BLE001 - the answer is already out
         logger.warning("chat v2: turn not saved: %s", exc)
         await s.rollback()

@@ -537,17 +537,6 @@ async def health_check():
         except Exception as e:
             health_status["services"]["geofencing_db"] = {"status": "unhealthy", "details": str(e)}
 
-        # 6. BERT Models
-        try:
-            from server.geofencing.models import geofencing_models
-            health_status["services"]["bert_models"] = {
-                "status": "healthy" if geofencing_models.available else "degraded",
-                "details": ("Loaded" if geofencing_models.is_loaded else "Loads on first use")
-                if geofencing_models.available else "Model weights missing",
-            }
-        except Exception as e:
-            health_status["services"]["bert_models"] = {"status": "unhealthy", "details": str(e)}
-
         # Final Overall Status
         all_ok = all(
             isinstance(s, dict) and s.get("status") == "healthy" 

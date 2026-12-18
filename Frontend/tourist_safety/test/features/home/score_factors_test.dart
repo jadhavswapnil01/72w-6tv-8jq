@@ -82,6 +82,22 @@ void main() {
   });
 
   test('factor names read the same on the tile and in the opened card', () {
-    expect(FactorKind.values.map((k) => k.label), ['Zones', 'Health', 'Time', 'Battery', 'Notes']);
+    expect(FactorKind.values.map((k) => k.label),
+        ['Zones', 'Next hours', 'Health', 'Weather', 'Time', 'Battery', 'Notes']);
+  });
+
+  test('v2 lines: a drop later, the weather, and a caution zone one is inside', () {
+    final f = scoreFactors(const [
+      'Inside a Caution zone: Bus stand crowds',
+      'Drops to 44 after 9 pm: Avoid zone (Night market)',
+      'Feels like 4°C: very cold, wear layers',
+      'High altitude (2240 m): less oxygen, take it slow',
+    ]);
+    expect(f.map((x) => x.kind), [FactorKind.zones, FactorKind.later, FactorKind.health, FactorKind.weather]);
+    expect(of(f, FactorKind.zones).status, 'Inside');
+    expect(of(f, FactorKind.zones).level, FactorLevel.watch, reason: 'a caution zone is a watch, not red');
+    expect(of(f, FactorKind.later).status, 'Drops 9 pm');
+    expect(of(f, FactorKind.later).level, FactorLevel.bad, reason: 'it falls below 50');
+    expect(of(f, FactorKind.weather).status, 'Cold');
   });
 }

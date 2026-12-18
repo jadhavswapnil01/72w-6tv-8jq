@@ -37,7 +37,9 @@ Work arrives from a phone: open a branch, make the change, open a pull request. 
     offer it in the app ("Update available"). Release notes are `title :: detail :: icon` lines.
 - Manual controls (GitHub app > Actions): `deploy` (deploy, force, restart, rollback, status, logs),
   `app-release` (notes, minimum build to force an update), `provision` (settings, weights, database),
-  `settings` (changed keys from the secrets SERVER_ENV_UPDATES, FIREBASE_KEY_JSON, GOOGLE_SEARCH_KEY_JSON).
+  `settings` (changed keys from the secrets SERVER_ENV_UPDATES, FIREBASE_KEY_JSON, GOOGLE_SEARCH_KEY_JSON),
+  `fresh-start` (removes every traveller account and its data after a backup; type the phrase, then approve).
+  Never run `fresh-start` from a session: only the owner starts it.
 
 ## Working preferences
 - Read the surrounding code and research first, then implement. Add new tests only for risky changes;

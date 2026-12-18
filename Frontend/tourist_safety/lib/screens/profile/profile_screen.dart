@@ -368,7 +368,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             context: context,
             applicationName: 'Saarthi',
             applicationVersion: _version,
-            applicationLegalese: 'Travel safety for tourists: live safety scores, alerts, group SOS and an offline assistant.',
+            applicationLegalese: 'Your travel companion: explore, plan and get around like a local, with safety that works even offline.',
           ),
         ),
       ],

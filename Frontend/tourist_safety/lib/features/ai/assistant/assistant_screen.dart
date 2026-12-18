@@ -48,6 +48,34 @@ import 'voice_io.dart';
 class AssistantScreen extends StatefulWidget {
   const AssistantScreen({super.key});
 
+  /// A question another screen wants asked (Home's "Explore" ideas). The screen sends it once the
+  /// saved chat is back and nothing is being answered, then clears it.
+  static final pending = ValueNotifier<String?>(null);
+
+  /// Opens the Saarthi chat and asks [question] there.
+  static void ask(BuildContext context, String question) {
+    pending.value = question;
+    GoRouter.of(context).go(Routes.assistant);
+  }
+
+  /// True while [pending] is only a start for the traveller to finish ("Safest way to "), not sent.
+  static bool pendingDraft = false;
+
+  /// Opens the chat with [start] in the box and the keyboard up, for the traveller to finish.
+  static void draft(BuildContext context, String start) {
+    pendingDraft = true;
+    ask(context, start);
+  }
+
+  /// True while [pending] wants a photo taken first ("Check prices": a menu or a price board).
+  static bool pendingPhoto = false;
+
+  /// Opens the chat, asks for a photo (camera or gallery) and sends it with [question].
+  static void askWithPhoto(BuildContext context, String question) {
+    pendingPhoto = true;
+    ask(context, question);
+  }
+
   @override
   State<AssistantScreen> createState() => _AssistantScreenState();
 }
@@ -120,14 +148,44 @@ class _AssistantScreenState extends State<AssistantScreen>
     ActiveModel.instance.state.addListener(_refreshSuggestions);
     unawaited(AssistantPrivacy.instance.load());
     unawaited(AssistantPrefs.instance.load());
-    unawaited(_restore());
+    AssistantScreen.pending.addListener(_askPending);
+    unawaited(_restore().then((_) => _askPending()));
     _refreshSuggestions();
     _onTab();
+  }
+
+  bool _restored = false;
+
+  void _askPending() {
+    final q = AssistantScreen.pending.value;
+    if (q == null || !_restored || !mounted) return;
+    if (_busy) {
+      // Asked again when the running answer ends.
+      Future<void>.delayed(const Duration(milliseconds: 600), _askPending);
+      return;
+    }
+    AssistantScreen.pending.value = null;
+    if (AssistantScreen.pendingDraft) {
+      AssistantScreen.pendingDraft = false;
+      _input.value = TextEditingValue(
+        text: q,
+        selection: TextSelection.collapsed(offset: q.length),
+      );
+      _focus.requestFocus();
+      return;
+    }
+    if (AssistantScreen.pendingPhoto) {
+      AssistantScreen.pendingPhoto = false;
+      unawaited(_sendWithPhoto(q));
+      return;
+    }
+    unawaited(_send(q));
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    AssistantScreen.pending.removeListener(_askPending);
     MainShell.currentTab.removeListener(_onTab);
     ChatSections.current.removeListener(_onTab);
     CityGuidesService.instance.states.removeListener(_refreshSuggestions);
@@ -168,6 +226,8 @@ class _AssistantScreenState extends State<AssistantScreen>
       _toBottom();
     } catch (e) {
       debugPrint('[assistant] could not restore the chat: $e');
+    } finally {
+      _restored = true;
     }
   }
 
@@ -198,10 +258,35 @@ class _AssistantScreenState extends State<AssistantScreen>
     }
   }
 
+  /// A question that needs a photo: the photo is taken first, then both are sent. Without a model
+  /// that can see (offline), the question waits in the box with a short note.
+  Future<void> _sendWithPhoto(String question) async {
+    if (!_canSee) {
+      _input.text = question;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Photos need the online assistant. Connect and try again.',
+          ),
+        ),
+      );
+      return;
+    }
+    final bytes = await pickPhotoForSaarthi(context);
+    if (bytes == null || !mounted) return;
+    setState(
+      () => _images
+        ..clear()
+        ..add(bytes),
+    );
+    await _send(question);
+  }
+
   /// Adds a photo for a model that can see: from the camera or the gallery.
   Future<void> _attach() async {
     final bytes = await pickPhotoForSaarthi(context);
-    if (bytes != null && mounted && _images.length < maxSaarthiPhotos) setState(() => _images.add(bytes));
+    if (bytes != null && mounted && _images.length < maxSaarthiPhotos)
+      setState(() => _images.add(bytes));
   }
 
   void _newChat() {
@@ -499,7 +584,9 @@ class _AssistantScreenState extends State<AssistantScreen>
     if (mounted) setState(() => _answer = null);
     unawaited(_store.save(answer));
     final next = turn?.suggestions ?? const <String>[];
-    if (next.isNotEmpty && answer.source == AnswerSource.online && !answer.failed) {
+    if (next.isNotEmpty &&
+        answer.source == AnswerSource.online &&
+        !answer.failed) {
       // Follow-ups that fit this answer ("How do I get there?"), until something else changes.
       _suggestTimer?.cancel();
       if (mounted) setState(() => _suggestions = next);
@@ -516,9 +603,7 @@ class _AssistantScreenState extends State<AssistantScreen>
     String? summary,
   }) {
     m.update(
-      cards: [
-        for (final c in m.cards) c['id'] == card['id'] ? card : c,
-      ],
+      cards: [for (final c in m.cards) c['id'] == card['id'] ? card : c],
     );
     unawaited(_store.save(m));
     if (summary != null && card['id'] != null)
@@ -720,7 +805,12 @@ class _AssistantScreenState extends State<AssistantScreen>
               AppBars.gap +
               AppBars.bottomHeight +
               SaarthiBottomBar.sosOverhang;
-    final top = padding.top + AppBars.gap + AppBars.topHeight + SaarthiTopBar.trayDrop + AppSpacing.md;
+    final top =
+        padding.top +
+        AppBars.gap +
+        AppBars.topHeight +
+        SaarthiTopBar.trayDrop +
+        AppSpacing.md;
 
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
@@ -799,7 +889,10 @@ class _AssistantScreenState extends State<AssistantScreen>
             right: 0,
             child: SaarthiTopBar(
               title: 'Saarthi',
-              titleWidget: ChatSectionSwitch(key: ChatTourKeys.saarthiSwitch, expand: true),
+              titleWidget: ChatSectionSwitch(
+                key: ChatTourKeys.saarthiSwitch,
+                expand: true,
+              ),
               stretchTitle: true,
               compactStatus: true,
               tray: [
@@ -822,7 +915,9 @@ class _AssistantScreenState extends State<AssistantScreen>
                 PopupMenuButton<String>(
                   tooltip: 'More',
                   icon: const Icon(Icons.more_vert, size: 19),
-                  style: IconButton.styleFrom(visualDensity: VisualDensity.compact),
+                  style: IconButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                  ),
                   onSelected: (v) {
                     switch (v) {
                       case 'export':
@@ -834,8 +929,17 @@ class _AssistantScreenState extends State<AssistantScreen>
                     }
                   },
                   itemBuilder: (_) => [
-                    _menuItem('export', Iconsax.copy, 'Copy conversation', enabled: _messages.isNotEmpty),
-                    _menuItem('offline', Iconsax.cpu_charge, 'Set up offline answers'),
+                    _menuItem(
+                      'export',
+                      Iconsax.copy,
+                      'Copy conversation',
+                      enabled: _messages.isNotEmpty,
+                    ),
+                    _menuItem(
+                      'offline',
+                      Iconsax.cpu_charge,
+                      'Set up offline answers',
+                    ),
                     const PopupMenuDivider(),
                     _menuItem('privacy', Iconsax.setting_2, 'Saarthi settings'),
                   ],
@@ -1007,8 +1111,7 @@ class _Bubble extends StatelessWidget {
             onLongPress: waiting ? null : () => _menu(context),
             child: bubble,
           ),
-          if (!user &&
-              (message.cards.isNotEmpty || message.actions.isNotEmpty))
+          if (!user && (message.cards.isNotEmpty || message.actions.isNotEmpty))
             ChatCards(
               cards: message.cards,
               actions: message.actions,
@@ -1512,14 +1615,19 @@ class _InputBar extends StatelessWidget {
   );
 }
 
-PopupMenuItem<String> _menuItem(String value, IconData icon, String label, {bool enabled = true}) => PopupMenuItem(
-      value: value,
-      enabled: enabled,
-      child: Row(
-        children: [
-          Icon(icon, size: 18),
-          const SizedBox(width: AppSpacing.md),
-          Text(label),
-        ],
-      ),
-    );
+PopupMenuItem<String> _menuItem(
+  String value,
+  IconData icon,
+  String label, {
+  bool enabled = true,
+}) => PopupMenuItem(
+  value: value,
+  enabled: enabled,
+  child: Row(
+    children: [
+      Icon(icon, size: 18),
+      const SizedBox(width: AppSpacing.md),
+      Text(label),
+    ],
+  ),
+);

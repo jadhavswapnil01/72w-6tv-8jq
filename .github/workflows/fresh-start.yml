@@ -1,0 +1,43 @@
+name: fresh-start
+
+# Saarthi 3.0 fresh start: removes every traveller account and its data from the server, after a full backup
+# of both databases (kept on the server and in the backup bucket). Authorities, guides, zones, settings and keys
+# stay. Manual only: Actions > fresh-start > Run workflow, type the phrase, then approve in the GitHub app.
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Type WIPE-ALL-TRAVELLERS to remove every traveller account and its data (a backup is made first)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  server:
+    if: vars.GCP_CONFIG != '' && inputs.confirm == 'WIPE-ALL-TRAVELLERS'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/vm-run
+        with:
+          config: ${{ vars.GCP_CONFIG }}
+          command: sudo /opt/saarthi/repo/ops/deploy/fresh_start.sh WIPE-ALL-TRAVELLERS
+
+  refused:
+    if: inputs.confirm != 'WIPE-ALL-TRAVELLERS'
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "::error::Nothing was removed: the confirmation phrase did not match."
+          exit 1

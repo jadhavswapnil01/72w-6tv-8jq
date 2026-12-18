@@ -74,14 +74,7 @@ class NewsScraper:
         return None
     
     async def analyze_async(self, title, category, city):
-        loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(
-            None,
-            geofence_analyzer.analyze,
-            title,
-            category,
-            city
-        )
+        return await geofence_analyzer.analyze(title, category, city)
 
     
     async def scrape_city(self, city: str) -> int:

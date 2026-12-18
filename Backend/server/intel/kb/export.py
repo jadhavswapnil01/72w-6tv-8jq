@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..cities import km
 from ..models import City, Fact, GuideSection, KbSource, Place
+from . import essentials
 from .guide import SERVICE
 
 logger = logging.getLogger(__name__)
@@ -59,6 +60,7 @@ async def pack_data(s: AsyncSession, city: City) -> dict:
         "city": {"id": city.id, "name": city.name, "state": city.state, "lat": city.lat, "lng": city.lng,
                  "bbox": city.bbox, "aliases": city.aliases, "languages": city.languages},
         "arrival": (city.meta or {}).get("kb_arrival"),
+        "essentials": essentials.assemble(city, (city.meta or {}).get("kb_essentials")),
         "sections": [{"slug": g.slug, "title": g.title, "icon": g.icon, "points": g.points or [], "body": g.body,
                       "fact_ids": g.fact_ids, "version": g.version} for g in sections],
         "places": [{"id": p.id, "name": p.name, "aliases": p.aliases, "category": p.category, "lat": p.lat,

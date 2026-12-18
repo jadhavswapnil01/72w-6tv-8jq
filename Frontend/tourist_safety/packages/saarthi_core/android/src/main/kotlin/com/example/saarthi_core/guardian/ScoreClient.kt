@@ -27,7 +27,7 @@ sealed interface FetchResult {
 /** POST {baseUrl}/safety-scores/calculate, without the Flutter engine. */
 object ScoreClient {
     private const val TIMEOUT_MS = 15_000
-    private const val MAX_REASONS = 5
+    private const val MAX_REASONS = 6
     private val LEADING_SYMBOLS = Regex("^[^\\p{L}\\p{N}]+")
 
     suspend fun fetch(config: CoreConfig, at: LocationEstimate, nowMs: Long): FetchResult = withContext(Dispatchers.IO) {
@@ -73,8 +73,11 @@ object ScoreClient {
             null
         } else {
             val score = o.getInt("safety_score").coerceIn(0, 100)
-            // Zone reasons first: they are about where the user is standing.
-            val reasons = (strings(o.optJSONArray("geofence_reasons")) + strings(o.optJSONArray("health_reasons")))
+            // Zone reasons first: they are about where the user is standing. Then what changes soon
+            // ("Drops to 58 after 9 pm"), the weather, and health (servers before v2 send only zones and health).
+            val later = o.optString("later", "").takeIf { it.isNotBlank() && it != "null" }
+            val reasons = (strings(o.optJSONArray("geofence_reasons")) + listOfNotNull(later) +
+                strings(o.optJSONArray("weather_reasons")) + strings(o.optJSONArray("health_reasons")))
                 .map(::cleanReason)
                 .filter { it.isNotEmpty() }
                 .distinct()

@@ -36,7 +36,7 @@ MAX_INPUTS = 10
 
 @dataclass
 class Input:
-    kind: str                 # text | image | pdf | audio
+    kind: str                 # text | image | pdf | audio | video (a YouTube url in text)
     data: bytes = b""
     mime: str = ""
     name: str = ""
@@ -93,6 +93,8 @@ Kinds:
   Railway (toy train) is a train. A plan that says "drive to Ooty, then to Coonoor" is two own_car legs.
 - stay: a hotel, homestay, hostel, relative's house; start = check-in, end = check-out.
 - visit: a place they plan to see or do; one item per place, with the day it is planned for.
+- A shared video, reel or link (travel vlogs, "10 places in Ooty"): each real place it shows or names becomes a
+  visit with its city, no date unless the traveller gives one; skip shops and hotels it only advertises.
 
 Reading tickets:
 - IRCTC train e-ticket: PNR (10 digits), train number (5 digits) and name, From and To stations with codes in
@@ -122,8 +124,14 @@ def _parts(inputs: list[Input]) -> tuple[list[dict], bool]:
     parts: list[dict] = []
     media = False
     for i, x in enumerate(inputs, 1):
-        label = {"text": "text", "image": "image", "pdf": "PDF document", "audio": "voice note"}[x.kind]
+        label = {"text": "text", "image": "image", "pdf": "PDF document", "audio": "voice note",
+                 "video": "shared video"}[x.kind]
         parts.append(text_part(f"\n--- Input {i}: {label}{f' ({x.name})' if x.name else ''} ---"))
+        if x.kind == "video":
+            from ..llm.run import video_url_part
+            media = True
+            parts.append(video_url_part(x.text, fps=0.5))
+            continue
         if x.kind == "text":
             parts.append(text_part(x.text[:15000]))
             continue

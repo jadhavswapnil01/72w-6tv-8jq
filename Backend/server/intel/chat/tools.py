@@ -134,6 +134,29 @@ DECLARATIONS = [
      "(a driver, a shopkeeper). You write the translation in the local script.",
      "parameters": _s("", english_=STR, local_text_=STR, language_=STR,
                       transliteration={**STR, "description": "in Latin letters, for reading aloud"})},
+    {"name": "fare_check", "description": "Is a ride's price fair? The fair range for an auto, taxi or bike taxi "
+     "between two places (road distance, the state's meter fare, the night rate) and a verdict on a quoted price. "
+     "Use it whenever the traveller mentions a fare, a quote or asks what a ride should cost.",
+     "parameters": _s("", mode_={**STR, "enum": ["auto", "taxi", "bike_taxi"]},
+                      to_={**STR, "description": "where they are going"},
+                      origin={**STR, "description": "where from; empty means where the traveller is"},
+                      quoted={**NUM, "description": "the price asked, in rupees"}, city=STR)},
+    {"name": "price_check", "description": "Are these prices fair? For a photo (or a list) of a menu, a price board, "
+     "a ticket counter or a shop's rates: read every item and price from the photo yourself and pass them; each comes "
+     "back with the usual range in this city for that kind of place and a verdict, shown as a card. Use it whenever "
+     "a photo shows prices or the traveller asks if something costs too much.",
+     "parameters": _s("", items_={"type": "array", "items": {"type": "object", "properties": {
+                          "name": STR, "price": {**NUM, "description": "rupees"}}, "required": ["name", "price"]}},
+                      kind_={**STR, "enum": ["menu", "tickets", "shop", "rates"]},
+                      venue={**STR, "description": "the kind of place, e.g. cafe at a viewpoint, roadside stall"},
+                      place={**STR, "description": "for tickets: the attraction's name"}, city=STR)},
+    {"name": "safe_route", "description": "The safest way to walk or drive somewhere: the ways there compared by the "
+     "risk zones they pass at that hour (with a detour around an avoid or danger zone when there is one), with time "
+     "and distance, drawn on a map. Use it for 'how do I get to', 'is it safe to walk to', 'best way back'.",
+     "parameters": _s("", to_={**STR, "description": "where they are going"},
+                      origin={**STR, "description": "where from; empty means where the traveller is"},
+                      mode={**STR, "enum": ["walk", "drive", "two_wheeler"]},
+                      when={**STR, "description": "HH:MM today if not now (for a walk back later)"}, city=STR)},
     {"name": "remember", "description": "Keep a lasting preference the traveller stated about themselves, so later "
      "answers fit (diet, pace, budget, interests, mobility, language, travelling_with, avoid).",
      "parameters": _s("", key_={**STR, "enum": list(memory.KEYS)}, value_=STR)},
@@ -523,6 +546,126 @@ async def t_phrase_card(ctx: Ctx, english: str, local_text: str, language: str,
     return {"shown": True}
 
 
+async def _spot(ctx: Ctx, name: str, city: Optional[City]) -> Optional[tuple[float, float, str]]:
+    p = await find_place(ctx, name, city)
+    if p and p.lat is not None:
+        return p.lat, p.lng, p.name
+    if city:
+        from ..geo.resolve import point_of
+        r = await point_of(name, city)
+        if r:
+            c = r.geom.centroid
+            return c.y, c.x, name.strip()
+    return None
+
+
+async def t_fare_check(ctx: Ctx, mode: str, to: str, origin: Optional[str] = None, quoted: Optional[float] = None,
+                       city: Optional[str] = None) -> dict:
+    from .. import fares
+    from ..geo.google import road_km
+
+    if mode not in fares.MODES:
+        return {"error": "mode must be auto, taxi or bike_taxi"}
+    c = await find_city(ctx, city)
+    dest = await _spot(ctx, to, c)
+    if not dest:
+        return {"error": f"Could not find {to}. Ask for a better-known landmark near it."}
+    if origin and origin.strip():
+        start = await _spot(ctx, origin, c)
+        if not start:
+            return {"error": f"Could not find {origin}."}
+    elif ctx.lat is not None:
+        start = (ctx.lat, ctx.lng, "Here")
+    else:
+        return {"error": "Where are they starting from? Ask, or ask them to share their location."}
+    a, b = (start[0], start[1]), (dest[0], dest[1])
+    road = await road_km(a, b)
+    hill = fares.region(c.name if c else None, c.state if c else None)[1]
+    km_ = road or fares.straight_km(a, b) * (1.5 if hill else 1.3)
+    if km_ < 0.3:
+        return {"error": "Those two places are next to each other: walking is quickest."}
+    r = fares.check(mode, km_, ctx.now, c.name if c else None, c.state if c else None, quoted)
+    tips = []
+    if r.get("verdict") in ("a_bit_high", "too_high"):
+        tips.append({"icon": "speed", "text": f"Ask for the meter, or offer \u20b9{r['high']}"})
+        tips.append({"icon": "phone_android", "text": "Compare on a ride app before you agree"})
+    if r["night"]:
+        tips.append({"icon": "nights_stay", "text": "Night fare: 1.5 times the day fare, 10 pm to 5 am"})
+    if hill and mode == "auto":
+        tips.append({"icon": "handshake", "text": "Hill autos rarely run the meter: agree the fare first"})
+    if r.get("verdict") == "low":
+        tips.append({"icon": "info", "text": "Lower than usual: confirm it is the full fare, not per person"})
+    if not road:
+        tips.append({"icon": "straighten", "text": "Distance is approximate"})
+    ctx.add_block(blocks.fare_check(r, start[2], dest[2], tips[:3]))
+    return {**{k: r[k] for k in ("km", "low", "high", "verdict", "over", "night", "basis") if k in r},
+            "note": "The card shows the range and tips. Say the verdict in one line; offer a phrase card in the local "
+                    "language to ask for the meter or a fair price if they are negotiating."}
+
+
+async def t_price_check(ctx: Ctx, items: list[dict], kind: str = "menu", venue: Optional[str] = None,
+                        place: Optional[str] = None, city: Optional[str] = None) -> dict:
+    from .. import prices
+
+    if kind not in prices.KINDS:
+        kind = "menu"
+    items = [i for i in (items or []) if isinstance(i, dict)][:14]
+    if not items:
+        return {"error": "No prices were read. Ask for a clearer photo, closer and straight on."}
+    c = await find_city(ctx, city)
+    official = None
+    if kind == "tickets" and place:
+        p = await find_place(ctx, place, c)
+        card = ((p.details or {}).get("card") or {}) if p else {}
+        if card.get("tickets"):
+            official = f"{p.name}: {card['tickets']}"
+    n = await prices.norms(c.name if c else "", c.state if c else None, kind, venue, [i.get("name", "") for i in items])
+    rows = prices.judge(items, n)
+    if not rows:
+        return {"error": "Could not read the prices. Ask for a clearer photo."}
+    summ = prices.summary(rows)
+    tips = prices.tips(kind, rows, summ)
+    ctx.add_block(blocks.price_check(kind, venue or n.venue or None, rows, summ, tips, official))
+    return {"summary": summ, "rows": rows, "official": official,
+            "note": "The card shows each price against the usual range. Say the verdict in one line and name the "
+                    "item that is most over; if all look fair, say so warmly. Ranges are estimates, not official."}
+
+
+async def t_safe_route(ctx: Ctx, to: str, origin: Optional[str] = None, mode: str = "walk",
+                       when: Optional[str] = None, city: Optional[str] = None) -> dict:
+    from .. import routing
+
+    if mode not in routing.GOOGLE_MODE:
+        mode = "walk"
+    c = await find_city(ctx, city)
+    dest = await _spot(ctx, to, c)
+    if not dest:
+        return {"error": f"Could not find {to}. Ask for a better-known landmark near it."}
+    if origin and origin.strip():
+        start = await _spot(ctx, origin, c)
+        if not start:
+            return {"error": f"Could not find {origin}."}
+    elif ctx.lat is not None:
+        start = (ctx.lat, ctx.lng, "You")
+    else:
+        return {"error": "Where are they starting from? Ask, or ask them to share their location."}
+    at = ctx.now
+    if when:
+        t = _hhmm(when, ctx.now.strftime("%H:%M"))
+        at = ctx.now.replace(hour=t.hour, minute=t.minute, second=0, microsecond=0)
+        if at < ctx.now - timedelta(hours=1):
+            at += timedelta(days=1)
+    found = await routing.safest(ctx.s, (start[0], start[1]), (dest[0], dest[1]), mode, at.astimezone(timezone.utc))
+    if not found:
+        return {"error": "No route found (or the map service is not set up). Offer to open directions in Maps."}
+    o = {"lat": start[0], "lng": start[1], "label": start[2]}
+    d = {"lat": dest[0], "lng": dest[1], "label": dest[2]}
+    ctx.add_block(blocks.route_compare(o, d, mode, at.strftime("%H:%M"), found))
+    return {"routes": [{k: r[k] for k in ("label", "minutes", "km", "worst")} | {"zones": [z["title"] for z in r["zones"]]}
+                       for r in found],
+            "note": "The card shows each way on a map with a Go button. Say in one line which way to take and why."}
+
+
 async def t_remember(ctx: Ctx, key: str, value: str) -> dict:
     saved = await memory.put(ctx.s, ctx.user_id, key, value)
     return {"saved": bool(saved), "note": "They can see and delete it in Saarthi settings."}
@@ -698,7 +841,8 @@ RUN = {
     "weather": t_weather, "web_search": t_web_search, "plan_day": t_plan_day, "checklist": t_checklist,
     "phrase_card": t_phrase_card, "remember": t_remember, "forget": t_forget, "app_action": t_app_action,
     "trip_read": t_trip_read, "trip_change": t_trip_change, "profile_change": t_profile_change,
-    "start_tour": t_start_tour,
+    "start_tour": t_start_tour, "fare_check": t_fare_check, "safe_route": t_safe_route,
+    "price_check": t_price_check,
 }
 
 LABELS = {
@@ -708,7 +852,8 @@ LABELS = {
     "remember": "Noting that", "forget": "Forgetting that", "app_action": "Adding a button",
     "trip_read": "Reading your trip", "trip_change": "Preparing the change",
     "profile_change": "Preparing the change",
-    "start_tour": "Preparing your tour",
+    "start_tour": "Preparing your tour", "fare_check": "Checking the fare", "safe_route": "Finding the safest way",
+    "price_check": "Checking the prices",
 }
 
 

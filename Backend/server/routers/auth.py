@@ -913,20 +913,33 @@ async def delete_account(
     db: AsyncSession = Depends(get_async_db),
 ):
     """Permanently delete the signed-in tourist account and its associated records."""
-    from ..db import EmergencyContact, GroupMember, MedicalDocument, MeshIdentity, TouristAlert
+    from .. import db as tables
 
     tid = current_user.id
-    for model, col in (
-        (EmergencyContact, EmergencyContact.tourist_id),
-        (MedicalDocument, MedicalDocument.tourist_id),
-        (GroupMember, GroupMember.tourist_id),
-        (MeshIdentity, MeshIdentity.tourist_id),
-        (TouristAlert, TouristAlert.tourist_id),
-    ):
+    # Every table keyed by the tourist (contacts, health, groups, mesh, alerts, samples, scores...).
+    for name in ("EmergencyContact", "HealthProfile", "GroupMember", "MeshIdentity", "MeshSosSession", "Alert",
+                 "LocationSample", "SafetyScore", "LiveShareSession", "ChatParticipant", "AnomalyEvent",
+                 "EntityRating", "UserReport"):
+        model = getattr(tables, name, None)
+        col = getattr(model, "tourist_id", None) if model is not None else None
+        if col is None:
+            continue
         try:
             await db.execute(delete(model).where(col == tid))
         except Exception as e:
             logger.warning(f"[delete_account] cleanup on {model.__tablename__} skipped: {e}")
+    # Saarthi chat history and memory (kept in the intelligence database under a hash of the id).
+    try:
+        from sqlalchemy import delete as sa_delete
+        from ..intel import db as intel_db
+        from ..intel.models import ChatTurn, UserMemory
+        from .intel_v2 import _uid
+        async with intel_db.session() as s:
+            for m in (ChatTurn, UserMemory):
+                await s.execute(sa_delete(m).where(m.user_id == _uid(current_user)))
+            await s.commit()
+    except Exception as e:
+        logger.warning(f"[delete_account] chat history cleanup skipped: {e}")
 
     await db.execute(delete(Tourist).where(Tourist.id == tid))
     await db.commit()
@@ -970,7 +983,7 @@ async def export_user_data(
 ):
     """Return a JSON export of all data held for the signed-in tourist."""
     from ..crypto_utils import unwrap_dek, decrypt_json
-    from ..db import EmergencyContact, GroupMember, MedicalDocument, TouristAlert
+    from ..db import Alert, EmergencyContact, GroupMember, HealthProfile
 
     profile_data: Dict[str, Any] = {}
     try:
@@ -983,8 +996,8 @@ async def export_user_data(
     tid = current_user.id
     contacts_res = await db.execute(select(EmergencyContact).where(EmergencyContact.tourist_id == tid))
     groups_res = await db.execute(select(GroupMember).where(GroupMember.tourist_id == tid))
-    docs_res = await db.execute(select(MedicalDocument).where(MedicalDocument.tourist_id == tid))
-    alerts_res = await db.execute(select(TouristAlert).where(TouristAlert.tourist_id == tid))
+    docs_res = await db.execute(select(HealthProfile).where(HealthProfile.tourist_id == tid))
+    alerts_res = await db.execute(select(Alert).where(Alert.tourist_id == tid))
 
     return {
         "exported_at": datetime.utcnow().isoformat() + "Z",

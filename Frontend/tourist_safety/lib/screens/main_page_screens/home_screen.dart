@@ -18,6 +18,8 @@ import 'package:tourist_safety/features/decisions/decisions.dart';
 import 'package:tourist_safety/features/decisions/decisions_card.dart';
 import 'package:tourist_safety/features/safety/checkin_ui.dart';
 import 'package:tourist_safety/features/home/now_card.dart';
+import 'package:tourist_safety/features/home/explore_card.dart';
+import 'package:tourist_safety/features/home/saarthi_tools_card.dart';
 import 'package:tourist_safety/features/home/trip_today_card.dart';
 import 'package:go_router/go_router.dart';
 import 'package:tourist_safety/app/routes.dart';
@@ -98,8 +100,8 @@ class _HomeScreenState extends State<HomeScreen> with OnNetworkRestored<HomeScre
         TourStep(
           _tourChatbot,
           title: 'Ask Saarthi',
-          body: 'Your travel safety assistant: nearest hospital, local safety tips, '
-              'transport, emergencies. With no internet it answers on this phone.',
+          body: 'Your local friend: places, plans, food and getting around. One tap for the safest way, '
+              'a fair fare or a price check from a photo. With no internet it answers on this phone.',
         ),
         TourStep(
           _tourMedical,
@@ -312,6 +314,7 @@ Future<void> _loadUserInfo() async {
 Future<void> _refreshAll() async {
   HapticFeedback.selectionClick();
   NowCard.reload.value++;
+  ExploreCard.reload.value++;
   unawaited(Decisions.instance.refresh());
   final chat = ChatService.instance.current.value;
   await Future.wait<void>([
@@ -432,6 +435,8 @@ Future<void> _refreshAll() async {
                             )
                           : const SizedBox(width: double.infinity),
                     ),
+                    // Ideas for this hour and places nearby: Home is for exploring as much as for staying safe.
+                    const Entrance(order: 3, child: ExploreCard()),
                     Entrance(order: 3, child: _sectionTitle('Your trip', Iconsax.routing_2)),
                     Entrance(
                       order: 4,
@@ -442,20 +447,20 @@ Future<void> _refreshAll() async {
                     // The offline guide for where the traveller is, or where the trip goes next.
                     CityGuideCard(trip: _trip),
                     const SizedBox(height: AppSpacing.xl),
+                    KeyedSubtree(
+                      key: _tourChatbot,
+                      child: const Entrance(order: 5, child: SaarthiToolsCard()),
+                    ),
+                    const SizedBox(height: AppSpacing.xl),
                     // The latest group and direct chats (nothing before the first one).
                     Entrance(
-                      order: 5,
+                      order: 6,
                       child: RecentChats(
                         onSeeAll: () {
                           ChatSections.current.value = ChatSection.messages;
                           context.go(Routes.chat);
                         },
                       ),
-                    ),
-                    const SizedBox(height: AppSpacing.xl),
-                    KeyedSubtree(
-                      key: _tourChatbot,
-                      child: Entrance(order: 6, child: PressScale(child: _buildAssistantCard())),
                     ),
                     const SizedBox(height: AppSpacing.md),
                     KeyedSubtree(
@@ -559,50 +564,6 @@ Future<void> _useGpsOnce() async {
 }
 
 /// The assistant, honestly: what it does and a way in (no sample answers dressed as real ones).
-Widget _buildAssistantCard() {
-  final theme = Theme.of(context);
-  final scheme = theme.colorScheme;
-  return Material(
-    color: scheme.surfaceContainer,
-    shape: RoundedRectangleBorder(
-      borderRadius: AppRadii.lgAll,
-      side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.5)),
-    ),
-    clipBehavior: Clip.antiAlias,
-    child: InkWell(
-      onTap: () => context.go(Routes.assistant),
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.lg),
-        child: Row(
-          children: [
-            Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(color: scheme.primary.withValues(alpha: 0.14), shape: BoxShape.circle),
-              child: Icon(Iconsax.message_question, color: scheme.primary, size: 22),
-            ),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Ask Saarthi', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Safety, places, transport and emergencies. Answers on this phone when there is no internet.',
-                    style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-                  ),
-                ],
-              ),
-            ),
-            Icon(Iconsax.arrow_right_3, size: 18, color: scheme.onSurfaceVariant),
-          ],
-        ),
-      ),
-    ),
-  );
-}
-
 Widget _buildHeader() {
   return SaarthiTopBar(
     title: _userName, // the bar's name for screen readers
@@ -726,7 +687,6 @@ Widget _buildProfileButton() {
       builder: (context, ref, _) {
         final score = ref.watch(safetyScoreProvider).value;
         final color = score == null ? AppColors.textSecondary : riskColor(score.score);
-        final textColor = score == null ? AppColors.textSecondary : riskTextColor(score.score);
         return Row(
           children: [
             SizedBox(

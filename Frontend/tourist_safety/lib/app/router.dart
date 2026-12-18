@@ -24,6 +24,7 @@ import '../screens/groups/group_detail_screen.dart';
 import '../screens/groups/group_settings_screen.dart';
 import '../screens/groups/live_tracking_screen.dart';
 import '../features/guide/arrival_screen.dart';
+import '../features/onboarding/travel_style.dart';
 import '../features/guide/tour/tour_screen.dart';
 import '../features/guide/city_guide_screen.dart';
 import '../features/map/zone_screen.dart';
@@ -355,15 +356,21 @@ GoRouter buildRouter(AuthState auth) {
             path: ':cityId',
             builder: (context, state) {
               final id = int.tryParse(state.pathParameters['cityId'] ?? '');
-              return id == null ? const CityGuideListScreen() : CityGuideScreen(cityId: id);
+              return id == null
+                  ? const CityGuideListScreen()
+                  : CityGuideScreen(cityId: id);
             },
             routes: [
               GoRoute(
                 path: 'places/:placeId',
                 builder: (context, state) {
                   final id = int.tryParse(state.pathParameters['cityId'] ?? '');
-                  final place = int.tryParse(state.pathParameters['placeId'] ?? '');
-                  return id == null ? const CityGuideListScreen() : CityGuideScreen(cityId: id, placeId: place);
+                  final place = int.tryParse(
+                    state.pathParameters['placeId'] ?? '',
+                  );
+                  return id == null
+                      ? const CityGuideListScreen()
+                      : CityGuideScreen(cityId: id, placeId: place);
                 },
               ),
             ],
@@ -384,6 +391,13 @@ GoRouter buildRouter(AuthState auth) {
           pack: args?.place,
           city: args?.city,
           cityId: args?.cityId,
+        );
+      }),
+      // From a place notification's "Listen": the same tour, read aloud as soon as it is ready.
+      screen('/tour/:placeId/listen', (state) {
+        return TourScreen(
+          placeId: int.tryParse(state.pathParameters['placeId'] ?? '') ?? 0,
+          listen: true,
         );
       }),
       screen(
@@ -472,11 +486,15 @@ GoRouter buildRouter(AuthState auth) {
         Routes.protectionSetup,
         (state) => const ProtectionSetupScreen(firstRun: true),
       ),
+      screen(Routes.travelStyle, (state) => const TravelStyleScreen()),
       screen(Routes.medical, (state) => const MedicalRecordsScreen()),
       screen(Routes.update, (state) => const UpdateScreen()),
       screen(Routes.checkIn, (state) => const CheckInScreen()),
       screen(Routes.ride, (state) => const RideCheckScreen()),
-      screen(Routes.help, (state) => HelpHubScreen(focus: state.uri.queryParameters['about'])),
+      screen(
+        Routes.help,
+        (state) => HelpHubScreen(focus: state.uri.queryParameters['about']),
+      ),
     ],
   );
 }

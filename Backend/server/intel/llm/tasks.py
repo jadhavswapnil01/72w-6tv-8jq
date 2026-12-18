@@ -42,6 +42,10 @@ TASKS: dict[str, TaskSpec] = {
     "zone_copy": TaskSpec(SMALL, max_tokens=700, cache_ttl=86400, safety_off=True),
     "verdict": TaskSpec(FLASH + LITE, max_tokens=1500, thinking="high", priority="batch", daily_limit=12,
                         safety_off=True, timeout_s=90),
+    "price_norms": TaskSpec(SMALL + LITE[:1], max_tokens=1200, temperature=0.1, priority="interactive",
+                            cache_ttl=30 * 86400, timeout_s=25),
+    "incident_score": TaskSpec(SMALL + LITE[:1], max_tokens=300, temperature=0.1, priority="interactive",
+                               cache_ttl=7 * 86400, safety_off=True, timeout_s=20),
     "report_check": TaskSpec(LITE + SMALL, max_tokens=800, safety_off=True, priority="interactive"),
     # The research agent (plan section 9): Gemma judges most checks; Flash ("verdict") the severe ones.
     "investigate_verdict": TaskSpec(["gemma-4-31b-it", "gemma-4-26b-a4b-it"] + LITE[:1], max_tokens=4000,
@@ -62,6 +66,8 @@ TASKS: dict[str, TaskSpec] = {
                          version="3"),
     "kb_place_card": TaskSpec(SMALL + LITE[:1], max_tokens=900, temperature=0.3, cache_ttl=7 * 86400,
                               version="2"),
+    "kb_essentials": TaskSpec(SMALL + LITE[:1], max_tokens=2200, temperature=0.3, cache_ttl=7 * 86400,
+                              timeout_s=90),
     "kb_arrival": TaskSpec(SMALL + LITE[:1], max_tokens=1600, temperature=0.3, cache_ttl=7 * 86400,
                            timeout_s=90, version="1"),
     # A guided tour of one place: long, careful writing from sources; Flash-Lite first, Gemma when it is busy.
@@ -82,6 +88,8 @@ TASKS: dict[str, TaskSpec] = {
                            daily_limit=300),
     "chat_title": TaskSpec(SMALL, max_tokens=60, temperature=0.3, priority="interactive", cache_ttl=86400),
     "chat_memory": TaskSpec(SMALL, max_tokens=400, priority="batch", cache_ttl=0),
+    # The running gist of a long chat (what was decided, places and plans talked about), rewritten every few turns.
+    "chat_gist": TaskSpec(SMALL + LITE[:1], max_tokens=500, temperature=0.2, priority="batch", cache_ttl=0),
     "translate": TaskSpec(SMALL + LITE[:1], max_tokens=1500, priority="interactive", cache_ttl=30 * 86400),
 
     # ---- trips -----------------------------------------------------------------------------------------------

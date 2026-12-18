@@ -13,6 +13,7 @@ import '../../utils/app_colors.dart';
 import '../ai/assistant/chat_cards.dart' show cardIcon;
 import 'trip_api.dart';
 import 'trip_editor.dart';
+import 'trip_next_up.dart';
 import 'trip_plan.dart';
 import 'trip_widgets.dart';
 
@@ -300,6 +301,7 @@ class _TripScreenState extends State<TripScreen> {
         if (x.warn) x,
     ];
     final days = v.plan.byDay();
+    final next = nextItem(v.plan.items, DateTime.now());
     return ListView(
       padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.sm, AppSpacing.lg, 120),
       children: [
@@ -319,6 +321,10 @@ class _TripScreenState extends State<TripScreen> {
             cities.join('  ·  '),
             style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, height: 1.3),
           ),
+        ],
+        if (next != null) ...[
+          const SizedBox(height: AppSpacing.md),
+          TripNextUp(item: next, onOpen: () => unawaited(_open(next))),
         ],
         const SizedBox(height: AppSpacing.md),
         GlanceGrid([

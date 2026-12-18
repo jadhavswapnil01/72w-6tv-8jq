@@ -159,13 +159,16 @@ class _SosScreenState extends State<SosScreen> {
       AppSpacing.xxl,
     ),
     children: [
-      Text(
-        'Saarthi alerts the authorities and your groups. Phones nearby pass it on over Bluetooth, even without internet.',
-        style: TextStyle(
-          fontSize: 14,
-          height: 1.4,
-          color: AppColors.textSecondary,
-        ),
+      // What happens when it is sent: three tiles, not a paragraph.
+      const Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(child: _Reach(icon: Iconsax.building_4, label: 'Authorities alerted')),
+          SizedBox(width: AppSpacing.sm),
+          Expanded(child: _Reach(icon: Iconsax.people, label: 'Your groups told')),
+          SizedBox(width: AppSpacing.sm),
+          Expanded(child: _Reach(icon: Iconsax.bluetooth_2, label: 'Phones nearby relay it')),
+        ],
       ),
       const SizedBox(height: AppSpacing.lg),
       SosPreflight(),
@@ -185,6 +188,7 @@ class _SosScreenState extends State<SosScreen> {
         children: [
           for (final k in SosKind.values)
             ChoiceChip(
+              avatar: Icon(_kindIcon(k), size: 16),
               label: Text(k.label),
               selected: _kind == k,
               onSelected: (_) => setState(() => _kind = k),
@@ -396,5 +400,45 @@ class _CallButton extends StatelessWidget {
     ),
     icon: Icon(icon),
     label: Text(label),
+  );
+}
+
+IconData _kindIcon(SosKind k) => switch (k) {
+  SosKind.general => Iconsax.danger,
+  SosKind.medical => Iconsax.health,
+  SosKind.accident => Iconsax.car,
+  SosKind.harassment => Iconsax.profile_2user,
+  SosKind.lost => Iconsax.location_cross,
+  SosKind.fire => Icons.local_fire_department_outlined,
+  SosKind.disaster => Iconsax.cloud_lightning,
+};
+
+/// Who an SOS reaches: an icon and a few words.
+class _Reach extends StatelessWidget {
+  const _Reach({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(vertical: AppSpacing.md, horizontal: AppSpacing.sm),
+    decoration: BoxDecoration(
+      color: AppColors.error.withValues(alpha: 0.06),
+      borderRadius: AppRadii.mdAll,
+      border: Border.all(color: AppColors.error.withValues(alpha: 0.14)),
+    ),
+    child: Column(
+      children: [
+        Icon(icon, size: 22, color: AppColors.errorText),
+        const SizedBox(height: 6),
+        Text(
+          label,
+          textAlign: TextAlign.center,
+          maxLines: 2,
+          style: TextStyle(fontSize: 12, height: 1.25, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+        ),
+      ],
+    ),
   );
 }

@@ -11,6 +11,7 @@ import AlertsPage from './pages/AlertsPage';
 import TouristsPage from './pages/TouristsPage';
 import AnalyticsPage from './pages/AnalyticsPage';
 import DataAccessPage from './pages/DataAccessPage';
+import ReviewPage from './pages/ReviewPage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -43,6 +44,7 @@ function App() {
               <Route index element={<DashboardPage />} />
               <Route path="map" element={<MapPage />} />
               <Route path="alerts" element={<AlertsPage />} />
+              <Route path="review" element={<ReviewPage />} />
               <Route path="tourists" element={<TouristsPage />} />
               <Route path="analytics" element={<AnalyticsPage />} />
               <Route path="access" element={<DataAccessPage />} />

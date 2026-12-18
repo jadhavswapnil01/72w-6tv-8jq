@@ -21,6 +21,7 @@ from sqlalchemy import select, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 from ..async_db import get_async_geofence_db
 from server.redis_client import redis_cache
+from ..intel import score as score_v2
 
 
 logger = logging.getLogger(__name__)
@@ -42,7 +43,7 @@ def _zone_reason(gf: dict) -> str:
         away = f" ({max(10, round(d / 10) * 10)} m away)" if d < 1000 else f" ({d / 1000:.1f} km away)"
     except (TypeError, ValueError):
         away = ""
-    return f"🚨 {level} risk zone: {title}{away}"
+    return f"{level} risk zone: {title}{away}"
 
 class SafetyScoreRequest(BaseModel):
     latitude: float = Field(..., ge=-90, le=90)
@@ -80,6 +81,14 @@ class CombinedSafetyScoreResponse(BaseModel):
     safety_emoji: str
     calculation_breakdown: dict
     overall_recommendations: list
+
+    # v2: weather now, the next six hours, and the zones (v2) around the point
+    weather_reasons: list = []
+    later: Optional[str] = None
+    outlook: list = []
+    zones: list = []
+    watch_later: list = []
+    environment: dict = {}
 
 # ==========================================
 # HELPER FUNCTIONS
@@ -159,30 +168,25 @@ async def check_geofence_location(
         raise
 
 
-async def calculate_health_score_with_reasons(lat: float, lon: float, health_profile: dict):
+async def _environment(lat: float, lon: float) -> dict:
+    """Weather, air and altitude at a point, from the 30-minute cache or the providers."""
     lat_r = round(lat, 3)
     lon_r = round(lon, 3)
-
     cached_env = await redis_cache.get_weather(lat_r, lon_r)
+    if cached_env and "weather" in cached_env:
+        return cached_env
+    weather, air_quality, (altitude, o2) = await asyncio.gather(
+        safety_calculator.get_weather_data(lat, lon),
+        safety_calculator.get_air_quality(lat, lon),
+        safety_calculator.get_altitude_o2(lat, lon),
+    )
+    env_data = {"weather": weather, "air_quality": air_quality, "altitude": altitude, "O2": o2}
+    await redis_cache.cache_weather(lat_r, lon_r, env_data, ttl=1800)
+    return env_data
 
-    if not cached_env:
-        weather, air_quality, (altitude, o2) = await asyncio.gather(
-            safety_calculator.get_weather_data(lat, lon),
-            safety_calculator.get_air_quality(lat, lon),
-            safety_calculator.get_altitude_o2(lat, lon),
-        )
 
-        env_data = {
-            "weather": weather,
-            "air_quality": air_quality,
-            "altitude": altitude,
-            "O2": o2
-        }
-
-        await redis_cache.cache_weather(lat_r, lon_r, env_data, ttl=1800)
-    else:
-        env_data = cached_env
-
+async def calculate_health_score_with_reasons(lat: float, lon: float, health_profile: dict):
+    env_data = await _environment(lat, lon)
 
     location_data = {
         **env_data["weather"],
@@ -194,51 +198,44 @@ async def calculate_health_score_with_reasons(lat: float, lon: float, health_pro
 
     health_score = safety_calculator._calculate_health_score_revised(location_data)
 
-    # reasons logic stays EXACTLY the same
+    # Plain lines, no symbols. Weather (heat, cold, storms) is the v2 weather part, not health.
     reasons = []
-    
-    # Environmental factors
-    aqi = location_data.get('AQI', 50)
-    if aqi > 150:
-        reasons.append(f"⚠️ Poor air quality (AQI: {aqi}) significantly impacts health score")
-    elif aqi > 100:
-        reasons.append(f"🌫️ Moderate air quality (AQI: {aqi}) causes minor deduction")
-    
-    raw_temp = location_data.get("temperature")
-    temp_c = raw_temp - 273.15 if raw_temp and raw_temp > 100 else raw_temp
 
-    if temp_c > 35:
-        reasons.append(f"🌡️ High temperature ({temp_c:.0f}°C) adds heat stress")
-    elif temp_c < 10:
-        reasons.append(f"🥶 Low temperature ({temp_c:.0f}°C) may affect vulnerable groups")
-    
-    # Health conditions
+    aqi = location_data.get('AQI', 50)             # EPA scale, what the formula used
+    local = location_data.get("aqi_local")         # what people know (India: CPCB)
+    shown = f"AQI {round(local)}" if local is not None else f"AQI {round(aqi)}"
+    category = location_data.get("aqi_category")
+    if aqi > 100:
+        if category:
+            reasons.append(f"{category[:1].upper()}{category[1:]} ({shown})")
+        elif aqi > 150:
+            reasons.append(f"Poor air quality ({shown}) lowers the score")
+        else:
+            reasons.append(f"Moderate air quality ({shown})")
+
     respiratory = health_profile.get('asthma_severity', 0) + health_profile.get('copd', 0)
     if respiratory >= 2:
-        reasons.append("🫁 Respiratory conditions amplify environmental impact")
-    
+        reasons.append("Respiratory conditions: air matters more for you")
+
     cardiovascular = health_profile.get('heart_disease', 0) + health_profile.get('hypertension', 0)
     if cardiovascular >= 2:
-        reasons.append("❤️ Cardiovascular conditions increase vulnerability")
-    
-    # Altitude
+        reasons.append("Heart conditions: take climbs and heat slowly")
+
     altitude = location_data.get('altitude', 0)
     if altitude > 2000:
-        reasons.append(f"⛰️ High altitude ({altitude:.0f}m) reduces oxygen availability")
-    
-    # Smoking + pollution
+        reasons.append(f"High altitude ({altitude:.0f} m): less oxygen, take it slow")
+
     smoking = health_profile.get('smoking_status', 0)
     if smoking > 1 and aqi > 100:
-        reasons.append("🚬 Smoking + pollution creates compounded risk")
-    
-    # Positive factors
+        reasons.append("Smoking with polluted air adds to the health risk")
+
     fitness = health_profile.get('fitness_level', 3)
     if fitness >= 4 and len(reasons) == 0:
-        reasons.append("✅ Good fitness level maintains health score")
-    
+        reasons.append("Good fitness level keeps the health score up")
+
     if not reasons:
-        reasons.append("✅ Environmental and health factors are optimal")
-    
+        reasons.append("Good air and health conditions here")
+
     return health_score, reasons
 
 def calculate_combined_safety_score(health_score: int, geofence_severity: float) -> tuple:
@@ -280,15 +277,15 @@ def calculate_combined_safety_score(health_score: int, geofence_severity: float)
 def get_safety_category(score: int) -> tuple:
     """Return safety category and emoji"""
     if score >= 95:
-        return "Excellent", "🟢"
+        return "Excellent", ""
     elif score >= 85:
-        return "Good", "🟡"
+        return "Good", ""
     elif score >= 70:
-        return "Moderate", "🟠"
+        return "Moderate", ""
     elif score >= 50:
-        return "Poor", "🔴"
+        return "Poor", ""
     else:
-        return "Critical", "🟣"
+        return "Critical", ""
 
 # ==========================================
 # API ENDPOINTS
@@ -397,49 +394,68 @@ async def calculate_combined_safety_score_endpoint(
             health_profile
         )
         
-        # Step 2: Check geofences
+        # Step 2: zones. The older circles (authority and legacy zones) and the v2 zones with their level now.
         geofence_severity, affected_geofences = await check_geofence_location(
-        request.latitude,
-        request.longitude,
-        geofence_db
+            request.latitude,
+            request.longitude,
+            geofence_db
         )
+        env = await _environment(request.latitude, request.longitude)
+        weather = env.get("weather") or {}
+        v2 = await score_v2.assess(request.latitude, request.longitude, health_score, weather,
+                                   legacy_severity=geofence_severity)
 
-        
-        in_geofence = len(affected_geofences) > 0
-        
-        # Generate geofence reasons
-        geofence_reasons = []
-        if in_geofence:
-            for gf in affected_geofences:
-                geofence_reasons.append(_zone_reason(gf))
-        else:
-            geofence_reasons.append("✅ No active danger zones detected at this location")
-        
-        # Step 3: Calculate combined safety score
-        safety_score, breakdown = calculate_combined_safety_score(health_score, geofence_severity)
-        
+        in_geofence = bool(affected_geofences) or any(z["inside"] for z in v2["zones"])
+        geofence_reasons = list(v2["zone_lines"])
+        for gf in affected_geofences:
+            if len(geofence_reasons) >= 3:
+                break
+            geofence_reasons.append(_zone_reason(gf))
+        if not geofence_reasons:
+            geofence_reasons.append("No active danger zones near you")
+
+        # Step 3: the score (weather now included)
+        safety_score = v2["score"]
+        _, breakdown = calculate_combined_safety_score(health_score, v2["severity"])
+        breakdown.update({
+            "formula": "100 - [0.4 x (100 - Health)] - [0.6 x Severity%] - Weather",
+            "weather_deduction": v2["weather_points"],
+            "final_safety_score": safety_score,
+        })
         safety_category, safety_emoji = get_safety_category(safety_score)
-        
-        # Step 4: Generate overall recommendations
-        overall_recommendations = []
-        
-        if in_geofence:
+
+        # Step 4: what to do, short
+        overall_recommendations = list(v2["advice"])
+        if affected_geofences:
             highest_risk = max(affected_geofences, key=lambda x: x['severity'])
             if highest_risk['risk_level'] == 'CRITICAL':
-                overall_recommendations.append("🚨 CRITICAL ZONE: Avoid this area immediately")
-            elif highest_risk['risk_level'] == 'MEDIUM':
-                overall_recommendations.append("⚠️ CAUTION: Exercise heightened awareness in this zone")
-            else:
-                overall_recommendations.append("ℹ️ LOW RISK ZONE: Stay informed of local conditions")
-        
+                overall_recommendations.append("Leave this area now")
+            elif highest_risk['risk_level'] in ('HIGH', 'MEDIUM'):
+                overall_recommendations.append("Stay alert here and keep to busy roads")
+        aq = env.get("air_quality") or {}
+        sensitive = (health_profile.get('asthma_severity', 0) + health_profile.get('copd', 0)
+                     + health_profile.get('bronchitis', 0)) > 0
+        if aq.get("AQI", 0) > 100:
+            tip = (aq.get("aqi_sensitive_advice") if sensitive else aq.get("aqi_advice")) or ""
+            tip = score_v2._first_sentence(tip) if tip else ("Wear a mask outdoors" if aq.get("AQI", 0) > 150 else None)
+            if tip:
+                overall_recommendations.append(tip)
         if health_score < 70 and in_geofence:
-            overall_recommendations.append("⚠️ Your health conditions make this location especially risky")
-        
+            overall_recommendations.append("Your health makes this place riskier for you: keep your medicines close")
         if not overall_recommendations:
-            overall_recommendations.append("✅ Location appears safe for you")
-        
-        logger.info(f"Combined safety score: {safety_score} (Health: {health_score}, Geofence: {geofence_severity*100:.0f}%)")
-        
+            overall_recommendations.append("This place looks safe for you right now")
+
+        environment = {
+            "temp_c": round(weather["temperature"] - 273.15, 1) if weather.get("temperature") else None,
+            "feels_c": weather.get("feels_c"), "conditions": weather.get("text"), "icon": weather.get("icon"),
+            "rain_pct": weather.get("rain_pct"), "aqi": aq.get("aqi_local"), "aqi_index": aq.get("aqi_index"),
+            "aqi_category": aq.get("aqi_category"), "altitude_m": env.get("altitude"),
+            "source": {"weather": weather.get("source"), "air": aq.get("source")},
+        }
+
+        logger.info(f"Combined safety score: {safety_score} (Health: {health_score}, zones: {v2['severity']*100:.0f}%, "
+                    f"weather -{v2['weather_points']})")
+
         return CombinedSafetyScoreResponse(
             success=True,
             location={
@@ -449,16 +465,22 @@ async def calculate_combined_safety_score_endpoint(
             health_score=health_score,
             health_reasons=health_reasons,
             in_geofence=in_geofence,
-            geofence_severity=geofence_severity,
+            geofence_severity=v2["severity"],
             affected_geofences=affected_geofences,
             geofence_reasons=geofence_reasons,
             safety_score=safety_score,
             safety_category=safety_category,
             safety_emoji=safety_emoji,
             calculation_breakdown=breakdown,
-            overall_recommendations=overall_recommendations
+            overall_recommendations=overall_recommendations[:4],
+            weather_reasons=v2["weather_lines"],
+            later=v2["later"],
+            outlook=v2["outlook"],
+            zones=v2["zones"],
+            watch_later=v2["watch_later"],
+            environment=environment,
         )
-        
+
     except Exception as e:
         logger.error(f"Combined safety score calculation failed: {e}", exc_info=True)
         raise HTTPException(
