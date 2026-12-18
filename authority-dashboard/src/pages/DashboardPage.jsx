@@ -5,6 +5,7 @@ import { motion } from 'framer-motion';
 import Tilt from 'react-parallax-tilt'; // 3D Tilt Library
 import { SafetyGauge } from '../components/analytics/SafetyGauge';
 import { useSSEStatus } from '../hooks/useSSEStatus';
+import { DeskPanel } from '../components/analytics/DeskPanel';
 
 const containerVariants = {
   hidden: { opacity: 0 },
@@ -135,6 +136,8 @@ const DashboardPage = () => {
           </div>
         </div>
       </motion.div>
+
+      <DeskPanel />
 
       {/* Stats Grid - 3D Tilt Enabled */}
       <motion.div 

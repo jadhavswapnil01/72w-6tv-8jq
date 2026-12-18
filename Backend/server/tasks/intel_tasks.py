@@ -180,6 +180,16 @@ def history_refresh(force: bool = False):
     return _run(go())
 
 
+@celery_app.task(name="intel.desk.tick", ignore_result=True, time_limit=170, soft_time_limit=150)
+def desk_tick():
+    """The authority desk on autopilot: SOS follow-ups and unclear reports, a person only for what is unclear."""
+    async def go():
+        await _ready()
+        from server import desk
+        return await desk.tick()
+    return _run(go())
+
+
 @celery_app.task(name="intel.checkin.tick", ignore_result=True, time_limit=120, soft_time_limit=100)
 def checkin_tick():
     """Check-in timers: "Are you safe?" at the deadline, the chosen groups told five minutes later."""

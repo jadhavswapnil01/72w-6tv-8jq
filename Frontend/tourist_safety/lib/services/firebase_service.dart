@@ -146,7 +146,7 @@ class FirebaseService {
       kind: switch (type) {
         'chat' => AppEventKind.chat,
         'geofence_alert' || 'authority_alert' || 'zone_alert' || 'sos_resolved' || 'rendezvous' ||
-        'checkin_alert' || 'checkin_missed' || 'checkin_safe' || 'ride_shared' =>
+        'checkin_alert' || 'checkin_missed' || 'checkin_safe' || 'ride_shared' || 'sos_desk' =>
           AppEventKind.safety,
         _ => AppEventKind.system,
       },
@@ -155,6 +155,8 @@ class FirebaseService {
         'zone_alert' => data['critical'] == '1' ? AppEventSeverity.critical : AppEventSeverity.warning,
         // Someone in a group missed their check-in: their location is now on the group map.
         'checkin_alert' => AppEventSeverity.critical,
+        // The desk following up the traveller's own SOS ("call 112", "are you safe now?").
+        'sos_desk' => AppEventSeverity.critical,
         'geofence_alert' || 'authority_alert' || 'checkin_missed' => AppEventSeverity.warning,
         _ => AppEventSeverity.info,
       },

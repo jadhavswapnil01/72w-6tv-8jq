@@ -711,6 +711,7 @@ async def verification_queue(limit: int = Query(40, ge=1, le=200), _: Authority 
                              s: AsyncSession = Depends(intel_db.get_session)):
     """Events Saarthi is still checking, most important first, with what the research agent found so far."""
     _ready()
+    from .. import desk
     from ..intel.signals import investigate as inv
     now = datetime.now(timezone.utc)
     rows = (await s.execute(select(Event).where(Event.status == "checking", Event.time_end > now)
@@ -727,7 +728,9 @@ async def verification_queue(limit: int = Query(40, ge=1, le=200), _: Authority 
                     "n_sources": ev.n_sources, "sources": (ev.sources or [])[-5:],
                     "starts": ev.time_start.isoformat() if ev.time_start else None,
                     "ends": ev.time_end.isoformat() if ev.time_end else None,
-                    "check": inv.last_check(ev), "next_check": nxt.isoformat() if nxt else None})
+                    "check": inv.last_check(ev), "next_check": nxt.isoformat() if nxt else None,
+                    "needs_person": desk.needs_person(ev)})
+    out.sort(key=lambda e: not e["needs_person"])
     return {"events": out}
 
 

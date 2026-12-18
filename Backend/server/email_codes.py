@@ -183,8 +183,7 @@ def compose_code_mail(to: str, code: str, minutes: int, *, sender: str) -> Email
     return message
 
 
-def send_code_mail(to: str, code: str, minutes: int = DEFAULT_LIFETIME_MINUTES) -> None:
-    """Sends the code over SMTP. Blocking: run it in the thread pool."""
+def _mail_settings() -> tuple:
     host = os.getenv("SMTP_HOST", "").strip()
     if not host:
         raise EmailNotConfigured("SMTP_HOST is not set")
@@ -196,7 +195,10 @@ def send_code_mail(to: str, code: str, minutes: int = DEFAULT_LIFETIME_MINUTES) 
     sender = os.getenv("SMTP_FROM", "").strip() or user
     if not sender:
         raise EmailNotConfigured("SMTP_FROM is not set")
-    message = compose_code_mail(to, code, minutes, sender=sender)
+    return host, security, port, user, sender
+
+
+def _send(message: EmailMessage, host: str, security: str, port: int, user: str) -> None:
     context = ssl.create_default_context()
     try:
         if security == "ssl":
@@ -211,6 +213,23 @@ def send_code_mail(to: str, code: str, minutes: int = DEFAULT_LIFETIME_MINUTES) 
             smtp.send_message(message)
     except (smtplib.SMTPException, OSError) as e:
         raise EmailSendFailed(f"{type(e).__name__}: {e}") from e
+
+
+def send_code_mail(to: str, code: str, minutes: int = DEFAULT_LIFETIME_MINUTES) -> None:
+    """Sends the code over SMTP. Blocking: run it in the thread pool."""
+    host, security, port, user, sender = _mail_settings()
+    _send(compose_code_mail(to, code, minutes, sender=sender), host, security, port, user)
+
+
+def send_plain_mail(to: str, subject: str, text: str) -> None:
+    """A short plain-text mail (the authority desk's "needs a person" notes). Blocking: run it in the thread pool."""
+    host, security, port, user, sender = _mail_settings()
+    message = EmailMessage()
+    message["Subject"] = subject
+    message["From"] = sender
+    message["To"] = to
+    message.set_content(text)
+    _send(message, host, security, port, user)
 
 
 def _masked(email: str) -> str:
