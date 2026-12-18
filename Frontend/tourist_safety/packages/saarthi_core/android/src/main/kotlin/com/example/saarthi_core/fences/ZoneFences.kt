@@ -432,7 +432,15 @@ private fun notifyTip(ctx: Context, f: Fence, link: String): Boolean {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        n.setContentTitle("You are at ${f.title}").addAction(0, "Guide me", tour)
+        // Or just listen: the tour's stories read aloud, phone in the pocket.
+        val listen = PendingIntent.getActivity(
+            ctx, (f.id.hashCode() and 0x7fff) + 70_000,
+            Intent(Intent.ACTION_VIEW, Uri.parse("saarthi://tour/${f.placeId}/listen"))
+                .setPackage(ctx.packageName)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        n.setContentTitle("You are at ${f.title}").addAction(0, "Guide me", tour).addAction(0, "Listen", listen)
     }
     val built = n.build()
     return try {

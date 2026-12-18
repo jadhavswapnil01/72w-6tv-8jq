@@ -246,22 +246,29 @@ class _AssistantScreenState extends State<AssistantScreen>
     if (!_canSee) {
       _input.text = question;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Photos need the online assistant. Connect and try again.')),
+        const SnackBar(
+          content: Text(
+            'Photos need the online assistant. Connect and try again.',
+          ),
+        ),
       );
       return;
     }
     final bytes = await pickPhotoForSaarthi(context);
     if (bytes == null || !mounted) return;
-    setState(() => _images
-      ..clear()
-      ..add(bytes));
+    setState(
+      () => _images
+        ..clear()
+        ..add(bytes),
+    );
     await _send(question);
   }
 
   /// Adds a photo for a model that can see: from the camera or the gallery.
   Future<void> _attach() async {
     final bytes = await pickPhotoForSaarthi(context);
-    if (bytes != null && mounted && _images.length < maxSaarthiPhotos) setState(() => _images.add(bytes));
+    if (bytes != null && mounted && _images.length < maxSaarthiPhotos)
+      setState(() => _images.add(bytes));
   }
 
   void _newChat() {
@@ -559,7 +566,9 @@ class _AssistantScreenState extends State<AssistantScreen>
     if (mounted) setState(() => _answer = null);
     unawaited(_store.save(answer));
     final next = turn?.suggestions ?? const <String>[];
-    if (next.isNotEmpty && answer.source == AnswerSource.online && !answer.failed) {
+    if (next.isNotEmpty &&
+        answer.source == AnswerSource.online &&
+        !answer.failed) {
       // Follow-ups that fit this answer ("How do I get there?"), until something else changes.
       _suggestTimer?.cancel();
       if (mounted) setState(() => _suggestions = next);
@@ -576,9 +585,7 @@ class _AssistantScreenState extends State<AssistantScreen>
     String? summary,
   }) {
     m.update(
-      cards: [
-        for (final c in m.cards) c['id'] == card['id'] ? card : c,
-      ],
+      cards: [for (final c in m.cards) c['id'] == card['id'] ? card : c],
     );
     unawaited(_store.save(m));
     if (summary != null && card['id'] != null)
@@ -780,7 +787,12 @@ class _AssistantScreenState extends State<AssistantScreen>
               AppBars.gap +
               AppBars.bottomHeight +
               SaarthiBottomBar.sosOverhang;
-    final top = padding.top + AppBars.gap + AppBars.topHeight + SaarthiTopBar.trayDrop + AppSpacing.md;
+    final top =
+        padding.top +
+        AppBars.gap +
+        AppBars.topHeight +
+        SaarthiTopBar.trayDrop +
+        AppSpacing.md;
 
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
@@ -859,7 +871,10 @@ class _AssistantScreenState extends State<AssistantScreen>
             right: 0,
             child: SaarthiTopBar(
               title: 'Saarthi',
-              titleWidget: ChatSectionSwitch(key: ChatTourKeys.saarthiSwitch, expand: true),
+              titleWidget: ChatSectionSwitch(
+                key: ChatTourKeys.saarthiSwitch,
+                expand: true,
+              ),
               stretchTitle: true,
               compactStatus: true,
               tray: [
@@ -882,7 +897,9 @@ class _AssistantScreenState extends State<AssistantScreen>
                 PopupMenuButton<String>(
                   tooltip: 'More',
                   icon: const Icon(Icons.more_vert, size: 19),
-                  style: IconButton.styleFrom(visualDensity: VisualDensity.compact),
+                  style: IconButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                  ),
                   onSelected: (v) {
                     switch (v) {
                       case 'export':
@@ -894,8 +911,17 @@ class _AssistantScreenState extends State<AssistantScreen>
                     }
                   },
                   itemBuilder: (_) => [
-                    _menuItem('export', Iconsax.copy, 'Copy conversation', enabled: _messages.isNotEmpty),
-                    _menuItem('offline', Iconsax.cpu_charge, 'Set up offline answers'),
+                    _menuItem(
+                      'export',
+                      Iconsax.copy,
+                      'Copy conversation',
+                      enabled: _messages.isNotEmpty,
+                    ),
+                    _menuItem(
+                      'offline',
+                      Iconsax.cpu_charge,
+                      'Set up offline answers',
+                    ),
                     const PopupMenuDivider(),
                     _menuItem('privacy', Iconsax.setting_2, 'Saarthi settings'),
                   ],
@@ -1067,8 +1093,7 @@ class _Bubble extends StatelessWidget {
             onLongPress: waiting ? null : () => _menu(context),
             child: bubble,
           ),
-          if (!user &&
-              (message.cards.isNotEmpty || message.actions.isNotEmpty))
+          if (!user && (message.cards.isNotEmpty || message.actions.isNotEmpty))
             ChatCards(
               cards: message.cards,
               actions: message.actions,
@@ -1572,14 +1597,19 @@ class _InputBar extends StatelessWidget {
   );
 }
 
-PopupMenuItem<String> _menuItem(String value, IconData icon, String label, {bool enabled = true}) => PopupMenuItem(
-      value: value,
-      enabled: enabled,
-      child: Row(
-        children: [
-          Icon(icon, size: 18),
-          const SizedBox(width: AppSpacing.md),
-          Text(label),
-        ],
-      ),
-    );
+PopupMenuItem<String> _menuItem(
+  String value,
+  IconData icon,
+  String label, {
+  bool enabled = true,
+}) => PopupMenuItem(
+  value: value,
+  enabled: enabled,
+  child: Row(
+    children: [
+      Icon(icon, size: 18),
+      const SizedBox(width: AppSpacing.md),
+      Text(label),
+    ],
+  ),
+);
