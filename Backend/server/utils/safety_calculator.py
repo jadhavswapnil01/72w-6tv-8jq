@@ -1,86 +1,192 @@
 # Backend/server/utils/safety_calculator.py
 """
-Calculates personalized safety scores based on health profile and environmental data
+Personal health score from where someone is (weather, air, altitude) and their health profile.
+
+Data comes from Google (Weather, Air Quality, Elevation; the server key) and falls back to the older providers
+(OpenWeather, WAQI, the public SRTM elevation set) when Google has no answer, then to neutral values. The score
+formula below was tuned on the US EPA AQI scale and AQI sub-indices, so Google's Indian index (CPCB) and its
+pollutant concentrations are turned into that scale before they reach it.
 """
 
 import os
 import logging
-import requests
-from typing import Dict, Any, Tuple
+from typing import Dict, Any, Optional, Tuple
 import httpx
 import asyncio
 logger = logging.getLogger(__name__)
+
+# (low concentration, high concentration, low index, high index): US EPA breakpoints (PM2.5 from the 2024 revision).
+_PM25 = [(0.0, 9.0, 0, 50), (9.1, 35.4, 51, 100), (35.5, 55.4, 101, 150), (55.5, 125.4, 151, 200),
+         (125.5, 225.4, 201, 300), (225.5, 325.4, 301, 500)]
+_PM10 = [(0, 54, 0, 50), (55, 154, 51, 100), (155, 254, 101, 150), (255, 354, 151, 200), (355, 424, 201, 300),
+         (425, 604, 301, 500)]
+_O3_PPB = [(0, 54, 0, 50), (55, 70, 51, 100), (71, 85, 101, 150), (86, 105, 151, 200), (106, 200, 201, 300)]
+_NO2_PPB = [(0, 53, 0, 50), (54, 100, 51, 100), (101, 360, 101, 150), (361, 649, 151, 200), (650, 1249, 201, 300)]
+# India's index (CPCB, 0-500) band by band onto the EPA scale the formula expects:
+# good, satisfactory, moderate, poor, very poor, severe.
+_CPCB_TO_EPA = [(0, 50, 0, 50), (51, 100, 51, 100), (101, 200, 101, 150), (201, 300, 151, 200),
+                (301, 400, 201, 300), (401, 500, 301, 500)]
+# Google's Universal AQI runs the other way (100 is clean air).
+_UAQI_TO_EPA = [(80, 100, 50, 0), (60, 79, 100, 51), (40, 59, 150, 101), (20, 39, 200, 151), (0, 19, 300, 201)]
+
+
+def _scale(value: Optional[float], table) -> Optional[float]:
+    if value is None:
+        return None
+    v = float(value)
+    for lo, hi, a, b in table:
+        if lo <= v <= hi + 0.999:
+            span = (hi - lo) or 1
+            return round(a + (min(v, hi) - lo) * (b - a) / span, 1)
+    last = table[-1]
+    return float(max(last[2], last[3]) if v > last[1] else min(table[0][2], table[0][3]))
+
+
+def epa_from_google(air: dict) -> Optional[float]:
+    """The EPA-scale AQI for Google's answer, whichever index it came in."""
+    code = str(air.get("code") or "")
+    aqi = air.get("aqi")
+    if aqi is None:
+        return None
+    if code.startswith("ind"):
+        return _scale(aqi, _CPCB_TO_EPA)
+    if code == "uaqi":
+        return _scale(aqi, _UAQI_TO_EPA)
+    return float(aqi)
+
+
+def oxygen_equivalent(altitude_m: float) -> float:
+    """Oxygen as a share of sea-level air at this height (barometric formula): 20.9 at sea level, about 16 at 2,240 m."""
+    h = max(0.0, min(float(altitude_m), 8800.0))
+    return round(20.9 * (1 - 2.25577e-5 * h) ** 5.25588, 2)
+
 
 class SafetyScoreCalculator:
     def __init__(self):
         self.weather_api_key = os.getenv('WEATHER_API')
         self.air_api_key = os.getenv('AIR_API')
         self.client = httpx.AsyncClient(timeout=5)
-    
+
     async def get_weather_data(self, lat: float, lon: float) -> Dict[str, Any]:
-        """Fetch weather data from OpenWeatherMap API"""
+        """Weather now and for the next hours. Temperature stays in kelvin for the callers that expect it; the
+        Google fields (feels_c, rain_pct, thunder_pct, vis_km, hours, ...) ride along."""
         try:
-            res = await self.client.get(
-                "https://api.openweathermap.org/data/2.5/weather",
-                params={"lat": lat, "lon": lon, "appid": self.weather_api_key}
-            )
-            data = res.json()
+            from ..intel.chat import live
+            w = await live.weather(lat, lon, hours=12)
+        except Exception as e:  # noqa: BLE001
+            logger.info(f"Google weather unavailable: {e}")
+            w = None
+        if w and (w.get("now") or {}).get("temp_c") is not None:
+            now = w["now"]
+            vis = now.get("vis_km")
             return {
-                "temperature": data["main"]["temp"],
-                "pressure": data["main"]["pressure"],
-                "humidity": data["main"]["humidity"],
-                "visibility": data.get("visibility", 10000),
-            }
-        except Exception as e:
-            logger.error(f"Weather API failed: {e}")
-            return {
-                "temperature": 298,
+                "temperature": now["temp_c"] + 273.15,
                 "pressure": 1013,
-                "humidity": 60,
-                "visibility": 10000
+                "humidity": now.get("humidity") if now.get("humidity") is not None else 60,
+                "visibility": int(vis * 1000) if vis is not None else 10000,
+                "feels_c": now.get("feels_c"), "text": now.get("text"), "icon": now.get("icon"),
+                "kind": now.get("kind"), "rain_pct": now.get("rain_pct"), "thunder_pct": now.get("thunder_pct"),
+                "uv": now.get("uv"), "wind_kmh": now.get("wind_kmh"), "day": now.get("day", True),
+                "hours": w.get("hours") or [], "source": "google",
             }
-    
-    async def get_altitude_o2(self, lat: float, lon: float) -> Tuple[float, float]:
-        """Get altitude and oxygen level"""
-        try:
-            response = await self.client.get(
-                "https://api.opentopodata.org/v1/test-dataset",
-                params = {"locations": f"{lat},{lon}"}
-            )
-            data = response.json()
-            
-            if "results" in data and len(data["results"]) > 0:
-                altitude = data["results"][0]["elevation"]
-                O2 = 20.9 * (1 - altitude / 10000)
-                return altitude, O2
-        except Exception as e:
-            logger.error(f"Altitude API failed: {e}")
-        
-        return 100.0, 20.9
-    
-    async def get_air_quality(self, lat: float, lon: float) -> Dict[str, float]:
-        """Fetch air quality data"""
-        try:
-            res = await self.client.get(
-                f"https://api.waqi.info/feed/geo:{lat};{lon}/",
-                params = {'token': self.air_api_key}
-            )
-            data = res.json()
-            
-            if data.get("status") == "ok":
-                aqi_data = data["data"]
+        if self.weather_api_key:
+            try:
+                res = await self.client.get(
+                    "https://api.openweathermap.org/data/2.5/weather",
+                    params={"lat": lat, "lon": lon, "appid": self.weather_api_key}
+                )
+                data = res.json()
                 return {
-                    "AQI": aqi_data.get("aqi", 50),
-                    "PM2.5": aqi_data.get("iaqi", {}).get("pm25", {}).get("v", 15),
-                    "PM10": aqi_data.get("iaqi", {}).get("pm10", {}).get("v", 30),
-                    "O3": aqi_data.get("iaqi", {}).get("o3", {}).get("v", 50),
-                    "NO2": aqi_data.get("iaqi", {}).get("no2", {}).get("v", 20),
+                    "temperature": data["main"]["temp"],
+                    "pressure": data["main"]["pressure"],
+                    "humidity": data["main"]["humidity"],
+                    "visibility": data.get("visibility", 10000),
+                    "feels_c": round(data["main"].get("feels_like", data["main"]["temp"]) - 273.15, 1),
+                    "text": ((data.get("weather") or [{}])[0]).get("description"),
+                    "hours": [], "source": "openweather",
                 }
-        except Exception as e:
-            logger.error(f"Air quality API failed: {e}")
-        
-        return {"AQI": 50, "PM2.5": 15, "PM10": 30, "O3": 50, "NO2": 20}
-    
+            except Exception as e:  # noqa: BLE001
+                logger.error(f"Weather API failed: {e}")
+        return {"temperature": 298, "pressure": 1013, "humidity": 60, "visibility": 10000, "hours": [],
+                "source": None}
+
+    async def get_altitude_o2(self, lat: float, lon: float) -> Tuple[float, float]:
+        """Height above sea level (Google Elevation, else the public SRTM set) and the oxygen equivalent there.
+        Heights do not change: each spot (about 100 m) is asked once a month."""
+        from ..intel.common import cache
+
+        async def fetch():
+            from ..intel.geo import google
+            key = google.server_key()
+            if key:
+                try:
+                    r = await self.client.get("https://maps.googleapis.com/maps/api/elevation/json",
+                                              params={"locations": f"{lat:.4f},{lon:.4f}", "key": key})
+                    data = r.json()
+                    if data.get("status") == "OK" and data.get("results"):
+                        return round(float(data["results"][0]["elevation"]), 1)
+                    logger.info("Google elevation: %s", data.get("status"))
+                except Exception as e:  # noqa: BLE001
+                    logger.info(f"Google elevation failed: {e}")
+            try:
+                r = await self.client.get("https://api.opentopodata.org/v1/srtm90m",
+                                          params={"locations": f"{lat:.4f},{lon:.4f}"})
+                data = r.json()
+                if data.get("results") and data["results"][0].get("elevation") is not None:
+                    return round(float(data["results"][0]["elevation"]), 1)
+            except Exception as e:  # noqa: BLE001
+                logger.error(f"Altitude API failed: {e}")
+            return None
+
+        altitude = await cache.cached(cache.key("elev", round(lat, 3), round(lon, 3)), 30 * 86400, fetch,
+                                      keep=lambda v: v is not None)
+        altitude = 100.0 if altitude is None else float(altitude)
+        return altitude, oxygen_equivalent(altitude)
+
+    async def get_air_quality(self, lat: float, lon: float) -> Dict[str, Any]:
+        """Air quality on the EPA scale the formula uses (AQI and sub-indices), plus the local index as people
+        know it (India: CPCB) for what the app shows."""
+        try:
+            from ..intel.chat import live
+            g = await live.air(lat, lon)
+        except Exception as e:  # noqa: BLE001
+            logger.info(f"Google air quality unavailable: {e}")
+            g = None
+        epa = epa_from_google(g) if g else None
+        if epa is not None:
+            pol = g.get("pollutants") or {}
+            return {
+                "AQI": epa,
+                "PM2.5": _scale(pol.get("pm25"), _PM25) if pol.get("pm25") is not None else min(epa, 500),
+                "PM10": _scale(pol.get("pm10"), _PM10) if pol.get("pm10") is not None else 30,
+                "O3": _scale(pol.get("o3"), _O3_PPB) if pol.get("o3") is not None else 50,
+                "NO2": _scale(pol.get("no2"), _NO2_PPB) if pol.get("no2") is not None else 20,
+                "aqi_local": g.get("aqi"), "aqi_index": g.get("index"), "aqi_category": g.get("category"),
+                "aqi_dominant": g.get("dominant"), "aqi_advice": g.get("advice"),
+                "aqi_sensitive_advice": g.get("sensitive_advice"), "aqi_heart_advice": g.get("heart_advice"),
+                "source": "google",
+            }
+        if self.air_api_key:
+            try:
+                res = await self.client.get(
+                    f"https://api.waqi.info/feed/geo:{lat};{lon}/",
+                    params={'token': self.air_api_key}
+                )
+                data = res.json()
+                if data.get("status") == "ok":
+                    aqi_data = data["data"]
+                    return {
+                        "AQI": aqi_data.get("aqi", 50),
+                        "PM2.5": aqi_data.get("iaqi", {}).get("pm25", {}).get("v", 15),
+                        "PM10": aqi_data.get("iaqi", {}).get("pm10", {}).get("v", 30),
+                        "O3": aqi_data.get("iaqi", {}).get("o3", {}).get("v", 50),
+                        "NO2": aqi_data.get("iaqi", {}).get("no2", {}).get("v", 20),
+                        "aqi_local": aqi_data.get("aqi"), "aqi_index": "AQI (US)", "source": "waqi",
+                    }
+            except Exception as e:  # noqa: BLE001
+                logger.error(f"Air quality API failed: {e}")
+        return {"AQI": 50, "PM2.5": 15, "PM10": 30, "O3": 50, "NO2": 20, "source": None}
+
     async def close(self):
         await self.client.aclose()
 
@@ -120,7 +226,14 @@ class SafetyScoreCalculator:
                 "temperature_celsius": round(weather["temperature"] - 273.15, 1),
                 "humidity": weather["humidity"],
                 "altitude_m": round(altitude, 1),
-                "oxygen_level": round(o2, 2)
+                "oxygen_level": round(o2, 2),
+                # What people read: the local index (India: CPCB) and the feel of the air.
+                "aqi_local": air_quality.get("aqi_local"),
+                "aqi_index": air_quality.get("aqi_index"),
+                "aqi_category": air_quality.get("aqi_category"),
+                "feels_like_celsius": weather.get("feels_c"),
+                "conditions": weather.get("text"),
+                "icon": weather.get("icon"),
             },
             "health_factors": {
                 "respiratory_risk": self._assess_respiratory_risk(location_data),
@@ -313,17 +426,17 @@ class SafetyScoreCalculator:
         return int(round(final_score))
     
     def _get_score_category(self, score: int) -> Tuple[str, str]:
-        """Return safety category and emoji"""
+        """The category word; the second value stays for old callers and is empty (the app draws no emoji)."""
         if score >= 95:
-            return "Excellent", "🟢"
+            return "Excellent", ""
         elif score >= 85:
-            return "Good", "🟡"
+            return "Good", ""
         elif score >= 70:
-            return "Moderate", "🟠"
+            return "Moderate", ""
         elif score >= 50:
-            return "Poor", "🔴"
+            return "Poor", ""
         else:
-            return "Hazardous", "🟣"
+            return "Hazardous", ""
     
     def _assess_respiratory_risk(self, data: Dict) -> str:
         """Assess respiratory health risk"""

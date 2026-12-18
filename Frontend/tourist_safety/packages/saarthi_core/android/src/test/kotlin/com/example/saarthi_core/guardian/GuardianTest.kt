@@ -51,9 +51,28 @@ class ScoreClientParseTest {
     }
 
     @Test
-    fun atMostFiveReasons() {
+    fun atMostSixReasons() {
         val many = """{"safety_score":90,"geofence_reasons":["a","b","c"],"health_reasons":["d","e","f","g"]}"""
-        assertEquals(listOf("a", "b", "c", "d", "e"), ScoreClient.parse(many, here, NOON_IST)!!.reasons)
+        assertEquals(listOf("a", "b", "c", "d", "e", "f"), ScoreClient.parse(many, here, NOON_IST)!!.reasons)
+    }
+
+    @Test
+    fun laterAndWeatherComeBetweenZonesAndHealth() {
+        val v2 = """{"safety_score":94,"geofence_reasons":["No active danger zones near you"],
+            "later":"Drops to 58 after 9 pm: Avoid zone (Night market)","weather_reasons":["Feels like 4°C: very cold, wear layers"],
+            "health_reasons":["High altitude (2240 m): less oxygen, take it slow"]}"""
+        assertEquals(
+            listOf(
+                "No active danger zones near you",
+                "Drops to 58 after 9 pm: Avoid zone (Night market)",
+                "Feels like 4°C: very cold, wear layers",
+                "High altitude (2240 m): less oxygen, take it slow",
+            ),
+            ScoreClient.parse(v2, here, NOON_IST)!!.reasons,
+        )
+        // A null later (JSON null) is not a line.
+        val none = """{"safety_score":80,"geofence_reasons":["a"],"later":null,"health_reasons":["b"]}"""
+        assertEquals(listOf("a", "b"), ScoreClient.parse(none, here, NOON_IST)!!.reasons)
     }
 
     @Test
