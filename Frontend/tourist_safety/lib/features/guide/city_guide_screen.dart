@@ -15,6 +15,7 @@ import '../../widgets/app_page.dart';
 import '../ai/assistant/chat_cards.dart' show cardIcon;
 import '../ai/rag/city_guides_service.dart';
 import 'city_pack.dart';
+import 'essentials_row.dart';
 import 'guide_sheets.dart';
 
 /// The traveller's last known position (no new fix is asked for).
@@ -428,6 +429,7 @@ class _CityGuideScreenState extends State<CityGuideScreen> {
               onTap: _jumpTo,
             ),
             const SizedBox(height: AppSpacing.lg),
+            EssentialsRow(pack: pack),
             if (pack.services.isNotEmpty)
               KeyedSubtree(
                 key: _helpKey,

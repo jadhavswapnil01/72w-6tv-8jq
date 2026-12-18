@@ -27,6 +27,7 @@ class CityPack {
     this.facts = const {},
     this.attribution = const [],
     this.arrival,
+    this.essentials = const [],
   });
 
   factory CityPack.fromJson(Map<String, Object?> j) {
@@ -57,6 +58,10 @@ class CityPack {
         final Map a => ArrivalBrief.fromJson(a.cast<String, Object?>()),
         _ => null,
       },
+      essentials: [
+        for (final g in _maps((j['essentials'] as Map?)?['groups']))
+          if (EssentialsGroup.fromJson(g) case final e when !e.isEmpty) e,
+      ],
     );
   }
 
@@ -81,6 +86,9 @@ class CityPack {
 
   /// What a traveller needs in the first hour here (null in packs made before briefs existed).
   final ArrivalBrief? arrival;
+
+  /// When to go, money, phone, health, rules and permits: tiles and key points.
+  final List<EssentialsGroup> essentials;
 
   /// Whether ([lat], [lng]) is in or near the city (within [marginKm] of its box, or of its centre
   /// when it has no box).
@@ -145,6 +153,58 @@ class ArrivalBrief {
   final List<GuidePoint> goodToKnow;
 
   bool get isEmpty => firstSteps.isEmpty && fares.isEmpty && watchOut.isEmpty && goodToKnow.isEmpty;
+}
+
+/// One essentials card: a few values as tiles and a few key points; official rules carry their source.
+@immutable
+class EssentialsGroup {
+  const EssentialsGroup({
+    required this.key,
+    required this.title,
+    required this.icon,
+    this.tiles = const [],
+    this.points = const [],
+  });
+
+  factory EssentialsGroup.fromJson(Map<String, Object?> j) => EssentialsGroup(
+    key: '${j['key'] ?? ''}',
+    title: '${j['title'] ?? ''}',
+    icon: '${j['icon'] ?? 'info'}',
+    tiles: [
+      for (final t in CityPack._maps(j['tiles']))
+        if ('${t['label'] ?? ''}'.trim().isNotEmpty && '${t['value'] ?? ''}'.trim().isNotEmpty)
+          FareTile('${t['icon'] ?? 'info'}', '${t['label']}'.trim(), '${t['value']}'.trim()),
+    ],
+    points: [
+      for (final p in CityPack._maps(j['points']))
+        if (cleanGuideText('${p['text'] ?? ''}') case final t when t.isNotEmpty)
+          EssentialPoint(
+            '${p['icon'] ?? 'info'}',
+            t,
+            official: p['official'] == true,
+            source: p['source'] as String?,
+            url: p['url'] as String?,
+          ),
+    ],
+  );
+
+  final String key;
+  final String title;
+  final String icon;
+  final List<FareTile> tiles;
+  final List<EssentialPoint> points;
+
+  bool get isEmpty => tiles.isEmpty && points.isEmpty;
+}
+
+@immutable
+class EssentialPoint extends GuidePoint {
+  const EssentialPoint(super.icon, super.text, {this.official = false, this.source, this.url});
+
+  /// From an official rule (a permit, a pass, a ban), not from travellers' sources.
+  final bool official;
+  final String? source;
+  final String? url;
 }
 
 /// A typical price or time as a tile ("Auto, bus stand to town" / "₹80 to 120").

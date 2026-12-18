@@ -28,7 +28,7 @@ from ..cities import active_cities
 from ..common import cache
 from ..llm.run import quota_hit
 from ..models import City, GuideSection, KbVideo
-from . import arrival, export, facts, guide, skeleton, tour, youtube
+from . import arrival, essentials, export, facts, guide, skeleton, tour, youtube
 
 logger = logging.getLogger(__name__)
 
@@ -80,7 +80,7 @@ def stages_due(city: City, queued_videos: int = 0) -> list[str]:
     pause = _ts(m.get("kb_video_pause"))
     if youtube.key() and queued_videos and (pause is None or datetime.now(timezone.utc) > pause):
         due.append("videos")
-    if city.kb_status != "ready":
+    if city.kb_status != "ready" or "kb_essentials" not in m:
         due.append("guide")
     return due
 
@@ -197,6 +197,8 @@ async def step(city_id: int, budget_s: int = STEP_SECONDS, force: Optional[list[
             out["cards"] = await guide.write_cards(s, city)
             if left() > 120:
                 out["arrival"] = await arrival.write(s, city)
+            if left() > 180:
+                out["essentials"] = await essentials.write(s, city)
             if left() > 240:
                 out["tours"] = await tour.warm(s, city)
             out["chunks"] = await guide.index(s, city)
