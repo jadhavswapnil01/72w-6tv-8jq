@@ -652,7 +652,20 @@ async def upload_medical_record(
         )
         
         logger.info(f"Medical record uploaded with enhanced analysis: {file_hash}")
-        
+
+        # The phone let go while the document was read (the app was closed): tell it with a push.
+        try:
+            if await request.is_disconnected():
+                from ..intel.common import jobs
+                ok = analysis_status == "completed"
+                await jobs.finished(
+                    current_user.id, "medical", file_hash,
+                    title="Medical record read" if ok else "Could not read your document",
+                    body="Tap to see what Saarthi found." if ok else "It is saved. Tap to open your records.",
+                    route="/medical", ok=ok)
+        except Exception as exc:  # noqa: BLE001 - the record is stored either way
+            logger.debug("medical upload notify: %s", exc)
+
         return UploadRecordResponse(
             success=True,
             file_hash=file_hash,

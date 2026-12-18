@@ -23,7 +23,7 @@ from .plan import MODES, Item, Plan, Spot, brief
 
 logger = logging.getLogger(__name__)
 IST = timezone(timedelta(hours=5, minutes=30))
-JOB_TTL = 2 * 3600
+JOB_TTL = 24 * 3600      # the result waits a day for a traveller who left the screen
 
 IMAGE = ("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif")
 AUDIO = ("audio/wav", "audio/x-wav", "audio/mp3", "audio/mpeg", "audio/aac", "audio/ogg", "audio/flac",
@@ -219,10 +219,19 @@ async def _put(job: str, data: dict) -> None:
     await cache.set_json(_key(job), data, JOB_TTL)
 
 
+def _shown(inputs: list[Input]) -> list[dict]:
+    """What the screen lists while it works (names and kinds, never the files)."""
+    return [{"kind": i.kind, "name": (i.name or "")[:80], "text": (i.text or "")[:120] if i.kind == "text" else ""}
+            for i in inputs]
+
+
 async def start(uid: str, inputs: list[Input], base: Plan) -> str:
     """Starts reading [inputs] against the traveller's plan; poll job_get for the result."""
+    from ..common import jobs
     job = secrets.token_urlsafe(9)
-    await _put(job, {"uid": uid, "status": "running", "step": "reading", "started": time.time()})
+    await _put(job, {"uid": uid, "status": "running", "step": "reading", "started": time.time(),
+                     "inputs": _shown(inputs)})
+    await jobs.remember("trip_import", uid, job, JOB_TTL)
     task = asyncio.create_task(_run(job, uid, inputs, base))
     _RUNNING.add(task)
     task.add_done_callback(_RUNNING.discard)
@@ -238,7 +247,7 @@ async def _run(job: str, uid: str, inputs: list[Input], base: Plan) -> None:
     from . import advice, places
     from .plan import dump, merge
 
-    state = {"uid": uid, "status": "running", "step": "reading", "started": time.time()}
+    state = {"uid": uid, "status": "running", "step": "reading", "started": time.time(), "inputs": _shown(inputs)}
     try:
         try:
             ex, items = await read(inputs, base)
@@ -267,3 +276,27 @@ async def _run(job: str, uid: str, inputs: list[Input], base: Plan) -> None:
     except Exception as exc:  # noqa: BLE001 - the phone hears that it failed instead of waiting
         logger.exception("trip import failed: %s", exc)
         await _put(job, {**state, "status": "failed", "error": "Something went wrong while reading these."})
+    finally:
+        await _tell(job, uid)
+
+
+async def _tell(job: str, uid: str) -> None:
+    """A notification for a traveller who left the screen: what came out, and a tap back to it."""
+    from ..common import jobs
+    j = await cache.get_json(_key(job)) or {}
+    route = f"/trip/import?job={job}"
+    if j.get("status") == "done":
+        r = j.get("result") or {}
+        n = len(r.get("changes") or [])
+        if r.get("nothing") or not n:
+            title, body = "Nothing to add from those", "Saarthi read them but found no trip details. Tap to see."
+        else:
+            q = len(r.get("questions") or [])
+            title = "Your trip is read"
+            body = f"{n} {'change' if n == 1 else 'changes'} ready to review" + \
+                (f", {q} {'question' if q == 1 else 'questions'} for you" if q else "") + ". Tap to see them."
+        await jobs.finished(uid, "trip_import", job, title=title, body=body, route=route)
+    elif j.get("status") == "failed":
+        await jobs.finished(uid, "trip_import", job, title="Could not read your trip",
+                            body=(j.get("error") or "Something went wrong.") + " Tap to try again.",
+                            route=route, ok=False)

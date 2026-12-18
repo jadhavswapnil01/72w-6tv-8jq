@@ -1,8 +1,8 @@
 # Notes shown in the app's "Update available" for the release that changes this file.
 # One per line: title :: detail :: icon (icons: chat sos map bluetooth shield speed battery location
 # notification assistant group health offline update). At most eight lines are used.
-Place reminders :: Get reminded or woken when you reach a place or a city, even with the app closed :: location
-Day plan keeps up :: Running late or missed a stop? Saarthi offers to move it, you decide :: assistant
-SOS follow-up :: If no officer picks up fast, Saarthi tells you to call 112 and checks on you :: sos
-Updates when signed out :: The welcome screen offers new versions too :: update
-Fixes :: Clearer safety notes and smaller fixes across the app :: shield
+Edit photos :: Crop, turn, brighten or mark up any photo before sending; tap it to edit again :: update
+Keeps working when you leave :: Reading tickets and medical documents goes on; a notification says when it is done :: notification
+Pick up where you left :: Open the screen again to see the same step, or the result :: assistant
+Ticket reading fixed :: Tickets and notes are read again instead of failing :: map
+Answers while away :: Leave the chat mid-answer and Saarthi tells you when it has replied :: chat

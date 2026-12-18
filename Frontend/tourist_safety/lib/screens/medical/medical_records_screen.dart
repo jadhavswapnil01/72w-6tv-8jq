@@ -114,9 +114,22 @@ class _MedicalRecordsScreenState extends State<MedicalRecordsScreen> {
       ],
       bodyBuilder: (context, inset) {
         _inset = inset;
-        return ValueListenableBuilder<MedicalRecordsState>(
-          valueListenable: _store,
-          builder: (context, state, _) => _buildBody(state),
+        return Stack(
+          children: [
+            Positioned.fill(
+              child: ValueListenableBuilder<MedicalRecordsState>(
+                valueListenable: _store,
+                builder: (context, state, _) => _buildBody(state),
+              ),
+            ),
+            // A document still being read after its dialog was closed: where it is, a tap to watch.
+            Positioned(
+              left: 16,
+              right: 16,
+              bottom: inset.bottom + 16,
+              child: const MedicalUploadBanner(),
+            ),
+          ],
         );
       },
     );

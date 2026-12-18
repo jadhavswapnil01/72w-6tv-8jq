@@ -243,9 +243,25 @@ async def start_import(user: Tourist = Depends(get_current_user),
     return {"job": job, "inputs": len(inputs)}
 
 
+@router.get("/import/latest")
+async def import_latest(user: Tourist = Depends(get_current_user)):
+    """The traveller's most recent import (running or finished), for a phone that lost track of it."""
+    from ..intel.common import jobs
+    job = await jobs.latest("trip_import", user.id)
+    j = await extract.job_get(job, user.id) if job else None
+    if j is None:
+        return {"job": None}
+    return {"job": job, **{k: v for k, v in j.items() if k != "uid"}}
+
+
 @router.get("/import/{job}")
 async def import_status(job: str, user: Tourist = Depends(get_current_user)):
+    """One import's progress (`step`: reading, placing, checking) or its result. Polling marks it as watched, so the
+    phone is not also notified while the traveller is looking at it."""
+    from ..intel.common import jobs
     j = await extract.job_get(job, user.id)
     if j is None:
         raise HTTPException(404, "That import is over or was not found; start it again")
+    if j.get("status") == "running":
+        await jobs.watched("trip_import", job)
     return {k: v for k, v in j.items() if k != "uid"}

@@ -13,6 +13,7 @@ import 'package:record/record.dart';
 
 import '../../app/routes.dart';
 import '../../app/theme/tokens.dart';
+import '../../core/jobs/background_jobs.dart';
 import '../../core/ui/glance.dart';
 import '../../core/ui/presentation.dart';
 import '../../utils/app_colors.dart';
@@ -20,17 +21,26 @@ import '../ai/assistant/chat_v2_api.dart' show ChatV2Exception;
 import 'trip_api.dart';
 import 'share_inbox.dart';
 import 'trip_preview_screen.dart';
+import 'package:tourist_safety/core/photos/photo_editor.dart';
 
 const _maxInputs = 10;
 const _maxFile = 8 * 1024 * 1024;
 const _maxTotal = 18 * 1024 * 1024;
 const _maxVoice = Duration(minutes: 3);
+const _jobKind = 'trip_import';
 
 /// Everything about the trip in one go: ticket PDFs, screenshots, photos of a printed itinerary,
 /// messages pasted from a travel agent, a voice note. Saarthi reads them together, places them on the
 /// map, checks the plan, and shows what would change before anything is kept.
+///
+/// Reading runs on the server and goes on when the traveller leaves: the job is saved on the phone,
+/// a notification says when it is done, and opening the screen again (or the notification, which
+/// names the [job]) picks it up at the step it reached.
 class TripImportScreen extends StatefulWidget {
-  const TripImportScreen({super.key});
+  const TripImportScreen({super.key, this.job});
+
+  /// An import to show (from its notification); otherwise the one saved on the phone, if any.
+  final String? job;
 
   @override
   State<TripImportScreen> createState() => _TripImportScreenState();
@@ -58,6 +68,9 @@ class _TripImportScreenState extends State<TripImportScreen> {
   String? _error;
   bool _cancelled = false;
 
+  /// The server job this screen shows, while it runs or until its result is dealt with.
+  String? _job;
+
   @override
   void initState() {
     super.initState();
@@ -69,7 +82,45 @@ class _TripImportScreenState extends State<TripImportScreen> {
         _text.text = shared.text!;
         _typing = true;
       }
+    } else {
+      unawaited(_resume());
     }
+  }
+
+  @override
+  void didUpdateWidget(TripImportScreen old) {
+    super.didUpdateWidget(old);
+    // The notification for another import was tapped while this screen was open.
+    final job = widget.job;
+    if (job != null && job != old.job && job != _job && _stage != _Stage.working) unawaited(_resume());
+  }
+
+  /// Picks up an import that was running (or finished) while the traveller was away.
+  Future<void> _resume() async {
+    final saved = await BackgroundJobs.instance.load(_jobKind);
+    final job = widget.job ?? saved?.job;
+    if (job == null || !mounted) return;
+    // What was being read, for "Try again" and the list (files the phone has since cleared are dropped).
+    if (saved != null && saved.job == job) {
+      for (final f in (saved.extra['inputs'] as List? ?? const []).whereType<Map>()) {
+        final path = '${f['path']}';
+        if (!File(path).existsSync()) continue;
+        _inputs.add(TripInput(path: path, mime: '${f['mime']}', name: '${f['name']}', kind: '${f['kind']}'));
+        final ms = (f['ms'] as num?)?.toInt();
+        if (ms != null) _voiceLength[path] = Duration(milliseconds: ms);
+      }
+      final text = saved.extra['text'] as String?;
+      if (text != null && text.isNotEmpty) {
+        _text.text = text;
+        _typing = true;
+      }
+    }
+    setState(() {
+      _job = job;
+      _stage = _Stage.working;
+      _step = (saved?.extra['step'] as String?) ?? 'reading';
+    });
+    await _poll(job);
   }
 
   @override
@@ -140,16 +191,25 @@ class _TripImportScreenState extends State<TripImportScreen> {
         ],
       ),
     );
-    if (from == null) return;
-    final picker = ImagePicker();
+    if (from == null || !mounted) return;
     try {
+      // Each photo opens in the editor (crop to the ticket, turn it upright); backing out keeps it as taken.
       final picked = from == ImageSource.camera
-          ? [?await picker.pickImage(source: ImageSource.camera, imageQuality: 85, maxWidth: 2400)]
-          : await picker.pickMultiImage(imageQuality: 85, maxWidth: 2400, limit: _maxInputs);
-      await _add([for (final x in picked) TripInput(path: x.path, mime: mimeFor(x.path), name: x.name, kind: 'photo')]);
+          ? [?await PhotoEditor.pick(context, ImageSource.camera, imageQuality: 85)]
+          : await PhotoEditor.pickMany(context, limit: _maxInputs);
+      await _add([for (final x in picked) TripInput(path: x, mime: mimeFor(x), name: p.basename(x), kind: 'photo')]);
     } catch (_) {
       _snack('Could not open the photos.');
     }
+  }
+
+  /// Tap a photo: open it in the editor again; the edited copy takes its place.
+  Future<void> _editInput(TripInput f) async {
+    final out = await PhotoEditor.edit(context, f.path);
+    if (out == null || !mounted) return;
+    final i = _inputs.indexOf(f);
+    if (i < 0) return;
+    setState(() => _inputs[i] = TripInput(path: out, mime: 'image/jpeg', name: f.name, kind: f.kind));
   }
 
   Future<void> _files() async {
@@ -251,32 +311,114 @@ class _TripImportScreenState extends State<TripImportScreen> {
       _found = 0;
       _error = null;
     });
+    final String job;
     try {
-      final job = await TripApi.instance.startImport(files: _inputs, text: text.isEmpty ? null : text);
-      final until = DateTime.now().add(const Duration(minutes: 4));
+      job = await TripApi.instance.startImport(files: _inputs, text: text.isEmpty ? null : text);
+    } on ChatV2Exception catch (e) {
+      return _fail(e.message.isEmpty ? 'These could not be sent. Check the internet and try again.' : _plain(e.message));
+    } catch (_) {
+      return _fail('These could not be sent. Check the internet and try again.');
+    }
+    _job = job;
+    await BackgroundJobs.instance.save(_jobKind, job, extra: {
+      'text': _text.text.trim(),
+      'inputs': [
+        for (final f in _inputs)
+          {
+            'path': f.path,
+            'mime': f.mime,
+            'name': f.name,
+            'kind': f.kind,
+            'ms': ?_voiceLength[f.path]?.inMilliseconds,
+          },
+      ],
+    });
+    await _poll(job);
+  }
+
+  /// Follows [job] on the server while this screen is open; the server goes on without it.
+  Future<void> _poll(String job) async {
+    BackgroundJobs.onScreen.add(job);
+    var misses = 0;
+    try {
+      final until = DateTime.now().add(const Duration(minutes: 6));
+      var first = true;
       while (!_cancelled && DateTime.now().isBefore(until)) {
-        await Future<void>.delayed(const Duration(milliseconds: 1500));
+        if (!first) await Future<void>.delayed(const Duration(milliseconds: 1500));
+        first = false;
         if (_cancelled) return;
-        final s = await TripApi.instance.importStatus(job);
+        final ({String status, String? step, int found, TripPreview? preview, String? error, bool nothing, int unread}) s;
+        try {
+          s = await TripApi.instance.importStatus(job);
+          misses = 0;
+        } on ChatV2Exception catch (e) {
+          if (e.message.contains('not found')) {
+            // A day has passed, or the server restarted: nothing to pick up.
+            await BackgroundJobs.instance.clear(_jobKind);
+            if (!mounted) return;
+            setState(() {
+              _job = null;
+              _stage = _Stage.pick;
+            });
+            _snack('That reading is no longer on the server. Read them again.');
+            return;
+          }
+          rethrow;
+        } catch (_) {
+          // A dropped connection: keep trying for a while, the server keeps working.
+          if (++misses >= 8) {
+            return _fail('Saarthi lost touch with the server. It keeps reading and will notify you when it is done.');
+          }
+          continue;
+        }
         if (!mounted) return;
         setState(() {
           _step = s.step ?? _step;
           _found = s.found;
         });
-        if (s.status == 'failed') return _fail(s.error ?? 'These could not be read. Try again.');
+        if (s.status == 'failed') {
+          // Seen now: the inputs stay on screen for "Try again", the server's copy is let go.
+          await _forget();
+          return _fail(s.error ?? 'These could not be read. Try again.');
+        }
         if (s.status != 'done') continue;
         if (s.nothing || s.preview == null) {
-          setState(() => _stage = _Stage.nothing);
+          await _forget();
+          if (mounted) setState(() => _stage = _Stage.nothing);
           return;
         }
         await _show(s.preview!, unread: s.unread);
         return;
       }
-      if (!_cancelled) _fail('This is taking too long. Try again with fewer files.');
+      if (!_cancelled) _fail('This is taking longer than usual. Saarthi will notify you when it is done.');
     } on ChatV2Exception catch (e) {
-      _fail(e.message.isEmpty ? 'These could not be sent. Check the internet and try again.' : _plain(e.message));
+      _fail(e.message.isEmpty ? 'These could not be read. Try again.' : _plain(e.message));
     } catch (_) {
-      _fail('These could not be sent. Check the internet and try again.');
+      _fail('These could not be read. Try again.');
+    } finally {
+      BackgroundJobs.onScreen.remove(job);
+    }
+  }
+
+  /// Done with the saved import: its result was kept, answered or put aside.
+  Future<void> _forget() async {
+    _job = null;
+    await BackgroundJobs.instance.clear(_jobKind);
+  }
+
+  /// Back to the list of things to read; the finished import is no longer picked up on return.
+  void _change() {
+    unawaited(_forget());
+    setState(() => _stage = _Stage.pick);
+  }
+
+  /// Leave while it reads: the server goes on and a notification brings the traveller back.
+  void _later() {
+    _snack('Saarthi keeps reading. You will get a notification when it is done.');
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go(Routes.trip);
     }
   }
 
@@ -300,6 +442,8 @@ class _TripImportScreenState extends State<TripImportScreen> {
       MaterialPageRoute(builder: (_) => TripPreviewScreen(preview: preview, title: 'Your trip, read', from: from, canAsk: true)),
     );
     if (!mounted) return;
+    await _forget();
+    if (!mounted) return;
     switch (out) {
       case PreviewKept():
         if (context.canPop()) {
@@ -318,27 +462,22 @@ class _TripImportScreenState extends State<TripImportScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return PopScope(
-      canPop: _stage != _Stage.working,
-      onPopInvokedWithResult: (did, _) {
-        if (!did) setState(() => _stage = _Stage.pick);
-      },
-      child: Scaffold(
+    return Scaffold(
         backgroundColor: AppColors.background,
         appBar: AppBar(title: const Text('Add from tickets and notes')),
         body: AnimatedSwitcher(
           duration: const Duration(milliseconds: 200),
           child: switch (_stage) {
             _Stage.pick => _picker(),
-            _Stage.working => _Working(step: _step, found: _found),
+            _Stage.working => _Working(step: _step, found: _found, onLater: _later),
             _Stage.failed => _Outcome(
               icon: Iconsax.warning_2,
               color: AppColors.warningText,
               title: 'Could not read these',
               line: _error ?? '',
-              action: 'Try again',
-              onAction: _read,
-              onBack: () => setState(() => _stage = _Stage.pick),
+              action: _ready ? 'Try again' : 'Change what to read',
+              onAction: _ready ? _read : _change,
+              onBack: _ready ? _change : null,
             ),
             _Stage.nothing => _Outcome(
               icon: Iconsax.document_cloud,
@@ -346,7 +485,7 @@ class _TripImportScreenState extends State<TripImportScreen> {
               title: 'Nothing about a trip in these',
               line: 'Share tickets, bookings, an itinerary, or say the plan.',
               action: 'Change what to read',
-              onAction: () => setState(() => _stage = _Stage.pick),
+              onAction: _change,
             ),
           },
         ),
@@ -363,7 +502,6 @@ class _TripImportScreenState extends State<TripImportScreen> {
                   ),
                 ),
               ),
-      ),
     );
   }
 
@@ -398,6 +536,7 @@ class _TripImportScreenState extends State<TripImportScreen> {
               input: f,
               length: _voiceLength[f.path],
               onRemove: () => setState(() => _inputs.remove(f)),
+              onEdit: f.mime.startsWith('image/') ? () => _editInput(f) : null,
             ),
         ],
       ],
@@ -628,11 +767,14 @@ class _TextCard extends StatelessWidget {
 }
 
 class _InputRow extends StatelessWidget {
-  const _InputRow({required this.input, required this.onRemove, this.length});
+  const _InputRow({required this.input, required this.onRemove, this.length, this.onEdit});
 
   final TripInput input;
   final Duration? length;
   final VoidCallback onRemove;
+
+  /// Photos: tap to crop or mark up again.
+  final VoidCallback? onEdit;
 
   @override
   Widget build(BuildContext context) {
@@ -650,7 +792,9 @@ class _InputRow extends StatelessWidget {
         color: scheme.surfaceContainer,
         shape: RoundedRectangleBorder(borderRadius: AppRadii.mdAll),
         clipBehavior: Clip.antiAlias,
-        child: Row(
+        child: InkWell(
+          onTap: onEdit,
+          child: Row(
           children: [
             SizedBox(
               width: 56,
@@ -670,12 +814,16 @@ class _InputRow extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
                   ),
-                  Text(what, style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                  Text(
+                    onEdit != null ? '$what · tap to crop or edit' : what,
+                    style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                  ),
                 ],
               ),
             ),
             IconButton(tooltip: 'Remove', onPressed: onRemove, icon: const Icon(Iconsax.close_circle, size: 20)),
           ],
+          ),
         ),
       ),
     );
@@ -684,10 +832,11 @@ class _InputRow extends StatelessWidget {
 
 /// Reading, placing, checking: three illustrated steps, the current one moving.
 class _Working extends StatelessWidget {
-  const _Working({required this.step, required this.found});
+  const _Working({required this.step, required this.found, required this.onLater});
 
   final String step;
   final int found;
+  final VoidCallback onLater;
 
   static const _steps = [
     ('reading', Iconsax.scan, 'Reading what you shared', 'Tickets, times, PNRs, seats'),
@@ -710,12 +859,64 @@ class _Working extends StatelessWidget {
           GlanceGrid([Glance(Iconsax.tick_square, 'Found', found == 1 ? '1 thing' : '$found things', wide: true)]),
         ],
         const SizedBox(height: AppSpacing.lg),
+        _LeaveNote(onLater: onLater),
+        const SizedBox(height: AppSpacing.md),
         Text(
-          'This takes up to a minute. Nothing changes in your trip until you keep it.',
+          'Nothing changes in your trip until you keep it.',
           textAlign: TextAlign.center,
           style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
         ),
       ],
+    );
+  }
+}
+
+/// "You can leave": the reading goes on without this screen, and a notification brings the traveller back.
+class _LeaveNote extends StatelessWidget {
+  const _LeaveNote({required this.onLater});
+
+  final VoidCallback onLater;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainer,
+        borderRadius: AppRadii.lgAll,
+        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.6)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              IconDisc(Iconsax.notification_bing, size: 38),
+              SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Text(
+                  'You can continue later',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          const PointLine(icon: Iconsax.timer_1, text: 'Takes up to a minute, longer for many files'),
+          const PointLine(icon: Iconsax.notification, text: 'A notification tells you when it is ready'),
+          const PointLine(icon: Iconsax.refresh, text: 'Come back here to pick up where it is'),
+          const SizedBox(height: AppSpacing.sm),
+          Align(
+            alignment: Alignment.centerRight,
+            child: OutlinedButton.icon(
+              onPressed: onLater,
+              icon: const Icon(Iconsax.arrow_left_2, size: 16),
+              label: const Text('Continue later'),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
