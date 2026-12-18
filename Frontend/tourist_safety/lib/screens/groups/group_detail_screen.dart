@@ -44,6 +44,7 @@ import 'package:tourist_safety/models/group_model.dart';
 import 'package:tourist_safety/services/api_service.dart';
 import 'package:tourist_safety/services/database_service.dart';
 import 'package:tourist_safety/widgets/loading_skeleton.dart';
+import 'package:tourist_safety/core/photos/photo_editor.dart';
 
 /// A group's page: its photo and name, chat, invites, live location, the group SOS, members and
 /// settings.
@@ -261,16 +262,11 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
   }
 
   Future<void> _changePhoto() async {
-    final picked = await ImagePicker().pickImage(
-      source: ImageSource.gallery,
-      maxWidth: 1600,
-      maxHeight: 1600,
-      imageQuality: 88,
-    );
+    final picked = await PhotoEditor.pick(context, ImageSource.gallery, maxWidth: 1600, imageQuality: 88);
     if (picked == null || !mounted) return;
     setState(() => _photoBusy = true);
     try {
-      await _apiService.setGroupPhoto(_id, File(picked.path));
+      await _apiService.setGroupPhoto(_id, File(picked));
       _say('Group photo changed');
     } catch (e) {
       debugPrint('[group] photo not set: $e');

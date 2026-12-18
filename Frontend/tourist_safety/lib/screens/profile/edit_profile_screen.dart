@@ -16,6 +16,7 @@ import 'package:tourist_safety/widgets/app_feedback.dart';
 import 'package:tourist_safety/widgets/app_page.dart';
 import 'package:tourist_safety/screens/profile/profile_cache.dart';
 import 'package:tourist_safety/screens/profile/profile_header.dart';
+import 'package:tourist_safety/core/photos/photo_editor.dart';
 
 class EditProfileScreen extends StatefulWidget {
   final Map<String, dynamic> currentData;
@@ -93,19 +94,24 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     super.dispose();
   }
 
+  /// Crop, turn or brighten the new photo again before saving.
+  Future<void> _editPhoto() async {
+    Navigator.of(context).pop();
+    final current = _newProfilePhoto;
+    if (current == null) return;
+    final edited = await PhotoEditor.edit(context, current.path);
+    if (edited == null || !mounted) return;
+    setState(() => _newProfilePhoto = File(edited));
+  }
+
   Future<void> _pickImage(ImageSource source) async {
     Navigator.of(
       context,
     ).pop(); // close the source sheet first (cancelling the picker used to leave it open)
-    final image = await ImagePicker().pickImage(
-      source: source,
-      imageQuality: 80,
-      maxWidth: 1024,
-      maxHeight: 1024,
-    );
+    final image = await PhotoEditor.pick(context, source, imageQuality: 80, maxWidth: 1024, camera: CameraDevice.front);
     if (image == null || !mounted) return;
     setState(() {
-      _newProfilePhoto = File(image.path);
+      _newProfilePhoto = File(image);
       _photoChanged = true;
     });
   }
@@ -144,6 +150,12 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                   label: 'Camera',
                   onTap: () => _pickImage(ImageSource.camera),
                 ),
+                if (_newProfilePhoto != null)
+                  _buildImageSourceOption(
+                    icon: Iconsax.crop,
+                    label: 'Edit',
+                    onTap: _editPhoto,
+                  ),
               ],
             ),
           ],

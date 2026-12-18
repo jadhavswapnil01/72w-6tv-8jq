@@ -1,8 +1,11 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/photos/photo_editor.dart';
 import '../engine/active_model.dart';
 import '../models/model_entry.dart' show ModelCap;
 import '../models/model_download_manager.dart';
@@ -43,12 +46,9 @@ Future<Uint8List?> pickPhotoForSaarthi(BuildContext context) async {
   );
   if (source == null) return null;
   try {
-    final file = await ImagePicker().pickImage(
-      source: source,
-      maxWidth: 1024,
-      imageQuality: 80,
-    );
-    return file == null ? null : await file.readAsBytes();
+    if (!context.mounted) return null;
+    final path = await PhotoEditor.pick(context, source, maxWidth: 1024, imageQuality: 80);
+    return path == null ? null : await File(path).readAsBytes();
   } catch (e) {
     debugPrint('[assistant] photo failed: $e');
     return null;
