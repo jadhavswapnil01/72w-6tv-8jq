@@ -22,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlin.math.max
+import com.example.saarthi_core.reminders.PlaceReminders
 
 /**
  * Process-wide guardian state shared by the service, the plugin (user Refresh and exact fixes from
@@ -236,7 +237,10 @@ class GuardianRuntime private constructor(context: Context) {
     suspend fun afterEvaluation() {
         syncZonesIfDue()
         flushContributionsIfDue()
-        store.lastEstimate?.let { ZoneFences.maybeRefresh(appContext, it.lat, it.lon) }
+        store.lastEstimate?.let {
+            ZoneFences.maybeRefresh(appContext, it.lat, it.lon)
+            PlaceReminders.check(appContext, it.lat, it.lon, it.accuracyM)
+        }
     }
 
     private suspend fun syncZonesIfDue() {

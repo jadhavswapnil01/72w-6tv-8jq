@@ -31,6 +31,7 @@ import com.example.saarthi_core.quick.QuickSosPrefs
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.MethodChannel
 import java.util.Locale
+import com.example.saarthi_core.reminders.PlaceReminders
 
 /**
  * Bridges the Dart [SaarthiCoreHostApi] to the native core. All state lives in [CoreStore]
@@ -40,6 +41,7 @@ class SaarthiCorePlugin : FlutterPlugin, ActivityAware, SaarthiCoreHostApi {
     private lateinit var context: Context
     private lateinit var store: CoreStore
     private var locationChannel: MethodChannel? = null
+    private var remindersChannel: MethodChannel? = null
 
     /** Location switched on or off changes what blocks live scores: tell the app at once. */
     private val locationModeReceiver = object : BroadcastReceiver() {
@@ -89,6 +91,32 @@ class SaarthiCorePlugin : FlutterPlugin, ActivityAware, SaarthiCoreHostApi {
         ContextCompat.registerReceiver(
             context, bluetoothReceiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED,
         )
+        // Place reminders ("remind me when I reach ..."): kept and watched natively, so they fire with the app closed.
+        remindersChannel = MethodChannel(binding.binaryMessenger, "saarthi_core/reminders").also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                try {
+                    when (call.method) {
+                        "status" -> result.success(PlaceReminders.statusJson(context))
+                        "put" -> result.success(PlaceReminders.put(context, call.arguments as String))
+                        "remove" -> {
+                            PlaceReminders.remove(context, call.arguments as String)
+                            result.success(null)
+                        }
+                        "clear" -> {
+                            PlaceReminders.clear(context)
+                            result.success(null)
+                        }
+                        "rewatch" -> {
+                            PlaceReminders.registerSoon(context)
+                            result.success(null)
+                        }
+                        else -> result.notImplemented()
+                    }
+                } catch (e: Exception) {
+                    result.error("reminders", e.message, null)
+                }
+            }
+        }
         locationChannel = MethodChannel(binding.binaryMessenger, "saarthi_core/location").also { channel ->
             channel.setMethodCallHandler { call, result ->
                 val runtime = GuardianRuntime.get(context)
@@ -124,6 +152,8 @@ class SaarthiCorePlugin : FlutterPlugin, ActivityAware, SaarthiCoreHostApi {
             ChatHeadless.start(context)
         }
         hadActivity = false
+        remindersChannel?.setMethodCallHandler(null)
+        remindersChannel = null
         locationChannel?.setMethodCallHandler(null)
         locationChannel = null
         context.unregisterReceiver(locationModeReceiver)
@@ -190,6 +220,7 @@ class SaarthiCorePlugin : FlutterPlugin, ActivityAware, SaarthiCoreHostApi {
         MeshRuntime.get(context).reloadKeys()
         store.wipeUserData()
         context.getSharedPreferences("saarthi_cellmap", Context.MODE_PRIVATE).edit().clear().commit()
+        PlaceReminders.clear(context)
         listOf("mesh.json", "chat_mailbox.json").forEach { java.io.File(context.filesDir, it).delete() }
         context.deleteDatabase("mesh.db")
         CoreEvents.status(getStatus())

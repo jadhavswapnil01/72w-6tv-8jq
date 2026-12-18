@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:iconsax/iconsax.dart';
@@ -8,6 +10,7 @@ import '../../app/theme/tokens.dart';
 import '../../core/ui/glance.dart';
 import '../../utils/app_colors.dart';
 import '../ai/assistant/assistant_screen.dart';
+import '../reminders/place_reminders.dart';
 
 /// One thing Saarthi does in a tap: an icon, two words, and what happens.
 @immutable
@@ -91,6 +94,8 @@ class SaarthiToolsCard extends StatelessWidget {
                 ],
               ],
             ),
+            const SizedBox(height: AppSpacing.sm),
+            const _RemindRow(),
           ],
         ),
       ),
@@ -197,6 +202,79 @@ class _ToolTile extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// "Remind me at a place": a note that pops up on arrival. Shows how many are waiting.
+class _RemindRow extends StatefulWidget {
+  const _RemindRow();
+
+  @override
+  State<_RemindRow> createState() => _RemindRowState();
+}
+
+class _RemindRowState extends State<_RemindRow> {
+  @override
+  void initState() {
+    super.initState();
+    unawaited(PlaceReminders.instance.load());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    const color = Color(0xFF0D9488);
+    return ValueListenableBuilder<RemindersState>(
+      valueListenable: PlaceReminders.instance.state,
+      builder: (context, s, _) {
+        final n = s.reminders.length;
+        return Semantics(
+          button: true,
+          label: n == 0 ? 'Remind me at a place' : 'Place reminders, $n waiting',
+          excludeSemantics: true,
+          child: Material(
+            color: color.withValues(alpha: 0.08),
+            shape: RoundedRectangleBorder(borderRadius: AppRadii.mdAll),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () {
+                HapticFeedback.selectionClick();
+                context.push(Routes.reminders);
+              },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: 10),
+                child: Row(
+                  children: [
+                    const Icon(Iconsax.location_tick, size: 20, color: color),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Text(
+                        'Remind me at a place',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    if (n > 0)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        decoration: const BoxDecoration(color: color, borderRadius: AppRadii.pillAll),
+                        child: Text(
+                          '$n waiting',
+                          style: theme.textTheme.labelSmall?.copyWith(color: Colors.white, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    const SizedBox(width: AppSpacing.xs),
+                    Icon(Iconsax.arrow_right_3, size: 16, color: scheme.onSurfaceVariant),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

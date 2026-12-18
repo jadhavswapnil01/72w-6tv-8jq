@@ -28,6 +28,7 @@ import com.example.saarthi_core.guardian.GuardianNotification
 import com.example.saarthi_core.guardian.GuardianRuntime
 import com.example.saarthi_core.guardian.GuardianService
 import com.example.saarthi_core.guardian.ServerHttp
+import com.example.saarthi_core.reminders.PlaceReminders
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.location.Geofence
 import com.google.android.gms.location.GeofenceStatusCodes
@@ -253,7 +254,7 @@ object ZoneFences {
                         .setExpirationDuration(minOf(left ?: MAX_EXPIRY_MS, MAX_EXPIRY_MS))
                 }
             }.build()
-        }.take(99)
+        }.take((99 - PlaceReminders.reserved(ctx)).coerceAtLeast(0)) // reminders keep their share of Android's 100
         val refresh = Geofence.Builder()
             .setRequestId(FenceModel.REFRESH_ID)
             .setCircularRegion(set.refresh.lat, set.refresh.lon, set.refresh.radiusM.coerceAtLeast(500f))

@@ -13,6 +13,8 @@ import '../../../core/notifications/app_notifications.dart';
 import '../../../core/push/push_channels.dart';
 import '../../../utils/app_colors.dart';
 import '../../guide/city_pack.dart';
+import '../../reminders/place_reminders.dart';
+import '../../reminders/reminders_screen.dart';
 import 'chat_v2.dart';
 import 'chat_v2_api.dart';
 
@@ -22,6 +24,7 @@ IconData chatActionIcon(String kind) => switch (kind) {
   'open_map' => Iconsax.routing_2,
   'add_to_trip' => Iconsax.add_square,
   'reminder' => Iconsax.clock,
+  'place_reminder' => Iconsax.location_tick,
   'share_location' => Iconsax.location_tick,
   'show_sos' => Iconsax.danger,
   'open_screen' => Iconsax.export_3,
@@ -214,6 +217,26 @@ Future<void> runChatAction(
       case 'reminder':
         if (!context.mounted) return;
         await _reminder(context, a, tell);
+      case 'place_reminder':
+        // The sheet, filled in, is the confirmation: they see the note, the place and how close, and tap Set.
+        final lat = double.tryParse(a.param('lat') ?? '');
+        final lng = double.tryParse(a.param('lng') ?? '');
+        final name = a.param('place') ?? a.param('city') ?? '';
+        final reach = a.param('reach');
+        final saved = await showReminderSheet(
+          context,
+          note: a.param('note') ?? a.label,
+          place: lat != null && lng != null ? ReminderPlace(name, lat, lng, city: reach == 'city') : null,
+          search: lat == null || lng == null ? name : null,
+          reach: switch (reach) {
+            'city' => ReminderReach.city,
+            'area' => ReminderReach.area,
+            'place' => ReminderReach.place,
+            _ => null,
+          },
+          alarm: a.param('alarm') == 'true',
+        );
+        if (saved) tell(name.isEmpty ? 'Reminder set.' : 'Reminder set for $name.');
     }
   } on ChatV2Exception catch (e) {
     tell(e.message);

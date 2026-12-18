@@ -30,7 +30,9 @@ logger = logging.getLogger(__name__)
 IST = timezone(timedelta(hours=5, minutes=30))
 LEVELS = ["clear", "caution", "avoid", "danger"]
 NEARBY_KINDS = ["hospital", "police", "pharmacy", "atm", "toilets", "fuel", "information", "transport", "sight"]
-ACTIONS = ["call", "open_map", "add_to_trip", "reminder", "share_location", "show_sos", "open_screen"]
+ACTIONS = ["call", "open_map", "add_to_trip", "reminder", "place_reminder", "share_location", "show_sos", "open_screen"]
+# How close counts as "there" for a place reminder (the app draws these as choices).
+REACH = ["place", "area", "city"]
 # Screens of the app a button can open (the app maps each to its route; "guide" and "arrival" take a city).
 SCREENS = {
     "home": "Home: safety score, what matters now, the trip today",
@@ -182,12 +184,16 @@ DECLARATIONS = [
                           "start": STR, "end": STR, "carrier": STR, "number": STR, "ref": STR, "notes": STR},
                           "required": ["op"]}})},
     {"name": "app_action", "description": "Offer a button the traveller can tap: call a number, open the map, add a "
-     "place to their trip, set a reminder, share live location, open the SOS screen, or open any screen of the app "
+     "place to their trip, set a reminder at a time (reminder: date, time or minutes, note) or on reaching a place "
+     "(place_reminder: note, place and/or city, reach = place for a shop or gate, area for about 1 km, city when "
+     "entering the city; alarm true when they want it to ring), share live location, open the SOS screen, or open "
+     "any screen of the app "
      "(open_screen with screen: " + "; ".join(f"{k} = {v}" for k, v in SCREENS.items()) + "). Nothing happens "
      "until they tap it.",
      "parameters": _s("", kind_={**STR, "enum": ACTIONS}, label_={**STR, "description": "button text, 2-4 words"},
                       number=STR, place=STR, date=STR, time=STR, minutes=NUM, note=STR,
-                      screen={**STR, "enum": list(SCREENS)}, city=STR)},
+                      screen={**STR, "enum": list(SCREENS)}, city=STR,
+                      reach={**STR, "enum": REACH}, alarm={"type": "boolean"})},
     {"name": "start_tour", "description": "Offer Saarthi's guided tour of a museum, fort, temple, church, garden, "
      "viewpoint or other sight: stops in visiting order, what to look for, stories read aloud, and a guide to ask. "
      "Use it when the traveller wants a guide, is at such a place, or asks to be shown around.",
@@ -684,6 +690,19 @@ async def t_app_action(ctx: Ctx, kind: str, label: str, **params) -> dict:
         if len(num) < 3:
             return {"error": "No number to call."}
         params["number"] = num
+    if kind == "place_reminder":
+        if not (params.get("place") or params.get("city")):
+            return {"error": "Which place or city should it go off at?"}
+        where = await _reminder_point(ctx, params.get("place"), params.get("city"))
+        if where is not None:
+            lat, lng, name, is_city = where
+            reach = params.get("reach") if params.get("reach") in REACH else ("city" if is_city else "place")
+            params.update({"lat": round(lat, 6), "lng": round(lng, 6), "place": name, "reach": reach})
+        else:
+            # Not in Saarthi's places: the phone searches it when they tap.
+            params["place"] = str(params.get("place") or params.get("city")).strip()[:120]
+        params["alarm"] = bool(params.get("alarm"))
+        params["note"] = str(params.get("note") or label).strip()[:140]
     if kind == "open_screen":
         if params.get("screen") not in SCREENS:
             return {"error": "screen must be one of " + ", ".join(SCREENS)}
@@ -697,6 +716,22 @@ async def t_app_action(ctx: Ctx, kind: str, label: str, **params) -> dict:
               "confirm": kind not in ("open_map", "open_screen")}
     ctx.actions.append(action)
     return {"button_shown": True, "note": "Nothing happens until the traveller taps it."}
+
+
+async def _reminder_point(ctx: Ctx, place: Optional[str], city: Optional[str]):
+    """(lat, lng, name, is_city) for a place reminder: a named place (in the city when given), else the city."""
+    c = await find_city(ctx, city) if city else None
+    if place and (not c or norm(place) != norm(c.name)):
+        spot = await _spot(ctx, place, c or ctx.city)
+        if spot:
+            return spot[0], spot[1], spot[2], False
+        only_city = await find_city(ctx, place)
+        if only_city:
+            return only_city.lat, only_city.lng, only_city.name, True
+        return None
+    if c:
+        return c.lat, c.lng, c.name, True
+    return None
 
 
 async def t_trip_read(ctx: Ctx) -> dict:

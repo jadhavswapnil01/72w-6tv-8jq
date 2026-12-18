@@ -89,5 +89,9 @@
         <receiver
             android:name="com.example.saarthi_core.fences.ZoneFenceReceiver"
             android:exported="false" />
+
+        <receiver
+            android:name="com.example.saarthi_core.reminders.PlaceReminderReceiver"
+            android:exported="false" />
     </application>
 </manifest>
