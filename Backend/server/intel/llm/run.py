@@ -158,11 +158,12 @@ def _estimate_tokens(contents: list[dict], system: Optional[str]) -> int:
 
 async def _payload(model: str, contents: list[dict], system: Optional[str], spec: TaskSpec,
                    schema: Optional[dict], tools: Optional[list], tool_config: Optional[dict],
-                   max_tokens: Optional[int], thinking: Optional[str]) -> dict:
+                   max_tokens: Optional[int], thinking: Optional[str], strict: bool = True) -> dict:
     gen: dict = {"maxOutputTokens": max_tokens or spec.max_tokens, "temperature": spec.temperature}
     if schema is not None and await _cap_on(model, "json"):
         gen["responseMimeType"] = "application/json"
-        if await _cap_on(model, "schema"):
+        # strict=False: plain JSON mode (the schema is in the prompt); the answer is still validated here.
+        if strict and await _cap_on(model, "schema"):
             gen["responseJsonSchema"] = schema
     th = _thinking(model, thinking or spec.thinking)
     if th and await _cap_on(model, "thinking"):
@@ -258,6 +259,16 @@ async def _call(model: str, payload: dict, timeout: float, key: str) -> tuple[in
         return resp.status_code, {"error": {"message": resp.text[:300]}}
 
 
+# Tasks whose schema the API found too complex to enforce ("too many states"): asked in plain JSON mode instead,
+# with the schema in the prompt and the answer validated as usual. Kept for the life of the process.
+_LOOSE: set[str] = set()
+
+
+def _schema_too_big(message: str) -> bool:
+    m = message.lower()
+    return "too many states" in m or ("schema" in m and "constraint" in m) or "schema is too complex" in m
+
+
 async def _feature_rejected(model: str, message: str) -> bool:
     """On a 400, turns off the feature the message names and says whether a retry makes sense."""
     m = message.lower()
@@ -315,11 +326,16 @@ async def generate(task: str, contents: list[dict], *, system: Optional[str] = N
                 continue
             for attempt in range(3):               # feature-rejection retries on the same model
                 payload = await _payload(model, contents, system, spec, schema, tools, tool_config, max_tokens,
-                                         thinking)
+                                         thinking, strict=task not in _LOOSE)
                 timeout = spec.timeout_s
                 if deadline_s is not None:
                     timeout = max(4.0, min(timeout, deadline_s - (time.monotonic() - started)))
                 status, body = await _call(model, payload, timeout, key)
+                if status == 400 and attempt < 2 and schema is not None and task not in _LOOSE and \
+                        _schema_too_big(str((body.get("error") or {}).get("message", ""))):
+                    _LOOSE.add(task)
+                    logger.warning("LLM %s: schema too complex for the API; asking in plain JSON mode", task)
+                    continue
                 if status == 400 and attempt < 2 and await _feature_rejected(
                         model, str((body.get("error") or {}).get("message", ""))):
                     continue
@@ -367,7 +383,10 @@ async def generate(task: str, contents: list[dict], *, system: Optional[str] = N
                 else:
                     await quota.cool_down(model, 600, "not allowed", slot)
             elif status == 404:
-                await quota.cool_down(model, 6 * 3600, "model not found", slot)
+                # "No longer available to new users": retired for this key, not a hiccup.
+                gone = "no longer available" in low
+                await quota.cool_down(model, 7 * 86400 if gone else 6 * 3600, "model retired" if gone
+                                      else "model not found", slot)
             elif status >= 500:
                 await quota.cool_down(model, 20, "server error")
                 next_model = True
