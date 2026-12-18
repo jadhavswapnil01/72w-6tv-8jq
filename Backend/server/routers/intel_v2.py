@@ -716,10 +716,13 @@ async def verification_queue(limit: int = Query(40, ge=1, le=200), _: Authority 
     rows = (await s.execute(select(Event).where(Event.status == "checking", Event.time_end > now)
                             .order_by(Event.severity.desc()).limit(300))).scalars().all()
     rows = sorted(rows, key=inv.priority, reverse=True)[:limit]
+    cids = {ev.city_id for ev in rows if ev.city_id}
+    names = dict((await s.execute(select(City.id, City.name).where(City.id.in_(cids)))).all()) if cids else {}
     out = []
     for ev in rows:
         nxt = inv.next_check(ev, now)
-        out.append({"id": ev.id, "city_id": ev.city_id, "category": ev.category, "title": ev.title,
+        out.append({"id": ev.id, "city_id": ev.city_id, "city": names.get(ev.city_id), "category": ev.category,
+                    "title": ev.title, "summary": ev.summary,
                     "place": ev.place_text, "severity": ev.severity, "confidence": ev.confidence,
                     "n_sources": ev.n_sources, "sources": (ev.sources or [])[-5:],
                     "starts": ev.time_start.isoformat() if ev.time_start else None,

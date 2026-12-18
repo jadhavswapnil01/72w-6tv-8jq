@@ -3,13 +3,14 @@ import React, { useState } from 'react'; // <--- PATCH: Added React and useState
 import { NavLink } from 'react-router-dom';
 import { 
   LayoutDashboard, AlertTriangle, Users, Map, BarChart3, Shield, Database, 
-  ChevronLeft, ChevronRight
+  ChevronLeft, ChevronRight, ShieldCheck
 } from 'lucide-react';
 
 const navItems = [
   { path: '/', icon: LayoutDashboard, label: 'Overview' },
   { path: '/map', icon: Map, label: 'Tactical Map' },
   { path: '/alerts', icon: AlertTriangle, label: 'Active Alerts' },
+  { path: '/review', icon: ShieldCheck, label: 'Needs review' },
   { path: '/tourists', icon: Users, label: 'Tourists' },
   { path: '/analytics', icon: BarChart3, label: 'Analytics' },
   { path: '/access', icon: Database, label: 'Data Access' },
