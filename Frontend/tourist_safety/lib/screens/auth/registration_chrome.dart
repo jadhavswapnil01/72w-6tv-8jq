@@ -5,7 +5,7 @@
 // and fixes the inconsistent numbering ("1 of 5" ... "3 of 6" ... "6 of 6").
 //
 // The flow has exactly 5 pages (identity step was removed):
-//   1 Personal info -> 2 Trip & itinerary -> 3 AI suggestions -> 4 Health & emergency -> 5 Finish
+//   1 About you -> 2 Your trip -> 3 Your style -> 4 Health and safety -> 5 Verify email
 
 import 'package:iconsax/iconsax.dart';
 import 'package:material_ui/material_ui.dart';
@@ -16,16 +16,16 @@ abstract final class RegistrationSteps {
   static const int total = 5;
 
   static const int personal = 1;
-  static const int itinerary = 2;
-  static const int suggestions = 3;
+  static const int trip = 2;
+  static const int style = 3;
   static const int emergency = 4;
   static const int finish = 5;
 
   static const List<String> titles = [
     'About you',
     'Your trip',
-    'Suggestions',
-    'Health & emergency',
+    'Your style',
+    'Health and safety',
     'Verify email',
   ];
 

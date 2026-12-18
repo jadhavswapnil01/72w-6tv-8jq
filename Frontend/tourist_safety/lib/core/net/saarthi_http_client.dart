@@ -22,6 +22,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 
 import '../../services/api_service.dart';
+import '../session/session_guard.dart';
 import 'connectivity_service.dart';
 
 /// Per-request timeout override in seconds, e.g. `headers[kTimeoutHeader] = '90'` for a slow AI call.
@@ -109,6 +110,10 @@ class SaarthiHttpClient extends http.BaseClient {
         final tunnelError = response.headers.containsKey('ngrok-error-code');
         if (backend) {
           _net.reportBackendResponse(status: response.statusCode, tunnelError: tunnelError);
+          if (response.statusCode == 401 && !tunnelError && request.headers.containsKey('Authorization')) {
+            // The server rejected our token: the guard asks once more and signs out only on a real "no".
+            SessionGuard.instance.onUnauthorized(gone: response.headers['x-saarthi-session'] == 'gone');
+          }
         } else if (request.url.scheme == 'https') {
           _net.reportInternetEvidence();
         }

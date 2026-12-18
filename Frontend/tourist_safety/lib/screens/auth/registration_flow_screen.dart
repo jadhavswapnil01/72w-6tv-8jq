@@ -1,4 +1,6 @@
 // lib/screens/auth/registration_flow_screen.dart
+import 'dart:async';
+
 import 'package:go_router/go_router.dart';
 import 'package:tourist_safety/app/routes.dart';
 import 'package:tourist_safety/screens/auth/registration_chrome.dart';
@@ -7,8 +9,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:tourist_safety/models/user_model.dart';
 import 'package:tourist_safety/features/auth/screens/registration_step1_screen.dart';
 import 'package:tourist_safety/features/privacy/consent_copy.dart';
-import 'package:tourist_safety/itenarary.dart';
-import 'package:tourist_safety/screens/auth/ai_suggestions_with_dates_screen.dart';
+import 'package:tourist_safety/features/onboarding/signup_style.dart';
+import 'package:tourist_safety/features/onboarding/signup_trip.dart';
+import 'package:tourist_safety/features/onboarding/travel_style.dart';
 import 'package:tourist_safety/emergency.dart';
 import 'package:tourist_safety/screens/auth/registration_final_screen.dart';
 import 'package:tourist_safety/services/database_service.dart';
@@ -34,6 +37,8 @@ class _RegistrationFlowScreenState extends State<RegistrationFlowScreen> {
   List<String> _medicalConditions = [];
   List<Map<String, dynamic>> _medicalDocuments = [];
   Map<String, bool> _userConsent = ConsentCopy.allOff();
+  SignupPlan? _plan;
+  Map<String, Set<String>> _style = const {};
 
   static const int _pageCount = 5; // pages 0..4
   bool _loaded = false;            // draft restore finished
@@ -95,7 +100,8 @@ class _RegistrationFlowScreenState extends State<RegistrationFlowScreen> {
     try {
       await _dbService.saveUserProfile(_userModel);
       
-      // Save destinations
+      // Save destinations (the trip step can remove stops: start from none)
+      await _dbService.clearDestinations(_userModel.id!);
       for (int i = 0; i < _itineraryDestinations.length; i++) {
         final dest = _itineraryDestinations[i];
         await _dbService.saveDestination(
@@ -139,10 +145,29 @@ class _RegistrationFlowScreenState extends State<RegistrationFlowScreen> {
     await _goToPage(_currentPage - 1);
   }
 
-  void _updateItinerary(List<Map<String, dynamic>> destinations) {
+  void _updateTrip(List<Map<String, dynamic>> destinations, SignupPlan plan) {
     setState(() {
       _itineraryDestinations = destinations;
+      _plan = plan;
     });
+  }
+
+  /// The account exists: keep the style picks (sent to Saarthi's memory at the next start), sign in, and
+  /// set the trip up the way they chose.
+  Future<void> _onRegistered() async {
+    try {
+      await TravelStyle.keepLocally(_style);
+    } catch (e) {
+      debugPrint('[register] style not kept: $e');
+    }
+    TourService.markFreshLogin();
+    AuthState.instance.markSignedIn();
+    if (!mounted) return;
+    SignupKickoff.run(
+      context,
+      plan: _plan ?? SignupPlan.exploring,
+      destinations: _itineraryDestinations,
+    );
   }
 
   void _updateEmergencyContacts(List<Map<String, dynamic>> contacts) {
@@ -192,21 +217,22 @@ class _RegistrationFlowScreenState extends State<RegistrationFlowScreen> {
             // 1 Personal info
             RegistrationStep1Screen(userModel: _userModel, onNext: _onNext),
 
-            // 2 Trip & itinerary
-            TripItineraryScreen(
-              onNext: _onNext,
+            // 2 Your trip: where, when, how Saarthi sets it up, must-sees
+            SignupTripStep(
               initialDestinations: _itineraryDestinations,
-              onDestinationsUpdated: _updateItinerary,
-            ),
-
-            // 3 AI suggestions
-            AiSuggestionsWithDatesScreen(
+              initialPlan: _plan,
+              onChanged: _updateTrip,
               onNext: _onNext,
-              itineraryDestinations: _itineraryDestinations,
-              onDestinationsUpdated: _updateItinerary,
             ),
 
-            // 4 Health & emergency
+            // 3 Your style
+            SignupStyleStep(
+              initial: _style,
+              onChanged: (s) => _style = s,
+              onNext: _onNext,
+            ),
+
+            // 4 Health and safety
             EmergencyInfoScreen(
               onNext: _onNext,
               initialEmergencyContacts: _emergencyContacts,
@@ -231,11 +257,7 @@ class _RegistrationFlowScreenState extends State<RegistrationFlowScreen> {
               onBusyChanged: (busy) {
                 if (mounted) setState(() => _registrationBusy = busy);
               },
-              onRegistrationComplete: () {
-                TourService.markFreshLogin();
-                AuthState.instance.markSignedIn();
-                if (mounted) context.go(Routes.home);
-              },
+              onRegistrationComplete: () => unawaited(_onRegistered()),
             ),
           ],
         ),

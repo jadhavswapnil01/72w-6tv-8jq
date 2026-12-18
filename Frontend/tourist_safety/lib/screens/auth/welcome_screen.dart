@@ -19,6 +19,7 @@ import 'package:tourist_safety/features/onboarding/story_scenes.dart';
 import 'package:tourist_safety/utils/app_config.dart';
 import 'package:tourist_safety/utils/constants.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:tourist_safety/app/auth_state.dart';
 
 class WelcomeScreen extends StatefulWidget {
   const WelcomeScreen({super.key});
@@ -106,6 +107,35 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
 
   int get _count => _pages.length + 1; // + the way in
   bool get _last => _index == _count - 1;
+
+  @override
+  void initState() {
+    super.initState();
+    // Signed out by the app itself: say why once, and skip the tour (they have seen it).
+    final note = AuthState.instance.signOutNote;
+    if (note == null) return;
+    AuthState.instance.signOutNote = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _pager.jumpToPage(_count - 1);
+      final gone = note == SignOutNote.accountGone;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 6),
+          content: Row(
+            children: [
+              Icon(gone ? Iconsax.user_remove : Iconsax.lock_1, color: Theme.of(context).colorScheme.onInverseSurface),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Text(gone ? 'Saarthi has a fresh start. Create your account again.' : 'Signed out. Sign in again to continue.'),
+              ),
+            ],
+          ),
+        ),
+      );
+    });
+  }
 
   @override
   void dispose() {

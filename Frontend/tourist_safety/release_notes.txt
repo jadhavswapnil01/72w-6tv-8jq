@@ -1,11 +1,7 @@
 # Notes shown in the app's "Update available" for the release that changes this file.
 # One per line: title :: detail :: icon (icons: chat sos map bluetooth shield speed battery location
 # notification assistant group health offline update). At most eight lines are used.
-Saarthi 3.0, your local friend :: Explore, plan and get around, with safety that works offline :: update
-Explore on Home :: Places good right now, matched to what you enjoy :: map
-Ask and get it done :: Safest way on the map, fair fares, prices checked from a photo :: assistant
-Your trip, planned :: Share tickets, reels or map links; see what is next with one-tap help :: location
-City essentials :: Permits, best time, money, phone and health tips for each city :: offline
-Listen at the sights :: Stories read aloud when you reach a place with a tour :: notification
-Safer in a tap :: SOS shows who it reaches; walk me home and ride check stay close :: sos
-A fresh start :: New welcome, and make Saarthi yours in a few taps :: shield
+New sign-up :: Pick your cities and dates, then how Saarthi sets up your trip :: location
+Plan it for me :: Saarthi drafts your days, or reads your tickets, right after sign-up :: assistant
+Your style from the start :: Interests, pace, food and budget shape ideas and plans :: group
+Stays signed in offline :: Only a real answer from Saarthi signs you out, never a weak signal :: offline

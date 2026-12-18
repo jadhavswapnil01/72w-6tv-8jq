@@ -329,8 +329,14 @@ async def get_current_user(
     result = await db.execute(select(Tourist).where(Tourist.id == token_id))
     user = result.scalars().first()
     if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-    
+        # The account was deleted (or the server was wiped): the token can never work again. 401, not 404,
+        # so the app signs out instead of treating it as a passing error.
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="This account no longer exists. Sign up again.",
+            headers={"X-Saarthi-Session": "gone"},
+        )
+
     return user
 
 @router.post("/upload-profile-photo")
