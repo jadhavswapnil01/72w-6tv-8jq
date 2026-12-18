@@ -141,6 +141,13 @@ DECLARATIONS = [
                       to_={**STR, "description": "where they are going"},
                       origin={**STR, "description": "where from; empty means where the traveller is"},
                       quoted={**NUM, "description": "the price asked, in rupees"}, city=STR)},
+    {"name": "safe_route", "description": "The safest way to walk or drive somewhere: the ways there compared by the "
+     "risk zones they pass at that hour (with a detour around an avoid or danger zone when there is one), with time "
+     "and distance, drawn on a map. Use it for 'how do I get to', 'is it safe to walk to', 'best way back'.",
+     "parameters": _s("", to_={**STR, "description": "where they are going"},
+                      origin={**STR, "description": "where from; empty means where the traveller is"},
+                      mode={**STR, "enum": ["walk", "drive", "two_wheeler"]},
+                      when={**STR, "description": "HH:MM today if not now (for a walk back later)"}, city=STR)},
     {"name": "remember", "description": "Keep a lasting preference the traveller stated about themselves, so later "
      "answers fit (diet, pace, budget, interests, mobility, language, travelling_with, avoid).",
      "parameters": _s("", key_={**STR, "enum": list(memory.KEYS)}, value_=STR)},
@@ -587,6 +594,41 @@ async def t_fare_check(ctx: Ctx, mode: str, to: str, origin: Optional[str] = Non
                     "language to ask for the meter or a fair price if they are negotiating."}
 
 
+async def t_safe_route(ctx: Ctx, to: str, origin: Optional[str] = None, mode: str = "walk",
+                       when: Optional[str] = None, city: Optional[str] = None) -> dict:
+    from .. import routing
+
+    if mode not in routing.GOOGLE_MODE:
+        mode = "walk"
+    c = await find_city(ctx, city)
+    dest = await _spot(ctx, to, c)
+    if not dest:
+        return {"error": f"Could not find {to}. Ask for a better-known landmark near it."}
+    if origin and origin.strip():
+        start = await _spot(ctx, origin, c)
+        if not start:
+            return {"error": f"Could not find {origin}."}
+    elif ctx.lat is not None:
+        start = (ctx.lat, ctx.lng, "You")
+    else:
+        return {"error": "Where are they starting from? Ask, or ask them to share their location."}
+    at = ctx.now
+    if when:
+        t = _hhmm(when, ctx.now.strftime("%H:%M"))
+        at = ctx.now.replace(hour=t.hour, minute=t.minute, second=0, microsecond=0)
+        if at < ctx.now - timedelta(hours=1):
+            at += timedelta(days=1)
+    found = await routing.safest(ctx.s, (start[0], start[1]), (dest[0], dest[1]), mode, at.astimezone(timezone.utc))
+    if not found:
+        return {"error": "No route found (or the map service is not set up). Offer to open directions in Maps."}
+    o = {"lat": start[0], "lng": start[1], "label": start[2]}
+    d = {"lat": dest[0], "lng": dest[1], "label": dest[2]}
+    ctx.add_block(blocks.route_compare(o, d, mode, at.strftime("%H:%M"), found))
+    return {"routes": [{k: r[k] for k in ("label", "minutes", "km", "worst")} | {"zones": [z["title"] for z in r["zones"]]}
+                       for r in found],
+            "note": "The card shows each way on a map with a Go button. Say in one line which way to take and why."}
+
+
 async def t_remember(ctx: Ctx, key: str, value: str) -> dict:
     saved = await memory.put(ctx.s, ctx.user_id, key, value)
     return {"saved": bool(saved), "note": "They can see and delete it in Saarthi settings."}
@@ -762,7 +804,7 @@ RUN = {
     "weather": t_weather, "web_search": t_web_search, "plan_day": t_plan_day, "checklist": t_checklist,
     "phrase_card": t_phrase_card, "remember": t_remember, "forget": t_forget, "app_action": t_app_action,
     "trip_read": t_trip_read, "trip_change": t_trip_change, "profile_change": t_profile_change,
-    "start_tour": t_start_tour, "fare_check": t_fare_check,
+    "start_tour": t_start_tour, "fare_check": t_fare_check, "safe_route": t_safe_route,
 }
 
 LABELS = {
@@ -772,7 +814,7 @@ LABELS = {
     "remember": "Noting that", "forget": "Forgetting that", "app_action": "Adding a button",
     "trip_read": "Reading your trip", "trip_change": "Preparing the change",
     "profile_change": "Preparing the change",
-    "start_tour": "Preparing your tour", "fare_check": "Checking the fare",
+    "start_tour": "Preparing your tour", "fare_check": "Checking the fare", "safe_route": "Finding the safest way",
 }
 
 

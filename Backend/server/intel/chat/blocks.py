@@ -12,7 +12,7 @@ from typing import Any, Optional
 CATALOGUE = {
     "place_card": 1, "place_list": 1, "map_preview": 1, "safety_brief": 1, "weather_strip": 1,
     "day_timeline": 1, "checklist": 1, "phrase_card": 1, "source_list": 1, "trip_change": 1,
-    "profile_change": 1, "tour_card": 1, "fare_check": 1,
+    "profile_change": 1, "tour_card": 1, "fare_check": 1, "route_compare": 1,
 }
 
 CATEGORY_ICONS = {
@@ -145,3 +145,12 @@ def fare_check(r: dict, origin: str, dest: str, tips: list[dict]) -> dict:
                   f"\u20b9{r['low']} to {r['high']}{verdict}.", origin=origin, dest=dest, mode=r["mode"], km=r["km"],
                   low=r["low"], high=r["high"], meter=r["meter"], quoted=r.get("quoted"), verdict=r.get("verdict"),
                   night=r["night"] or None, basis=r["basis"], estimate=None if r["notified"] else True, tips=tips)
+
+
+def route_compare(origin: dict, dest: dict, mode: str, when: str, routes: list[dict]) -> dict:
+    """Ways to go, safest first: each with time, distance, the zones it passes and the line to draw.
+    origin and dest: {lat, lng, label}."""
+    first = routes[0]
+    note = f", passes {first['zones'][0]['title']}" if first["zones"] else ", no risk zones on the way"
+    return _block("route_compare", f"{first['label']}: {first['minutes']} min, {first['km']} km{note}.",
+                  origin=origin, dest=dest, mode=mode, when=when, routes=routes)

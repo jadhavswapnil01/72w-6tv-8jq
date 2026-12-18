@@ -181,3 +181,39 @@ async def road_km(start: tuple[float, float], end: tuple[float, float], mode: st
         return round(m / 1000, 2) if m else None
 
     return await cache.cached(cache.key("roadkm", body), 7 * 86400, fetch, keep=lambda v: bool(v))
+
+
+async def routes(start: tuple[float, float], end: tuple[float, float], mode: str = "WALK",
+                 via: Optional[tuple[float, float]] = None, alternatives: bool = True) -> list[dict]:
+    """Routes between two points, alternatives included: [{"line": [(lat, lng)], "metres", "seconds"}].
+    Cached a day; [] without a key."""
+    key = server_key()
+    if not key:
+        return []
+    ll = lambda p: {"location": {"latLng": {"latitude": round(p[0], 5), "longitude": round(p[1], 5)}}}
+    body = {"origin": ll(start), "destination": ll(end), "travelMode": mode, "languageCode": "en", "units": "METRIC",
+            "computeAlternativeRoutes": bool(alternatives and not via)}
+    if via:
+        body["intermediates"] = [ll(via)]
+
+    async def fetch():
+        try:
+            resp = await client().post(ROUTES_URL, json=body, timeout=15, headers={
+                "X-Goog-Api-Key": key,
+                "X-Goog-FieldMask": "routes.polyline.encodedPolyline,routes.distanceMeters,routes.duration"})
+            data = resp.json()
+        except Exception as exc:  # noqa: BLE001
+            logger.info("routes failed: %s", exc)
+            return None
+        out = []
+        for r in data.get("routes") or []:
+            enc = r.get("polyline", {}).get("encodedPolyline")
+            if enc:
+                out.append({"poly": enc, "metres": r.get("distanceMeters") or 0,
+                            "seconds": _seconds(r.get("duration")) or 0})
+        return out or None
+
+    got = await cache.cached(cache.key("routes", body), 86400, fetch, keep=lambda v: bool(v)) or []
+    from .shapes import decode_polyline
+    return [{"line": [(lat, lng) for lng, lat in decode_polyline(r["poly"])], "metres": r["metres"],
+             "seconds": r["seconds"]} for r in got]

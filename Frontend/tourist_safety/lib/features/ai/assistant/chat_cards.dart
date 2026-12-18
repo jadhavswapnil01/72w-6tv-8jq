@@ -17,6 +17,7 @@ import '../../emergency/profile_change_card.dart';
 import 'assistant_language.dart';
 import 'chat_actions.dart';
 import 'chat_v2.dart';
+import 'route_card.dart';
 import 'voice_io.dart';
 
 /// A card was changed on the phone. [summary] (in words) goes to the server so the next answer
@@ -186,6 +187,7 @@ class ChatCards extends StatelessWidget {
         'profile_change' => ProfileChangeCard(card: c, onChanged: onChanged),
         'tour_card' => _TourCard(card: c),
         'fare_check' => FareCheckCard(card: c),
+        'route_compare' => RouteCompareCard(card: c),
         _ => _Shell(
           child: Text(
             _s(c['fallback']) ?? '',
