@@ -33,31 +33,52 @@ class ExploreIdea {
   final String question;
 }
 
-/// Three ideas that fit the hour, with the city's name when Saarthi knows it.
-List<ExploreIdea> exploreIdeas(DayPart part, {String? city}) {
-  final inCity = city == null ? 'near me' : 'in $city';
-  return switch (part) {
-    DayPart.morning => [
-      ExploreIdea(Iconsax.coffee, 'Breakfast', 'Where can I get a good local breakfast $inCity?'),
-      ExploreIdea(Iconsax.tree, 'Morning walk', 'A nice place for a morning walk $inCity?'),
-      const ExploreIdea(Iconsax.calendar_1, 'Plan my day', 'Plan my day here'),
-    ],
-    DayPart.midday => [
-      ExploreIdea(Iconsax.reserve, 'Lunch', 'Where should I have lunch $inCity? Local favourites please'),
-      ExploreIdea(Iconsax.building_4, 'Indoors', 'Good indoor places to visit $inCity this afternoon?'),
-      ExploreIdea(Iconsax.magic_star, 'Hidden gems', 'Hidden gems $inCity that most tourists miss?'),
-    ],
-    DayPart.evening => [
-      ExploreIdea(Iconsax.sun_fog, 'Sunset', 'Where can I watch the sunset $inCity today?'),
-      ExploreIdea(Iconsax.shop, 'Markets', 'Evening markets or street food $inCity?'),
-      ExploreIdea(Iconsax.magic_star, 'Tonight', "What's good to do $inCity this evening?"),
-    ],
-    DayPart.night => [
-      ExploreIdea(Iconsax.reserve, 'Dinner', 'Good places for dinner $inCity that are open now?'),
-      const ExploreIdea(Iconsax.car, 'Ride back', 'How do I get back safely at this hour? Fares and options'),
-      const ExploreIdea(Iconsax.calendar_1, 'Plan tomorrow', 'Plan tomorrow for me'),
-    ],
-  };
+/// Six ideas for every part of the day. Three show at a time, and which three changes as the
+/// hours and days go by (two of the three are new each step), so Explore never looks the same twice.
+List<ExploreIdea> _pool(DayPart part, String inCity) => switch (part) {
+  DayPart.morning => [
+    ExploreIdea(Iconsax.coffee, 'Breakfast', 'Where can I get a good local breakfast $inCity?'),
+    ExploreIdea(Iconsax.tree, 'Morning walk', 'A nice place for a morning walk $inCity?'),
+    const ExploreIdea(Iconsax.calendar_1, 'Plan my day', 'Plan my day here'),
+    ExploreIdea(Iconsax.sun_1, 'Sunrise spot', 'Where is a good place to catch the morning light $inCity?'),
+    ExploreIdea(Iconsax.shop, 'Fresh markets', 'Morning markets $inCity worth a look?'),
+    ExploreIdea(Iconsax.building_3, 'Early temples', 'Quiet places to visit early $inCity before the crowds?'),
+  ],
+  DayPart.midday => [
+    ExploreIdea(Iconsax.reserve, 'Lunch', 'Where should I have lunch $inCity? Local favourites please'),
+    ExploreIdea(Iconsax.building_4, 'Indoors', 'Good indoor places to visit $inCity this afternoon?'),
+    ExploreIdea(Iconsax.magic_star, 'Hidden gems', 'Hidden gems $inCity that most tourists miss?'),
+    ExploreIdea(Iconsax.coffee, 'Cafe break', 'A calm cafe $inCity to rest in the heat of the day?'),
+    ExploreIdea(Iconsax.bag_2, 'Local shopping', 'What is worth buying $inCity and where?'),
+    ExploreIdea(Iconsax.camera, 'Photo spots', 'Best photo spots $inCity right now?'),
+  ],
+  DayPart.evening => [
+    ExploreIdea(Iconsax.sun_fog, 'Sunset', 'Where can I watch the sunset $inCity today?'),
+    ExploreIdea(Iconsax.shop, 'Markets', 'Evening markets or street food $inCity?'),
+    ExploreIdea(Iconsax.magic_star, 'Tonight', "What's good to do $inCity this evening?"),
+    ExploreIdea(Iconsax.tree, 'Evening stroll', 'A safe, lively place for an evening stroll $inCity?'),
+    ExploreIdea(Iconsax.music, 'Culture show', 'Any music or cultural shows $inCity this evening?'),
+    ExploreIdea(Iconsax.coffee, 'Tea and snacks', 'Where do locals go for evening tea and snacks $inCity?'),
+  ],
+  DayPart.night => [
+    ExploreIdea(Iconsax.reserve, 'Dinner', 'Good places for dinner $inCity that are open now?'),
+    const ExploreIdea(Iconsax.car, 'Ride back', 'How do I get back safely at this hour? Fares and options'),
+    const ExploreIdea(Iconsax.calendar_1, 'Plan tomorrow', 'Plan tomorrow for me'),
+    ExploreIdea(Iconsax.cake, 'Late dessert', 'Where can I get dessert or a late snack $inCity?'),
+    ExploreIdea(Iconsax.moon, 'Night views', 'Is there a safe place with a night view $inCity?'),
+    const ExploreIdea(Iconsax.shield_tick, 'Stay safe tonight', 'What should I watch out for tonight here?'),
+  ],
+};
+
+/// A number that moves on every few hours and every day: the rotation behind Explore.
+int exploreSeed(DateTime t) => t.difference(DateTime(2024)).inDays * 3 + t.hour ~/ 8;
+
+/// Three ideas that fit the hour, with the city's name when Saarthi knows it. Two of the three
+/// differ from the previous [seed].
+List<ExploreIdea> exploreIdeas(DayPart part, {String? city, int seed = 0}) {
+  final pool = _pool(part, city == null ? 'near me' : 'in $city');
+  final start = (seed * 2) % pool.length;
+  return [for (var i = 0; i < 3; i++) pool[(start + i) % pool.length]];
 }
 
 /// Categories that are places to go (not hotels, stations or services).
@@ -148,8 +169,10 @@ class ExploreCard extends StatefulWidget {
 
 class _ExploreCardState extends State<ExploreCard> {
   CityPack? _pack;
+  int _turns = 0;
   List<(PackPlace, double)> _places = const [];
   late DayPart _part = dayPartOf(_now());
+  late int _seed = exploreSeed(_now());
   late final AppLifecycleListener _life;
   final _packs = CityGuidesService.instance.packsChanged;
 
@@ -158,7 +181,7 @@ class _ExploreCardState extends State<ExploreCard> {
   @override
   void initState() {
     super.initState();
-    ExploreCard.reload.addListener(_load);
+    ExploreCard.reload.addListener(_turn);
     _packs.addListener(_load);
     _life = AppLifecycleListener(onResume: _load);
     _load();
@@ -166,10 +189,16 @@ class _ExploreCardState extends State<ExploreCard> {
 
   @override
   void dispose() {
-    ExploreCard.reload.removeListener(_load);
+    ExploreCard.reload.removeListener(_turn);
     _packs.removeListener(_load);
     _life.dispose();
     super.dispose();
+  }
+
+  /// Pull to refresh turns the page: fresh ideas, not the same ones again.
+  void _turn() {
+    _turns++;
+    _load();
   }
 
   void _load() => unawaited(_find().catchError((Object e) => debugPrint('[explore] $e')));
@@ -180,6 +209,7 @@ class _ExploreCardState extends State<ExploreCard> {
     if (!mounted) return;
     setState(() {
       _part = part;
+      _seed = exploreSeed(_now()) + _turns;
       _pack = found?.$1;
       _places = found == null ? const [] : pickExplorePlaces(
               found.$1,
@@ -196,7 +226,7 @@ class _ExploreCardState extends State<ExploreCard> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final pack = _pack;
-    final ideas = exploreIdeas(_part, city: pack?.name);
+    final ideas = exploreIdeas(_part, city: pack?.name, seed: _seed);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
