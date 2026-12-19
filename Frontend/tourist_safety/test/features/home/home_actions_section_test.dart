@@ -60,6 +60,7 @@ class Rig {
 }
 
 void main() {
+  hintTests();
   testWidgets('follows what happens: a message comes in, then an SOS is heard nearby', (t) async {
     final rig = Rig();
     await rig.pump(t);
@@ -112,5 +113,24 @@ void main() {
   testWidgets('paused protection offers to resume it', (t) async {
     await Rig().pump(t, guardian: status(enabled: false));
     expect(find.text('Resume protection'), findsOneWidget);
+  });
+}
+
+void hintTests() {
+  testWidgets('a pause of a second names what needs attention, once; a touch puts it away', (t) async {
+    await Rig().pump(t, guardian: status(enabled: false));
+    expect(find.textContaining('Protection is paused'), findsNothing);
+    await t.pump(const Duration(milliseconds: 1100));
+    await t.pump(const Duration(milliseconds: 400));
+    expect(find.textContaining('Protection is paused'), findsOneWidget);
+
+    await t.tapAt(const Offset(5, 500));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Protection is paused'), findsNothing);
+
+    // Said once: another pause stays quiet.
+    await t.pump(const Duration(milliseconds: 1500));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Protection is paused'), findsNothing);
   });
 }

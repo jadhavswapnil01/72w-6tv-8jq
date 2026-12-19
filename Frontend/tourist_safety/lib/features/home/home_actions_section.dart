@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
@@ -80,6 +81,15 @@ class _HomeActionsSectionState extends ConsumerState<HomeActionsSection> {
   late final AppLifecycleListener _life;
   final _rechecks = <Timer>[];
 
+  /// Hints already shown this run: each is said once, however often Home is opened.
+  static final _told = <String>{};
+
+  /// After this long without a touch, a note appears about what needs attention.
+  static const _pause = Duration(seconds: 1);
+  Timer? _idle;
+  Timer? _hide;
+  String? _hint;
+
   List<MeshSos> _mesh = const [];
   List<ChatConversation> _conversations = const [];
   bool _locationOn = true;
@@ -106,10 +116,39 @@ class _HomeActionsSectionState extends ConsumerState<HomeActionsSection> {
     unawaited(EmergencyNumbers.resolve().then((n) => _set(() => _emergencyNumber = n.general), onError: _ignore));
     // Bluetooth and location are often switched in the quick settings, outside the app.
     _life = AppLifecycleListener(onResume: () => unawaited(_readSwitches()));
+    // Any touch, anywhere (scrolling included), starts the pause again and puts a shown note away.
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_touched);
+    _wait();
   }
+
+  void _touched(PointerEvent e) {
+    if (e is! PointerDownEvent && e is! PointerMoveEvent) return;
+    if (_hint != null) _set(() => _hint = null);
+    _wait();
+  }
+
+  void _wait() {
+    _idle?.cancel();
+    _idle = Timer(_pause, _tell);
+  }
+
+  /// Says the first thing that needs the user, once.
+  void _tell() {
+    final first = _actions.where((a) => a.attention).firstOrNull;
+    final text = first == null ? null : hintFor(first);
+    if (text == null || !_told.add('${first!.kind}:${first.target}')) return;
+    _set(() => _hint = text);
+    _hide?.cancel();
+    _hide = Timer(const Duration(seconds: 7), () => _set(() => _hint = null));
+  }
+
+  List<HomeAction> _actions = const [];
 
   @override
   void dispose() {
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(_touched);
+    _idle?.cancel();
+    _hide?.cancel();
     _life.dispose();
     for (final t in _rechecks) {
       t.cancel();
@@ -194,6 +233,7 @@ class _HomeActionsSectionState extends ConsumerState<HomeActionsSection> {
       hour: DateTime.now().hour,
       tripToday: widget.tripToday,
     );
-    return QuickActions(actions: homeActions(signals, emergencyNumber: _emergencyNumber), onAction: _run);
+    _actions = homeActions(signals, emergencyNumber: _emergencyNumber);
+    return QuickActions(actions: _actions, onAction: _run, hint: _hint);
   }
 }

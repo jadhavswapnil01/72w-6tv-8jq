@@ -169,3 +169,15 @@ String _first(String name) {
   final words = name.trim().split(RegExp(r'\s+'));
   return words.first.isEmpty ? name : words.first;
 }
+
+/// What to tell the user, after a pause, about an action that needs them; null for everyday tools.
+String? hintFor(HomeAction a) => switch (a.kind) {
+  HomeActionKind.sosActive => 'Your SOS is on. Tap to see it or cancel it.',
+  HomeActionKind.sosNearby => 'Someone near you needs help. Tap to see where.',
+  HomeActionKind.dangerAlert => 'Danger reported where you are. Tap to read it.',
+  HomeActionKind.replyChat || HomeActionKind.openMessages => 'You have new messages. Tap to read them.',
+  HomeActionKind.turnOnLocation => 'Location is off, so your score may be out of date. Tap to turn it on.',
+  HomeActionKind.resumeProtection => 'Protection is paused. Tap to switch it back on.',
+  HomeActionKind.turnOnBluetooth => 'Bluetooth is off, so SOS from phones nearby is not heard. Tap to turn it on.',
+  _ => null,
+};
