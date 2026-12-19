@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:tourist_safety/core/ui/motion.dart';
 import 'package:skeletonizer/skeletonizer.dart';
@@ -13,6 +14,7 @@ import '../../../app/shell/shell_tabs.dart';
 import '../../../app/shell/tab_activity.dart';
 import '../../../main_screen.dart' show MainShell;
 import '../../../app/theme/tokens.dart';
+import '../../../core/ui/glance.dart' show PointLine;
 import '../../../screens/groups/create_group_screen.dart';
 import '../chat_service.dart';
 import '../data/chat_models.dart';
@@ -21,6 +23,7 @@ import '../mentions.dart' show mentionMark;
 import 'chat_format.dart';
 import 'chat_sections.dart';
 import 'chat_view.dart';
+import 'widgets/avatar_peek.dart';
 import 'widgets/conversation_tile.dart';
 import 'widgets/message_hit_tile.dart';
 
@@ -67,19 +70,20 @@ class ConversationsScreen extends StatelessWidget {
         children: [
           Positioned.fill(child: body),
           Positioned(
+            top: ChatSectionBar.topOf(context),
+            left: 0,
+            right: 0,
+            child: ChatSectionBar(saarthiKey: ChatTourKeys.messagesSwitch, messagesKey: ChatTourKeys.messagesSegment),
+          ),
+          Positioned(
             top: 0,
             left: 0,
             right: 0,
             child: SaarthiTopBar(
               title: 'Messages',
-              titleWidget: ChatSectionSwitch(
-                key: ChatTourKeys.messagesSwitch,
-                messagesKey: ChatTourKeys.messagesSegment,
-                expand: true,
-              ),
-              stretchTitle: true,
+              icon: Iconsax.message_text_1,
               compactStatus: true,
-              tray: [
+              actions: [
                 IconButton(
                   tooltip: 'Join a group',
                   icon: const Icon(Iconsax.scan_barcode),
@@ -106,8 +110,9 @@ double _top(BuildContext context) =>
     MediaQuery.paddingOf(context).top +
     AppBars.gap +
     AppBars.topHeight +
-    SaarthiTopBar.trayDrop +
-    AppSpacing.lg;
+    AppSpacing.xs +
+    ChatSectionBar.height +
+    AppSpacing.md;
 
 double _bottom(BuildContext context) =>
     MediaQuery.paddingOf(context).bottom +
@@ -358,6 +363,7 @@ class _ListState extends State<_List> {
                           typing: typing,
                           boxed: true,
                           onTap: () => _open(shown[i].id),
+                          onAvatar: () => unawaited(showAvatarPeek(context, shown[i], onMessage: () => _open(shown[i].id))),
                         ),
                       ),
                       ),
@@ -705,22 +711,32 @@ class _Empty extends StatelessWidget {
           textAlign: TextAlign.center,
           style: theme.textTheme.titleLarge,
         ),
+        const SizedBox(height: AppSpacing.lg),
+        const PointLine(icon: Iconsax.people, text: 'Every group you join has its own chat'),
         const SizedBox(height: AppSpacing.sm),
-        Text(
-          'Every group you join has its own chat, and you can message any member of your groups. '
-          'With no internet, messages reach members nearby over Bluetooth.',
-          textAlign: TextAlign.center,
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: scheme.onSurfaceVariant,
-            height: 1.45,
-          ),
-        ),
+        const PointLine(icon: Iconsax.user, text: 'Message any member of your groups'),
+        const SizedBox(height: AppSpacing.sm),
+        const PointLine(icon: Iconsax.bluetooth, text: 'No internet: messages reach members nearby'),
         const SizedBox(height: AppSpacing.xl),
-        Center(
-          child: FilledButton.tonal(
-            onPressed: onOpenGroups ?? () => context.go(Routes.groups),
-            child: const Text('Open groups'),
-          ),
+        Row(
+          children: [
+            Expanded(
+              child: FilledButton.icon(
+                onPressed: onOpenGroups ??
+                    () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const CreateGroupScreen())),
+                icon: const Icon(Iconsax.people, size: 18),
+                label: const Text('New group'),
+              ),
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: () => context.push(Routes.join),
+                icon: const Icon(Iconsax.scan_barcode, size: 18),
+                label: const Text('Join a group'),
+              ),
+            ),
+          ],
         ),
       ],
     );

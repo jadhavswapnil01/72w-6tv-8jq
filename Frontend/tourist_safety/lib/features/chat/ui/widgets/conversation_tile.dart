@@ -69,6 +69,7 @@ class ConversationTile extends StatelessWidget {
     required this.onTap,
     this.boxed = false,
     this.typing,
+    this.onAvatar,
   });
 
   final ChatConversation conversation;
@@ -76,6 +77,9 @@ class ConversationTile extends StatelessWidget {
   final DateTime now;
   final bool writing;
   final VoidCallback onTap;
+
+  /// A tap on the picture (it opens large, with what can be done); null: the picture is part of the row.
+  final VoidCallback? onAvatar;
   final bool boxed;
 
   /// "typing" / "Abhinav is typing" while someone is (spec §5.21); shown in place of the last message.
@@ -91,7 +95,14 @@ class ConversationTile extends StatelessWidget {
     final time = last?.createdAt ?? c.updatedAt;
     final radius = boxed ? 26.0 : 24.0;
 
-    final avatar = ConversationAvatar(conversation: c, radius: radius);
+    final picture = ConversationAvatar(conversation: c, radius: radius);
+    final avatar = onAvatar == null
+        ? picture
+        : GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onAvatar,
+            child: Semantics(button: true, label: 'Open ${c.title} picture', child: picture),
+          );
 
     final content = Row(
       children: [

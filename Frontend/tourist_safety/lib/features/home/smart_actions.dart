@@ -31,6 +31,18 @@ enum HomeActionKind {
 
   /// The latest group chat.
   groupChat,
+
+  /// "Remind me when I reach a place": always one of the tools.
+  remindAtPlace,
+
+  /// Evening or night: someone watches the walk home.
+  walkHome,
+
+  /// Meal time: find food near here (opens Saarthi).
+  eatNearby,
+
+  /// Something is planned for today.
+  tripToday,
 }
 
 class HomeAction {
@@ -65,7 +77,15 @@ class HomeSignals {
     this.protectionOn = true,
     this.bluetoothOff = false,
     this.latestGroup,
+    this.hour = 12,
+    this.tripToday = false,
   });
+
+  /// Local hour of the day, 0 to 23.
+  final int hour;
+
+  /// The trip has something planned today.
+  final bool tripToday;
 
   /// The user's own SOS is on.
   final bool sosOn;
@@ -117,6 +137,9 @@ List<HomeAction> homeActions(HomeSignals s, {int max = 4, String emergencyNumber
   final unreadIds = {for (final c in s.unread) c.id};
   final tools = <HomeAction>[
     call,
+    // Always here, whatever the hour or the place.
+    const HomeAction(HomeActionKind.remindAtPlace, 'Remind me at a place'),
+    ...contextActions(s),
     const HomeAction(HomeActionKind.shareLocation, 'Share location'),
     const HomeAction(HomeActionKind.askSaarthi, 'Ask Saarthi'),
     if (s.latestGroup case final g? when !unreadIds.contains(g.id))
@@ -125,7 +148,36 @@ List<HomeAction> homeActions(HomeSignals s, {int max = 4, String emergencyNumber
   return [...attention, ...tools].take(max).toList();
 }
 
+/// Tools that suit the hour and the day, best first; the list changes as the day goes.
+List<HomeAction> contextActions(HomeSignals s) {
+  final h = s.hour;
+  final meal = switch (h) {
+    >= 6 && < 11 => 'Find breakfast',
+    >= 12 && < 15 => 'Find lunch',
+    >= 18 && < 22 => 'Find dinner',
+    _ => null,
+  };
+  final late = h >= 20 || h < 5;
+  return [
+    if (late) const HomeAction(HomeActionKind.walkHome, 'Walk me home'),
+    if (meal != null) HomeAction(HomeActionKind.eatNearby, meal),
+    if (s.tripToday) const HomeAction(HomeActionKind.tripToday, "Today's plan"),
+  ];
+}
+
 String _first(String name) {
   final words = name.trim().split(RegExp(r'\s+'));
   return words.first.isEmpty ? name : words.first;
 }
+
+/// What to tell the user, after a pause, about an action that needs them; null for everyday tools.
+String? hintFor(HomeAction a) => switch (a.kind) {
+  HomeActionKind.sosActive => 'Your SOS is on. Tap to see it or cancel it.',
+  HomeActionKind.sosNearby => 'Someone near you needs help. Tap to see where.',
+  HomeActionKind.dangerAlert => 'Danger reported where you are. Tap to read it.',
+  HomeActionKind.replyChat || HomeActionKind.openMessages => 'You have new messages. Tap to read them.',
+  HomeActionKind.turnOnLocation => 'Location is off, so your score may be out of date. Tap to turn it on.',
+  HomeActionKind.resumeProtection => 'Protection is paused. Tap to switch it back on.',
+  HomeActionKind.turnOnBluetooth => 'Bluetooth is off, so SOS from phones nearby is not heard. Tap to turn it on.',
+  _ => null,
+};

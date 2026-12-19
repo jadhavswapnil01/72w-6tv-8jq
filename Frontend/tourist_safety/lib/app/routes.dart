@@ -107,7 +107,7 @@ abstract final class Routes {
       '/groups/${_seg(groupId)}/settings';
 
   /// Bottom-bar tabs, in order.
-  static const tabs = [home, chat, groups, map];
+  static const tabs = [home, chat, trip, map];
 
   /// Routes reachable while signed out.
   static const public = {welcome, login, register};

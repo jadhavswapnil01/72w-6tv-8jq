@@ -7,6 +7,7 @@ import '../../utils/app_colors.dart';
 import '../ai/assistant/chat_cards.dart' show cardIcon;
 import 'trip_api.dart';
 import 'trip_plan.dart';
+import 'trip_questions.dart';
 import 'trip_widgets.dart';
 
 /// [chosen] changes of [proposed] laid over [base], matched by item id. Works on a base that moved on
@@ -50,8 +51,8 @@ final class PreviewKept extends PreviewOutcome {
 final class PreviewAnswered extends PreviewOutcome {
   const PreviewAnswered(this.answers);
 
-  /// Question -> answer.
-  final Map<String, String> answers;
+  /// The answers (by question id) and the photos, files and voice notes sent with them.
+  final TripAnswers answers;
 }
 
 /// Shows what a proposal (an import, Saarthi in chat) would change, one row per item, each one can be
@@ -75,7 +76,7 @@ class TripPreviewScreen extends StatefulWidget {
 class _TripPreviewScreenState extends State<TripPreviewScreen> {
   late final List<TripChange> _rows = widget.preview.real;
   late final Set<String> _on = {for (final c in _rows) _key(c)};
-  final Map<String, String> _answers = {};
+  TripAnswers _answers = const TripAnswers();
   bool _saving = false;
   bool _allTips = false;
 
@@ -133,7 +134,7 @@ class _TripPreviewScreenState extends State<TripPreviewScreen> {
     final tips = [...p.suggestions]..sort((a, b) => (b.warn ? 1 : 0) - (a.warn ? 1 : 0));
     final shownTips = _allTips ? tips : tips.take(3).toList();
     final chosen = _rows.where((c) => _on.contains(_key(c))).length;
-    final answered = p.questions.isNotEmpty && _answers.length == p.questions.length;
+    final answered = p.questions.isNotEmpty && _answers.answers.length == p.questions.length;
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -155,18 +156,14 @@ class _TripPreviewScreenState extends State<TripPreviewScreen> {
           ]),
           if (p.questions.isNotEmpty) ...[
             const SizedBox(height: AppSpacing.lg),
-            _Questions(
-              questions: p.questions,
-              answers: _answers,
-              onAnswer: (q, a) => setState(() => _answers[q] = a),
-            ),
+            TripQuestions(questions: p.questions, onChanged: (a) => setState(() => _answers = a)),
             if (widget.canAsk)
               Padding(
                 padding: const EdgeInsets.only(top: AppSpacing.sm),
                 child: OutlinedButton.icon(
-                  onPressed: _answers.isEmpty ? null : () => Navigator.pop(context, PreviewAnswered(Map.of(_answers))),
+                  onPressed: _answers.isEmpty ? null : () => Navigator.pop(context, PreviewAnswered(_answers)),
                   icon: const Icon(Iconsax.refresh, size: 16),
-                  label: Text(answered ? 'Read again with my answers' : 'Read again with these answers'),
+                  label: Text(answered ? 'Update the plan with my answers' : 'Update the plan with these answers'),
                 ),
               ),
           ],
@@ -394,60 +391,6 @@ class _FieldLine extends StatelessWidget {
         ),
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
-      ),
-    );
-  }
-}
-
-class _Questions extends StatelessWidget {
-  const _Questions({required this.questions, required this.answers, required this.onAnswer});
-
-  final List<({String text, List<String> options})> questions;
-  final Map<String, String> answers;
-  final void Function(String q, String a) onAnswer;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.md),
-      decoration: BoxDecoration(
-        color: AppColors.primary.withValues(alpha: 0.06),
-        borderRadius: AppRadii.lgAll,
-        border: Border.all(color: AppColors.primary.withValues(alpha: 0.2)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const IconDisc(Iconsax.message_question, size: 30),
-              const SizedBox(width: AppSpacing.sm),
-              Text(
-                questions.length == 1 ? 'One thing was unclear' : '${questions.length} things were unclear',
-                style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
-              ),
-            ],
-          ),
-          for (final q in questions) ...[
-            const SizedBox(height: AppSpacing.md),
-            Text(q.text, style: const TextStyle(fontSize: 14, height: 1.35)),
-            const SizedBox(height: AppSpacing.xs),
-            Wrap(
-              spacing: AppSpacing.sm,
-              runSpacing: AppSpacing.xs,
-              children: [
-                for (final o in q.options)
-                  ChoiceChip(
-                    label: Text(o),
-                    selected: answers[q.text] == o,
-                    onSelected: (_) => onAnswer(q.text, o),
-                    backgroundColor: scheme.surface,
-                  ),
-              ],
-            ),
-          ],
-        ],
       ),
     );
   }

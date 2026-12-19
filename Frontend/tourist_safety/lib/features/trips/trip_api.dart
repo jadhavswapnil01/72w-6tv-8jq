@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -51,6 +52,33 @@ class TripView {
   List<TripSuggestion> forItem(String id) => [for (final s in suggestions) if (s.item == id) s];
 }
 
+/// Something the plan still lacks, asked in the quickest form that fits: yes or no, one of a few choices, or a
+/// longer answer that can be typed, spoken or sent as a photo or a file.
+@immutable
+class TripQuestion {
+  const TripQuestion({required this.id, required this.text, this.kind = 'text', this.options = const [], this.hint});
+
+  factory TripQuestion.fromJson(Map<String, Object?> j) {
+    final options = [for (final o in (j['options'] as List? ?? const [])) '$o'];
+    final kind = '${j['kind'] ?? ''}';
+    return TripQuestion(
+      id: '${j['id'] ?? j['text'] ?? ''}',
+      text: '${j['text'] ?? ''}',
+      kind: kind == 'yes_no' || kind == 'text' || kind == 'choice' ? kind : (options.isEmpty ? 'text' : 'choice'),
+      options: options,
+      hint: j['hint'] as String?,
+    );
+  }
+
+  final String id;
+  final String text;
+
+  /// yes_no, choice or text.
+  final String kind;
+  final List<String> options;
+  final String? hint;
+}
+
 /// What keeping a changed plan would do: one row per item, and the suggestions it would get.
 @immutable
 class TripPreview {
@@ -75,7 +103,7 @@ class TripPreview {
     ],
     questions: [
       for (final q in (j['questions'] as List? ?? const []).whereType<Map>())
-        (text: '${q['text'] ?? ''}', options: [for (final o in (q['options'] as List? ?? const [])) '$o']),
+        TripQuestion.fromJson(q.cast<String, Object?>()),
     ],
     missing: [for (final m in (j['missing'] as List? ?? const [])) '$m'],
   );
@@ -84,7 +112,7 @@ class TripPreview {
   final int baseRev;
   final List<TripChange> changes;
   final List<TripSuggestion> suggestions;
-  final List<({String text, List<String> options})> questions;
+  final List<TripQuestion> questions;
   final List<String> missing;
 
   List<TripChange> get real => [for (final c in changes) if (c.op != 'same') c];
@@ -183,13 +211,59 @@ class TripApi {
     }
   }
 
-  /// Sends tickets, photos, voice notes and text to be read together. Returns the job to poll.
-  Future<String> startImport({List<TripInput> files = const [], String? text}) async {
+  /// Where the phone is, if the traveller has already allowed location: it lets "from here" and "where I am
+  /// staying" in what they share mean something. Never asks for the permission itself.
+  Future<({double lat, double lng})?> _where() async {
+    try {
+      final allowed = await Geolocator.checkPermission();
+      if (allowed == LocationPermission.denied ||
+          allowed == LocationPermission.deniedForever ||
+          allowed == LocationPermission.unableToDetermine) {
+        return null;
+      }
+      final p =
+          await Geolocator.getLastKnownPosition() ??
+          await Geolocator.getCurrentPosition(
+            locationSettings: const LocationSettings(accuracy: LocationAccuracy.medium, timeLimit: Duration(seconds: 4)),
+          );
+      return (lat: p.latitude, lng: p.longitude);
+    } catch (e) {
+      debugPrint('[trip] location not sent: $e');
+      return null;
+    }
+  }
+
+  /// Sends tickets, photos, voice notes and text to be read together (in parts, if there is a lot), with where
+  /// the phone is. Returns the job to poll.
+  Future<String> startImport({List<TripInput> files = const [], String? text}) =>
+      _sendImport('/v2/trip/import', files: files, text: text);
+
+  /// The traveller's answers to a finished import's questions (question id -> answer), plus anything they add.
+  /// The server reads them against that import's draft. Returns the new job to poll.
+  Future<String> answerImport(
+    String job, {
+    required Map<String, String> answers,
+    List<TripInput> files = const [],
+    String? text,
+  }) => _sendImport('/v2/trip/import/$job/answer', files: files, text: text, answers: answers);
+
+  Future<String> _sendImport(
+    String path, {
+    List<TripInput> files = const [],
+    String? text,
+    Map<String, String>? answers,
+  }) async {
     final base = _api.baseUrl.replaceFirst(RegExp(r'/api/?$'), '').replaceFirst(RegExp(r'/$'), '');
-    final req = http.MultipartRequest('POST', Uri.parse('$base/v2/trip/import'))
+    final req = http.MultipartRequest('POST', Uri.parse('$base$path'))
       ..headers.addAll(await _api.getHeaders(includeAuth: true));
     req.headers.remove('Content-Type');
     if (text != null && text.trim().isNotEmpty) req.fields['text'] = text.trim();
+    if (answers != null) req.fields['answers'] = jsonEncode(answers);
+    final at = await _where();
+    if (at != null) {
+      req.fields['lat'] = at.lat.toStringAsFixed(5);
+      req.fields['lng'] = at.lng.toStringAsFixed(5);
+    }
     for (final f in files) {
       final parts = f.mime.split('/');
       req.files.add(
@@ -232,6 +306,13 @@ class TripApi {
       unread: (r?['unread'] as List?)?.length ?? 0,
       detail: j['detail'] as String?,
     );
+  }
+
+  /// The roads between places: one entry per leg asked, in order, each with the line to draw ([lat, lng] points),
+  /// metres, seconds and the mode used. A leg too far to drive has no line.
+  Future<List<Map<String, Object?>>> roadLegs(List<Map<String, Object?>> legs) async {
+    final j = (await _chat.send('POST', '/v2/trip/roads', body: {'legs': legs}) as Map).cast<String, Object?>();
+    return [for (final l in (j['legs'] as List? ?? const []).whereType<Map>()) l.cast<String, Object?>()];
   }
 
   /// The phone's stop list (Home, the map, alerts) as the server now draws it from the plan.

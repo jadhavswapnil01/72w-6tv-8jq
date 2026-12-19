@@ -13,7 +13,10 @@ String locationShareText(double lat, double lon) =>
 /// Home's quick actions: what needs the user now (see [homeActions]), then everyday tools.
 /// Something waiting is tinted and counted; someone in danger is red.
 class QuickActions extends StatefulWidget {
-  const QuickActions({super.key, required this.actions, required this.onAction});
+  const QuickActions({super.key, required this.actions, required this.onAction, this.hint});
+
+  /// A note shown under the tile of the first action that needs attention (null: none).
+  final String? hint;
 
   final List<HomeAction> actions;
 
@@ -41,7 +44,8 @@ class _QuickActionsState extends State<QuickActions> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Row(
+    final at = widget.actions.indexWhere((a) => a.attention);
+    final row = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         for (final a in widget.actions)
@@ -60,6 +64,23 @@ class _QuickActionsState extends State<QuickActions> {
           ),
       ],
     );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        row,
+        AnimatedSize(
+          duration: AppMotion.medium,
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: AnimatedSwitcher(
+            duration: AppMotion.medium,
+            child: widget.hint == null || at < 0
+                ? const SizedBox(key: ValueKey('none'), width: double.infinity)
+                : _Hint(key: ValueKey(widget.hint), text: widget.hint!, at: at, of: widget.actions.length),
+          ),
+        ),
+      ],
+    );
   }
 
   static IconData _icon(HomeAction a) => switch (a.kind) {
@@ -75,6 +96,10 @@ class _QuickActionsState extends State<QuickActions> {
         HomeActionKind.shareLocation => Iconsax.location,
         HomeActionKind.askSaarthi => Iconsax.magic_star,
         HomeActionKind.groupChat => Iconsax.people,
+        HomeActionKind.remindAtPlace => Iconsax.location_tick,
+        HomeActionKind.walkHome => Iconsax.routing_2,
+        HomeActionKind.eatNearby => Iconsax.cake,
+        HomeActionKind.tripToday => Iconsax.calendar_1,
       };
 
   static Color _tint(HomeAction a, ColorScheme scheme) => switch (a.kind) {
@@ -84,8 +109,78 @@ class _QuickActionsState extends State<QuickActions> {
         HomeActionKind.call112 => AppColors.error,
         HomeActionKind.askSaarthi => scheme.tertiary,
         HomeActionKind.groupChat => AppColors.success,
+        HomeActionKind.remindAtPlace => const Color(0xFF7C4DFF),
+        HomeActionKind.walkHome => AppColors.success,
+        HomeActionKind.eatNearby => const Color(0xFFE8710A),
         _ => scheme.primary,
       };
+}
+
+/// A small bubble under a tile: a pointer to the tile, and a line of words.
+class _Hint extends StatelessWidget {
+  const _Hint({super.key, required this.text, required this.at, required this.of});
+
+  final String text;
+  final int at;
+  final int of;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Semantics(
+      liveRegion: true,
+      child: Padding(
+        padding: const EdgeInsets.only(top: AppSpacing.xs),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Align(
+              alignment: Alignment((2 * at + 1) / of - 1, 0),
+              child: CustomPaint(size: const Size(16, 8), painter: _Pointer(scheme.inverseSurface)),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
+              decoration: BoxDecoration(color: scheme.inverseSurface, borderRadius: AppRadii.mdAll),
+              child: Row(
+                children: [
+                  Icon(Iconsax.info_circle, size: 18, color: scheme.onInverseSurface),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Text(
+                      text,
+                      style: theme.textTheme.bodySmall?.copyWith(color: scheme.onInverseSurface, height: 1.3),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Pointer extends CustomPainter {
+  const _Pointer(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawPath(
+      Path()
+        ..moveTo(0, size.height)
+        ..lineTo(size.width / 2, 0)
+        ..lineTo(size.width, size.height)
+        ..close(),
+      Paint()..color = color,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_Pointer old) => old.color != color;
 }
 
 class _Action extends StatelessWidget {

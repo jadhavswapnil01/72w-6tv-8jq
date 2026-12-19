@@ -68,10 +68,10 @@ void main() {
   });
 
   test('tabs swipe everywhere except on the map and in Chat (which pages its own sections)', () {
-    expect([ShellTabs.home, ShellTabs.chat, ShellTabs.groups, ShellTabs.map], [0, 1, 2, 3], reason: 'bar order');
+    expect([ShellTabs.home, ShellTabs.chat, ShellTabs.trip, ShellTabs.map], [0, 1, 2, 3], reason: 'bar order');
     expect(ShellTabs.swipeEnabledOn(ShellTabs.home), isTrue);
     expect(ShellTabs.swipeEnabledOn(ShellTabs.chat), isFalse, reason: 'the Chat tab pages between Saarthi and Messages itself');
-    expect(ShellTabs.swipeEnabledOn(ShellTabs.groups), isTrue);
+    expect(ShellTabs.swipeEnabledOn(ShellTabs.trip), isTrue);
     expect(ShellTabs.swipeEnabledOn(ShellTabs.map), isFalse);
   });
 

@@ -24,6 +24,7 @@ from ..async_db import AsyncSessionLocal, get_async_db
 from ..intel import db as intel_db
 from ..intel.common import cache
 from ..intel.trips import advice, extract, places
+from ..intel.trips import roads as roads_mod
 from ..intel.trips import plan as plan_mod
 from ..intel.trips.plan import Plan, Spot
 
@@ -194,18 +195,13 @@ async def resolve(body: ResolveIn, user: Tourist = Depends(get_current_user)):
     return {"spot": sp.model_dump(mode="json", exclude_none=True)}
 
 
-@router.post("/import")
-async def start_import(user: Tourist = Depends(get_current_user),
-                       files: list[UploadFile] = File(default=[]), text: Optional[str] = Form(None)):
-    """Reads tickets, bookings, itinerary photos, notes and voice notes together. Returns a job to poll."""
-    await _limit(user.id, "import", 20)
-    if not intel_db.FEATURES.get("postgis"):
-        raise HTTPException(503, "the trip planner starts after the next deploy")
+async def _inputs(text: Optional[str], files: list[UploadFile]) -> list[extract.Input]:
+    """What the traveller shared (text, links, files) as the inputs the reader takes."""
     inputs: list[extract.Input] = []
     total = 0
     if text and text.strip():
         from ..intel.trips import links
-        expanded, videos = await links.expand(text.strip()[:20000])
+        expanded, videos = await links.expand(text.strip()[:60000])
         inputs.append(extract.Input(kind="text", text=expanded))
         for v in videos:
             inputs.append(extract.Input(kind="video", text=v["url"], name=(v.get("title") or "YouTube")[:80]))
@@ -233,14 +229,95 @@ async def start_import(user: Tourist = Depends(get_current_user),
                 audio_mime = "audio/wav" if low.endswith(".wav") else "audio/aac"
             inputs.append(extract.Input(kind="audio", data=data, mime=audio_mime, name=name))
         elif mime.startswith("text/") or low.endswith((".txt", ".ics", ".eml")):
-            inputs.append(extract.Input(kind="text", text=data.decode("utf-8", "replace")[:20000], name=name))
+            inputs.append(extract.Input(kind="text", text=data.decode("utf-8", "replace")[:60000], name=name))
         else:
             raise HTTPException(415, f"{name or 'This file'} is not a PDF, an image, a voice note or text")
+    return inputs
+
+
+async def _here(plan: Plan, lat: Optional[float], lng: Optional[float]) -> Optional[dict]:
+    """Where the traveller is, named: a stay in the plan within 300 m, else the street or area the phone is at."""
+    if lat is None or lng is None or not (-90 <= lat <= 90 and -180 <= lng <= 180):
+        return None
+    from ..intel.geo import osm
+    label, city = None, None
+    for it in plan.items:
+        sp = it.place
+        if it.kind == "stay" and sp and sp.lat is not None and sp.lng is not None:
+            if abs(sp.lat - lat) < 0.003 and abs(sp.lng - lng) < 0.003:
+                label, city = sp.name, sp.city
+                break
+    if not label:
+        try:
+            found = await asyncio.wait_for(osm.reverse(lat, lng, zoom=17), 6)
+        except Exception as exc:  # noqa: BLE001 - the coordinates alone still say where
+            logger.info("here: reverse failed: %r", exc)
+            found = None
+        if found:
+            label = found.get("name") or (found.get("display") or "").split(",")[0] or None
+            city = found.get("city") or found.get("district")
+    return {"lat": lat, "lng": lng, "city": city, "label": label or "my current location"}
+
+
+@router.post("/roads")
+async def roads(body: roads_mod.RoadsIn, user: Tourist = Depends(get_current_user)):
+    """The way along the roads between places (see intel/trips/roads.py)."""
+    await _limit(user.id, "roads", 600)
+    return {"legs": await roads_mod.legs(body.legs)}
+
+
+@router.post("/import")
+async def start_import(user: Tourist = Depends(get_current_user),
+                       files: list[UploadFile] = File(default=[]), text: Optional[str] = Form(None),
+                       lat: Optional[float] = Form(None), lng: Optional[float] = Form(None)):
+    """Reads tickets, bookings, itinerary photos, notes and voice notes together, in as many parts as it takes.
+    [lat]/[lng] (where the phone is) let "from here" and "where I am staying" mean something. Returns a job to
+    poll."""
+    await _limit(user.id, "import", 20)
+    if not intel_db.FEATURES.get("postgis"):
+        raise HTTPException(503, "the trip planner starts after the next deploy")
+    inputs = await _inputs(text, files)
     if not inputs:
         raise HTTPException(422, "Add a ticket, a photo, a voice note or some text first")
     plan, *_ = await load(user)
-    job = await extract.start(user.id, inputs, plan)
+    here = await _here(plan, lat, lng)
+    job = await extract.start(user.id, inputs, plan, here)
     return {"job": job, "inputs": len(inputs)}
+
+
+@router.post("/import/{job}/answer")
+async def answer_import(job: str, user: Tourist = Depends(get_current_user),
+                        answers: str = Form("{}"), text: Optional[str] = Form(None),
+                        files: list[UploadFile] = File(default=[]),
+                        lat: Optional[float] = Form(None), lng: Optional[float] = Form(None)):
+    """The traveller's answers to a finished import's questions (by question id), with anything more they add as
+    text, a photo or a voice note. Reads them against that import's draft and returns a new job to poll."""
+    import json
+    await _limit(user.id, "import", 20)
+    prior = await extract.job_get(job, user.id)
+    if prior is None or prior.get("status") != "done":
+        raise HTTPException(404, "That import is over or was not found; start it again")
+    try:
+        given = json.loads(answers or "{}")
+        if not isinstance(given, dict):
+            raise ValueError
+    except ValueError:
+        raise HTTPException(422, "answers must be a JSON object of question id to answer") from None
+    asked = {q.get("id"): q for q in (prior.get("result") or {}).get("questions", [])}
+    lines = []
+    for qid, a in given.items():
+        q = asked.get(qid)
+        if q and isinstance(a, str) and a.strip():
+            lines.append(f"Question: {q.get('text')}\nAnswer: {a.strip()[:1500]}")
+    if text and text.strip():
+        lines.append(f"The traveller adds: {text.strip()[:6000]}")
+    inputs = await _inputs("\n\n".join(lines) if lines else None, files)
+    if not inputs:
+        raise HTTPException(422, "Answer a question or add something first")
+    plan, *_ = await load(user)
+    here = await _here(plan, lat, lng)
+    new_job = await extract.start(user.id, inputs, plan, here, prior=prior)
+    return {"job": new_job, "inputs": len(inputs)}
 
 
 @router.get("/import/latest")
@@ -251,7 +328,7 @@ async def import_latest(user: Tourist = Depends(get_current_user)):
     j = await extract.job_get(job, user.id) if job else None
     if j is None:
         return {"job": None}
-    return {"job": job, **{k: v for k, v in j.items() if k != "uid"}}
+    return {"job": job, **{k: v for k, v in j.items() if k not in ("uid", "items", "asked")}}
 
 
 @router.get("/import/{job}")
@@ -264,4 +341,4 @@ async def import_status(job: str, user: Tourist = Depends(get_current_user)):
         raise HTTPException(404, "That import is over or was not found; start it again")
     if j.get("status") == "running":
         await jobs.watched("trip_import", job)
-    return {k: v for k, v in j.items() if k != "uid"}
+    return {k: v for k, v in j.items() if k not in ("uid", "items", "asked")}

@@ -29,8 +29,6 @@ import 'package:tourist_safety/app/shell/saarthi_top_bar.dart';
 import 'package:tourist_safety/app/theme/tokens.dart';
 import 'package:tourist_safety/utils/app_colors.dart';
 import 'package:tourist_safety/utils/trip_dates.dart';
-import 'package:tourist_safety/app/routes.dart';
-import 'package:go_router/go_router.dart';
 import 'package:tourist_safety/services/api_service.dart';
 import 'package:tourist_safety/services/database_service.dart';
 import '../../utils/theme_manager.dart';
@@ -41,6 +39,8 @@ import 'package:tourist_safety/widgets/app_feedback.dart';
 import 'package:tourist_safety/widgets/trip_dates_sheet.dart';
 import 'package:tourist_safety/core/ui/presentation.dart';
 import 'package:tourist_safety/features/map/shown_route.dart';
+import 'package:tourist_safety/features/map/stop_card.dart';
+import 'package:tourist_safety/features/map/trip_roads.dart';
 
 // Enums
 enum ViewMode { overview, editing, placeDetail, destinationDetail, geofenceDetail }
@@ -171,6 +171,12 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
   // Map Objects (rebuilt as whole new sets, never mutated in place)
   Set<Marker> _markers = {};
   Set<Polyline> _polylines = {};
+
+  /// The way from the traveller to the chosen stop, as it is drawn and as the card shows it.
+  StopWay _way = StopWay.none;
+  String _wayMode = 'DRIVE';
+  Set<Polyline> _wayLines = {};
+  int _wayGen = 0;
   final Map<PlaceFilter, List<PlaceDetails>> _cachedPlaces = {};
 
   StreamSubscription<void>? _zoneChanges; // the geofence cache changed -> redraw
@@ -204,6 +210,7 @@ void initState() {
   ZonesV2Store.instance.revision.addListener(_onZonesV2);
   unawaited(ZonesV2Store.instance.load());
   ShownRoute.current.addListener(_onShownRoute);
+  DatabaseService.profileChanges.addListener(_onTripChanged);
 
   // Kept alive behind other tabs: the location dot and the refresh run only while the map shows.
   _activity = TabActivity(tab: ShellTabs.map, current: MainShell.currentTab)..addListener(_onActivity);
@@ -212,6 +219,26 @@ void initState() {
   TourService.replays.addListener(_scheduleMapTour);
     MainShell.currentTab.addListener(_onTabForTour); // ask again whenever this tab opens
   _initialize();
+}
+
+Timer? _tripReload;
+
+/// The trip was saved somewhere else (an import, a chat edit, the trip screen): the map shows it right away from
+/// the phone's copy, then checks the server.
+void _onTripChanged() {
+  _tripReload?.cancel();
+  _tripReload = Timer(const Duration(milliseconds: 250), () async {
+    if (!mounted) return;
+    await _loadItinerary();
+    await _buildMapObjects();
+    if (!mounted) return;
+    unawaited(_syncItinerary().then((changed) async {
+      if (changed && mounted) await _buildMapObjects();
+    }));
+    Future<void>.delayed(const Duration(milliseconds: 300), () {
+      if (mounted && _viewMode == ViewMode.overview) _zoomToFitAll();
+    });
+  });
 }
 
 void _onSaverChanged() {
@@ -272,6 +299,8 @@ Set<Marker> _shownRouteMarkers() {
     LocationService.instance.saverMode.removeListener(_onSaverChanged);
     ZonesV2Store.instance.revision.removeListener(_onZonesV2);
     ShownRoute.current.removeListener(_onShownRoute);
+    DatabaseService.profileChanges.removeListener(_onTripChanged);
+    _tripReload?.cancel();
     _zoneChanges?.cancel();
     _zoneReloadDebounce?.cancel();
     _mapController?.dispose();
@@ -554,15 +583,11 @@ Future<void> _buildMapObjects() async {
     ));
   }
 
-  if (points.length > 1) {
-    polylines.add(Polyline(
-      polylineId: const PolylineId('route'),
-      points: points,
-      color: AppColors.primary,
-      width: 4,
-      patterns: [PatternItem.dash(20), PatternItem.gap(10)],
-    ));
-  }
+  final known = points.length > 1
+      ? await TripRoads.instance.known([for (var k = 0; k + 1 < points.length; k++) (a: points[k], b: points[k + 1])])
+      : <RoadLeg?>[];
+  if (!mounted || gen != _buildGen) return;
+  polylines.addAll(_tripLines(points, known));
 
   for (final filter in _activeFilters) {
     final icon = await icons.asset(_getFilterAssetPath(filter), logicalWidth: 39, dpr: dpr);
@@ -582,6 +607,141 @@ Future<void> _buildMapObjects() async {
     _markers = markers;
     _polylines = polylines;
   });
+  unawaited(_loadRoads(points, gen));
+}
+
+/// The trip's legs: along the road where it is known (a white edge under the line, as in a maps app), a dashed
+/// arc where there is no road to draw (a flight, a leg not drawn yet).
+Set<Polyline> _tripLines(List<LatLng> points, List<RoadLeg?> legs) {
+  final out = <Polyline>{};
+  for (var k = 0; k + 1 < points.length; k++) {
+    final leg = k < legs.length ? legs[k] : null;
+    if (leg != null && leg.onRoad) {
+      out
+        ..add(Polyline(
+          polylineId: PolylineId('leg_edge_$k'),
+          points: leg.line,
+          color: Colors.white,
+          width: 9,
+          zIndex: 1,
+          startCap: Cap.roundCap,
+          endCap: Cap.roundCap,
+          jointType: JointType.round,
+        ))
+        ..add(Polyline(
+          polylineId: PolylineId('leg_$k'),
+          points: leg.line,
+          color: AppColors.primary,
+          width: 6,
+          zIndex: 2,
+          startCap: Cap.roundCap,
+          endCap: Cap.roundCap,
+          jointType: JointType.round,
+        ));
+    } else {
+      out.add(Polyline(
+        polylineId: PolylineId('leg_$k'),
+        points: [points[k], points[k + 1]],
+        color: AppColors.primary.withValues(alpha: 0.75),
+        width: 4,
+        zIndex: 2,
+        geodesic: true,
+        patterns: [PatternItem.dash(20), PatternItem.gap(10)],
+      ));
+    }
+  }
+  return out;
+}
+
+/// Asks for the roads that are not known yet and redraws the legs as they arrive.
+Future<void> _loadRoads(List<LatLng> points, int gen) async {
+  if (points.length < 2) return;
+  final pairs = [for (var k = 0; k + 1 < points.length; k++) (a: points[k], b: points[k + 1])];
+  final legs = await TripRoads.instance.legs(pairs);
+  if (!mounted || gen != _buildGen) return;
+  setState(() {
+    _polylines = {..._tripLines(points, legs), ..._polylines.where((p) => !p.polylineId.value.startsWith('leg'))};
+  });
+}
+
+/// The way from where the traveller is to stop [index], by car and on foot: shown on its card, and the chosen
+/// one drawn on the map in blue.
+Future<void> _loadWay(int index) async {
+  final gen = ++_wayGen;
+  final stop = _itinerary[index];
+  final lat = (stop['latitude'] as num?)?.toDouble();
+  final lon = (stop['longitude'] as num?)?.toDouble();
+  final here = _currentPosition ?? (_fix == null ? null : LatLng(_fix!.lat, _fix!.lon));
+  if (lat == null || lon == null) return;
+  if (here == null) {
+    setState(() => _way = const StopWay(noLocation: true));
+    return;
+  }
+  final to = LatLng(lat, lon);
+  setState(() => _way = const StopWay(loading: true));
+  final crowKm = Geolocator.distanceBetween(here.latitude, here.longitude, lat, lon) / 1000;
+  final drive = TripRoads.instance.from(here, to);
+  final walk = crowKm <= 6 ? TripRoads.instance.from(here, to, mode: 'WALK') : Future<RoadLeg?>.value(null);
+  final got = await Future.wait([drive, walk]);
+  if (!mounted || gen != _wayGen || _selectedDestinationIndex != index) return;
+  setState(() {
+    _way = StopWay(drive: got[0], walk: got[1]);
+    if (_wayMode == 'WALK' && got[1] == null) _wayMode = 'DRIVE';
+    _wayLines = _hereLines(_wayMode == 'WALK' ? got[1] : got[0]);
+  });
+  _fitWay(here, to);
+}
+
+void _pickWayMode(String mode) {
+  setState(() {
+    _wayMode = mode;
+    _wayLines = _hereLines(mode == 'WALK' ? _way.walk : _way.drive);
+  });
+}
+
+/// The blue way from here, drawn over the trip's lines.
+Set<Polyline> _hereLines(RoadLeg? leg) {
+  if (leg == null || !leg.onRoad) return const {};
+  const blue = Color(0xFF1A73E8);
+  final walking = leg.mode == 'WALK';
+  return {
+    Polyline(
+      polylineId: const PolylineId('way_edge'),
+      points: leg.line,
+      color: Colors.white,
+      width: 11,
+      zIndex: 5,
+      startCap: Cap.roundCap,
+      endCap: Cap.roundCap,
+      jointType: JointType.round,
+    ),
+    Polyline(
+      polylineId: const PolylineId('way'),
+      points: leg.line,
+      color: blue,
+      width: 7,
+      zIndex: 6,
+      startCap: Cap.roundCap,
+      endCap: Cap.roundCap,
+      jointType: JointType.round,
+      patterns: walking ? [PatternItem.dot, PatternItem.gap(8)] : const [],
+    ),
+  };
+}
+
+void _fitWay(LatLng here, LatLng to) {
+  final leg = _wayMode == 'WALK' ? _way.walk : _way.drive;
+  final pts = [here, to, ...?leg?.line];
+  final c = _mapController;
+  if (c == null || pts.length < 2) return;
+  final lats = pts.map((p) => p.latitude), lngs = pts.map((p) => p.longitude);
+  final south = lats.reduce(math.min), north = lats.reduce(math.max);
+  // The card covers the lower part of the map: leave room for it below the way.
+  final bounds = LatLngBounds(
+    southwest: LatLng(south - (north - south) * 0.9 - 0.002, lngs.reduce(math.min)),
+    northeast: LatLng(north, lngs.reduce(math.max)),
+  );
+  unawaited(c.animateCamera(CameraUpdate.newLatLngBounds(bounds, 48)).catchError((_) {}));
 }
 
 // ============================================================================
@@ -595,6 +755,10 @@ void _onActivity() {
   if (!mounted) return;
   if (_activity.value) {
     _startGeofenceAutoRefresh();
+    unawaited(_loadItinerary().then((_) => _buildMapObjects())); // what the phone has: at once
+    unawaited(_syncItinerary().then((changed) async {
+      if (changed && mounted) await _buildMapObjects();
+    }));
     unawaited(_syncZones()); // catch up on what changed while away (throttled to every 5 min)
   } else {
     _geofenceRefreshTimer?.cancel();
@@ -1291,6 +1455,7 @@ void _selectDestination(int index) {
     });
     _cardAnimationController.forward(from: 0.0);
     MainShell.isNavBarVisible.value = false;
+    unawaited(_loadWay(index));
 
     final dest = _itinerary[index];
     final lat = dest['latitude']?.toDouble();
@@ -1320,6 +1485,9 @@ void _selectPlace(PlaceDetails place) {
 
   /// One selection at a time; every transition goes through here.
   void _resetSelection() {
+    _wayGen++;
+    _way = StopWay.none;
+    _wayLines = {};
     _selectedDestinationIndex = null;
     _selectedPlace = null;
     _selectedGeofence = null;
@@ -1415,7 +1583,7 @@ void _exitEditMode() {
                       zoom: 14,
                     ),
                     markers: {..._markers, ..._shownRouteMarkers(), if (_showOwnDot) _ownMarker()},
-                    polylines: {..._polylines, ..._shownRouteLines()},
+                    polylines: {..._polylines, ..._wayLines, ..._shownRouteLines()},
                     circles: {..._geofenceCircles, if (_showOwnDot) _ownAccuracyCircle()},
                     polygons: _zonePolygons,
                     myLocationEnabled: _canShowLocation && _activity.value && !_showOwnDot,
@@ -1690,12 +1858,6 @@ Widget _buildTopControls() {
       ),
     ),
     actions: [
-      if (!editing)
-        IconButton(
-          tooltip: 'Trip plan',
-          onPressed: () => context.push(Routes.trip),
-          icon: const Icon(Iconsax.routing_2, size: 20),
-        ),
       Padding(
         padding: const EdgeInsetsDirectional.only(end: 6),
         child: KeyedSubtree(key: editing ? null : _tourAddPlace, child: action),
@@ -1748,12 +1910,19 @@ Widget _buildBottomCards() {
         case ViewMode.destinationDetail:
           final i = _selectedDestinationIndex;
           if (i == null || i >= _itinerary.length) return const SizedBox.shrink();
-          card = _buildDestinationDetailCard(
-            destination: _itinerary[i],
+          final stop = _itinerary[i];
+          card = StopCard(
             index: i,
+            stop: stop,
+            dates: _formatDateRange(stop['date_range_start'], stop['date_range_end']),
+            way: _way,
+            mode: _wayMode,
+            onMode: _pickWayMode,
             onClose: _clearSelection,
             onEdit: () => _showEditSheet(i),
             onDelete: () => _deleteDestination(i),
+            onRefreshScores: _refreshSafetyScores,
+            refreshing: _isRefreshingSafety,
           );
         case ViewMode.overview:
           return const SizedBox.shrink();
@@ -1816,446 +1985,6 @@ void _viewItinerary() {
     MainShell.isNavBarVisible.value = false;
   }
 
-
-Widget _buildDestinationDetailCard({
-  required Map<String, dynamic> destination,
-  required int index,
-  required VoidCallback onClose,
-  required VoidCallback onEdit,
-  required VoidCallback onDelete,
-}) {
-  final hasDate = destination['date_range_start'] != null;
-  final safetyScore = destination['safety_score'] as int?;
-  final safetyCategory = destination['safety_category'] as String?;
-  final currentAqi = destination['current_aqi'] as int?;
-  final currentTemp = destination['current_temperature'] as double?;
-
-  return ConstrainedBox(
-    constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.7),
-    child: Container(
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.1),
-            blurRadius: 30,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Flexible(
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-        // Header Row
-        Row(
-          children: [
-            Container(
-              width: 46,
-              height: 46,
-              decoration: BoxDecoration(
-                color: hasDate ? AppColors.primary : AppColors.warning,
-                shape: BoxShape.circle,
-                boxShadow: [
-                  BoxShadow(
-                    color: (hasDate ? AppColors.primary : AppColors.warning)
-                        .withValues(alpha: 0.4),
-                    blurRadius: 10,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-              ),
-              child: Center(
-                child: Text(
-                  '${index + 1}',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 18,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    destination['name'] ?? 'Destination',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                  if (destination['city'] != null)
-                    Text(
-                      destination['city'],
-                      style: TextStyle(
-                        color: AppColors.textSecondary,
-                        fontSize: 13,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            IconButton(
-              tooltip: 'Close',
-              onPressed: onClose,
-              style: IconButton.styleFrom(
-                backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest,
-                padding: const EdgeInsets.all(8),
-              ),
-              icon: const Icon(Icons.close, size: 20),
-            ),
-          ],
-        ),
-        const SizedBox(height: 20),
-
-        // SAFETY SCORE SECTION (NEW)
-        if (safetyScore != null) _buildSafetyScoreSection(
-          score: safetyScore,
-          category: safetyCategory ?? 'Unknown',
-          aqi: currentAqi,
-          temperature: currentTemp,
-        ),
-
-        const SizedBox(height: 16),
-
-        // Dates Info
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: hasDate
-                ? AppColors.primary.withValues(alpha: 0.05)
-                : AppColors.warning.withValues(alpha: 0.05),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: hasDate
-                  ? AppColors.primary.withValues(alpha: 0.1)
-                  : AppColors.warning.withValues(alpha: 0.1),
-            ),
-          ),
-          child: Row(
-            children: [
-              Icon(
-                Iconsax.calendar_1,
-                color: hasDate ? AppColors.primary : AppColors.warning,
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      hasDate
-                          ? switch (tripPhaseOf(destination['date_range_start'], destination['date_range_end'])) {
-                              TripPhase.current => 'Happening now',
-                              TripPhase.past => 'Past visit',
-                              _ => 'Scheduled visit',
-                            }
-                          : 'Dates not set',
-                      style: TextStyle(
-                        color: hasDate ? AppColors.primary : AppColors.warning,
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      _formatDateRange(
-                        destination['date_range_start'],
-                        destination['date_range_end'],
-                      ),
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w600,
-                        fontSize: 14,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 20),
-
-        // Action Buttons Row
-        Row(
-          children: [
-            // Refresh Safety Score Button (NEW)
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: _isRefreshingSafety ? null : _refreshSafetyScores,
-                icon: _isRefreshingSafety
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.refresh, size: 18),
-                label: const Text('Refresh all'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.primary,
-                  side: BorderSide(color: AppColors.primary),
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            
-            // Edit Button
-            Expanded(
-              child: ElevatedButton.icon(
-                onPressed: onEdit,
-                icon: const Icon(Iconsax.edit_2, size: 18),
-                label: const Text('Edit'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: AppColors.onPrimary,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-
-            // Delete Button
-            Container(
-              decoration: BoxDecoration(
-                color: AppColors.error.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: IconButton(
-                onPressed: onDelete,
-                icon: const Icon(Iconsax.trash, color: AppColors.error),
-                padding: const EdgeInsets.all(14),
-                tooltip: 'Delete',
-              ),
-            ),
-          ],
-        ),
-              ],
-            ),
-          ),
-        ),
-      ],
-    ),
-  ),
-);
-}
-
-Widget _buildSafetyScoreSection({
-  required int score,
-  required String category,
-  int? aqi,
-  double? temperature,
-}) {
-  // Determine colors based on score
-  Color scoreColor;
-  Color bgColor;
-  Color borderColor;
-  
-  if (score >= 85) {
-    scoreColor = Colors.green;
-    bgColor = Colors.green.withValues(alpha: 0.1);
-    borderColor = Colors.green.withValues(alpha: 0.3);
-  } else if (score >= 70) {
-    scoreColor = Colors.amber;
-    bgColor = Colors.amber.withValues(alpha: 0.1);
-    borderColor = Colors.amber.withValues(alpha: 0.3);
-  } else if (score >= 50) {
-    scoreColor = Colors.orange;
-    bgColor = Colors.orange.withValues(alpha: 0.1);
-    borderColor = Colors.orange.withValues(alpha: 0.3);
-  } else {
-    scoreColor = AppColors.error;
-    bgColor = AppColors.error.withValues(alpha: 0.1);
-    borderColor = AppColors.error.withValues(alpha: 0.3);
-  }
-
-  return Container(
-    padding: const EdgeInsets.all(16),
-    decoration: BoxDecoration(
-      color: bgColor,
-      borderRadius: BorderRadius.circular(16),
-      border: Border.all(color: borderColor, width: 2),
-    ),
-    child: Column(
-      children: [
-        // Score Display
-        Row(
-          children: [
-            // Score Circle
-            Container(
-              width: 60,
-              height: 60,
-              decoration: BoxDecoration(
-                color: scoreColor.withValues(alpha: 0.2),
-                shape: BoxShape.circle,
-              ),
-              child: Center(
-                child: Icon(
-                  score >= 70 ? Iconsax.shield_tick : Iconsax.shield_cross,
-                  color: scoreColor,
-                  size: 28,
-                ),
-              ),
-            ),
-            const SizedBox(width: 16),
-            
-            // Score Details
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Text(
-                        'Safety score',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: AppColors.textSecondary,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: scoreColor.withValues(alpha: 0.2),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          category.toUpperCase(),
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                            color: scoreColor,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '$score / 100',
-                    style: TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.bold,
-                      color: scoreColor,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        
-        // Environmental Data
-        if (aqi != null || temperature != null) ...[
-          const SizedBox(height: 12),
-          const Divider(height: 1),
-          const SizedBox(height: 12),
-          
-          Row(
-            children: [
-              if (aqi != null) ...[
-                Expanded(
-                  child: _buildEnvironmentalStat(
-                    icon: Iconsax.wind_2,
-                    label: 'Air quality',
-                    value: 'AQI $aqi',
-                    color: _getAqiColor(aqi),
-                  ),
-                ),
-              ],
-              if (aqi != null && temperature != null)
-                Container(
-                  width: 1,
-                  height: 40,
-                  color: AppColors.border,
-                  margin: const EdgeInsets.symmetric(horizontal: 12),
-                ),
-              if (temperature != null) ...[
-                Expanded(
-                  child: _buildEnvironmentalStat(
-                    icon: Iconsax.sun_1,
-                    label: 'Temperature',
-                    value: '${temperature.toInt()}°C',
-                    color: _getTempColor(temperature),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ],
-      ],
-    ),
-  );
-}
-
-
-Widget _buildEnvironmentalStat({
-  required IconData icon,
-  required String label,
-  required String value,
-  required Color color,
-}) {
-  return Column(
-    children: [
-      Icon(icon, size: 20, color: color),
-      const SizedBox(height: 4),
-      Text(
-        label,
-        style: TextStyle(
-          fontSize: 10,
-          color: AppColors.textSecondary,
-        ),
-      ),
-      const SizedBox(height: 2),
-      Text(
-        value,
-        style: TextStyle(
-          fontSize: 14,
-          fontWeight: FontWeight.bold,
-          color: color,
-        ),
-      ),
-    ],
-  );
-}
-
-Color _getAqiColor(int aqi) {
-  if (aqi <= 50) return Colors.green;
-  if (aqi <= 100) return Colors.amber;
-  if (aqi <= 150) return Colors.orange;
-  return AppColors.error;
-}
-
-Color _getTempColor(double temp) {
-  if (temp < 10) return Colors.blue;
-  if (temp < 25) return Colors.green;
-  if (temp < 35) return Colors.amber;
-  return AppColors.error;
-}
 
 String _formatDateRange(String? start, String? end) {
   if (start == null) return 'No dates selected';
@@ -2628,7 +2357,7 @@ class _ItineraryListCard extends StatelessWidget {
                       final dest = itinerary[index];
                       final isLast = index == itinerary.length - 1;
                       final hasDate = dest['date_range_start'] != null;
-                      final safetyScore = dest['safety_score'] as int?;
+                      final safetyScore = (dest['safety_score'] as num?)?.round();
 
                       return IntrinsicHeight(
                         child: Row(

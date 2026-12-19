@@ -1,8 +1,8 @@
-/// The four tabs of the main shell, in bar order (SOS sits between Chat and Groups).
+/// The four tabs of the main shell, in bar order (SOS sits between Chat and Trip).
 abstract final class ShellTabs {
   static const int home = 0;
   static const int chat = 1;
-  static const int groups = 2;
+  static const int trip = 2;
   static const int map = 3;
   static const int count = 4;
 

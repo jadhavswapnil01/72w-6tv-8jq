@@ -9,7 +9,6 @@ import 'package:go_router/go_router.dart';
 import '../core/deeplinks/deep_link_service.dart';
 import '../features/dev/developer_page.dart';
 import '../features/trips/trip_import_screen.dart';
-import '../features/trips/trip_screen.dart';
 import '../features/ai/ui/model_hub_screen.dart';
 import '../features/ai/assistant/saarthi_settings_screen.dart';
 import '../features/chat/ui/chat_screen.dart';
@@ -265,8 +264,15 @@ GoRouter buildRouter(AuthState auth) {
       ),
       tab(Routes.home),
       tab(Routes.map),
-      tab(
-        Routes.groups,
+      // Groups are part of Messages now: the old address (links, notifications, back stacks) opens it, and
+      // the group's own pages below keep working.
+      GoRoute(
+        path: Routes.groups,
+        redirect: (context, state) {
+          if (state.uri.path != Routes.groups) return null;
+          ChatSections.show(ChatSection.messages);
+          return Routes.chat;
+        },
         routes: [
           GoRoute(
             path: ':groupId',
@@ -402,9 +408,8 @@ GoRouter buildRouter(AuthState auth) {
           listen: true,
         );
       }),
-      screen(
+      tab(
         Routes.trip,
-        (state) => const TripScreen(),
         routes: [
           GoRoute(
             path: 'import',

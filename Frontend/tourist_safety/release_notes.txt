@@ -1,8 +1,10 @@
 # Notes shown in the app's "Update available" for the release that changes this file.
 # One per line: title :: detail :: icon (icons: chat sos map bluetooth shield speed battery location
 # notification assistant group health offline update). At most eight lines are used.
-Edit photos :: Crop, turn, brighten or mark up any photo before sending; tap it to edit again :: update
-Keeps working when you leave :: Reading tickets and medical documents goes on; a notification says when it is done :: notification
-Pick up where you left :: Open the screen again to see the same step, or the result :: assistant
-Ticket reading fixed :: Tickets, photos and voice notes are read again, even when the AI is busy :: map
-Answers while away :: Leave the chat mid-answer and Saarthi tells you when it has replied :: chat
+Whole trip planned :: Long plans, photos, files and voice notes are read together, every day, and your location is used :: map
+Questions that help :: Saarthi asks only what is unclear, with choices, yes or no, or a photo or voice answer :: assistant
+Real roads on the map :: Stops are joined along the road, and a stop shows time and distance from where you are :: map
+Neater Saarthi chat :: Steps and sources fold into a small stack above the answer; directions come below :: chat
+New Trip tab :: Where you are, things to do nearby and your whole plan in one place :: location
+Groups in Messages :: Groups now live with your chats; tap a picture to see more or change it :: group
+Smarter Home :: Quick actions follow the hour; Remind me at a place is always there; Explore changes through the day :: notification

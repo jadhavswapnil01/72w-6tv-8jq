@@ -1,0 +1,484 @@
+import 'package:flutter/services.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:iconsax/iconsax.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../app/theme/tokens.dart';
+import '../../core/ui/glance.dart';
+import '../../utils/app_colors.dart';
+import '../../utils/trip_dates.dart';
+import 'trip_roads.dart';
+
+/// How far and how long from where the traveller is to a stop, by car and on foot.
+@immutable
+class StopWay {
+  const StopWay({this.drive, this.walk, this.loading = false, this.noLocation = false});
+
+  final RoadLeg? drive;
+  final RoadLeg? walk;
+  final bool loading;
+  final bool noLocation;
+
+  static const StopWay none = StopWay();
+}
+
+/// The card for one stop of the trip, opened from its number on the map: where it is in the trip, the time and
+/// distance to get there from here (by road, drawn on the map as the way to go), the safety there, and the things
+/// to do with it. Details beyond a glance sit behind "More".
+class StopCard extends StatefulWidget {
+  const StopCard({
+    super.key,
+    required this.index,
+    required this.stop,
+    required this.dates,
+    required this.way,
+    required this.mode,
+    required this.onMode,
+    required this.onClose,
+    required this.onEdit,
+    required this.onDelete,
+    required this.onRefreshScores,
+    this.refreshing = false,
+  });
+
+  final int index;
+  final Map<String, dynamic> stop;
+  final String dates;
+  final StopWay way;
+
+  /// DRIVE or WALK: the way drawn on the map.
+  final String mode;
+  final ValueChanged<String> onMode;
+  final VoidCallback onClose;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+  final VoidCallback onRefreshScores;
+  final bool refreshing;
+
+  @override
+  State<StopCard> createState() => _StopCardState();
+}
+
+class _StopCardState extends State<StopCard> {
+  bool _more = false;
+
+  LatLng? get _at {
+    final lat = (widget.stop['latitude'] as num?)?.toDouble();
+    final lng = (widget.stop['longitude'] as num?)?.toDouble();
+    return lat == null || lng == null ? null : LatLng(lat, lng);
+  }
+
+  Future<void> _directions() async {
+    final at = _at;
+    if (at == null) return;
+    await HapticFeedback.selectionClick();
+    await launchUrl(
+      Uri.https('www.google.com', '/maps/dir/', {
+        'api': '1',
+        'destination': '${at.latitude},${at.longitude}',
+        'travelmode': widget.mode == 'WALK' ? 'walking' : 'driving',
+      }),
+      mode: LaunchMode.externalApplication,
+    );
+  }
+
+  Color _scoreColor(int s) => s >= 85
+      ? const Color(0xFF0E9F6E)
+      : s >= 70
+      ? const Color(0xFFD99A00)
+      : s >= 50
+      ? const Color(0xFFEA7A12)
+      : AppColors.error;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final stop = widget.stop;
+    final hasDate = stop['date_range_start'] != null;
+    final accent = hasDate ? AppColors.primary : AppColors.warning;
+    final phase = hasDate ? tripPhaseOf(stop['date_range_start'], stop['date_range_end']) : TripPhase.undated;
+    final score = (stop['safety_score'] as num?)?.round();
+    final aqi = (stop['current_aqi'] as num?)?.round();
+    final temp = (stop['current_temperature'] as num?)?.toDouble();
+    final category = stop['safety_category'] as String?;
+    final city = stop['city'] as String?;
+
+    return Container(
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.62),
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        borderRadius: const BorderRadius.all(Radius.circular(AppRadii.xl)),
+        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.14), blurRadius: 28, offset: const Offset(0, 8))],
+      ),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.md, AppSpacing.lg, AppSpacing.lg),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: accent,
+                    shape: BoxShape.circle,
+                    boxShadow: [BoxShadow(color: accent.withValues(alpha: 0.4), blurRadius: 10, offset: const Offset(0, 4))],
+                  ),
+                  child: Text(
+                    '${widget.index + 1}',
+                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: Colors.white),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${stop['name'] ?? 'Stop'}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 17.5, fontWeight: FontWeight.w800, height: 1.2),
+                      ),
+                      const SizedBox(height: 3),
+                      Row(
+                        children: [
+                          if (city != null && city.isNotEmpty)
+                            Flexible(
+                              child: Text(
+                                city,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+                              ),
+                            ),
+                          if (city != null && city.isNotEmpty) const SizedBox(width: 8),
+                          _PhaseChip(phase: phase),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton.filledTonal(
+                  tooltip: 'Close',
+                  onPressed: widget.onClose,
+                  icon: const Icon(Icons.close_rounded, size: 19),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.md),
+            _WayRow(way: widget.way, mode: widget.mode, onMode: widget.onMode),
+            const SizedBox(height: AppSpacing.md),
+            Row(
+              children: [
+                Expanded(
+                  child: _Strip(icon: Iconsax.calendar_1, text: widget.dates, color: accent),
+                ),
+                if (score != null) ...[
+                  const SizedBox(width: AppSpacing.sm),
+                  _ScoreChip(score: score, color: _scoreColor(score)),
+                ],
+              ],
+            ),
+            AnimatedSize(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              alignment: Alignment.topCenter,
+              child: _more
+                  ? Padding(
+                      padding: const EdgeInsets.only(top: AppSpacing.md),
+                      child: GlanceGrid([
+                        if (score != null)
+                          Glance(Iconsax.shield_tick, 'Safety', '${category ?? 'Score'} · $score', color: _scoreColor(score)),
+                        if (aqi != null) Glance(Iconsax.wind, 'Air quality', 'AQI $aqi'),
+                        if (temp != null) Glance(Iconsax.sun_1, 'Temperature', '${temp.round()} C'),
+                        Glance(Iconsax.calendar_1, 'When', widget.dates),
+                      ]),
+                    )
+                  : const SizedBox(width: double.infinity),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            Row(
+              children: [
+                Expanded(
+                  flex: 3,
+                  child: FilledButton.icon(
+                    onPressed: _at == null ? null : _directions,
+                    icon: const Icon(Iconsax.routing_2, size: 18),
+                    label: const Text('Directions'),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size.fromHeight(46),
+                      shape: RoundedRectangleBorder(borderRadius: AppRadii.mdAll),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                IconButton.outlined(
+                  tooltip: _more ? 'Less' : 'More',
+                  onPressed: () => setState(() => _more = !_more),
+                  icon: AnimatedRotation(
+                    turns: _more ? 0.5 : 0,
+                    duration: const Duration(milliseconds: 200),
+                    child: const Icon(Iconsax.arrow_down_1, size: 18),
+                  ),
+                ),
+                PopupMenuButton<String>(
+                  tooltip: 'More options',
+                  icon: const Icon(Iconsax.more, size: 20),
+                  onSelected: (v) => switch (v) {
+                    'edit' => widget.onEdit(),
+                    'scores' => widget.onRefreshScores(),
+                    _ => widget.onDelete(),
+                  },
+                  itemBuilder: (_) => [
+                    const PopupMenuItem(value: 'edit', child: ListTile(leading: Icon(Iconsax.edit_2), title: Text('Edit this stop'), dense: true)),
+                    PopupMenuItem(
+                      value: 'scores',
+                      enabled: !widget.refreshing,
+                      child: const ListTile(leading: Icon(Iconsax.refresh), title: Text('Refresh safety scores'), dense: true),
+                    ),
+                    PopupMenuItem(
+                      value: 'delete',
+                      child: ListTile(
+                        leading: Icon(Iconsax.trash, color: AppColors.error),
+                        title: Text('Remove from trip', style: TextStyle(color: AppColors.error)),
+                        dense: true,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PhaseChip extends StatelessWidget {
+  const _PhaseChip({required this.phase});
+
+  final TripPhase phase;
+
+  @override
+  Widget build(BuildContext context) {
+    final (label, color) = switch (phase) {
+      TripPhase.current => ('Happening now', const Color(0xFF0E9F6E)),
+      TripPhase.upcoming => ('Coming up', AppColors.primary),
+      TripPhase.past => ('Visited', AppColors.textSecondary),
+      TripPhase.undated => ('No date yet', AppColors.warning),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(AppRadii.pill)),
+      child: Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: color)),
+    );
+  }
+}
+
+class _Strip extends StatelessWidget {
+  const _Strip({required this.icon, required this.text, required this.color});
+
+  final IconData icon;
+  final String text;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.07),
+        borderRadius: AppRadii.mdAll,
+        border: Border.all(color: color.withValues(alpha: 0.14)),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 16, color: color),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ScoreChip extends StatelessWidget {
+  const _ScoreChip({required this.score, required this.color});
+
+  final int score;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.1),
+        borderRadius: AppRadii.mdAll,
+        border: Border.all(color: color.withValues(alpha: 0.3)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Iconsax.shield_tick, size: 16, color: color),
+          const SizedBox(width: 6),
+          Text('$score', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: color)),
+        ],
+      ),
+    );
+  }
+}
+
+/// Time and distance from here, with the mode that is drawn on the map. Tap a tile to draw that way.
+class _WayRow extends StatelessWidget {
+  const _WayRow({required this.way, required this.mode, required this.onMode});
+
+  final StopWay way;
+  final String mode;
+  final ValueChanged<String> onMode;
+
+  @override
+  Widget build(BuildContext context) {
+    if (way.noLocation) {
+      return const _Strip(icon: Iconsax.location_slash, text: 'Turn on Location to see the way from here', color: Color(0xFFEA7A12));
+    }
+    final chosen = mode == 'WALK' ? way.walk : way.drive;
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 220),
+      child: way.loading && way.drive == null && way.walk == null
+          ? const _WayLoading(key: ValueKey('loading'))
+          : Column(
+              key: const ValueKey('ready'),
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: _WayTile(
+                        icon: Iconsax.car,
+                        title: way.drive?.timeText ?? 'No road',
+                        sub: way.drive?.distanceText ?? 'by car',
+                        selected: mode == 'DRIVE',
+                        enabled: way.drive != null,
+                        onTap: () => onMode('DRIVE'),
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: _WayTile(
+                        icon: Iconsax.activity,
+                        title: way.walk?.timeText ?? 'Too far',
+                        sub: way.walk?.distanceText ?? 'on foot',
+                        selected: mode == 'WALK',
+                        enabled: way.walk != null,
+                        onTap: () => onMode('WALK'),
+                      ),
+                    ),
+                  ],
+                ),
+                if (chosen != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6, left: 2),
+                    child: Text(
+                      'From where you are now, along the road shown on the map',
+                      style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+                    ),
+                  ),
+              ],
+            ),
+    );
+  }
+}
+
+class _WayLoading extends StatelessWidget {
+  const _WayLoading({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      height: 62,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: scheme.surfaceContainer, borderRadius: AppRadii.mdAll),
+      child: const Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+          SizedBox(width: 10),
+          Text('Finding the way from here', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+        ],
+      ),
+    );
+  }
+}
+
+class _WayTile extends StatelessWidget {
+  const _WayTile({
+    required this.icon,
+    required this.title,
+    required this.sub,
+    required this.selected,
+    required this.enabled,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String sub;
+  final bool selected;
+  final bool enabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    const blue = Color(0xFF1A73E8);
+    final c = selected && enabled ? blue : scheme.onSurfaceVariant;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: '$title, $sub',
+      child: InkWell(
+        borderRadius: AppRadii.mdAll,
+        onTap: enabled ? onTap : null,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            borderRadius: AppRadii.mdAll,
+            color: selected && enabled ? blue.withValues(alpha: 0.1) : scheme.surfaceContainer,
+            border: Border.all(color: selected && enabled ? blue : scheme.outlineVariant.withValues(alpha: 0.5), width: selected ? 1.5 : 1),
+          ),
+          child: Row(
+            children: [
+              Icon(icon, size: 20, color: enabled ? c : scheme.outline),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: enabled ? c : scheme.outline),
+                    ),
+                    Text(sub, style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

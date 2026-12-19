@@ -102,7 +102,7 @@ class LiveAlerts {
       body: _s(m['additional_info']),
       latitude: _d(m['latitude'] ?? m['lat']),
       longitude: _d(m['longitude'] ?? m['lng']),
-      route: Routes.tabs[ShellTabs.groups],
+      route: Routes.groups,
     ));
   }
 

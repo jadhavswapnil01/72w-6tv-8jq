@@ -12,7 +12,7 @@ void main() {
     expect(map.value, isFalse);
     current.value = ShellTabs.map;
     expect(map.value, isTrue);
-    current.value = ShellTabs.groups;
+    current.value = ShellTabs.trip;
     expect(map.value, isFalse);
   });
 
