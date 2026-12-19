@@ -259,9 +259,10 @@ async def _call(model: str, payload: dict, timeout: float, key: str) -> tuple[in
         return resp.status_code, {"error": {"message": resp.text[:300]}}
 
 
-# Tasks whose schema the API found too complex to enforce ("too many states"): asked in plain JSON mode instead,
-# with the schema in the prompt and the answer validated as usual. Kept for the life of the process.
-_LOOSE: set[str] = set()
+# (task, model) pairs whose schema the API still found too complex to enforce ("too many states") even in its lean
+# wire form: asked in JSON mode there instead, with the schema in the prompt and the answer fitted and validated as
+# usual. Kept for the life of the process; another model may still enforce the schema.
+_LOOSE: set[tuple[str, str]] = set()
 
 
 def _schema_too_big(message: str) -> bool:
@@ -326,15 +327,15 @@ async def generate(task: str, contents: list[dict], *, system: Optional[str] = N
                 continue
             for attempt in range(3):               # feature-rejection retries on the same model
                 payload = await _payload(model, contents, system, spec, schema, tools, tool_config, max_tokens,
-                                         thinking, strict=task not in _LOOSE)
+                                         thinking, strict=(task, model) not in _LOOSE)
                 timeout = spec.timeout_s
                 if deadline_s is not None:
                     timeout = max(4.0, min(timeout, deadline_s - (time.monotonic() - started)))
                 status, body = await _call(model, payload, timeout, key)
-                if status == 400 and attempt < 2 and schema is not None and task not in _LOOSE and \
+                if status == 400 and attempt < 2 and schema is not None and (task, model) not in _LOOSE and \
                         _schema_too_big(str((body.get("error") or {}).get("message", ""))):
-                    _LOOSE.add(task)
-                    logger.warning("LLM %s: schema too complex for the API; asking in plain JSON mode", task)
+                    _LOOSE.add((task, model))
+                    logger.warning("LLM %s: schema too complex for %s; asking in JSON mode there", task, model)
                     continue
                 if status == 400 and attempt < 2 and await _feature_rejected(
                         model, str((body.get("error") or {}).get("message", ""))):
@@ -401,9 +402,96 @@ def _user(prompt: str | list[dict]) -> list[dict]:
     return [{"role": "user", "parts": parts}]
 
 
+# ------------------------------------------------------------------------------------- output schemas
+#
+# Constrained decoding turns the schema into a state machine, and the API refuses one with "too many states". The
+# states come from limits (a 200-character maximum is 200 states per field, an 80-item maximum multiplies the whole
+# item), from `anyOf [X, null]` on every optional field, and from references expanded at each use. None of these
+# shape the answer: the model sends the same fields either way. So the API gets the lean "wire" schema (same fields,
+# types, enums, nesting, required keys and descriptions, no limits), and the limits are applied here, by trimming
+# (`_fit`), before the full pydantic model validates. A long note is shortened instead of losing the whole answer.
+
+_DROP = {"maxLength", "minLength", "maxItems", "minItems", "pattern", "default", "title", "format",
+         "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "examples"}
+_WIRE: dict[type, dict] = {}
+
+
+def _deref(node: Any, defs: dict, path: tuple = ()) -> Any:
+    if isinstance(node, dict):
+        if "$ref" in node:
+            name = node["$ref"].rsplit("/", 1)[-1]
+            if name in path:                    # a model that contains itself: stop at an open object
+                return {"type": "object"}
+            return _deref(defs[name], defs, path + (name,))
+        return {k: _deref(v, defs, path) for k, v in node.items() if k != "$defs"}
+    if isinstance(node, list):
+        return [_deref(v, defs, path) for v in node]
+    return node
+
+
+def _lean(node: Any) -> Any:
+    if isinstance(node, list):
+        return [_lean(v) for v in node]
+    if not isinstance(node, dict):
+        return node
+    any_of = node.get("anyOf")
+    if isinstance(any_of, list):
+        kept = [v for v in any_of if v != {"type": "null"}]
+        if len(kept) == 1:                      # Optional[X]: not being required is enough, no null branch
+            return _lean({**kept[0], **{k: v for k, v in node.items() if k != "anyOf"}})
+    out: dict = {}
+    for k, v in node.items():
+        if k in _DROP:
+            continue
+        if k == "properties":                   # keys here are field names, never keywords
+            out[k] = {name: _lean(p) for name, p in v.items()}
+        elif k == "description" and isinstance(v, str):
+            out[k] = v[:300]
+        else:
+            out[k] = _lean(v)
+    return out
+
+
+def wire_schema(model_cls: Type[BaseModel]) -> dict:
+    """The schema the API enforces: the model's own, without the limits that only add states."""
+    hit = _WIRE.get(model_cls)
+    if hit is None:
+        full = model_cls.model_json_schema()
+        hit = _WIRE[model_cls] = _lean(_deref(full, full.get("$defs", {})))
+    return hit
+
+
+def _fit(value: Any, node: dict, defs: dict) -> Any:
+    """Trims [value] to the full schema's length and item limits, so they never fail the whole answer."""
+    if "$ref" in node:
+        node = defs.get(node["$ref"].rsplit("/", 1)[-1], {})
+    if "anyOf" in node:
+        for option in node["anyOf"]:
+            opt = defs.get(option["$ref"].rsplit("/", 1)[-1], {}) if "$ref" in option else option
+            if (isinstance(value, dict) and opt.get("type") == "object") or \
+                    (isinstance(value, list) and opt.get("type") == "array") or \
+                    (isinstance(value, str) and opt.get("type") == "string"):
+                return _fit(value, opt, defs)
+        return value
+    if isinstance(value, str) and node.get("maxLength"):
+        return value[: node["maxLength"]].rstrip()
+    if isinstance(value, list) and node.get("type") == "array":
+        items = value[: node["maxItems"]] if node.get("maxItems") else value
+        return [_fit(v, node.get("items", {}), defs) for v in items]
+    if isinstance(value, dict) and "properties" in node:
+        props = node["properties"]
+        return {k: (_fit(v, props[k], defs) if k in props else v) for k, v in value.items()}
+    return value
+
+
+def fit(model_cls: Type[BaseModel], data: Any) -> Any:
+    full = model_cls.model_json_schema()
+    return _fit(data, full, full.get("$defs", {}))
+
+
 def _schema_hint(model_cls: Type[BaseModel]) -> str:
     return ("\n\nReply with one JSON object only, no prose, matching this JSON schema:\n"
-            + json.dumps(model_cls.model_json_schema(), separators=(",", ":"))[:6000])
+            + json.dumps(wire_schema(model_cls), separators=(",", ":"), ensure_ascii=False)[:9000])
 
 
 async def run_json(task: str, prompt: str | list[dict], output: Type[T], *, system: Optional[str] = None,
@@ -427,7 +515,7 @@ async def run_json(task: str, prompt: str | list[dict], output: Type[T], *, syst
         contents = _user(prompt + _schema_hint(output))
     else:
         contents = _user(prompt + [text_part(_schema_hint(output))])
-    schema = output.model_json_schema()
+    schema = wire_schema(output)
     tried: list[str] = []
     result: Optional[LLMResult] = None
     escalated = False
@@ -439,7 +527,7 @@ async def run_json(task: str, prompt: str | list[dict], output: Type[T], *, syst
             break
         tried.append(res.model)
         try:
-            data = output.model_validate(parse_json(res.text))
+            data = output.model_validate(fit(output, parse_json(res.text)))
         except (ValueError, ValidationError) as exc:
             logger.info("LLM %s: %s gave unusable JSON (%s)", task, res.model, str(exc)[:160])
             continue
