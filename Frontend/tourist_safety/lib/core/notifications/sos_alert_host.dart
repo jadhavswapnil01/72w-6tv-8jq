@@ -6,7 +6,6 @@ import 'package:iconsax/iconsax.dart';
 
 import '../../app/router.dart' show rootNavigatorKey;
 import '../../app/routes.dart';
-import '../../app/shell/shell_tabs.dart';
 import '../../utils/app_colors.dart';
 import '../push/push_channels.dart';
 import 'app_events.dart';
@@ -77,7 +76,7 @@ class GroupSosAlerts {
         body: a.body,
         channelId: PushChannels.sos,
         tag: a.notificationTag,
-        route: a.route ?? Routes.tabs[ShellTabs.groups],
+        route: a.route ?? Routes.groups,
         fullScreen: AppNotifications.sosFullScreenIntent,
       );
 
@@ -105,7 +104,7 @@ class GroupSosAlerts {
         },
         onView: (latest) {
           Navigator.of(dialogContext).pop();
-          final route = latest.route ?? Routes.tabs[ShellTabs.groups];
+          final route = latest.route ?? Routes.groups;
           clear();
           AppNotifications.instance.dispatcher.dispatch(actionId: null, payload: route);
         },

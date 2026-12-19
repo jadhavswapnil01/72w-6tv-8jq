@@ -159,7 +159,7 @@ class _TripChangeCardState extends State<TripChangeCard> {
                     style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
                   ),
                 ),
-                TextButton(onPressed: () => context.push(Routes.trip), child: const Text('Open trip')),
+                TextButton(onPressed: () => context.go(Routes.trip), child: const Text('Open trip')),
               ],
             )
           else

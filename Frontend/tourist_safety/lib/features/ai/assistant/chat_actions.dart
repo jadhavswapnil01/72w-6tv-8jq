@@ -49,7 +49,7 @@ Future<String?> screenRoute(String? screen, {String? city}) async {
     'trip_import' => Routes.tripImport,
     'guides' => Routes.cityGuides,
     'map' => Routes.map,
-    'groups' => Routes.groups,
+    'groups' => Routes.chat,
     'chats' => Routes.chat,
     'sos' => Routes.sos,
     'share_location' => Routes.shareLocation,

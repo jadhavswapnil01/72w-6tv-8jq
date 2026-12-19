@@ -30,7 +30,7 @@ void main() {
   });
 
   test('tab paths map to shell indices', () {
-    expect(Routes.tabs, ['/home', '/chat', '/groups', '/map']);
+    expect(Routes.tabs, ['/home', '/chat', '/trip', '/map']);
     expect(Routes.tabIndexOf('/chat'), 1);
     expect(Routes.tabIndexOf('/map'), 3);
     expect(Routes.tabIndexOf('/groups/g1'), -1);
@@ -39,12 +39,13 @@ void main() {
   group('linkAction', () {
     test('screens outside the tabs open on top of the shell when it is showing', () {
       expect(linkAction('/settings', currentPath: '/home', signedIn: true), LinkAction.push);
-      expect(linkAction('/profile', currentPath: '/groups/g1', signedIn: true), LinkAction.push);
+      expect(linkAction('/profile', currentPath: '/chat/c-1', signedIn: true), LinkAction.push);
+      expect(linkAction('/groups/g1', currentPath: '/home', signedIn: true), LinkAction.push); // a group's page: over the shell
       expect(linkAction('/models?x=1', currentPath: '/map', signedIn: true), LinkAction.push);
       expect(linkAction('/alerts/3', currentPath: '/home', signedIn: true), LinkAction.push);
     });
     test('tabs and routes nested under tabs keep the shell by going there', () {
-      expect(linkAction('/groups/g1', currentPath: '/home', signedIn: true), LinkAction.go);
+      expect(linkAction('/trip/import', currentPath: '/home', signedIn: true), LinkAction.go);
       expect(linkAction('/map', currentPath: '/home', signedIn: true), LinkAction.go);
       expect(linkAction('/assistant', currentPath: '/home', signedIn: true), LinkAction.go);
     });

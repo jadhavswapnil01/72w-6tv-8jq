@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/routes.dart';
+import '../../app/shell/saarthi_top_bar.dart';
 import '../../app/theme/tokens.dart';
 import '../../core/ui/glance.dart';
 import '../../core/ui/presentation.dart';
@@ -14,13 +15,18 @@ import '../ai/assistant/chat_cards.dart' show cardIcon;
 import 'trip_api.dart';
 import 'trip_editor.dart';
 import 'trip_next_up.dart';
+import 'trip_now.dart';
 import 'trip_plan.dart';
 import 'trip_widgets.dart';
 
 /// The trip (`/trip`): every leg with how it is travelled, every stay and visit, day by day, with what needs
 /// a look on top. Import from tickets and plans, or add by hand; Saarthi's changes arrive as previews.
 class TripScreen extends StatefulWidget {
-  const TripScreen({super.key});
+  const TripScreen({super.key, this.tab = false});
+
+  /// Shown as the Trip tab of the main shell: the floating top bar, no back button, and what is on now above the
+  /// whole plan.
+  final bool tab;
 
   @override
   State<TripScreen> createState() => _TripScreenState();
@@ -241,9 +247,57 @@ class _TripScreenState extends State<TripScreen> {
 
   // ------------------------------------------------------------------------------------------ build
 
+  /// Below the floating top bar (the tab only).
+  double _barClearance(BuildContext context) =>
+      widget.tab ? MediaQuery.paddingOf(context).top + AppBars.gap + AppBars.topHeight + AppSpacing.md : AppSpacing.sm;
+
   @override
   Widget build(BuildContext context) {
     final v = _view;
+    final content = v == null
+        ? Center(
+            child: _loading
+                ? const CircularProgressIndicator()
+                : _Message(icon: Iconsax.cloud_cross, text: _error ?? 'Nothing here yet', onRetry: _load),
+          )
+        : RefreshIndicator(
+            edgeOffset: widget.tab ? _barClearance(context) : 0,
+            onRefresh: () => _load(again: false),
+            child: v.plan.isEmpty
+                ? _Empty(onPick: _addMenuPick, top: widget.tab ? _barClearance(context) : 0)
+                : _body(v),
+          );
+    if (widget.tab) {
+      return Scaffold(
+        backgroundColor: AppColors.background,
+        body: Stack(
+          children: [
+            Positioned.fill(child: content),
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: SaarthiTopBar(
+                title: v?.plan.title ?? 'Your trip',
+                icon: Iconsax.routing_2,
+                compactStatus: true,
+                actions: [
+                  if (_saving)
+                    const Padding(padding: EdgeInsets.all(14), child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))),
+                  IconButton(
+                    tooltip: 'Import tickets and plans',
+                    onPressed: () => context.push(Routes.tripImport),
+                    icon: const Icon(Iconsax.document_upload),
+                  ),
+                  if (v != null && !v.plan.isEmpty)
+                    IconButton(tooltip: 'Add to the trip', onPressed: _addMenu, icon: const Icon(Iconsax.add_circle)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
@@ -266,16 +320,7 @@ class _TripScreenState extends State<TripScreen> {
               icon: const Icon(Iconsax.add),
               label: const Text('Add'),
             ),
-      body: v == null
-          ? Center(
-              child: _loading
-                  ? const CircularProgressIndicator()
-                  : _Message(icon: Iconsax.cloud_cross, text: _error ?? 'Nothing here yet', onRetry: _load),
-            )
-          : RefreshIndicator(
-              onRefresh: () => _load(again: false),
-              child: v.plan.isEmpty ? _Empty(onPick: _addMenuPick) : _body(v),
-            ),
+      body: content,
     );
   }
 
@@ -303,8 +348,9 @@ class _TripScreenState extends State<TripScreen> {
     final days = v.plan.byDay();
     final next = nextItem(v.plan.items, DateTime.now());
     return ListView(
-      padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.sm, AppSpacing.lg, 120),
+      padding: EdgeInsets.fromLTRB(AppSpacing.lg, _barClearance(context), AppSpacing.lg, 120),
       children: [
+        if (widget.tab && !v.plan.isEmpty) ...[TripNowSection(plan: v.plan), const SizedBox(height: AppSpacing.md)],
         if (v.keptAt != null)
           Padding(
             padding: const EdgeInsets.only(bottom: AppSpacing.sm),
@@ -440,13 +486,14 @@ class _DayHeader extends StatelessWidget {
 }
 
 class _Empty extends StatelessWidget {
-  const _Empty({required this.onPick});
+  const _Empty({required this.onPick, this.top = 0});
 
   final ValueChanged<String> onPick;
+  final double top;
 
   @override
   Widget build(BuildContext context) => ListView(
-    padding: const EdgeInsets.all(AppSpacing.lg),
+    padding: EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.lg + top, AppSpacing.lg, 120),
     children: [
       const SizedBox(height: AppSpacing.lg),
       const Center(child: IconDisc(Iconsax.routing_2, size: 64)),

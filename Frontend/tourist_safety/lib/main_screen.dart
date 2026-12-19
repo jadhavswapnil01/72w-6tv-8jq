@@ -18,7 +18,7 @@ import 'dart:async';
 import 'package:tourist_safety/screens/main_page_screens/home_screen.dart';
 // import 'package:tourist_safety/screens/main_page_screens/map_view_screen.dart';
 import 'package:tourist_safety/screens/main_page_screens/enhanced_map_view_screen.dart';
-import 'package:tourist_safety/screens/main_page_screens/groups_screen.dart';
+import 'package:tourist_safety/features/trips/trip_screen.dart';
 import 'package:tourist_safety/features/chat/ui/chat_tab.dart';
 import 'package:tourist_safety/features/guardian/protection_health.dart';
 import 'package:tourist_safety/features/mesh/mesh_radio_status.dart';
@@ -134,9 +134,9 @@ class MainShellState extends ConsumerState<MainShell>
       HomeScreen(onSosPressed: _openSos),
       ChatTab(
         onSwipePastStart: () => _selectTab(ShellTabs.home),
-        onSwipePastEnd: () => _selectTab(ShellTabs.groups),
+        onSwipePastEnd: () => _selectTab(ShellTabs.trip),
       ),
-      const GroupsScreen(),
+      const TripScreen(tab: true),
       const EnhancedMapViewScreen(),
     ].map((page) => _KeepAlivePage(child: page)).toList();
 

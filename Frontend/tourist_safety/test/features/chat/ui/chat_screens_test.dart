@@ -465,7 +465,8 @@ void main() {
       );
       await t.pumpAndSettle();
       expect(find.text('No conversations yet'), findsOneWidget);
-      expect(find.text('Open groups'), findsOneWidget);
+      expect(find.text('New group'), findsWidgets);
+      expect(find.text('Join a group'), findsWidgets);
     });
   });
 

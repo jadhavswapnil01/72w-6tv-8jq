@@ -844,8 +844,9 @@ class _AssistantScreenState extends State<AssistantScreen>
         padding.top +
         AppBars.gap +
         AppBars.topHeight +
-        SaarthiTopBar.trayDrop +
-        AppSpacing.md;
+        AppSpacing.xs +
+        ChatSectionBar.height +
+        AppSpacing.sm;
 
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
@@ -920,18 +921,20 @@ class _AssistantScreenState extends State<AssistantScreen>
             ),
           ),
           Positioned(
+            top: ChatSectionBar.topOf(context),
+            left: 0,
+            right: 0,
+            child: ChatSectionBar(saarthiKey: ChatTourKeys.saarthiSwitch),
+          ),
+          Positioned(
             top: 0,
             left: 0,
             right: 0,
             child: SaarthiTopBar(
               title: 'Saarthi',
-              titleWidget: ChatSectionSwitch(
-                key: ChatTourKeys.saarthiSwitch,
-                expand: true,
-              ),
-              stretchTitle: true,
+              icon: Iconsax.magic_star,
               compactStatus: true,
-              tray: [
+              actions: [
                 IconButton(
                   key: ChatTourKeys.models,
                   tooltip: 'On-device AI',
@@ -943,19 +946,13 @@ class _AssistantScreenState extends State<AssistantScreen>
                   icon: const Icon(Iconsax.message_add_1),
                   onPressed: _messages.isEmpty ? null : _newChat,
                 ),
-                IconButton(
-                  tooltip: 'Chat history',
-                  icon: const Icon(Iconsax.clock),
-                  onPressed: () => unawaited(_history()),
-                ),
                 PopupMenuButton<String>(
                   tooltip: 'More',
-                  icon: const Icon(Icons.more_vert, size: 19),
-                  style: IconButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                  ),
+                  icon: const Icon(Icons.more_vert, size: 20),
                   onSelected: (v) {
                     switch (v) {
+                      case 'history':
+                        unawaited(_history());
                       case 'export':
                         unawaited(_export());
                       case 'privacy':
@@ -965,6 +962,7 @@ class _AssistantScreenState extends State<AssistantScreen>
                     }
                   },
                   itemBuilder: (_) => [
+                    _menuItem('history', Iconsax.clock, 'Chat history'),
                     _menuItem(
                       'export',
                       Iconsax.copy,

@@ -31,7 +31,7 @@ class SaarthiBottomBar extends StatelessWidget {
   static const _items = <(IconData, IconData, String)>[
     (Iconsax.home_2, Iconsax.home_25, 'Home'),
     (Iconsax.message_text_1, Iconsax.message_text5, 'Chat'),
-    (Iconsax.people, Iconsax.people5, 'Groups'),
+    (Iconsax.routing_2, Iconsax.routing_25, 'Trip'),
     (Iconsax.map_1, Iconsax.map5, 'Map'),
   ];
 
