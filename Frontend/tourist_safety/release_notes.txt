@@ -7,3 +7,4 @@ Real roads on the map :: Stops are joined along the road, and a stop shows time 
 Neater Saarthi chat :: Steps and sources fold into a small stack above the answer; directions come below :: chat
 New Trip tab :: Where you are, things to do nearby and your whole plan in one place :: location
 Groups in Messages :: Groups now live with your chats; tap a picture to see more or change it :: group
+Smarter Home :: Quick actions follow the hour; Remind me at a place is always there; Explore changes through the day :: notification

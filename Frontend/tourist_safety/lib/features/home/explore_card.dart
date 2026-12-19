@@ -286,6 +286,8 @@ class _ExploreCardState extends State<ExploreCard> {
                           place: place,
                           km: km,
                           now: goodNow(place.category, _part),
+                          // The best fit leads, larger than the rest: a rail of equals reads flat.
+                          featured: i == 0 && _places.length > 2,
                           onOpen: () => showPlaceSheet(context, pack: pack, place: place, km: km),
                         );
                       },
@@ -355,7 +357,9 @@ Color _categoryColor(String c) => switch (c) {
 };
 
 class _PlaceTile extends StatelessWidget {
-  const _PlaceTile({required this.place, required this.km, required this.now, required this.onOpen});
+  const _PlaceTile({required this.place, required this.km, required this.now, required this.onOpen, this.featured = false});
+
+  final bool featured;
 
   final PackPlace place;
   final double km;
@@ -371,7 +375,7 @@ class _PlaceTile extends StatelessWidget {
       label: '${place.name}, ${place.categoryLabel}, ${kmLabel(km)} away${now ? ', good now' : ''}',
       excludeSemantics: true,
       child: SizedBox(
-        width: 150,
+        width: featured ? 210 : 150,
         child: Material(
           color: scheme.surfaceContainer,
           shape: RoundedRectangleBorder(
@@ -386,7 +390,7 @@ class _PlaceTile extends StatelessWidget {
               children: [
                 // A tinted band with the category's icon stands in for a photo.
                 Container(
-                  height: 56,
+                  height: featured ? 68 : 56,
                   width: double.infinity,
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
@@ -398,7 +402,7 @@ class _PlaceTile extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
                   child: Row(
                     children: [
-                      Icon(placeIcon(place.category), color: color, size: 24),
+                      Icon(placeIcon(place.category), color: color, size: featured ? 30 : 24),
                       const Spacer(),
                       if (now)
                         Container(
