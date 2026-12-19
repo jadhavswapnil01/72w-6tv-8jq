@@ -21,6 +21,7 @@ import '../ai/assistant/chat_v2_api.dart' show ChatV2Exception;
 import 'trip_api.dart';
 import 'share_inbox.dart';
 import 'trip_preview_screen.dart';
+import 'trip_questions.dart' show TripAnswers;
 import 'package:tourist_safety/core/photos/photo_editor.dart';
 
 const _maxInputs = 10;
@@ -297,17 +298,10 @@ class _TripImportScreenState extends State<TripImportScreen> {
 
   // -------------------------------------------------------------------------------------- reading
 
-  Future<void> _read({Map<String, String> answers = const {}}) async {
+  Future<void> _read() async {
     if (_recording) await _stopRecording();
     FocusManager.instance.primaryFocus?.unfocus();
-    var text = _text.text.trim();
-    if (answers.isNotEmpty) {
-      text = [
-        if (text.isNotEmpty) text,
-        'Answers to the questions:',
-        for (final e in answers.entries) '${e.key} ${e.value}',
-      ].join('\n');
-    }
+    final text = _text.text.trim();
     setState(() {
       _stage = _Stage.working;
       _step = 'reading';
@@ -323,6 +317,31 @@ class _TripImportScreenState extends State<TripImportScreen> {
     } catch (_) {
       return _fail('These could not be sent. Check the internet and try again.');
     }
+    await _track(job);
+  }
+
+  /// The traveller's answers to the questions of the read plan (the finished import [job]): the server reads
+  /// them against that draft, together with any photo, file or voice note sent as an answer.
+  Future<void> _answer(String job, TripAnswers a) async {
+    setState(() {
+      _stage = _Stage.working;
+      _step = 'reading';
+      _found = 0;
+      _detail = 'Putting your answers into the plan';
+      _error = null;
+    });
+    final String next;
+    try {
+      next = await TripApi.instance.answerImport(job, answers: a.answers, files: a.files);
+    } on ChatV2Exception catch (e) {
+      return _fail(e.message.isEmpty ? 'Your answers could not be sent. Check the internet and try again.' : _plain(e.message));
+    } catch (_) {
+      return _fail('Your answers could not be sent. Check the internet and try again.');
+    }
+    await _track(next);
+  }
+
+  Future<void> _track(String job) async {
     _job = job;
     await BackgroundJobs.instance.save(_jobKind, job, extra: {
       'text': _text.text.trim(),
@@ -438,6 +457,7 @@ class _TripImportScreenState extends State<TripImportScreen> {
   }
 
   Future<void> _show(TripPreview preview, {int unread = 0}) async {
+    final job = _job;
     final n = _inputs.length + (_text.text.trim().isEmpty ? 0 : 1);
     final from = [
       n == 1 ? 'Read from what you shared' : 'Read from the $n things you shared',
@@ -457,7 +477,11 @@ class _TripImportScreenState extends State<TripImportScreen> {
           context.go(Routes.trip);
         }
       case PreviewAnswered(:final answers):
-        await _read(answers: answers);
+        if (job == null) {
+          await _read();
+        } else {
+          await _answer(job, answers);
+        }
       case null:
         setState(() => _stage = _Stage.pick);
     }
