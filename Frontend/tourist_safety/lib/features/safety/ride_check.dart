@@ -18,6 +18,7 @@ import '../trips/trip_api.dart';
 import '../trips/trip_plan.dart';
 import 'checkin.dart';
 import 'checkin_ui.dart';
+import 'package:tourist_safety/core/photos/photo_editor.dart';
 
 /// Where a ride is likely going, from the trip: tonight's stay, then the next place or journey's start.
 List<String> rideDestinations(TripPlan plan, DateTime now) {
@@ -183,7 +184,8 @@ class _RideCheckScreenState extends State<RideCheckScreen> {
   Future<void> _takePhoto() async {
     XFile? file;
     try {
-      file = await ImagePicker().pickImage(source: ImageSource.camera, maxWidth: 1600, imageQuality: 82);
+      final path = await PhotoEditor.pick(context, ImageSource.camera, maxWidth: 1600, imageQuality: 82);
+      file = path == null ? null : XFile(path);
     } catch (e) {
       if (mounted) _tell('The camera did not open. Type the number instead.');
       return;

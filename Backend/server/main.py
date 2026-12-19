@@ -264,6 +264,12 @@ async def lifespan(app: FastAPI):
         checkin.run_loop()
     except Exception as e:
         logger.error(f"Check-in loop failed to start: {e}")
+    try:
+        # Speech-to-text weights for reading voice notes when no model can: fetched once, in the background.
+        from server.intel.common import stt
+        app.state.stt_prefetch = asyncio.create_task(stt.prefetch())
+    except Exception as e:
+        logger.error(f"Speech-to-text prefetch failed to start: {e}")
     
     try:
         logger.info("Initializing medical records system...")

@@ -408,7 +408,7 @@ GoRouter buildRouter(AuthState auth) {
         routes: [
           GoRoute(
             path: 'import',
-            builder: (context, state) => const TripImportScreen(),
+            builder: (context, state) => TripImportScreen(job: state.uri.queryParameters['job']),
           ),
         ],
       ),

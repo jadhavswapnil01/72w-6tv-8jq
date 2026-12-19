@@ -1429,6 +1429,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.6.0"
+  pro_image_editor:
+    dependency: "direct main"
+    description:
+      name: pro_image_editor
+      sha256: b2e25c2e915be607e2fbe0290f480ee767be37cac0503f349f3e45e2be52cd87
+      url: "https://pub.dev"
+    source: hosted
+    version: "14.35.1"
   process:
     dependency: transitive
     description:

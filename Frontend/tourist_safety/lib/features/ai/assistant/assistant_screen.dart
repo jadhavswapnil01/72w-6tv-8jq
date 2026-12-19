@@ -8,6 +8,10 @@ import 'package:go_router/go_router.dart';
 import 'package:iconsax/iconsax.dart';
 
 import '../../chat/ui/chat_sections.dart';
+import '../../../core/notifications/app_event.dart';
+import '../../../core/notifications/app_events.dart';
+import '../../../core/push/push_channels.dart';
+import 'assistant_session.dart' show AssistantSession;
 import '../../../app/routes.dart';
 import '../../../app/shell/saarthi_bottom_bar.dart';
 import '../../../app/shell/saarthi_top_bar.dart';
@@ -38,6 +42,7 @@ import 'city_context.dart';
 import 'local_llm.dart';
 import 'online_assistant.dart';
 import 'photo_picker.dart';
+import '../../../core/photos/photo_editor.dart';
 import 'streaming_markdown.dart';
 import 'user_context.dart';
 import 'voice_io.dart';
@@ -283,6 +288,12 @@ class _AssistantScreenState extends State<AssistantScreen>
   }
 
   /// Adds a photo for a model that can see: from the camera or the gallery.
+  Future<void> _editImage(int i) async {
+    if (i >= _images.length) return;
+    final out = await PhotoEditor.editBytes(context, _images[i]);
+    if (out != null && mounted && i < _images.length) setState(() => _images[i] = out);
+  }
+
   Future<void> _attach() async {
     final bytes = await pickPhotoForSaarthi(context);
     if (bytes != null && mounted && _images.length < maxSaarthiPhotos)
@@ -583,6 +594,8 @@ class _AssistantScreenState extends State<AssistantScreen>
     answer.update(streaming: false);
     if (mounted) setState(() => _answer = null);
     unawaited(_store.save(answer));
+    // Asked, then went elsewhere: the answer was written all the same; say so, with a tap back.
+    if (!mounted || !_inFront) _announce(answer);
     final next = turn?.suggestions ?? const <String>[];
     if (next.isNotEmpty &&
         answer.source == AnswerSource.online &&
@@ -593,6 +606,27 @@ class _AssistantScreenState extends State<AssistantScreen>
     } else {
       _refreshSuggestions();
     }
+  }
+
+  void _announce(AssistantMessage answer) {
+    if (answer.text.trim().isEmpty && answer.cards.isEmpty) return;
+    ChatSections.assistantUnread.value = true;
+    final plain = answer.text.replaceAll(RegExp(r'[*_`#>\[\]]'), '').replaceAll(RegExp(r'\s+'), ' ').trim();
+    unawaited(
+      AppEvents.instance.emit(
+        AppEvent(
+          id: 'assistant-answer',
+          kind: AppEventKind.assistant,
+          severity: answer.failed ? AppEventSeverity.warning : AppEventSeverity.success,
+          title: answer.failed ? 'Saarthi could not finish answering' : 'Saarthi answered',
+          body: answer.failed
+              ? 'Open the chat to see where it stopped, then ask again.'
+              : (plain.length <= 140 ? plain : '${plain.substring(0, 139).trimRight()}...'),
+          channelId: PushChannels.assistant,
+          route: AssistantSession.actionOpen,
+        ),
+      ),
+    );
   }
 
   /// The traveller changed a card (ticked an item, edited the day plan): keep it, and tell the
@@ -877,6 +911,7 @@ class _AssistantScreenState extends State<AssistantScreen>
                       images: _images,
                       onAttach: _canSee ? _attach : null,
                       onRemoveImage: (i) => setState(() => _images.removeAt(i)),
+                      onEditImage: (i) => unawaited(_editImage(i)),
                     ),
                   ),
                 ),
@@ -1463,6 +1498,7 @@ class _InputBar extends StatelessWidget {
     this.images = const [],
     this.onAttach,
     this.onRemoveImage,
+    this.onEditImage,
   });
 
   final TextEditingController controller;
@@ -1477,6 +1513,9 @@ class _InputBar extends StatelessWidget {
   /// Shown only when the chosen model can see.
   final VoidCallback? onAttach;
   final ValueChanged<int>? onRemoveImage;
+
+  /// Tap a photo: open it in the editor again.
+  final ValueChanged<int>? onEditImage;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -1504,13 +1543,16 @@ class _InputBar extends StatelessWidget {
                   Stack(
                     clipBehavior: Clip.none,
                     children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(10),
-                        child: Image.memory(
-                          images[i],
-                          width: 56,
-                          height: 56,
-                          fit: BoxFit.cover,
+                      GestureDetector(
+                        onTap: onEditImage == null ? null : () => onEditImage!(i),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: Image.memory(
+                            images[i],
+                            width: 56,
+                            height: 56,
+                            fit: BoxFit.cover,
+                          ),
                         ),
                       ),
                       Positioned(

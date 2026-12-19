@@ -33,6 +33,7 @@ import 'widgets/voice_bubble.dart';
 import '../typing.dart';
 import '../saarthi/mention.dart' show mentionsSaarthi;
 import '../../ai/assistant/photo_picker.dart';
+import '../../../core/photos/photo_editor.dart';
 import '../../ai/engine/active_model.dart';
 import '../../ai/models/model_download_manager.dart';
 
@@ -267,6 +268,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   bool _canAttachPhoto() =>
       (_view?.route ?? ChatRoute.internet) == ChatRoute.mesh && mentionsSaarthi(_input.text) && localModelSees;
 
+  Future<void> _editPhoto(int i) async {
+    if (i >= _photos.length) return;
+    final out = await PhotoEditor.editBytes(context, _photos[i]);
+    if (out != null && mounted && i < _photos.length) setState(() => _photos[i] = out);
+  }
+
   Future<void> _attachPhoto() async {
     final bytes = await pickPhotoForSaarthi(context);
     if (bytes != null && mounted && _photos.length < maxSaarthiPhotos) setState(() => _photos.add(bytes));
@@ -440,6 +447,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                             onAttachPhoto: _attachPhoto,
                             photos: _photos,
                             onRemovePhoto: (i) => setState(() => _photos.removeAt(i)),
+                            onEditPhoto: (i) => unawaited(_editPhoto(i)),
                             recorder: widget.recorder,
                           ),
                         ],

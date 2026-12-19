@@ -209,9 +209,9 @@ void _updateCallbacks() {
 Future<void> _pickMedicalDocument() async {
   try {
     final file = await pickMedicalDocument(context);
-    if (file == null || file.path == null || !mounted) return;
+    if (file == null || !mounted) return;
 
-    final saved = await DraftFileStore.persist(file.path!, prefix: 'medical');
+    final saved = await DraftFileStore.persist(file.path, prefix: 'medical');
     final fileSize = await saved.length();
     if (!mounted) return;
     setState(() {

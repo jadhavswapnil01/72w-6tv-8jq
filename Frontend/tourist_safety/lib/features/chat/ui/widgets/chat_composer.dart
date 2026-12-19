@@ -30,6 +30,7 @@ class ChatComposer extends StatefulWidget {
     this.onAttachPhoto,
     this.photos = const [],
     this.onRemovePhoto,
+    this.onEditPhoto,
   });
 
   /// Whether a photo may go with the message now (asked as the text changes): Saarthi answers on this phone
@@ -38,6 +39,9 @@ class ChatComposer extends StatefulWidget {
   final VoidCallback? onAttachPhoto;
   final List<Uint8List> photos;
   final ValueChanged<int>? onRemovePhoto;
+
+  /// Tap a photo: open it in the editor again.
+  final ValueChanged<int>? onEditPhoto;
 
   /// The location button at the end of an empty field (group chats): share live location with the group.
   final VoidCallback? onLiveLocation;
@@ -195,7 +199,7 @@ class _ChatComposerState extends State<ChatComposer> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _PhotoStrip(photos: photos, onRemove: widget.onRemovePhoto),
+        _PhotoStrip(photos: photos, onRemove: widget.onRemovePhoto, onEdit: widget.onEditPhoto),
         const SizedBox(height: AppSpacing.xs),
         row,
       ],
@@ -420,10 +424,11 @@ class _ChatComposerState extends State<ChatComposer> {
 
 /// The photos going to Saarthi with this message: small, each with a remove button, and a line saying where they go.
 class _PhotoStrip extends StatelessWidget {
-  const _PhotoStrip({required this.photos, this.onRemove});
+  const _PhotoStrip({required this.photos, this.onRemove, this.onEdit});
 
   final List<Uint8List> photos;
   final ValueChanged<int>? onRemove;
+  final ValueChanged<int>? onEdit;
 
   @override
   Widget build(BuildContext context) {
@@ -439,9 +444,12 @@ class _PhotoStrip extends StatelessWidget {
               child: Stack(
                 clipBehavior: Clip.none,
                 children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(AppRadii.md),
-                    child: Image.memory(photos[i], width: 56, height: 56, fit: BoxFit.cover, cacheWidth: 168),
+                  GestureDetector(
+                    onTap: onEdit == null ? null : () => onEdit!(i),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(AppRadii.md),
+                      child: Image.memory(photos[i], width: 56, height: 56, fit: BoxFit.cover, cacheWidth: 168),
+                    ),
                   ),
                   Positioned(
                     top: -6,

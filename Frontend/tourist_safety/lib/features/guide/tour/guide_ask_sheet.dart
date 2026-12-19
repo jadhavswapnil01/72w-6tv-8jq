@@ -15,6 +15,7 @@ import '../../ai/assistant/chat_cards.dart';
 import '../../ai/assistant/chat_v2.dart';
 import '../../ai/assistant/online_assistant.dart';
 import '../../ai/assistant/photo_picker.dart';
+import '../../../core/photos/photo_editor.dart';
 import '../../ai/assistant/voice_io.dart';
 import 'tour.dart';
 
@@ -280,14 +281,20 @@ class _GuideAskState extends State<_GuideAsk> {
                 padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.sm, AppSpacing.lg, 0),
                 child: Row(
                   children: [
-                    ClipRRect(
-                      borderRadius: AppRadii.smAll,
-                      child: Image.memory(p, width: 52, height: 52, fit: BoxFit.cover),
+                    GestureDetector(
+                      onTap: () async {
+                        final out = await PhotoEditor.editBytes(context, p);
+                        if (out != null && mounted) setState(() => _photo = out);
+                      },
+                      child: ClipRRect(
+                        borderRadius: AppRadii.smAll,
+                        child: Image.memory(p, width: 52, height: 52, fit: BoxFit.cover),
+                      ),
                     ),
                     const SizedBox(width: AppSpacing.sm),
                     Expanded(
                       child: Text(
-                        'Photo added. Ask about it, or send it as it is.',
+                        'Photo added. Tap it to crop or mark it up.',
                         style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
                       ),
                     ),

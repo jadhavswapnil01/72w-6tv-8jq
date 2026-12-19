@@ -16,6 +16,7 @@ import 'package:iconsax/iconsax.dart';
 import 'package:tourist_safety/widgets/custom_text_field.dart';
 import 'package:tourist_safety/widgets/phone_input_field.dart';
 import 'package:tourist_safety/utils/app_colors.dart';
+import 'package:tourist_safety/core/photos/photo_editor.dart';
 
 class RegistrationStep1Screen extends StatefulWidget {
   final UserModel userModel;
@@ -170,20 +171,33 @@ class _RegistrationStep1ScreenState extends State<RegistrationStep1Screen>
 
   /// Picked files come from the OS cache, which can be purged before the last registration
   /// step. Copy into app storage immediately.
+  /// Crop, turn or brighten the chosen photo again.
+  Future<void> _editImage() async {
+    Navigator.of(context).pop(); // close the bottom sheet
+    final current = _selectedImage;
+    if (current == null) return;
+    final edited = await PhotoEditor.edit(context, current.path);
+    if (edited == null || !mounted) return;
+    final saved = await DraftFileStore.persist(edited, prefix: 'profile');
+    if (!mounted) return;
+    setState(() => _selectedImage = saved);
+    if (current.path != saved.path) unawaited(DraftFileStore.deleteOne(current.path));
+  }
+
   Future<void> _pickImage(ImageSource source) async {
     Navigator.of(context).pop(); // close the bottom sheet
     try {
-      final picked = await ImagePicker().pickImage(
-        source: source,
+      final picked = await PhotoEditor.pick(
+        context,
+        source,
         imageQuality: 80,
         maxWidth: 1600,
-        maxHeight: 1600,
-        preferredCameraDevice: CameraDevice.front,
+        camera: CameraDevice.front,
       );
       if (picked == null || !mounted) return;
 
       final saved = await DraftFileStore.persist(
-        picked.path,
+        picked,
         prefix: 'profile',
       );
       if (!mounted) return;
@@ -586,6 +600,12 @@ class _RegistrationStep1ScreenState extends State<RegistrationStep1Screen>
                   label: 'Camera',
                   onTap: () => _pickImage(ImageSource.camera),
                 ),
+                if (_selectedImage != null)
+                  _buildImageSourceOption(
+                    icon: Icons.crop_rotate,
+                    label: 'Edit',
+                    onTap: _editImage,
+                  ),
               ],
             ),
           ],

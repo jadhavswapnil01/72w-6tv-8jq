@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import '../features/home/now_card.dart';
 import '../app/auth_state.dart';
 import '../app/router.dart';
+import '../core/jobs/background_jobs.dart';
 import '../core/notifications/app_event.dart';
 import '../core/notifications/app_events.dart';
 import '../core/notifications/live_alerts.dart';
@@ -126,6 +127,13 @@ class FirebaseService {
       return;
     }
     if (type == 'checkin_missed') unawaited(CheckIns.instance.refresh());
+
+    // A long job (reading a trip) finished: no notification when its screen is showing it.
+    if (type == 'job_done') {
+      final job = data['job'] as String?;
+      if (job != null && BackgroundJobs.onScreen.contains(job)) return;
+      BackgroundJobs.finished.value = job;
+    }
 
     final route = data['route'] as String?;
     // The morning brief: Home's "Right now" card shows the same items, fresh.

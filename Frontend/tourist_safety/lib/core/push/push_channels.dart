@@ -34,7 +34,7 @@ abstract final class PushChannels {
     PushChannel(sos, 'SOS alerts', 'Someone in your group or nearby needs help', ChannelImportance.high, alarm: true),
     PushChannel(alerts, 'Safety alerts', 'Area warnings, SOS updates and meeting points', ChannelImportance.high),
     PushChannel(chat, 'Messages', 'Group and direct messages', ChannelImportance.high),
-    PushChannel(assistant, 'Assistant answers', 'Saarthi replies that finish while you are away', ChannelImportance.normal),
+    PushChannel(assistant, 'Assistant answers', 'Saarthi replies and work that finish while you are away', ChannelImportance.normal),
     PushChannel(downloads, 'Downloads', 'Offline models and guides: ready or failed', ChannelImportance.normal, badge: false),
     PushChannel(trip, 'Trip questions', 'Changes Saarthi suggests to your plan, and the ones it made', ChannelImportance.normal),
     PushChannel(general, 'General', 'Other updates from Saarthi', ChannelImportance.normal),
@@ -50,6 +50,7 @@ abstract final class PushChannels {
           alerts,
         'chat' => chat,
         'decision' || 'decision_done' => trip,
+        'job_done' => assistant,
         _ => general,
       };
 
