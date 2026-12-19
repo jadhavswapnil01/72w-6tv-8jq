@@ -10,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../app/routes.dart';
 import '../../../app/theme/tokens.dart';
+import '../../../core/ui/presentation.dart' show InlineExpand;
 import '../../../utils/app_colors.dart';
 import '../../../utils/theme_manager.dart';
 import '../../trips/trip_chat_card.dart';
@@ -142,15 +143,19 @@ class ChatCards extends StatelessWidget {
     required this.cards,
     required this.actions,
     required this.onChanged,
+    this.showSources = true,
   });
 
   final List<Map<String, Object?>> cards;
   final List<ChatAction> actions;
   final CardChanged onChanged;
 
+  /// False where the answer's deck above the reply already lists them.
+  final bool showSources;
+
   @override
   Widget build(BuildContext context) {
-    final sources = cards.where((c) => c['type'] == 'source_list');
+    final sources = showSources ? cards.where((c) => c['type'] == 'source_list') : const <Map<String, Object?>>[];
     final shown = cards.where((c) => c['type'] != 'source_list');
     return ConstrainedBox(
       constraints: BoxConstraints(
@@ -159,6 +164,7 @@ class ChatCards extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (_goTo(shown) case final go?) _NavCard(place: go, cards: cards),
           for (final c in shown)
             Padding(
               padding: const EdgeInsets.only(top: AppSpacing.sm),
@@ -173,6 +179,19 @@ class ChatCards extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  /// The place to offer a way to: the first of a list of places, or a single place, unless a route is already shown.
+  static Map<String, Object?>? _goTo(Iterable<Map<String, Object?>> shown) {
+    if (shown.any((c) => c['type'] == 'route_compare' || c['type'] == 'fare_check')) return null;
+    for (final c in shown) {
+      if (c['type'] == 'place_list') {
+        final items = _maps(c['items']);
+        if (items.isNotEmpty && _s(items.first['name']) != null) return items.first;
+      }
+      if (c['type'] == 'place_card' && _s(c['name']) != null) return c;
+    }
+    return null;
   }
 
   Widget _card(BuildContext context, Map<String, Object?> c) =>
@@ -198,6 +217,65 @@ class ChatCards extends StatelessWidget {
           ),
         ),
       };
+}
+
+/// The way to the place the answer is about: the one card that is always worth having under the reply.
+class _NavCard extends StatelessWidget {
+  const _NavCard({required this.place, required this.cards});
+
+  final Map<String, Object?> place;
+  final List<Map<String, Object?>> cards;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = _s(place['name']) ?? 'Place';
+    final sub = [
+      if (_km(place['distance_m']) case final d when d.isNotEmpty) '$d away',
+      ?_s(place['hours']),
+    ].join(' · ');
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.sm),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.sm, AppSpacing.sm, AppSpacing.sm),
+        decoration: BoxDecoration(
+          color: AppColors.primary.withValues(alpha: 0.09),
+          borderRadius: AppRadii.lgAll,
+          border: Border.all(color: AppColors.primary.withValues(alpha: 0.25)),
+        ),
+        child: Row(
+          children: [
+            _IconTile(Iconsax.routing_2),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+                  ),
+                  if (sub.isNotEmpty) Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                ],
+              ),
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            FilledButton.icon(
+              onPressed: () => runChatAction(
+                context,
+                ChatAction(id: 'nav', kind: 'open_map', label: 'Directions', params: {'place': name}, confirm: false),
+                cards: cards,
+              ),
+              icon: const Icon(Iconsax.send_2, size: 16),
+              label: const Text('Go'),
+              style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 /// The frame every card shares: surface, hairline border, rounded corners.
@@ -524,6 +602,14 @@ class _PlaceCardState extends State<_PlaceCard> {
       for (final t in (c['warnings'] as List? ?? const [])) '$t',
     ];
     final phone = _s(c['phone']);
+    final rows = <Widget>[
+      if (_s(c['hours']) case final v?) _InfoRow(Iconsax.clock, 'Open', v),
+      if (_s(c['tickets']) case final v?) _InfoRow(Iconsax.ticket, 'Tickets', v),
+      if (_s(c['time_needed']) case final v?) _InfoRow(Iconsax.timer_1, 'Time needed', v),
+      if (_s(c['best_time']) case final v?) _InfoRow(Iconsax.sun_1, 'Best time', v),
+      if (_s(c['how_to_reach']) case final v?) _InfoRow(Iconsax.bus, 'Getting there', v),
+    ];
+    final more = (rows.length > 2 ? rows.length - 2 : 0) + tips.length + facts.length;
     return _Shell(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -545,27 +631,16 @@ class _PlaceCardState extends State<_PlaceCard> {
           if (_s(c['summary']) case final summary?)
             Padding(
               padding: const EdgeInsets.only(top: AppSpacing.sm + 2),
-              child: Text(
-                summary,
-                style: TextStyle(
-                  fontSize: 13.5,
-                  height: 1.45,
-                  color: AppColors.textPrimary,
-                ),
+              child: InlineExpand(
+                text: summary,
+                collapsedLines: 2,
+                style: TextStyle(fontSize: 13.5, height: 1.45, color: AppColors.textPrimary),
               ),
             ),
-          if (_s(c['hours']) case final v?) _InfoRow(Iconsax.clock, 'Open', v),
-          if (_s(c['tickets']) case final v?)
-            _InfoRow(Iconsax.ticket, 'Tickets', v),
-          if (_s(c['time_needed']) case final v?)
-            _InfoRow(Iconsax.timer_1, 'Time needed', v),
-          if (_s(c['best_time']) case final v?)
-            _InfoRow(Iconsax.sun_1, 'Best time', v),
-          if (_s(c['how_to_reach']) case final v?)
-            _InfoRow(Iconsax.bus, 'Getting there', v),
+          // The first two facts at a glance; the rest, the tips and what Saarthi knows open on a tap.
+          for (final r in rows.take(2)) r,
           for (final w in warnings) _Note(w, warning: true),
-          for (final t in tips) _Note(t, warning: false),
-          if (facts.isNotEmpty) ...[
+          if (more > 0) ...[
             const SizedBox(height: AppSpacing.xs),
             InkWell(
               borderRadius: AppRadii.smAll,
@@ -574,31 +649,17 @@ class _PlaceCardState extends State<_PlaceCard> {
                 padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
                 child: Row(
                   children: [
-                    Icon(
-                      Iconsax.document_text,
-                      size: 16,
-                      color: AppColors.primary,
-                    ),
+                    Icon(Iconsax.document_text, size: 16, color: AppColors.primary),
                     const SizedBox(width: AppSpacing.sm),
                     Text(
-                      _facts
-                          ? 'Hide the details'
-                          : 'What Saarthi knows (${facts.length})',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.primary,
-                      ),
+                      _facts ? 'Show less' : 'More about this place',
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.primary),
                     ),
                     const Spacer(),
                     AnimatedRotation(
                       turns: _facts ? 0.5 : 0,
                       duration: AppMotion.short,
-                      child: Icon(
-                        Iconsax.arrow_down_1,
-                        size: 16,
-                        color: AppColors.primary,
-                      ),
+                      child: Icon(Iconsax.arrow_down_1, size: 16, color: AppColors.primary),
                     ),
                   ],
                 ),
@@ -609,7 +670,14 @@ class _PlaceCardState extends State<_PlaceCard> {
               curve: AppMotion.standard,
               alignment: Alignment.topCenter,
               child: _facts
-                  ? Column(children: [for (final f in facts) _Fact(fact: f)])
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (final r in rows.skip(2)) r,
+                        for (final t in tips) _Note(t, warning: false),
+                        for (final f in facts) _Fact(fact: f),
+                      ],
+                    )
                   : const SizedBox(width: double.infinity),
             ),
           ],
@@ -1430,11 +1498,23 @@ List<Map<String, Object?>> retimeStops(List<Map<String, Object?>> stops) {
   return out;
 }
 
-class _DayTimeline extends StatelessWidget {
+class _DayTimeline extends StatefulWidget {
   const _DayTimeline({required this.card, required this.onChanged});
 
   final Map<String, Object?> card;
   final CardChanged onChanged;
+
+  @override
+  State<_DayTimeline> createState() => _DayTimelineState();
+}
+
+class _DayTimelineState extends State<_DayTimeline> {
+  /// A day opens as its first three stops; the rest unfold on a tap.
+  static const _peek = 3;
+  bool _all = false;
+
+  Map<String, Object?> get card => widget.card;
+  CardChanged get onChanged => widget.onChanged;
 
   Future<void> _edit(BuildContext context) async {
     final stops = _maps(card['stops']);
@@ -1484,9 +1564,27 @@ class _DayTimeline extends StatelessWidget {
             ],
           ),
           const SizedBox(height: AppSpacing.sm),
-          for (final (i, s) in stops.indexed)
-            _TimelineStop(stop: s, last: i == stops.length - 1),
-          for (final n in notes) _Note(n, warning: false),
+          for (final (i, s) in stops.take(_all ? stops.length : _peek).indexed)
+            _TimelineStop(stop: s, last: i == (_all ? stops.length : math.min(_peek, stops.length)) - 1),
+          if (stops.length > _peek)
+            InkWell(
+              borderRadius: AppRadii.smAll,
+              onTap: () => setState(() => _all = !_all),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+                child: Row(
+                  children: [
+                    Icon(_all ? Iconsax.arrow_up_2 : Iconsax.arrow_down_1, size: 16, color: AppColors.primary),
+                    const SizedBox(width: AppSpacing.sm),
+                    Text(
+                      _all ? 'Show fewer stops' : 'Show all ${stops.length} stops',
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.primary),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          if (_all || stops.length <= _peek) for (final n in notes) _Note(n, warning: false),
         ],
       ),
     );

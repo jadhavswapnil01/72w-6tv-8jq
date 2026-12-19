@@ -35,6 +35,7 @@ import 'assistant_sheets.dart';
 import 'assistant_store.dart';
 import 'assistant_suggestions.dart';
 import 'assistant_tools.dart';
+import 'chat_deck.dart';
 import 'chat_cards.dart';
 import 'chat_v2.dart';
 import 'chat_v2_api.dart';
@@ -1141,16 +1142,21 @@ class _Bubble extends StatelessWidget {
                 ],
               ),
             ),
-          if (!user && message.steps.isNotEmpty) _Steps(steps: message.steps),
+          if (!user) ...[
+            if (_sources(message).isNotEmpty || message.steps.isNotEmpty)
+              ThinkingDeck(steps: message.steps, sources: _sources(message), working: message.streaming),
+          ],
           GestureDetector(
             onLongPress: waiting ? null : () => _menu(context),
             child: bubble,
           ),
+          if (!user && message.steps.any((s) => s.cards.isNotEmpty)) _ToolCards(steps: message.steps),
           if (!user && (message.cards.isNotEmpty || message.actions.isNotEmpty))
             ChatCards(
               cards: message.cards,
               actions: message.actions,
               onChanged: onCardChanged,
+              showSources: false,
             ),
           if (!user && !message.streaming)
             _Footer(
@@ -1200,68 +1206,26 @@ class _Bubble extends StatelessWidget {
   }
 }
 
-/// What the assistant did before answering: one quiet line per step, with a spinner while it runs.
-class _Steps extends StatelessWidget {
-  const _Steps({required this.steps});
+/// The web pages and guides an answer leaned on, for the deck above the reply.
+List<Map<String, Object?>> _sources(AssistantMessage message) => [
+  for (final c in message.cards)
+    if (c['type'] == 'source_list')
+      for (final s in (c['sources'] as List? ?? const []).whereType<Map>()) s.cast<String, Object?>(),
+];
+
+/// The actions Saarthi offers while answering (call, directions, share), under the reply where they are used.
+class _ToolCards extends StatelessWidget {
+  const _ToolCards({required this.steps});
 
   final List<ToolStep> steps;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: AppSpacing.xs),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        for (final s in steps)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 4),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.sm + 2,
-                    vertical: 5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.primary.withValues(alpha: 0.08),
-                    borderRadius: AppRadii.pillAll,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (!s.done)
-                        const SizedBox(
-                          width: 12,
-                          height: 12,
-                          child: CircularProgressIndicator(strokeWidth: 1.6),
-                        )
-                      else
-                        Icon(
-                          s.failed ? Iconsax.close_circle : Iconsax.tick_circle,
-                          size: 14,
-                          color: s.failed ? AppColors.error : AppColors.primary,
-                        ),
-                      const SizedBox(width: 6),
-                      Flexible(
-                        child: Text(
-                          s.label,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: AppColors.textSecondary,
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                for (final card in s.cards) _ToolCardView(card: card),
-              ],
-            ),
-          ),
-      ],
-    ),
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      for (final s in steps)
+        for (final card in s.cards) _ToolCardView(card: card),
+    ],
   );
 }
 
