@@ -53,7 +53,16 @@ class HomeSignalSources {
 
 /// Home's quick actions, rebuilt whenever something that needs the user changes.
 class HomeActionsSection extends ConsumerStatefulWidget {
-  const HomeActionsSection({super.key, required this.alerts, required this.onAction, this.sources});
+  const HomeActionsSection({
+    super.key,
+    required this.alerts,
+    required this.onAction,
+    this.sources,
+    this.tripToday = false,
+  });
+
+  /// The trip has something planned today.
+  final bool tripToday;
 
   /// Alerts in force where the user is; null while loading.
   final List<HomeAlert>? alerts;
@@ -182,6 +191,8 @@ class _HomeActionsSectionState extends ConsumerState<HomeActionsSection> {
       protectionOn: guardian?.enabled ?? true,
       bluetoothOff: !_bluetoothOn && (guardian?.enabled ?? false) && (guardian?.scannerEnabled ?? false),
       latestGroup: group == null ? null : (id: group.id, title: group.title),
+      hour: DateTime.now().hour,
+      tripToday: widget.tripToday,
     );
     return QuickActions(actions: homeActions(signals, emergencyNumber: _emergencyNumber), onAction: _run);
   }

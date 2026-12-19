@@ -411,7 +411,11 @@ Future<void> _refreshAll() async {
                       key: _tourSOS,
                       child: Entrance(
                         order: 2,
-                        child: HomeActionsSection(alerts: _urgentAlerts, onAction: _onHomeAction),
+                        child: HomeActionsSection(
+                          alerts: _urgentAlerts,
+                          onAction: _onHomeAction,
+                          tripToday: _trip != null && pickTripFocus(_trip!, DateTime.now())?.phase == TripPhase.now,
+                        ),
                       ),
                     ),
                     // Only while there are alerts: an empty "no alerts" card is noise.
@@ -895,8 +899,14 @@ Future<void> _setProtection(bool on, {required bool scanner}) async {
       case HomeActionKind.openMessages:
         ChatSections.current.value = ChatSection.messages;
         context.go(Routes.chat);
-      case HomeActionKind.askSaarthi:
+      case HomeActionKind.askSaarthi || HomeActionKind.eatNearby:
         context.go(Routes.assistant);
+      case HomeActionKind.remindAtPlace:
+        unawaited(context.push(Routes.reminders));
+      case HomeActionKind.walkHome:
+        unawaited(context.push(Routes.checkIn));
+      case HomeActionKind.tripToday:
+        context.go(Routes.trip);
       case HomeActionKind.turnOnLocation:
         final on = await LocationSwitch.instance.turnOn();
         if (mounted && on) _snack('Location is on', color: AppColors.success);

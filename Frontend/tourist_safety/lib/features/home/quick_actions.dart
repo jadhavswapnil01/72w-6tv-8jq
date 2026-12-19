@@ -75,6 +75,10 @@ class _QuickActionsState extends State<QuickActions> {
         HomeActionKind.shareLocation => Iconsax.location,
         HomeActionKind.askSaarthi => Iconsax.magic_star,
         HomeActionKind.groupChat => Iconsax.people,
+        HomeActionKind.remindAtPlace => Iconsax.location_tick,
+        HomeActionKind.walkHome => Iconsax.routing_2,
+        HomeActionKind.eatNearby => Iconsax.cake,
+        HomeActionKind.tripToday => Iconsax.calendar_1,
       };
 
   static Color _tint(HomeAction a, ColorScheme scheme) => switch (a.kind) {
@@ -84,6 +88,9 @@ class _QuickActionsState extends State<QuickActions> {
         HomeActionKind.call112 => AppColors.error,
         HomeActionKind.askSaarthi => scheme.tertiary,
         HomeActionKind.groupChat => AppColors.success,
+        HomeActionKind.remindAtPlace => const Color(0xFF7C4DFF),
+        HomeActionKind.walkHome => AppColors.success,
+        HomeActionKind.eatNearby => const Color(0xFFE8710A),
         _ => scheme.primary,
       };
 }

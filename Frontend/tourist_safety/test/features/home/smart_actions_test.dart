@@ -6,19 +6,40 @@ List<HomeActionKind> kinds(HomeSignals s) => [for (final a in homeActions(s)) a.
 void main() {
   group('with nothing to attend to', () {
     test('the everyday tools, and the latest group chat one tap away', () {
-      final a = homeActions(const HomeSignals(latestGroup: (id: 'g-1', title: 'Goa trip')));
+      final a = homeActions(const HomeSignals(hour: 16, latestGroup: (id: 'g-1', title: 'Goa trip')));
       expect([for (final x in a) x.kind], [
         HomeActionKind.call112,
+        HomeActionKind.remindAtPlace,
         HomeActionKind.shareLocation,
         HomeActionKind.askSaarthi,
-        HomeActionKind.groupChat,
       ]);
-      expect(a.last.label, 'Goa trip');
-      expect(a.last.target, 'g-1');
+      expect(homeActions(const HomeSignals(hour: 16, latestGroup: (id: 'g-1', title: 'Goa trip')), max: 5).last.target, 'g-1');
     });
 
-    test('no group chat yet: three tools', () {
-      expect(kinds(const HomeSignals()), [HomeActionKind.call112, HomeActionKind.shareLocation, HomeActionKind.askSaarthi]);
+    test('no group chat yet: the tools, with the place reminder always among them', () {
+      expect(kinds(const HomeSignals(hour: 16)), [
+        HomeActionKind.call112,
+        HomeActionKind.remindAtPlace,
+        HomeActionKind.shareLocation,
+        HomeActionKind.askSaarthi,
+      ]);
+    });
+  });
+
+  group('the hour and the day change the tools', () {
+    test('breakfast in the morning, dinner in the evening, lunch at noon', () {
+      expect(contextActions(const HomeSignals(hour: 8)).map((a) => a.label), ['Find breakfast']);
+      expect(contextActions(const HomeSignals(hour: 13)).map((a) => a.label), ['Find lunch']);
+      expect(contextActions(const HomeSignals(hour: 19)).map((a) => a.label), ['Find dinner']);
+    });
+
+    test('late at night: walk me home, in place of a meal', () {
+      expect(contextActions(const HomeSignals(hour: 23)).map((a) => a.kind), [HomeActionKind.walkHome]);
+    });
+
+    test('a planned day adds today\'s plan; the place reminder stays', () {
+      final k = kinds(const HomeSignals(hour: 8, tripToday: true));
+      expect(k, [HomeActionKind.call112, HomeActionKind.remindAtPlace, HomeActionKind.eatNearby, HomeActionKind.tripToday]);
     });
   });
 

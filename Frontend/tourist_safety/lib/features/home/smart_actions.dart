@@ -31,6 +31,18 @@ enum HomeActionKind {
 
   /// The latest group chat.
   groupChat,
+
+  /// "Remind me when I reach a place": always one of the tools.
+  remindAtPlace,
+
+  /// Evening or night: someone watches the walk home.
+  walkHome,
+
+  /// Meal time: find food near here (opens Saarthi).
+  eatNearby,
+
+  /// Something is planned for today.
+  tripToday,
 }
 
 class HomeAction {
@@ -65,7 +77,15 @@ class HomeSignals {
     this.protectionOn = true,
     this.bluetoothOff = false,
     this.latestGroup,
+    this.hour = 12,
+    this.tripToday = false,
   });
+
+  /// Local hour of the day, 0 to 23.
+  final int hour;
+
+  /// The trip has something planned today.
+  final bool tripToday;
 
   /// The user's own SOS is on.
   final bool sosOn;
@@ -117,12 +137,32 @@ List<HomeAction> homeActions(HomeSignals s, {int max = 4, String emergencyNumber
   final unreadIds = {for (final c in s.unread) c.id};
   final tools = <HomeAction>[
     call,
+    // Always here, whatever the hour or the place.
+    const HomeAction(HomeActionKind.remindAtPlace, 'Remind me at a place'),
+    ...contextActions(s),
     const HomeAction(HomeActionKind.shareLocation, 'Share location'),
     const HomeAction(HomeActionKind.askSaarthi, 'Ask Saarthi'),
     if (s.latestGroup case final g? when !unreadIds.contains(g.id))
       HomeAction(HomeActionKind.groupChat, g.title, target: g.id),
   ];
   return [...attention, ...tools].take(max).toList();
+}
+
+/// Tools that suit the hour and the day, best first; the list changes as the day goes.
+List<HomeAction> contextActions(HomeSignals s) {
+  final h = s.hour;
+  final meal = switch (h) {
+    >= 6 && < 11 => 'Find breakfast',
+    >= 12 && < 15 => 'Find lunch',
+    >= 18 && < 22 => 'Find dinner',
+    _ => null,
+  };
+  final late = h >= 20 || h < 5;
+  return [
+    if (late) const HomeAction(HomeActionKind.walkHome, 'Walk me home'),
+    if (meal != null) HomeAction(HomeActionKind.eatNearby, meal),
+    if (s.tripToday) const HomeAction(HomeActionKind.tripToday, "Today's plan"),
+  ];
 }
 
 String _first(String name) {
