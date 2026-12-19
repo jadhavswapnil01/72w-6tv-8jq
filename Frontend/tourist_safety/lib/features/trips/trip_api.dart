@@ -308,6 +308,13 @@ class TripApi {
     );
   }
 
+  /// The roads between places: one entry per leg asked, in order, each with the line to draw ([lat, lng] points),
+  /// metres, seconds and the mode used. A leg too far to drive has no line.
+  Future<List<Map<String, Object?>>> roadLegs(List<Map<String, Object?>> legs) async {
+    final j = (await _chat.send('POST', '/v2/trip/roads', body: {'legs': legs}) as Map).cast<String, Object?>();
+    return [for (final l in (j['legs'] as List? ?? const []).whereType<Map>()) l.cast<String, Object?>()];
+  }
+
   /// The phone's stop list (Home, the map, alerts) as the server now draws it from the plan.
   Future<void> _syncStops() async {
     try {

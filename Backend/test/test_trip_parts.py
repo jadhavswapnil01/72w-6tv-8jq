@@ -88,3 +88,25 @@ def test_questions_ask_only_what_is_missing_and_not_twice():
 
 def test_my_location_names_are_recognised():
     assert gaps.is_here("My location") and gaps.is_here("where I'm staying") and not gaps.is_here("Ooty")
+
+
+def test_roads_pick_walk_or_drive_and_skip_flights(monkeypatch):
+    from server.intel.geo import google
+    from server.intel.trips import roads as trip_v2
+
+    asked = []
+
+    async def routes(a, b, mode, via=None, alternatives=True):
+        asked.append(mode)
+        return [{"line": [(a[0], a[1]), (b[0], b[1])], "metres": 3200, "seconds": 600}]
+
+    monkeypatch.setattr(google, "routes", routes)
+    body = trip_v2.RoadsIn(legs=[
+        trip_v2.RoadLeg(a=(11.41, 76.69), b=(11.411, 76.695)),     # near: walk
+        trip_v2.RoadLeg(a=(11.41, 76.69), b=(11.50, 76.80)),       # drive
+        trip_v2.RoadLeg(a=(11.41, 76.69), b=(28.6, 77.2)),         # Delhi: too far to draw as a road
+    ])
+    out = asyncio.run(trip_v2.legs(body.legs))
+    assert [l["mode"] for l in out] == ["WALK", "DRIVE", "DRIVE"]
+    assert out[0]["line"] and out[1]["metres"] == 3200 and "line" not in out[2]
+    assert asked == ["WALK", "DRIVE"]

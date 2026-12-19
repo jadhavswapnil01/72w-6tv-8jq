@@ -24,6 +24,7 @@ from ..async_db import AsyncSessionLocal, get_async_db
 from ..intel import db as intel_db
 from ..intel.common import cache
 from ..intel.trips import advice, extract, places
+from ..intel.trips import roads as roads_mod
 from ..intel.trips import plan as plan_mod
 from ..intel.trips.plan import Plan, Spot
 
@@ -256,6 +257,13 @@ async def _here(plan: Plan, lat: Optional[float], lng: Optional[float]) -> Optio
             label = found.get("name") or (found.get("display") or "").split(",")[0] or None
             city = found.get("city") or found.get("district")
     return {"lat": lat, "lng": lng, "city": city, "label": label or "my current location"}
+
+
+@router.post("/roads")
+async def roads(body: roads_mod.RoadsIn, user: Tourist = Depends(get_current_user)):
+    """The way along the roads between places (see intel/trips/roads.py)."""
+    await _limit(user.id, "roads", 600)
+    return {"legs": await roads_mod.legs(body.legs)}
 
 
 @router.post("/import")
