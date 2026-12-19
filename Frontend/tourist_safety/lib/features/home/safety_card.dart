@@ -261,6 +261,11 @@ class _SafetyCardState extends State<SafetyCard> with SingleTickerProviderStateM
         ),
         if (s != null)
           Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.lg),
+            child: _ScaleBar(score: s.score, color: color),
+          ),
+        if (s != null)
+          Padding(
             padding: const EdgeInsets.only(top: AppSpacing.sm),
             child: LocationAccuracyNote(accuracyM: s.accuracyM, onUseGps: widget.onUseGps),
           ),
@@ -537,11 +542,80 @@ class _Problem extends StatelessWidget {
   }
 }
 
+/// Where the score sits between risky and safe: a bar from red to green with a marker that slides
+/// to it, so the number reads at a glance.
+class _ScaleBar extends StatelessWidget {
+  const _ScaleBar({required this.score, required this.color});
+
+  final int score;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final still = MediaQuery.of(context).disableAnimations;
+    final label = theme.textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant, fontWeight: FontWeight.w600);
+    return Semantics(
+      excludeSemantics: true,
+      label: 'Between risky and safe: $score out of 100',
+      child: Column(
+        children: [
+          SizedBox(
+            height: 18,
+            child: LayoutBuilder(
+              builder: (context, box) => TweenAnimationBuilder<double>(
+                tween: Tween(end: score.clamp(0, 100) / 100),
+                duration: still ? Duration.zero : const Duration(milliseconds: 900),
+                curve: Curves.easeOutCubic,
+                builder: (context, v, _) => Stack(
+                  clipBehavior: Clip.none,
+                  alignment: Alignment.centerLeft,
+                  children: [
+                    Container(
+                      height: 6,
+                      decoration: BoxDecoration(
+                        borderRadius: AppRadii.pillAll,
+                        gradient: LinearGradient(
+                          colors: [
+                            AppColors.error.withValues(alpha: 0.55),
+                            AppColors.warning.withValues(alpha: 0.55),
+                            AppColors.success.withValues(alpha: 0.55),
+                          ],
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      left: (box.maxWidth - 18) * v,
+                      child: Container(
+                        width: 18,
+                        height: 18,
+                        decoration: BoxDecoration(
+                          color: scheme.surface,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: color, width: 4),
+                          boxShadow: [BoxShadow(color: color.withValues(alpha: 0.4), blurRadius: 8)],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xxs),
+          Row(children: [Text('Risky', style: label), const Spacer(), Text('Safe', style: label)]),
+        ],
+      ),
+    );
+  }
+}
+
 /// The score in a ring that fills to it; counts up when it first shows or changes.
 class _Ring extends StatelessWidget {
   const _Ring({required this.score, required this.color});
 
-  static const double size = 80;
+  static const double size = 88;
 
   final int? score;
   final Color color;
@@ -583,7 +657,7 @@ class _RingPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    const stroke = 7.5;
+    const stroke = 8.5;
     final rect = Offset.zero & size;
     final arc = rect.deflate(stroke / 2);
     final track = Paint()
