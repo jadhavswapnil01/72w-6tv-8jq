@@ -37,7 +37,7 @@ def test_files_become_text_for_a_text_model_when_no_model_takes_them(monkeypatch
     async def pdf_text(data):
         return "Lakeview Hotel check-in 24 Dec"
 
-    async def transcribe(data, language=None):
+    async def transcribe(data, language=None, hotwords=None):
         return "then we take the toy train to Ooty"
 
     async def note(detail):
@@ -62,7 +62,7 @@ def test_an_unreadable_file_is_said_so(monkeypatch):
     async def empty(data, language=None):
         return ""
     monkeypatch.setattr(ocr, "image_text", empty)
-    parts = asyncio.run(extract.as_text([extract.Input(kind="image", data=b"x", mime="image/png")]))
+    parts = asyncio.run(extract.as_text(extract.units_of([extract.Input(kind="image", data=b"x", mime="image/png")])))
     assert "nothing could be read" in parts[0]["text"]
 
 

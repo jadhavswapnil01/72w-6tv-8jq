@@ -1825,10 +1825,10 @@ Widget _buildDestinationDetailCard({
   required VoidCallback onDelete,
 }) {
   final hasDate = destination['date_range_start'] != null;
-  final safetyScore = destination['safety_score'] as int?;
+  final safetyScore = (destination['safety_score'] as num?)?.round();
   final safetyCategory = destination['safety_category'] as String?;
-  final currentAqi = destination['current_aqi'] as int?;
-  final currentTemp = destination['current_temperature'] as double?;
+  final currentAqi = (destination['current_aqi'] as num?)?.round();
+  final currentTemp = (destination['current_temperature'] as num?)?.toDouble();
 
   return ConstrainedBox(
     constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.7),
@@ -2628,7 +2628,7 @@ class _ItineraryListCard extends StatelessWidget {
                       final dest = itinerary[index];
                       final isLast = index == itinerary.length - 1;
                       final hasDate = dest['date_range_start'] != null;
-                      final safetyScore = dest['safety_score'] as int?;
+                      final safetyScore = (dest['safety_score'] as num?)?.round();
 
                       return IntrinsicHeight(
                         child: Row(

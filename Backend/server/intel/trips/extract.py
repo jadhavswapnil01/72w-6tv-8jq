@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import re
 import logging
 import secrets
 import time
@@ -72,7 +73,11 @@ class XItem(BaseModel):
 
 class XQuestion(BaseModel):
     text: str = Field(..., max_length=160)
-    options: list[str] = Field(default_factory=list, max_length=4)
+    kind: str = Field("choice", description="choice: tap one of the options; yes_no: a plain yes or no; "
+                                            "text: a longer answer the traveller types, or sends as a photo, "
+                                            "file or voice note (no options)")
+    options: list[str] = Field(default_factory=list, max_length=6, description="2 to 5 short likely answers")
+    hint: Optional[str] = Field(None, max_length=80, description="text questions: what to type or send")
 
 
 class Extracted(BaseModel):
@@ -80,11 +85,17 @@ class Extracted(BaseModel):
     items: list[XItem] = Field(default_factory=list, max_length=80)
     questions: list[XQuestion] = Field(default_factory=list, max_length=4)
     no_trip: list[int] = Field(default_factory=list, description="inputs with nothing about a trip")
+    context: Optional[str] = Field(None, max_length=700, description=(
+        "notes for whoever reads the next part of this same material: the trip's dates and what 'Day 1' is, who is "
+        "travelling, where each night is spent, what 'here' and 'the hotel' refer to, anything referred to but not "
+        "yet pinned down. Facts only, no instructions."))
 
 
 SYSTEM = """You read the travel documents and plans an Indian traveller shares and turn them into one trip plan.
 Today is {today}. The inputs are numbered; read them all together and output each journey leg, stay and visit once,
-combining details from every input that mentions it.
+combining details from every input that mentions it. Cover everything: every day, leg, stay and place that is
+mentioned, however many there are; never summarise, merge days or stop early. Plans for later days count as much as
+today's. {where}
 
 Kinds:
 - travel: a journey between places, with mode = flight, train, bus, cab, own_car, own_bike, rental, auto, metro,
@@ -111,29 +122,99 @@ Reading tickets:
 
 Dates and times: YYYY-MM-DD, or YYYY-MM-DDTHH:MM in 24-hour local time as printed. Work out relative days ("Day 2",
 "Friday", "next morning") from the trip's own dates and today's date. Leave a field empty rather than guess.
-Places: names as printed, with the city they are in. Do not invent places, times or bookings. Ask a question (at
-most 4, each with up to 4 short options) only when inputs disagree or something essential is missing.
+Places: names as printed, with the city they are in. Do not invent places, times or bookings.
+Work out what you can from the inputs together (a day's order from the way it is told, a mode from "we drive", a
+stay from "back to the hotel"). Ask a question (at most 5) only when inputs disagree, or something that changes the
+plan is unclear or never mentioned. Prefer the quickest answer: kind "yes_no" for a plain yes or no, kind "choice"
+with 2 to 5 likely options when the answer is predictable, and kind "text" (no options) only when it needs a longer
+answer such as a booking, an address or a day's detail; add a hint saying what can be typed or sent.
 
 The traveller's plan so far (do not repeat an item unless an input adds to it or corrects it):
 {current}"""
 
 
-def _parts(inputs: list[Input]) -> tuple[list[dict], bool]:
+# A unit is one input, or one piece of a long text: (number of the input, the input, the piece of text or None).
+Unit = tuple[int, Input, Optional[str]]
+PART_TEXT = 6500      # characters of text one reading takes
+PART_MEDIA = 3        # files one reading takes 
+PIECE = 5500          # the longest piece a long text is cut into
+
+
+def _pieces(text: str) -> list[str]:
+    """A long text cut at blank lines (then line ends), so a day's plan is not cut in half when it can be avoided."""
+    if len(text) <= PIECE:
+        return [text]
+    out: list[str] = []
+    cur = ""
+    for para in re.split(r"\n\s*\n", text):
+        for line in ([para] if len(para) <= PIECE else re.split(r"(?<=\n)", para)):
+            while len(line) > PIECE:
+                if cur:
+                    out.append(cur)
+                    cur = ""
+                out.append(line[:PIECE])
+                line = line[PIECE:]
+            if len(cur) + len(line) + 2 > PIECE and cur:
+                out.append(cur)
+                cur = ""
+            cur = f"{cur}\n\n{line}" if cur else line
+    if cur:
+        out.append(cur)
+    return [o.strip() for o in out if o.strip()]
+
+
+def units_of(inputs: list[Input]) -> list[Unit]:
+    out: list[Unit] = []
+    for i, x in enumerate(inputs, 1):
+        if x.kind == "text":
+            out.extend((i, x, piece) for piece in _pieces(x.text[:60000]))
+        else:
+            out.append((i, x, None))
+    return out
+
+
+def batches_of(units: list[Unit]) -> list[list[Unit]]:
+    """Units grouped into readings that fit one model call. Small shares stay in one reading, so one input fills in
+    another; big ones are read in parts, each part given what the earlier ones found."""
+    out: list[list[Unit]] = []
+    cur: list[Unit] = []
+    chars = media = 0
+    for u in units:
+        c = len(u[2] or "") if u[2] is not None else 0
+        m = 0 if u[1].kind == "text" else 1
+        if cur and (chars + c > PART_TEXT or media + m > PART_MEDIA):
+            out.append(cur)
+            cur, chars, media = [], 0, 0
+        cur.append(u)
+        chars += c
+        media += m
+    if cur:
+        out.append(cur)
+    return out
+
+
+def _label(x: Input) -> str:
+    return {"text": "text", "image": "image", "pdf": "PDF document", "audio": "voice note",
+            "video": "shared video"}[x.kind]
+
+
+def _parts(units: list[Unit]) -> tuple[list[dict], bool]:
     from ..llm.run import image_part, text_part
 
     parts: list[dict] = []
     media = False
-    for i, x in enumerate(inputs, 1):
-        label = {"text": "text", "image": "image", "pdf": "PDF document", "audio": "voice note",
-                 "video": "shared video"}[x.kind]
-        parts.append(text_part(f"\n--- Input {i}: {label}{f' ({x.name})' if x.name else ''} ---"))
+    seen: dict[int, int] = {}
+    for i, x, piece in units:
+        seen[i] = seen.get(i, 0) + 1
+        more = f", part {seen[i]}" if piece is not None and (seen[i] > 1 or len(x.text) > PIECE) else ""
+        parts.append(text_part(f"\n--- Input {i}: {_label(x)}{f' ({x.name})' if x.name else ''}{more} ---"))
         if x.kind == "video":
             from ..llm.run import video_url_part
             media = True
             parts.append(video_url_part(x.text, fps=0.5))
             continue
         if x.kind == "text":
-            parts.append(text_part(x.text[:15000]))
+            parts.append(text_part(piece or ""))
             continue
         media = True
         parts.append(image_part(x.data, x.mime))      # inline data: images, PDFs and audio alike
@@ -169,12 +250,23 @@ def _spot(x: Optional[XSpot]) -> Optional[Spot]:
                 address=x.address or None)
 
 
-def to_items(ex: Extracted, inputs: list[Input]) -> list[Item]:
+def _here_spot(x: Optional[XSpot], here: Optional[dict]) -> Optional[XSpot]:
+    """\"My location\" and its kin are the phone's position."""
+    from .gaps import is_here
+    if x is not None and is_here(x.name):
+        if here:
+            return XSpot(name=here["label"], city=here.get("city"), address=None)
+        return XSpot(name="My location")
+    return x
+
+
+def to_items(ex: Extracted, inputs: list[Input], here: Optional[dict] = None) -> list[Item]:
     out = []
     for x in ex.items:
         try:
-            it = Item(kind=x.kind, mode=x.mode if x.kind == "travel" else None, origin=_spot(x.origin),
-                      to=_spot(x.to), place=_spot(x.place), start=x.start, end=x.end, carrier=x.carrier,
+            it = Item(kind=x.kind, mode=x.mode if x.kind == "travel" else None,
+                      origin=_spot(_here_spot(x.origin, here)), to=_spot(_here_spot(x.to, here)),
+                      place=_spot(_here_spot(x.place, here)), start=x.start, end=x.end, carrier=x.carrier,
                       number=x.number, seat=x.seat, ref=x.ref, status=(x.status or "").lower() or None,
                       notes=x.notes, locked=x.booked,
                       source=_source(inputs[x.input - 1] if 0 < x.input <= len(inputs) else None, x.booked))
@@ -200,16 +292,23 @@ and PDFs by OCR, voice notes by speech-to-text. Expect misspelt words and broken
 place, station and hotel names, but keep PNRs, train and flight numbers, dates and times exactly as written."""
 
 
-async def as_text(inputs: list[Input], note=None) -> list[dict]:
+REFINE_NOTE = """
+
+The traveller is now answering questions about the draft plan above (the answers are the input). Give only the items
+the answers add or change, each with every detail the answers settle (the time, the mode, the stay, the order of a
+day's visits as separate timed items), and nothing else. Do not ask the same question again."""
+
+
+async def as_text(units: list[Unit], note=None, hints: Optional[str] = None) -> list[dict]:
     """Every input as text: what a text-only model can read when no model can take the files."""
     from ..common import ocr, stt
     from ..llm.run import text_part
 
     parts: list[dict] = []
-    for i, x in enumerate(inputs, 1):
+    for i, x, piece in units:
         name = f" ({x.name})" if x.name else ""
         if x.kind == "text":
-            parts.append(text_part(f"\n--- Input {i}: text{name} ---\n{x.text[:15000]}"))
+            parts.append(text_part(f"\n--- Input {i}: text{name} ---\n{piece or ''}"))
             continue
         if x.kind == "video":
             parts.append(text_part(f"\n--- Input {i}: a shared video link{name}, which could not be watched now: "
@@ -218,7 +317,7 @@ async def as_text(inputs: list[Input], note=None) -> list[dict]:
         if x.kind == "audio":
             if note:
                 await note("Listening to your voice note")
-            words, how = await stt.transcribe(x.data), "voice note, transcribed"
+            words, how = await stt.transcribe(x.data, hotwords=hints), "voice note, transcribed"
         elif x.kind == "pdf":
             if note:
                 await note("Reading the text in your PDF")
@@ -232,27 +331,102 @@ async def as_text(inputs: list[Input], note=None) -> list[dict]:
     return parts
 
 
-async def read(inputs: list[Input], base: Plan, note=None) -> tuple[Extracted, list[Item]]:
-    """Reads the inputs with a model that takes the files as they are; when none can (quota, an outage, a file it
-    refuses), the files become text on the server (OCR, speech-to-text) and a text model reads that instead."""
-    from ..llm import LLMError, run_json
+def _where(here: Optional[dict]) -> str:
+    if not here:
+        return ""
+    return (f"The traveller is at {here['label']} right now (about {here['lat']:.4f}, {here['lng']:.4f}). "
+            "\"Here\", \"where I am\", \"where I'm staying\" and \"my place\" mean this place: use the name "
+            "\"My location\" for it as an origin, a destination or a stay.")
 
-    parts, media = _parts(inputs)
-    today = datetime.now(IST).strftime("%A %d %B %Y")
-    system = SYSTEM.format(today=today, current=brief(base))
+
+def _hints(base: Plan, here: Optional[dict]) -> str:
+    """Place names from the plan so far, for the speech reader to spell as meant."""
+    names: list[str] = []
+    for it in base.items[:60]:
+        for sp in (it.place, it.origin, it.to):
+            if sp and sp.name and sp.name not in names:
+                names.append(sp.name)
+            if sp and sp.city and sp.city not in names:
+                names.append(sp.city)
+    if here and here.get("city"):
+        names.append(here["city"])
+    return ", ".join(names)[:400]
+
+
+def _carry(n: int, total: int, notes: list[str], found: list[Item]) -> str:
+    if n == 1:
+        return ""
+    lines = [f"\n\nThis is part {n} of {total} of the same shared material, read in order. What the earlier parts "
+             "gave is below, as context: do not repeat those items, but add what this part says about them (a time, "
+             "a seat, a stay) by giving the item again with the new detail, and use the notes to date and place "
+             "what this part says."]
+    if notes:
+        lines.append("Notes from the earlier parts: " + " | ".join(notes[-3:])[:1400])
+    if found:
+        lines.append("Found so far:\n" + brief(Plan(items=found[-60:]), limit=60))
+    return "\n".join(lines)
+
+
+async def _read_part(batch: list[Unit], system: str, carry: str, note=None, hints: Optional[str] = None) -> Extracted:
+    """One reading: a model that takes the files as they are, else the files as text on the server."""
+    from ..llm import LLMError, run_json
+    from ..llm.run import text_part
+
+    parts, media = _parts(batch)
+    if carry:
+        parts.append(text_part(carry))
     if not media:
-        res = await run_json("trip_import_text", parts, Extracted, system=system, priority="interactive")
-        return res.data, to_items(res.data, inputs)
+        return (await run_json("trip_import_text", parts, Extracted, system=system, priority="interactive")).data
     try:
-        res = await run_json("trip_import", parts, Extracted, system=system, priority="interactive")
-        return res.data, to_items(res.data, inputs)
+        return (await run_json("trip_import", parts, Extracted, system=system, priority="interactive")).data
     except LLMError as exc:
         logger.info("trip import: files not read by a model (%s); reading them on the server", exc)
-    text = await as_text(inputs, note)
+    text = await as_text(batch, note, hints)
+    if carry:
+        text.append(text_part(carry))
     if note:
         await note("Putting your trip together")
-    res = await run_json("trip_import_text", text, Extracted, system=system + FALLBACK_NOTE, priority="interactive")
-    return res.data, to_items(res.data, inputs)
+    return (await run_json("trip_import_text", text, Extracted, system=system + FALLBACK_NOTE,
+                           priority="interactive")).data
+
+
+async def read(inputs: list[Input], base: Plan, note=None, here: Optional[dict] = None,
+               refine: bool = False) -> tuple[Extracted, list[Item]]:
+    """Reads everything shared, in as many parts as it takes, each part told what the earlier ones found. Small
+    shares are one reading (so one input fills in another); long texts and many files are read in parts."""
+    from .plan import merge
+    today = datetime.now(IST).strftime("%A %d %B %Y")
+    system = SYSTEM.format(today=today, current=brief(base), where=_where(here))
+    if refine:
+        system += REFINE_NOTE
+    units = units_of(inputs)
+    batches = batches_of(units)
+    hints = _hints(base, here)
+    found: list[Item] = []
+    notes: list[str] = []
+    questions: list[XQuestion] = []
+    votes: dict[int, list[bool]] = {}
+    title: Optional[str] = None
+    for n, batch in enumerate(batches, 1):
+        if note and len(batches) > 1:
+            await note(f"Reading part {n} of {len(batches)}")
+        ex = await _read_part(batch, system, _carry(n, len(batches), notes, found), note, hints)
+        part_items = to_items(ex, inputs, here)
+        found.extend(part_items)
+        logger.info("trip import: part %d/%d, %d inputs, %d items, %d questions", n, len(batches), len(batch),
+                    len(part_items), len(ex.questions))
+        if ex.context:
+            notes.append(ex.context)
+        title = title or ex.title
+        for q in ex.questions:
+            if all(q.text.strip().lower() != o.text.strip().lower() for o in questions):
+                questions.append(q)
+        for i in {u[0] for u in batch}:
+            votes.setdefault(i, []).append(i in ex.no_trip)
+    items = merge(Plan(), found)[0].items if len(batches) > 1 else found
+    out = Extracted(title=title, items=[], questions=questions[:6],
+                    no_trip=[i for i, v in votes.items() if v and all(v)])
+    return out, items
 
 
 # ------------------------------------------------------------------------------------------------------ jobs
@@ -276,14 +450,16 @@ def _shown(inputs: list[Input]) -> list[dict]:
             for i in inputs]
 
 
-async def start(uid: str, inputs: list[Input], base: Plan) -> str:
-    """Starts reading [inputs] against the traveller's plan; poll job_get for the result."""
+async def start(uid: str, inputs: list[Input], base: Plan, here: Optional[dict] = None,
+                prior: Optional[dict] = None) -> str:
+    """Starts reading [inputs] against the traveller's plan; poll job_get for the result. [prior] is the finished job
+    these inputs answer (its items and questions are carried on), [here] where the traveller is."""
     from ..common import jobs
     job = secrets.token_urlsafe(9)
     await _put(job, {"uid": uid, "status": "running", "step": "reading", "started": time.time(),
                      "inputs": _shown(inputs)})
     await jobs.remember("trip_import", uid, job, JOB_TTL)
-    task = asyncio.create_task(_run(job, uid, inputs, base))
+    task = asyncio.create_task(_run(job, uid, inputs, base, here, prior))
     _RUNNING.add(task)
     task.add_done_callback(_RUNNING.discard)
     return job
@@ -292,7 +468,16 @@ async def start(uid: str, inputs: list[Input], base: Plan) -> str:
 _RUNNING: set[asyncio.Task] = set()
 
 
-async def _run(job: str, uid: str, inputs: list[Input], base: Plan) -> None:
+def _asked(ex_questions: list[XQuestion], gaps: list[dict], first: int = 1) -> list[dict]:
+    """The questions for the screen: the model's own, then the gaps the plan still has."""
+    out = []
+    for n, q in enumerate(ex_questions, first):
+        out.append({"id": f"q{n}", "text": q.text, "kind": q.kind, "options": q.options or [], "hint": q.hint})
+    return out + gaps
+
+
+async def _run(job: str, uid: str, inputs: list[Input], base: Plan, here: Optional[dict] = None,
+               prior: Optional[dict] = None) -> None:
     from .. import db
     from ..llm import LLMError
     from . import advice, places
@@ -303,30 +488,41 @@ async def _run(job: str, uid: str, inputs: list[Input], base: Plan) -> None:
         async def note(detail: str) -> None:
             await _put(job, {**state, "detail": detail})
 
+        before = [Item.model_validate(x) for x in (prior or {}).get("items", [])]
         try:
-            ex, items = await read(inputs, base, note)
+            ex, items = await read(inputs, Plan(items=before) if prior else base, note, here, refine=bool(prior))
         except LLMError as exc:
             logger.info("trip import: %s", exc)
             await _put(job, {**state, "status": "failed",
                              "error": "Saarthi could not read these right now. Try again in a minute."})
             return
-        if not items:
+        everything = merge(Plan(), before + items)[0].items if prior else items
+        tz_today = datetime.now(IST).date()
+        asked = list((prior or {}).get("asked", []))
+        if not everything:
             await _put(job, {**state, "status": "done", "result": {
-                "plan": dump(base), "changes": [], "questions": [q.model_dump() for q in ex.questions],
-                "suggestions": [], "missing": [], "nothing": True}})
+                "plan": dump(base), "changes": [], "suggestions": [], "missing": [], "nothing": True,
+                "questions": _asked(ex.questions, [])}})
             return
-        await _put(job, {**state, "step": "placing", "found": len(items)})
+        await _put(job, {**state, "step": "placing", "found": len(everything)})
         async with db.session() as s:
-            missing = await places.resolve_plan(s, items)
-            plan, changes = merge(base, items)
+            missing = await places.resolve_plan(s, everything)
+            plan, changes = merge(base, everything)
             if ex.title and not plan.title:
                 plan.title = ex.title
-            await _put(job, {**state, "step": "checking", "found": len(items)})
+            await _put(job, {**state, "step": "checking", "found": len(everything)})
             adv = await advice.advise(s, plan)
-        await _put(job, {**state, "status": "done", "result": {
-            "plan": dump(plan), "base_rev": base.rev, "changes": changes,
-            "questions": [q.model_dump() for q in ex.questions], "suggestions": adv["suggestions"],
-            "missing": missing, "unread": ex.no_trip}})
+        from .gaps import questions_for
+        gaps = questions_for(plan, here, tz_today, tuple(asked))
+        questions = _asked([] if prior else ex.questions, gaps)
+        asked += [g["id"] for g in gaps]
+        logger.info("trip import: %d items, %d changes, %d questions (%d model, %d gaps)", len(everything),
+                    len(changes), len(questions), len(questions) - len(gaps), len(gaps))
+        await _put(job, {**state, "status": "done", "items": [i.model_dump() for i in everything], "asked": asked,
+                         "result": {"plan": dump(plan), "base_rev": base.rev, "changes": changes,
+                                    "questions": questions, "suggestions": adv["suggestions"],
+                                    "missing": missing, "unread": ex.no_trip,
+                                    "here": here and {"name": here["label"]}}})
     except Exception as exc:  # noqa: BLE001 - the phone hears that it failed instead of waiting
         logger.exception("trip import failed: %s", exc)
         await _put(job, {**state, "status": "failed", "error": "Something went wrong while reading these."})
