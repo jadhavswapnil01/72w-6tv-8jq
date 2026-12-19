@@ -193,14 +193,65 @@ def to_items(ex: Extracted, inputs: list[Input]) -> list[Item]:
     return out
 
 
-async def read(inputs: list[Input], base: Plan) -> tuple[Extracted, list[Item]]:
-    from ..llm import run_json
+FALLBACK_NOTE = """
+
+Some inputs below were turned into text on the server because no model could read the files themselves: photos
+and PDFs by OCR, voice notes by speech-to-text. Expect misspelt words and broken lines: correct obvious mistakes in
+place, station and hotel names, but keep PNRs, train and flight numbers, dates and times exactly as written."""
+
+
+async def as_text(inputs: list[Input], note=None) -> list[dict]:
+    """Every input as text: what a text-only model can read when no model can take the files."""
+    from ..common import ocr, stt
+    from ..llm.run import text_part
+
+    parts: list[dict] = []
+    for i, x in enumerate(inputs, 1):
+        name = f" ({x.name})" if x.name else ""
+        if x.kind == "text":
+            parts.append(text_part(f"\n--- Input {i}: text{name} ---\n{x.text[:15000]}"))
+            continue
+        if x.kind == "video":
+            parts.append(text_part(f"\n--- Input {i}: a shared video link{name}, which could not be watched now: "
+                                   f"{x.text[:300]} ---"))
+            continue
+        if x.kind == "audio":
+            if note:
+                await note("Listening to your voice note")
+            words, how = await stt.transcribe(x.data), "voice note, transcribed"
+        elif x.kind == "pdf":
+            if note:
+                await note("Reading the text in your PDF")
+            words, how = await ocr.pdf_text(x.data), "PDF document, text read by OCR"
+        else:
+            if note:
+                await note("Reading the text in your photo")
+            words, how = await ocr.image_text(x.data), "photo, text read by OCR"
+        parts.append(text_part(f"\n--- Input {i}: {how}{name} ---\n"
+                               f"{words.strip() or '(nothing could be read from this input)'}"))
+    return parts
+
+
+async def read(inputs: list[Input], base: Plan, note=None) -> tuple[Extracted, list[Item]]:
+    """Reads the inputs with a model that takes the files as they are; when none can (quota, an outage, a file it
+    refuses), the files become text on the server (OCR, speech-to-text) and a text model reads that instead."""
+    from ..llm import LLMError, run_json
 
     parts, media = _parts(inputs)
     today = datetime.now(IST).strftime("%A %d %B %Y")
     system = SYSTEM.format(today=today, current=brief(base))
-    res = await run_json("trip_import" if media else "trip_import_text", parts, Extracted, system=system,
-                         priority="interactive")
+    if not media:
+        res = await run_json("trip_import_text", parts, Extracted, system=system, priority="interactive")
+        return res.data, to_items(res.data, inputs)
+    try:
+        res = await run_json("trip_import", parts, Extracted, system=system, priority="interactive")
+        return res.data, to_items(res.data, inputs)
+    except LLMError as exc:
+        logger.info("trip import: files not read by a model (%s); reading them on the server", exc)
+    text = await as_text(inputs, note)
+    if note:
+        await note("Putting your trip together")
+    res = await run_json("trip_import_text", text, Extracted, system=system + FALLBACK_NOTE, priority="interactive")
     return res.data, to_items(res.data, inputs)
 
 
@@ -249,8 +300,11 @@ async def _run(job: str, uid: str, inputs: list[Input], base: Plan) -> None:
 
     state = {"uid": uid, "status": "running", "step": "reading", "started": time.time(), "inputs": _shown(inputs)}
     try:
+        async def note(detail: str) -> None:
+            await _put(job, {**state, "detail": detail})
+
         try:
-            ex, items = await read(inputs, base)
+            ex, items = await read(inputs, base, note)
         except LLMError as exc:
             logger.info("trip import: %s", exc)
             await _put(job, {**state, "status": "failed",

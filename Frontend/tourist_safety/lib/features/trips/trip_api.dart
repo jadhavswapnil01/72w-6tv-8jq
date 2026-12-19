@@ -216,7 +216,7 @@ class TripApi {
   }
 
   /// The import's state: running (with a step), done (with a preview) or failed (with a message).
-  Future<({String status, String? step, int found, TripPreview? preview, String? error, bool nothing, int unread})>
+  Future<ImportStatus>
   importStatus(
     String job,
   ) async {
@@ -230,6 +230,7 @@ class TripApi {
       error: j['error'] as String?,
       nothing: r?['nothing'] == true,
       unread: (r?['unread'] as List?)?.length ?? 0,
+      detail: j['detail'] as String?,
     );
   }
 
@@ -248,6 +249,18 @@ class TripApi {
     }
   }
 }
+
+/// An import's state: running (with a step, and what it is doing now), done (with a preview) or failed.
+typedef ImportStatus = ({
+  String status,
+  String? step,
+  int found,
+  TripPreview? preview,
+  String? error,
+  bool nothing,
+  int unread,
+  String? detail,
+});
 
 /// The MIME type for a picked file, from its name.
 String mimeFor(String path) {

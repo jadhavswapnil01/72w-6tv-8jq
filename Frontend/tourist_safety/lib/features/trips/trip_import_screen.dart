@@ -64,6 +64,9 @@ class _TripImportScreenState extends State<TripImportScreen> {
 
   _Stage _stage = _Stage.pick;
   String _step = 'reading';
+
+  /// What the server is doing within the step ("Listening to your voice note").
+  String? _detail;
   int _found = 0;
   String? _error;
   bool _cancelled = false;
@@ -309,6 +312,7 @@ class _TripImportScreenState extends State<TripImportScreen> {
       _stage = _Stage.working;
       _step = 'reading';
       _found = 0;
+      _detail = null;
       _error = null;
     });
     final String job;
@@ -347,7 +351,7 @@ class _TripImportScreenState extends State<TripImportScreen> {
         if (!first) await Future<void>.delayed(const Duration(milliseconds: 1500));
         first = false;
         if (_cancelled) return;
-        final ({String status, String? step, int found, TripPreview? preview, String? error, bool nothing, int unread}) s;
+        final ImportStatus s;
         try {
           s = await TripApi.instance.importStatus(job);
           misses = 0;
@@ -375,6 +379,7 @@ class _TripImportScreenState extends State<TripImportScreen> {
         setState(() {
           _step = s.step ?? _step;
           _found = s.found;
+          _detail = s.detail;
         });
         if (s.status == 'failed') {
           // Seen now: the inputs stay on screen for "Try again", the server's copy is let go.
@@ -469,7 +474,7 @@ class _TripImportScreenState extends State<TripImportScreen> {
           duration: const Duration(milliseconds: 200),
           child: switch (_stage) {
             _Stage.pick => _picker(),
-            _Stage.working => _Working(step: _step, found: _found, onLater: _later),
+            _Stage.working => _Working(step: _step, found: _found, detail: _detail, onLater: _later),
             _Stage.failed => _Outcome(
               icon: Iconsax.warning_2,
               color: AppColors.warningText,
@@ -832,10 +837,11 @@ class _InputRow extends StatelessWidget {
 
 /// Reading, placing, checking: three illustrated steps, the current one moving.
 class _Working extends StatelessWidget {
-  const _Working({required this.step, required this.found, required this.onLater});
+  const _Working({required this.step, required this.found, required this.onLater, this.detail});
 
   final String step;
   final int found;
+  final String? detail;
   final VoidCallback onLater;
 
   static const _steps = [
@@ -853,7 +859,13 @@ class _Working extends StatelessWidget {
       children: [
         const SizedBox(height: AppSpacing.lg),
         for (final (i, s) in _steps.indexed)
-          _StepRow(icon: s.$2, title: s.$3, line: s.$4, state: i < at ? 1 : (i == at ? 0 : -1), last: i == _steps.length - 1),
+          _StepRow(
+            icon: s.$2,
+            title: s.$3,
+            line: i == at && detail != null ? detail! : s.$4,
+            state: i < at ? 1 : (i == at ? 0 : -1),
+            last: i == _steps.length - 1,
+          ),
         if (found > 0) ...[
           const SizedBox(height: AppSpacing.lg),
           GlanceGrid([Glance(Iconsax.tick_square, 'Found', found == 1 ? '1 thing' : '$found things', wide: true)]),

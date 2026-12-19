@@ -4,5 +4,5 @@
 Edit photos :: Crop, turn, brighten or mark up any photo before sending; tap it to edit again :: update
 Keeps working when you leave :: Reading tickets and medical documents goes on; a notification says when it is done :: notification
 Pick up where you left :: Open the screen again to see the same step, or the result :: assistant
-Ticket reading fixed :: Tickets and notes are read again instead of failing :: map
+Ticket reading fixed :: Tickets, photos and voice notes are read again, even when the AI is busy :: map
 Answers while away :: Leave the chat mid-answer and Saarthi tells you when it has replied :: chat
