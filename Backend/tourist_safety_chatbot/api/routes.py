@@ -320,6 +320,7 @@ async def health_check():
 @router.post("/emergency")
 async def emergency_endpoint(
     location: Dict[str, Any],
+    current_user=Depends(get_current_user),
     _: None = Depends(rate_limit_check)
 ):
     """
@@ -361,7 +362,8 @@ async def emergency_endpoint(
 @router.get("/suggest-questions")
 async def suggest_questions(
     location: Optional[str] = None,
-    category: Optional[str] = None
+    category: Optional[str] = None,
+    current_user=Depends(get_current_user),
 ):
     """
     Get suggested questions for the chatbot
@@ -424,132 +426,6 @@ async def suggest_questions(
             "error": "Could not generate personalized suggestions"
         }
 
-@router.get("/conversation/{conversation_id}/history")
-async def get_conversation_history(conversation_id: str):
-    """
-    Get conversation history for a specific conversation
-    """
-    try:
-        history = chatbot.conversation_history.get(conversation_id, [])
-        
-        return {
-            "conversation_id": conversation_id,
-            "messages": history,
-            "total_messages": len(history),
-            "last_updated": datetime.now().isoformat()
-        }
-        
-    except Exception as e:
-        logger.error(f"Conversation history error: {str(e)}")
-        raise HTTPException(
-            status_code=500,
-            detail="Could not retrieve conversation history"
-        )
-
-@router.delete("/conversation/{conversation_id}")
-async def delete_conversation(conversation_id: str):
-    """
-    Delete a conversation and its history
-    """
-    try:
-        if conversation_id in chatbot.conversation_history:
-            del chatbot.conversation_history[conversation_id]
-            return {
-                "status": "deleted",
-                "conversation_id": conversation_id,
-                "timestamp": datetime.now().isoformat()
-            }
-        else:
-            raise HTTPException(
-                status_code=404,
-                detail="Conversation not found"
-            )
-            
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Delete conversation error: {str(e)}")
-        raise HTTPException(
-            status_code=500,
-            detail="Could not delete conversation"
-        )
-
-@router.post("/validate-profile")
-async def validate_user_profile(profile: UserProfile):
-    """
-    Validate user profile data
-    """
-    try:
-        # Profile is automatically validated by Pydantic
-        return {
-            "valid": True,
-            "user_id": profile.user_id,
-            "message": "Profile is valid"
-        }
-        
-    except ValidationError as e:
-        return {
-            "valid": False,
-            "errors": e.errors(),
-            "message": "Profile validation failed"
-        }
-
-@router.get("/system-status")
-async def system_status():
-    """
-    Get detailed system status information
-    """
-    try:
-        # Check various system components
-        status = {
-            "timestamp": datetime.now().isoformat(),
-            "version": "1.0.0",
-            "environment": "production" if not settings.debug else "development",
-            "components": {}
-        }
-        
-        # LLM status
-        try:
-            status["components"]["llm"] = {
-                "healthy": gemini_client.health_check(),
-                "model": settings.gemini_model
-            }
-        except Exception as e:
-            status["components"]["llm"] = {
-                "healthy": False,
-                "error": str(e)
-            }
-        
-        # API keys status (without exposing the keys)
-        status["components"]["api_keys"] = {
-            "google_api_configured": bool(settings.google_api_key),
-            "google_maps_configured": bool(settings.google_maps_api_key),
-            "weather_api_configured": bool(settings.openweather_api_key),
-            "news_api_configured": bool(settings.newsapi_key)
-        }
-        
-        # Memory status
-        import psutil
-        process = psutil.Process()
-        memory_info = process.memory_info()
-        
-        status["components"]["system"] = {
-            "memory_usage_mb": memory_info.rss / 1024 / 1024,
-            "cpu_percent": process.cpu_percent(),
-            "active_conversations": len(chatbot.conversation_history)
-        }
-        
-        return status
-        
-    except Exception as e:
-        logger.error(f"System status error: {str(e)}")
-        return {
-            "timestamp": datetime.now().isoformat(),
-            "error": "Could not retrieve system status",
-            "details": str(e)
-        }
-
-# Error handlers
 # Error handlers
 async def http_exception_handler(request: Request, exc: HTTPException):
     """Handle HTTP exceptions.

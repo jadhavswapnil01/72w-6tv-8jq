@@ -1,26 +1,16 @@
 import axios from './axios';
-import { ethers } from 'ethers';
-
 
 export const authAPI = {
-  async loginWithWallet() {
+  // On the owner's own computer the server lets the dashboard in without a password; a real server asks for the
+  // desk password (DESK_PASSWORD in the server settings) and answers 403 until it is right.
+  async login(password) {
     try {
-      console.log('[FRONTEND] MVP Mode: Bypassing wallet and auto-logging in...');
-      
-      // Send dummy data to satisfy Pydantic model requirements on backend
-      const response = await axios.post('/auth/authority/login', {
-        signer_address: "0x0000000000000000000000000000000000000000",
-        message: "MVP_AUTO_LOGIN",
-        signature: "0x00"
-      });
-      
+      const response = await axios.post('/auth/authority/login', { password: password || null });
       return response.data;
     } catch (error) {
-      console.error('[FRONTEND] Auto-login error:', error);
-      if (error.response) {
-        throw new Error(error.response.data?.detail || 'Server error');
-      }
-      throw error;
+      const failed = new Error(error.response?.data?.detail || 'Cannot reach the server. Check the connection.');
+      failed.needsPassword = error.response?.status === 403;
+      throw failed;
     }
   },
 

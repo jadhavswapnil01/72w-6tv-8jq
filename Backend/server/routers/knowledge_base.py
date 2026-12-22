@@ -292,12 +292,12 @@ async def download_vectorized_db(
 async def upload_vectorized_db(
     city_name: str,
     file: UploadFile = File(...),
+    _: Dict[str, Any] = Depends(verify_authority_or_admin),
     db: AsyncSession = Depends(get_async_db)
 ):
     """
     Upload a locally-built vectorized database from a mobile device.
     This lets other users skip the local vectorization step.
-    No auth required — community contribution model.
     """
     from ..db import CityVectorDatabase
  
@@ -397,10 +397,11 @@ async def upload_knowledge_base(
     city_name: str = Form(...),
     description: Optional[str] = Form(None),
     file: UploadFile = File(...),
+    _: Dict[str, Any] = Depends(verify_authority_or_admin),
     db: AsyncSession = Depends(get_async_db)
 ):
     """
-    🔓 PUBLIC ENDPOINT - Upload a new knowledge base JSON for a city
+    Upload a new knowledge base JSON for a city (desk only)
     
     No authentication required for upload.
     
@@ -623,25 +624,13 @@ async def update_knowledge_base(
     city_name: str,
     file: UploadFile = File(...),
     description: Optional[str] = Form(None),
-    # Use Optional and None as default to prevent FastAPI from blocking the request
-    token: Optional[str] = Depends(get_token_from_header), 
+    payload: Dict[str, Any] = Depends(verify_authority_or_admin),
     db: AsyncSession = Depends(get_async_db)
 ):
-    """
-    🔓 UNPROTECTED - Update knowledge base (identifies user only if token is provided)
-    """
+    """Replaces a city's guide file (desk only)."""
     try:
         current_time = int(time.time() * 1000)
-        
-        # Determine the updater name without crashing or blocking
-        updater = "anonymous"
-        if token:
-            try:
-                # Attempt to verify, but don't raise if it fails
-                payload = verify_access_token(token)
-                updater = payload.get("name") or payload.get("sub") or "authenticated_user"
-            except Exception:
-                updater = "invalid_token_user"
+        updater = payload.get("name") or payload.get("sub")
 
         city_normalized = normalize_city_name(city_name)
         
@@ -730,6 +719,7 @@ async def update_knowledge_base(
 async def update_kb_metadata(
     city_name: str,
     updates: KnowledgeBaseUpdate,
+    _: Dict[str, Any] = Depends(verify_authority_or_admin),
     db: AsyncSession = Depends(get_async_db)
 ):
     """
@@ -834,6 +824,7 @@ async def list_knowledge_bases(
 async def delete_knowledge_base(
     city_name: str,
     permanent: bool = False,
+    _: Dict[str, Any] = Depends(verify_authority_or_admin),
     db: AsyncSession = Depends(get_async_db)
 ):
     """
@@ -896,6 +887,7 @@ async def delete_knowledge_base(
 
 @router.get("/stats")
 async def get_kb_statistics(
+    _: Dict[str, Any] = Depends(verify_authority_or_admin),
     db: AsyncSession = Depends(get_async_db)
 ):
     """

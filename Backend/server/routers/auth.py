@@ -19,9 +19,10 @@ from sqlalchemy.orm import Session
 import jwt
 from datetime import datetime, timedelta
 from sqlalchemy.exc import IntegrityError
-from ..db import Authority, AuthorityStatus
-from ..utils.eth_signature import verify_ethereum_signature
-from ..dependencies import verify_access_token  # if you used verify_access_token inside auth.py; otherwise import only where needed
+from .. import desk_access
+from ..db import Authority, AuthorityRole, AuthorityStatus
+from ..dependencies import JWT_ALGORITHM, JWT_SECRET_KEY, verify_access_token
+from ..redis_client import rate_limiter
 
 from ..face_recognition_utils import face_recognition_manager
 from ..medical.ipfs_client import medical_ipfs_client
@@ -45,8 +46,6 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 bearer_scheme = HTTPBearer(auto_error=False)
 # JWT Configuration
-JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "your-super-secret-jwt-key-change-in-production")
-JWT_ALGORITHM = "HS256"
 JWT_ACCESS_TOKEN_EXPIRE_HOURS = 2400
 
 # Pydantic models
@@ -157,9 +156,7 @@ class LoginResponse(BaseModel):
     user_info: Dict[str, Any]
     
 class AuthorityLoginRequest(BaseModel):
-    signer_address: str = Field(..., description="Ethereum address of the authority")
-    message: str = Field(..., description="Signed message for authentication (e.g., 'Login:<timestamp>')")
-    signature: str = Field(..., description="Ethereum signature (hex)")
+    password: Optional[str] = Field(None, max_length=200, description="The desk password from the server settings")
 
 class AuthorityLoginResponse(BaseModel):
     success: bool
@@ -210,23 +207,6 @@ def create_access_token(data: Dict[str, Any], expires_delta: Optional[timedelta]
     
     to_encode.update({"exp": expire, "iat": datetime.utcnow()})
     return jwt.encode(to_encode, JWT_SECRET_KEY, algorithm=JWT_ALGORITHM)
-
-def verify_access_token(token: str) -> Dict[str, Any]:
-    """Verify JWT access token"""
-    try:
-        # logger.info(f"token: {token}")
-        payload = jwt.decode(token, JWT_SECRET_KEY, algorithms=[JWT_ALGORITHM])
-        return payload
-    except jwt.ExpiredSignatureError:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Token has expired"
-        )
-    except jwt.PyJWTError:  # <-- This is the fix
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid token"
-        )
 
 async def get_token_from_request(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
@@ -310,6 +290,17 @@ async def get_current_authority(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=f"Authority account is {authority.status.value}")
 
     return authority
+
+
+async def get_current_admin(authority: Authority = Depends(get_current_authority)) -> Authority:
+    if authority.role != AuthorityRole.ADMIN:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Desk administrators only")
+    return authority
+
+
+async def signed_in(token: str = Depends(get_token)) -> Dict[str, Any]:
+    """Anyone with a sign-in, a traveller or the desk: what the token says about them."""
+    return verify_access_token(token)
 
 
 async def get_current_user(
@@ -431,6 +422,7 @@ async def upload_profile_photo(
 async def get_profile_photo(
     tourist_id: str,
     request: Request,
+    _: Dict[str, Any] = Depends(signed_in),
     db: AsyncSession = Depends(get_async_db)
 ):
     """Get profile photo from IPFS"""
@@ -1044,44 +1036,38 @@ async def request_data_export(
     )
     
 @router.post("/authority/login", response_model=AuthorityLoginResponse)
-async def authority_login(request: AuthorityLoginRequest, db: AsyncSession = Depends(get_async_db)):
-    """
-    MVP Authority Login: Bypasses all signature and address checks.
-    Automatically logs in as the very first authority found in the database.
-    """
-    # 1. Grab the absolute first authority in the DB
-    result = await db.execute(select(Authority))
-    authority = result.scalars().first()
-
-    if not authority:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, 
-            detail="No authorities exist in the database to log into."
-        )
-
-    # 2. Check authority status just in case the first one is suspended
+async def authority_login(body: AuthorityLoginRequest, request: Request, db: AsyncSession = Depends(get_async_db)):
+    """Signs in to the authority dashboard with the desk password (server/desk_access.py)."""
+    if not desk_access.is_development():
+        address = request.client.host if request.client else "unknown"
+        if not (await rate_limiter.is_allowed(f"desk:{address}", 8, 900)
+                and await rate_limiter.is_allowed("desk:everyone", 60, 3600)):
+            raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                                detail="Too many tries. Wait 15 minutes.")
+    # 403, not 401: the dashboard takes a 401 for a lost session and reloads its sign-in page.
+    if not desk_access.allowed(body.password):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                            detail="That is not the desk password." if body.password else "Enter the desk password.")
+    authority = await desk_access.account(db)
     if authority.status != AuthorityStatus.ACTIVE:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=f"The default Authority account is {authority.status.value}"
-        )
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                            detail=f"The desk account is {authority.status.value}")
 
-    # 3. Create JWT for the authority
     token_data = {
         "sub": authority.eth_address,
         "role": authority.role.value,
         "type": "authority",
-        "name": authority.name
+        "name": authority.name,
+        **desk_access.CLAIM,
     }
     
     expires_delta = timedelta(hours=8)
     access_token = create_access_token(token_data, expires_delta=expires_delta)
     
-    # 4. Update last active timestamp
     authority.last_active = int(time.time() * 1000)
     await db.commit()
 
-    logger.info(f"[AUTH-MVP] ✅ Auto-logged in as First Authority: {authority.name} ({authority.eth_address})")
+    logger.info(f"Desk sign-in: {authority.name}")
 
     return AuthorityLoginResponse(
         success=True,

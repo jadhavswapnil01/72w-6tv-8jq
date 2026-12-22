@@ -8,43 +8,31 @@ import { motion } from 'framer-motion';
 export const AuthorityLogin = () => {
   const navigate = useNavigate();
   const { login, isLoading, error, clearError } = useAuth();
-  const [localError, setLocalError] = useState('');
+  const [password, setPassword] = useState('');
+  const [askPassword, setAskPassword] = useState(false);
 
-  const handleLogin = async () => {
-    setLocalError('');
+  // The first try goes without a password: on the owner's own computer that is enough.
+  const enter = async (word) => {
     clearError();
-    
     try {
-      console.log('[LOGIN] Starting MVP login bypass...');
-      
-      // We removed the window.ethereum check here 
-      // because authAPI.loginWithWallet is now in MVP mode.
-      
-      await login();
-      
-      console.log('[LOGIN] Login successful! Redirecting to dashboard...');
+      await login(word);
       navigate('/', { replace: true });
-      
     } catch (err) {
-      console.error('[LOGIN ERROR]', err);
-      
-      let errorMessage = 'Login failed. Please try again.';
-      if (err.message) {
-        errorMessage = err.message;
+      if (err.needsPassword && !askPassword) {
+        setAskPassword(true);
+        clearError();
       }
-      
-      if (err.message?.includes('fetch') || err.message?.includes('network')) {
-        errorMessage = 'Network Error: Cannot reach the backend server. Please check connection.';
-      }
-      
-      setLocalError(errorMessage);
     }
   };
 
-  // Auto-login on mount for seamless MVP experience
   useEffect(() => {
-    handleLogin();
+    enter();
   }, []);
+
+  const onSubmit = (event) => {
+    event.preventDefault();
+    enter(password);
+  };
 
   return (
     <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4 relative overflow-hidden">
@@ -66,42 +54,51 @@ export const AuthorityLogin = () => {
         <div className="bg-white rounded-3xl shadow-xl border border-gray-100 p-8">
           <h2 className="text-xl font-bold text-gray-800 mb-6 text-center">Secure Access</h2>
 
-          {(error || localError) && (
+          {error && (
             <div className="mb-6 p-4 bg-red-50 border border-red-100 rounded-xl">
               <div className="flex items-start gap-2">
                 <AlertCircle className="w-5 h-5 text-red-600 flex-shrink-0 mt-0.5" />
                 <div className="flex-1">
                   <p className="text-red-700 text-sm whitespace-pre-line font-medium">
-                    {error || localError}
+                    {error}
                   </p>
                 </div>
               </div>
             </div>
           )}
 
-          <button
-            onClick={handleLogin}
-            disabled={isLoading}
-            className="w-full bg-teal-600 hover:bg-teal-700 disabled:bg-gray-300 disabled:cursor-not-allowed text-white font-bold py-4 px-6 rounded-xl transition-all flex items-center justify-center gap-3 shadow-md shadow-teal-600/20 active:scale-95"
-          >
-            {isLoading ? (
-              <>
-                <div className="w-5 h-5 border-2 border-white/50 border-t-white rounded-full animate-spin" />
-                Authenticating...
-              </>
-            ) : (
-              <>
-                <Shield className="w-5 h-5" />
-                Access Dashboard
-              </>
+          <form onSubmit={onSubmit}>
+            {askPassword && (
+              <label className="block mb-4">
+                <span className="text-sm font-medium text-gray-700">Desk password</span>
+                <input
+                  type="password"
+                  autoComplete="current-password"
+                  autoFocus
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  className="mt-1 w-full rounded-xl border border-gray-200 px-4 py-3 text-gray-900 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
+                />
+              </label>
             )}
-          </button>
-
-          <div className="mt-6 p-4 bg-gray-50 rounded-xl border border-gray-100">
-            <p className="text-sm text-gray-600 leading-relaxed text-center">
-              <strong className="text-gray-900">MVP Mode:</strong> Automated login enabled for demonstration.
-            </p>
-          </div>
+            <button
+              type="submit"
+              disabled={isLoading}
+              className="w-full bg-teal-600 hover:bg-teal-700 disabled:bg-gray-300 disabled:cursor-not-allowed text-white font-bold py-4 px-6 rounded-xl transition-all flex items-center justify-center gap-3 shadow-md shadow-teal-600/20 active:scale-95"
+            >
+              {isLoading ? (
+                <>
+                  <div className="w-5 h-5 border-2 border-white/50 border-t-white rounded-full animate-spin" />
+                  Signing in...
+                </>
+              ) : (
+                <>
+                  <Shield className="w-5 h-5" />
+                  Open the desk
+                </>
+              )}
+            </button>
+          </form>
         </div>
       </motion.div>
     </div>

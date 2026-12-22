@@ -9,13 +9,13 @@ import os
 import logging
 from sqlalchemy.orm import Session
 
-from ..db import get_db, Tourist, EmergencyContact, TouristStatus
+from ..db import Authority, Tourist, EmergencyContact, TouristStatus
 from ..crypto_utils import (
     generate_key, encrypt_json, wrap_dek, sha256_hex, 
     generate_token_id, CryptoError
 )
 from ..blockchain import get_blockchain_manager, BlockchainError
-from .auth import get_current_user
+from .auth import get_current_admin, get_current_authority, get_current_user
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/issuance", tags=["Issuance"])
@@ -124,7 +124,8 @@ class UpdateProfileRequest(BaseModel):
     consent: Optional[Dict[str, bool]] = Field(None)
 
 @router.post("/issue", response_model=IssueResponse)
-async def issue_dtid(request: IssueRequest, db: AsyncSession = Depends(get_async_db)):
+async def issue_dtid(request: IssueRequest, _: Authority = Depends(get_current_admin),
+                     db: AsyncSession = Depends(get_async_db)):
     """
     Issue a new Digital Tourist ID (DTID) - Admin function for backward compatibility
     
@@ -594,7 +595,8 @@ async def update_my_profile(
         )
 
 @router.get("/status/{token_id}", response_model=TokenStatusResponse)
-async def get_token_status(token_id: str, db: AsyncSession = Depends(get_async_db)):
+async def get_token_status(token_id: str, _: Authority = Depends(get_current_authority),
+                           db: AsyncSession = Depends(get_async_db)):
     """
     Get the current status of a DTID token
     
@@ -674,7 +676,8 @@ async def get_my_status(
 
 
 @router.post("/revoke")
-async def revoke_dtid(request: RevokeRequest, db: AsyncSession = Depends(get_async_db)):
+async def revoke_dtid(request: RevokeRequest, _: Authority = Depends(get_current_admin),
+                      db: AsyncSession = Depends(get_async_db)):
     """
     Revoke a DTID token - Admin function
     
@@ -748,6 +751,7 @@ async def list_tokens(
     limit: int = 50,
     offset: int = 0,
     status_filter: Optional[str] = None,
+    _: Authority = Depends(get_current_authority),
     db: AsyncSession = Depends(get_async_db)
 ):
     """
@@ -826,7 +830,7 @@ async def list_tokens(
         )
 
 @router.get("/stats")
-async def get_issuance_stats(db: AsyncSession = Depends(get_async_db)):
+async def get_issuance_stats(_: Authority = Depends(get_current_authority), db: AsyncSession = Depends(get_async_db)):
     """
     Get statistics about issued tokens
     """

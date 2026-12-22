@@ -18,7 +18,7 @@ from sqlalchemy import func, select, and_, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from ..db import GroupMember, TouristGroup
 from ..notifications import send_notification_to_user
-from .auth import get_current_user
+from .auth import get_current_user, signed_in
 from ..blockchain import get_blockchain_manager, BlockchainError
 from ..notifications import send_notification_to_user
 import logging
@@ -608,11 +608,18 @@ async def revoke_sos(
 @router.get("/active-sos/{tourist_id}")
 async def check_active_sos(
     tourist_id: str,
+    who: Dict[str, Any] = Depends(signed_in),
     db: AsyncSession = Depends(get_async_db)
 ):
     """
-    Check if a tourist has an active SOS alert
+    Check if a tourist has an active SOS alert: for the desk, for themselves and for people in a group with them
     """
+    if who.get("type") != "authority" and who.get("sub") != tourist_id:
+        mine = select(GroupMember.group_id).where(GroupMember.tourist_id == who.get("sub"))
+        shared = await db.execute(select(GroupMember.group_id).where(
+            GroupMember.tourist_id == tourist_id, GroupMember.group_id.in_(mine)).limit(1))
+        if shared.first() is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
     try:
         result = await db.execute(
                         select(Alert).where(

@@ -6,6 +6,8 @@ import jwt
 from datetime import datetime, timedelta
 from typing import Dict, Any
 
+from .desk_access import CLAIM as DESK_CLAIM
+
 # Define the security scheme here
 security = HTTPBearer()
 
@@ -26,7 +28,6 @@ def verify_access_token(token: str) -> Dict[str, Any]:
     """Verify JWT access token and return payload (raises HTTPException on failure)."""
     try:
         payload = jwt.decode(token, JWT_SECRET_KEY, algorithms=[JWT_ALGORITHM])
-        return payload
     except jwt.ExpiredSignatureError:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -37,3 +38,8 @@ def verify_access_token(token: str) -> Dict[str, Any]:
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid token"
         )
+    # Desk sign-ins from before the desk had a password were given to anyone who asked.
+    if payload.get("type") == "authority" and any(payload.get(k) != v for k, v in DESK_CLAIM.items()):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Sign in to the desk again")
+    return payload
+
