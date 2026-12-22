@@ -14,12 +14,15 @@ import '../../../core/location/app_location.dart';
 import '../../guide/city_pack.dart';
 import '../../guide/tour/tour.dart';
 import '../../location/share_location.dart';
+import '../../reminders/time_reminders.dart' show reminderWords;
 import '../../trips/trip_api.dart';
 import '../rag/city_guides_service.dart';
 import 'assistant_tool_data.dart';
 import 'chat_actions.dart' show scheduleReminder, screenRoute;
 import 'city_context.dart';
 import 'user_context.dart';
+
+export '../../reminders/time_reminders.dart' show reminderWords;
 
 /// A result the traveller can act on, drawn under the step: "Call 112" with a Call button. Nothing
 /// happens until they tap it.
@@ -283,19 +286,6 @@ class ToolOutcome {
   ToolCard? get card => cards.firstOrNull;
 
   bool get failed => result.containsKey('error');
-}
-
-/// "5:30 pm" today, "tomorrow 7:00 am", or "Sat 21 Dec, 9:00 am".
-String reminderWords(DateTime when, DateTime now) {
-  final h = when.hour % 12 == 0 ? 12 : when.hour % 12;
-  final clock =
-      '$h:${when.minute.toString().padLeft(2, '0')} ${when.hour < 12 ? 'am' : 'pm'}';
-  final day = DateTime(when.year, when.month, when.day);
-  final today = DateTime(now.year, now.month, now.day);
-  final gap = day.difference(today).inDays;
-  if (gap == 0) return clock;
-  if (gap == 1) return 'tomorrow $clock';
-  return '${_weekdays[when.weekday - 1].substring(0, 3)} ${when.day} ${_months[when.month - 1].substring(0, 3)}, $clock';
 }
 
 const _weekdays = [

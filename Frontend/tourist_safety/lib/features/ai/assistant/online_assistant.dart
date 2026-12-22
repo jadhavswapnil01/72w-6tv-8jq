@@ -8,6 +8,7 @@ import 'package:saarthi_core/saarthi_core.dart';
 import '../../../services/api_service.dart';
 import '../../../services/database_service.dart';
 import '../../guide/city_pack.dart';
+import '../../reminders/did_reminders.dart';
 import '../engine/active_model.dart';
 import 'assistant_language.dart';
 import 'assistant_privacy.dart';
@@ -411,7 +412,9 @@ class OnlineAssistant implements OnlineBackend {
         ToolActivity.instance.touch();
       case 'block':
         final b = (data['block'] as Map?)?.cast<String, Object?>();
-        if (b != null) turn.addCard(b);
+        if (b == null) return;
+        turn.addCard(b);
+        if (b['type'] == 'did') unawaited(DidReminders.instance.carryOut(b));
       case 'action':
         final a = (data['action'] as Map?)?.cast<String, Object?>();
         if (a != null) turn.addAction(ChatAction.fromJson(a));

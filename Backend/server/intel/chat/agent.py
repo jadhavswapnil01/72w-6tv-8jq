@@ -22,7 +22,7 @@ from ..common import cache
 from ..llm import LLMError
 from ..llm.run import generate, image_part, quota_hit, run_text
 from ..models import ChatTurn
-from . import answers, memory, tools, whereabouts
+from . import answers, claims, memory, tools, whereabouts
 
 logger = logging.getLogger(__name__)
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -67,9 +67,10 @@ How to answer:
 - For anything about the traveller's trip (their tickets, stays, what is next, moving or adding things), call
   trip_read first. To change the trip call trip_change: it shows a preview the traveller keeps with one tap, so
   say what you propose, not that it is done. Keep how they travel in mind (their own car, a train, a bus).
-- Offer actions as buttons with app_action (call a number, add to trip, reminder, share location). "Remind me
-  when I reach X" or "at X" is a place_reminder (it works with the app closed, by location). Nothing
-  happens until the traveller taps. Never say you have called, booked or shared anything.
+- Offer actions as buttons with app_action (call a number, add to trip, share location): nothing happens until
+  the traveller taps. When they ask to be reminded, call app_action with asked true: "when I reach X" or "at X" is
+  a place_reminder (it works with the app closed, by location), a time is a reminder. The tool's answer says
+  whether it is set or waits for a tap; say exactly that. Never say you have called, booked or shared anything.
 - You know the whole app. When the traveller asks where something is or how to do something in it (add a ticket,
   see the offline guide, change who gets their SOS, get the offline assistant), answer in one line and offer
   app_action open_screen with the right screen.
@@ -358,6 +359,38 @@ def _chunks(text: str, size: int = 28) -> list[str]:
     return out
 
 
+async def _keep_word(ctx: tools.Ctx, task: str, text: str, contents: list[dict], system: str, decl: list[dict],
+                     left: float) -> str:
+    """The answer with its word kept. What it says was done but was not, is done or offered now: the model gets one
+    more call in which it may only use the tool it spoke of. What is still not true after that is said as it is."""
+    missing = claims.unsupported(text, ctx.did)
+    ready = ctx.did | ctx.offered
+    if ctx.wants and not ready & claims.REMINDERS and not text.rstrip().endswith("?"):
+        missing |= ctx.wants                               # asked for, and the answer passed over it
+    if "share_location" in missing and "share_location" not in ready:
+        await tools.t_app_action(ctx, "share_location", "Share location")
+    reminder = bool(missing & claims.REMINDERS) and not ready & claims.REMINDERS
+    names = sorted({claims.TOOL[k] for k in missing & set(claims.TOOL)
+                    if (reminder if k in claims.REMINDERS else k not in ready)})
+    if names and left > 12:
+        ask = ("(Your answer says this is taken care of, but no tool ran. Call the tool now, with the details from "
+               "this conversation" + ("; for the reminder: kind place_reminder or reminder.)" if reminder else ".)"))
+        try:
+            res = await generate(task, [*contents, {"role": "model", "parts": [{"text": text}]},
+                                        {"role": "user", "parts": [{"text": ask}]}], system=system, tools=decl,
+                                 tool_config={"functionCallingConfig": {"mode": "ANY", "allowedFunctionNames": names}},
+                                 deadline_s=min(25.0, left - 4))
+            for c in (res.data or [])[:2]:
+                if c.get("name") in names:
+                    await tools.call(ctx, c["name"], c.get("args") or {})
+        except LLMError as exc:
+            logger.info("chat v2: a promise could not be carried out: %s", exc)
+    if missing:
+        logger.info("chat v2: said but not done: %s; now done %s, offered %s", sorted(missing), sorted(ctx.did),
+                    sorted(ctx.offered))
+    return claims.settle(text, ctx.did, ctx.offered, ctx.language)
+
+
 async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_id: Optional[str],
                   ctx: tools.Ctx, city_hint: Optional[str] = None, language: str = "en",
                   client_history: Optional[list[dict]] = None, image: Optional[tuple[bytes, str]] = None,
@@ -367,6 +400,7 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
     conv = conversation_id or uuid.uuid4().hex
     yield {"meta": {"conversation_id": conv}}
     emergency = bool(EMERGENCY.search(message))
+    ctx.wants = claims.wants(message)
     talk = small_talk(message) and not image and not emergency
     sent_blocks, sent_actions = 0, 0
 
@@ -486,6 +520,8 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
                              "message": "Saarthi's online assistant is busy. Your phone can answer offline."}}
             return
 
+    if text.strip():
+        text = await _keep_word(ctx, task, text, contents, system, decl, TURN_SECONDS - (time.monotonic() - started))
     if not text.strip():
         text = "Here is what I found." if ctx.blocks else "I could not find an answer to that. Could you say it another way?"
     if ctx.sources and not any(b["type"] == "source_list" for b in ctx.blocks):

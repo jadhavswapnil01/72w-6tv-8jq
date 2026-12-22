@@ -371,6 +371,8 @@ class ChatIn(BaseModel):
     language: Optional[str] = Field(None, max_length=10)
     image: Optional[ChatImage] = None
     can_render: Optional[list[str]] = Field(None, max_length=40, description="card types the app draws")
+    can_do: list[str] = Field(default_factory=list, max_length=20, description="what the app carries out by itself when "
+                              "the traveller asks for it, shown with Undo (place_reminder, reminder)")
     phone: Optional[ChatPhone] = None
     guide: Optional[ChatGuide] = Field(None, description="the place Saarthi is guiding the traveller around")
 
@@ -415,6 +417,7 @@ async def chat_stream(body: ChatIn, user: Tourist = Depends(get_current_user)):
                 ctx = tools.Ctx(s=s, user_id=uid, trip=[t.model_dump() for t in body.trip],
                                 health=[h.strip()[:80] for h in body.health if h.strip()],
                                 language=body.language or "en",
+                                can_do=set(body.can_do) if "did" in (body.can_render or []) else set(),
                                 phone={"guides": [g.strip()[:60] for g in body.phone.guides if g.strip()],
                                        "offline_model": body.phone.offline_model, "contacts": body.phone.contacts,
                                        "screen": (body.phone.screen or "").strip()[:40] or None}

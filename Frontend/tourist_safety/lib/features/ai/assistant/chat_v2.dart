@@ -11,6 +11,7 @@ import 'online_assistant.dart' show positionMaxAge;
 /// The cards this app version draws. The server sends only these (`can_render`); anything else
 /// arrives as its plain-text `fallback`.
 const chatCardTypes = {
+  'did',
   'profile_change',
   'place_card',
   'place_list',
@@ -27,6 +28,9 @@ const chatCardTypes = {
   'route_compare',
   'price_check',
 };
+
+/// What the app does by itself when the traveller asks Saarthi for it, shown with Undo (`did` cards).
+const chatCanDo = ['place_reminder', 'reminder'];
 
 /// A button Saarthi offers under an answer. Nothing happens until the traveller taps it, and every
 /// kind except opening the map asks first ([confirm]).
@@ -199,6 +203,7 @@ Map<String, Object?> chatV2Request({
     ],
     'language': replyLanguage?.code ?? 'en',
     'can_render': chatCardTypes.toList(),
+    'can_do': chatCanDo,
     // What is on the phone (guides, the offline assistant, how many contacts), so Saarthi can point to it.
     'phone': ?phone,
   };
