@@ -16,11 +16,12 @@ import 'trip_next_up.dart';
 import 'trip_plan.dart';
 
 /// The top of the Trip tab: where the traveller is in the trip right now (the stop under way, or the next one),
-/// what is worth doing around it, and what must not be missed there. The whole plan follows below it.
+/// the rest of today ([today]), what is worth doing around the stop, and what must not be missed there.
 class TripNowSection extends StatefulWidget {
-  const TripNowSection({super.key, required this.plan, this.clock});
+  const TripNowSection({super.key, required this.plan, this.today = const [], this.clock});
 
   final TripPlan plan;
+  final List<Widget> today;
 
   /// For tests.
   final DateTime Function()? clock;
@@ -40,13 +41,7 @@ class _TripNowSectionState extends State<TripNowSection> {
   /// The stop that is on now (a visit, a stay, a journey under way), else the next one.
   ({TripItem item, bool now})? _focus() {
     final now = _now();
-    TripItem? on;
-    for (final it in widget.plan.items) {
-      final s = tripTime(it.start), e = tripTime(it.end);
-      if (s == null) continue;
-      final end = e ?? s.add(const Duration(hours: 2));
-      if (!s.isAfter(now) && end.isAfter(now)) on = it;
-    }
+    final on = itemOnNow(widget.plan.items, now);
     if (on != null) return (item: on, now: true);
     final next = nextItem(widget.plan.items, now);
     return next == null ? null : (item: next, now: false);
@@ -110,18 +105,23 @@ class _TripNowSectionState extends State<TripNowSection> {
   @override
   Widget build(BuildContext context) {
     final f = _focus();
-    if (f == null) return const SizedBox.shrink();
+    if (f == null) return Column(crossAxisAlignment: CrossAxisAlignment.start, children: widget.today);
     final scheme = Theme.of(context).colorScheme;
     final item = f.item;
     final spot = item.spot;
-    final where = spot?.name ?? item.label;
-    final city = spot?.city;
     final travel = item.kind == ItemKind.travel;
+    final where = travel ? item.label : (spot?.name ?? item.label);
+    final city = spot?.city;
+    // Before a journey the way goes to where it starts, not to where it ends.
+    final way = !travel ? spot : (f.now ? null : item.from);
+    final from = item.from?.name;
     final stay = item.kind == ItemKind.stay;
     final start = tripTime(item.start);
+    // The plan's times say what should be on, not where the traveller is.
     final heading = f.now
-        ? (travel ? 'On the way' : (stay ? 'You are staying at' : 'You are at'))
-        : 'Next up${start == null ? '' : '  ·  ${untilText(start, _now())}'}';
+        ? (stay ? 'Your stay' : (travel && item.status != 'waitlist' ? 'On the way' : 'Now in your plan'))
+        : 'Next up${start == null ? '' : '  ·  ${untilText(start, _now(), clock: hasClock(item.start))}'}';
+    final leaving = tripDay(item.end);
     final part = dayPartOf(_now());
     final pack = _pack;
 
@@ -161,7 +161,7 @@ class _TripNowSectionState extends State<TripNowSection> {
               const SizedBox(height: AppSpacing.sm),
               Row(
                 children: [
-                  Icon(item.kind.icon, size: 26, color: AppColors.primary),
+                  Icon(item.icon, size: 26, color: AppColors.primary),
                   const SizedBox(width: AppSpacing.md),
                   Expanded(
                     child: Column(
@@ -173,11 +173,19 @@ class _TripNowSectionState extends State<TripNowSection> {
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, height: 1.15),
                         ),
-                        if (city != null || start != null)
+                        if (city != null || start != null || leaving != null)
                           Padding(
                             padding: const EdgeInsets.only(top: 2),
                             child: Text(
-                              [?city, if (start != null) whenText(item.start)].join('  ·  '),
+                              [
+                                if (travel) ...[if (from != null && !f.now) 'from $from'] else ?city,
+                                if (travel && f.now && hasClock(item.end))
+                                  'arrives ${tripDay(item.end) == DateUtils.dateOnly(_now()) ? clockText(item.end) : whenText(item.end)}'
+                                else if (stay && f.now && leaving != null)
+                                  'until ${dayText(leaving)}'
+                                else if (start != null)
+                                  whenText(item.start),
+                              ].join('  ·  '),
                               style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
                             ),
                           ),
@@ -187,32 +195,40 @@ class _TripNowSectionState extends State<TripNowSection> {
                 ],
               ),
               const SizedBox(height: AppSpacing.md),
-              Wrap(
-                spacing: AppSpacing.sm,
-                runSpacing: AppSpacing.sm,
+              Row(
                 children: [
-                  if (spot?.lat != null && spot?.lng != null)
-                    FilledButton.icon(
-                      onPressed: () => launchUrl(
-                        Uri.https('www.google.com', '/maps/dir/', {'api': '1', 'destination': '${spot!.lat},${spot.lng}'}),
-                        mode: LaunchMode.externalApplication,
+                  if (way?.lat != null && way?.lng != null) ...[
+                    Expanded(
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(padding: _buttonPadding),
+                        onPressed: () => launchUrl(
+                          Uri.https('www.google.com', '/maps/dir/', {'api': '1', 'destination': '${way!.lat},${way.lng}'}),
+                          mode: LaunchMode.externalApplication,
+                        ),
+                        icon: const Icon(Iconsax.routing_2, size: 17),
+                        label: const Text('Directions', maxLines: 1, overflow: TextOverflow.ellipsis),
                       ),
-                      icon: const Icon(Iconsax.routing_2, size: 17),
-                      label: const Text('Directions'),
                     ),
-                  OutlinedButton.icon(
-                    onPressed: () => AssistantScreen.ask(
-                      context,
-                      'What should I do around $where${city == null ? '' : ', $city'} ${part == DayPart.night ? 'tonight' : 'now'}?',
+                    const SizedBox(width: AppSpacing.sm),
+                  ],
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        padding: _buttonPadding,
+                        side: BorderSide(color: AppColors.primary.withValues(alpha: 0.45)),
+                      ),
+                      onPressed: () => AssistantScreen.ask(context, travel ? _aboutJourney(item, f.now) : _around(where, city, part)),
+                      icon: const Icon(Iconsax.magic_star, size: 17),
+                      label: const Text('Ask Saarthi', maxLines: 1, overflow: TextOverflow.ellipsis),
                     ),
-                    icon: const Icon(Iconsax.magic_star, size: 17),
-                    label: const Text('Ask Saarthi'),
                   ),
                 ],
               ),
             ],
           ),
         ),
+
+        ...widget.today,
 
         // Things to do around it.
         if (_todo.isNotEmpty && pack != null) ...[
@@ -234,7 +250,7 @@ class _TripNowSectionState extends State<TripNowSection> {
                 const SizedBox(width: AppSpacing.md),
                 const Expanded(child: Text('Ask Saarthi what is worth doing here', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600))),
                 TextButton(
-                  onPressed: () => AssistantScreen.ask(context, 'What are the best things to do around $where${city == null ? '' : ', $city'}?'),
+                  onPressed: () => AssistantScreen.ask(context, 'What are the best things to do around ${spot.name}${city == null || city == spot.name ? '' : ', $city'}?'),
                   child: const Text('Ask'),
                 ),
               ],
@@ -259,18 +275,17 @@ class _TripNowSectionState extends State<TripNowSection> {
             ),
           ),
         ],
-
-        const SizedBox(height: AppSpacing.xl),
-        Row(
-          children: [
-            Container(width: 3, height: 18, decoration: BoxDecoration(color: AppColors.primary, borderRadius: BorderRadius.circular(2))),
-            const SizedBox(width: 8),
-            const Text('Your whole trip', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-          ],
-        ),
       ],
     );
   }
+
+  static const _buttonPadding = EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.md);
+
+  static String _around(String where, String? city, DayPart part) =>
+      'What should I do around $where${city == null || city == where ? '' : ', $city'} ${part == DayPart.night ? 'tonight' : 'now'}?';
+
+  static String _aboutJourney(TripItem it, bool now) =>
+      now ? 'I am on ${it.label}. What should I know before I arrive?' : 'How do I get ready for ${it.label} on ${whenText(it.start)}?';
 
   static String _partLabel(DayPart p) => switch (p) {
     DayPart.morning => 'This morning',
