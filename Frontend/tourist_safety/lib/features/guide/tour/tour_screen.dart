@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:iconsax/iconsax.dart';
+import 'package:tourist_safety/core/ui/flush_icon.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -836,7 +837,7 @@ class _StopTile extends StatelessWidget {
                       tooltip: seen ? 'Mark as not seen' : 'Mark as seen',
                       visualDensity: VisualDensity.compact,
                       onPressed: onSeen,
-                      icon: Icon(
+                      icon: FlushIcon(
                         seen ? Iconsax.tick_circle5 : Iconsax.tick_circle,
                         size: 20,
                         color: seen

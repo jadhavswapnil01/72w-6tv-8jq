@@ -7,6 +7,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:iconsax/iconsax.dart';
+import 'package:tourist_safety/core/ui/flush_icon.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
 
@@ -821,7 +822,7 @@ class _Toggle extends StatelessWidget {
                   children: [
                     Icon(icon, color: on ? color : scheme.onSurfaceVariant, size: 20),
                     const Spacer(),
-                    Icon(on ? Iconsax.tick_circle5 : Iconsax.record, size: 18, color: on ? color : scheme.outline),
+                    FlushIcon(on ? Iconsax.tick_circle5 : Iconsax.record, size: 18, color: on ? color : scheme.outline),
                   ],
                 ),
                 const SizedBox(height: AppSpacing.sm),

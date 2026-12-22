@@ -500,7 +500,7 @@ class _Problem extends StatelessWidget {
     final (icon, action) = switch (f) {
       ScoreFix.location => (Iconsax.location_slash, 'Turn on'),
       ScoreFix.permissions => (Iconsax.lock_1, 'Allow'),
-      ScoreFix.restart => (Iconsax.refresh_2, 'Restart'),
+      ScoreFix.restart => (Iconsax.refresh, 'Restart'),
       null => (Iconsax.info_circle, null),
     };
     return _Problem(text: title, icon: icon, action: action, onAction: f == null ? null : () => onFix(f));

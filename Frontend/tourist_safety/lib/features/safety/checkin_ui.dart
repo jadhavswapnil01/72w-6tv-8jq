@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:go_router/go_router.dart';
 import 'package:iconsax/iconsax.dart';
+import 'package:tourist_safety/core/ui/flush_icon.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -108,7 +109,7 @@ class GroupChips extends StatelessWidget {
           FilterChip(
             showCheckmark: false,
             avatar: chosen.contains(g.groupId)
-                ? Icon(Iconsax.tick_circle5, size: 16, color: scheme.primary)
+                ? FlushIcon(Iconsax.tick_circle5, size: 16, color: scheme.primary)
                 : Icon(Iconsax.people, size: 16, color: scheme.onSurfaceVariant),
             label: Text(g.name),
             selected: chosen.contains(g.groupId),

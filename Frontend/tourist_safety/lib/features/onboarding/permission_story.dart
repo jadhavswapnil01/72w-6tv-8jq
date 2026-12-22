@@ -7,6 +7,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:iconsax/iconsax.dart';
+import 'package:tourist_safety/core/ui/flush_icon.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme/tokens.dart';
@@ -335,7 +336,7 @@ class _NeedPill extends StatelessWidget {
           AnimatedSwitcher(
             duration: AppMotion.medium,
             transitionBuilder: (child, a) => ScaleTransition(scale: a, child: child),
-            child: Icon(
+            child: FlushIcon(
               done ? Iconsax.tick_circle5 : Iconsax.record,
               key: ValueKey(done),
               size: 16,

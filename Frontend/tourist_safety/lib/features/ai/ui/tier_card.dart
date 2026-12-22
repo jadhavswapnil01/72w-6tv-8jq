@@ -4,6 +4,7 @@
 // setup sheet): a colour and icon of their own, how fast and how good on two small meters, and the size.
 import 'package:flutter/services.dart';
 import 'package:iconsax/iconsax.dart';
+import 'package:tourist_safety/core/ui/flush_icon.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme/tokens.dart';
@@ -154,7 +155,7 @@ class TierCard extends StatelessWidget {
                           duration: AppMotion.short,
                           transitionBuilder: (child, a) => ScaleTransition(scale: a, child: child),
                           child: selected
-                              ? Icon(Iconsax.tick_circle5, key: const ValueKey('on'), size: 18, color: c)
+                              ? FlushIcon(Iconsax.tick_circle5, key: const ValueKey('on'), size: 18, color: c)
                               : const SizedBox(key: ValueKey('off'), width: 18),
                         ),
                       ],
