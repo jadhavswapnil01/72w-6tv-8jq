@@ -111,8 +111,8 @@ def small_talk(message: str) -> bool:
     return bool(SMALL_TALK.match(message or "")) and len(message) <= 80
 
 
-def _now_text() -> str:
-    return datetime.now(IST).strftime("%A %d %B %Y, %H:%M")
+def _now_text(now: datetime) -> str:
+    return now.strftime("%A %d %B %Y, %H:%M")
 
 
 def _stop_text(tour: dict, i: Optional[int]) -> str:
@@ -159,6 +159,16 @@ def _context_text(ctx: tools.Ctx, mem: list[dict], city_hint: Optional[str]) -> 
     if mem:
         lines.append("They told Saarthi before: " + memory.prompt_line(mem) + ".")
     return "\n".join(lines)
+
+
+def instructions(ctx: tools.Ctx, mem: list[dict], city_hint: Optional[str], code: str, talk: bool = False) -> str:
+    lang = "Hinglish (Hindi written in Latin letters)" if code == "hi-latn" else \
+        LANGUAGES.get(code.split("-")[0], "English")
+    out = SYSTEM.format(now=_now_text(ctx.now), context=_context_text(ctx, mem, city_hint), language=lang)
+    if talk:
+        out += ("\nThis message is small talk. Answer in one or two warm sentences, as a companion would, with at"
+                " most one light offer that fits where they are or what is next. No tools, lists or safety notes.")
+    return out
 
 
 def _keywords(message: str) -> list[str]:
@@ -391,6 +401,44 @@ async def _keep_word(ctx: tools.Ctx, task: str, text: str, contents: list[dict],
     return claims.settle(text, ctx.did, ctx.offered, ctx.language)
 
 
+async def think(ctx: tools.Ctx, contents: list[dict], system: str, task: str, *, talk: bool = False,
+                started: Optional[float] = None, models: Optional[list[str]] = None) -> AsyncIterator[dict]:
+    """The rounds of tools, then the answer. Events: {"tool"} as each one starts and ends (cards and buttons it made
+    are on [ctx] by then), last {"answer": {"text", "raw", "model"}}: raw is what the model wrote before its word was
+    checked. Raises LLMError when no model answers. Needs no database of its own, so it can be measured alone."""
+    started = started or time.monotonic()
+    decl = [{"functionDeclarations": tools.DECLARATIONS}]
+    text, model = "", None
+    for round_ in range(MAX_ROUNDS + 1):
+        left = TURN_SECONDS - (time.monotonic() - started)
+        last = round_ == MAX_ROUNDS or left < 15 or talk
+        res = await generate(task, contents, system=system, tools=decl,
+                             tool_config={"functionCallingConfig": {"mode": "NONE" if last else "AUTO"}},
+                             deadline_s=max(10.0, left), models=models)
+        model = res.model
+        calls = res.data or []
+        if not calls or last:
+            text = res.text
+            break
+        contents.append({"role": "model", "parts": _signed(res.raw.get("parts") or [{"functionCall": c} for c in calls])})
+        replies = []
+        for c in calls[:4]:
+            name, args = c.get("name", ""), c.get("args") or {}
+            yield {"tool": {"name": name, "label": tools.LABELS.get(name, "Working"), "state": "started"}}
+            result = await tools.call(ctx, name, args)
+            yield {"tool": {"name": name, "label": tools.LABELS.get(name, "Working"), "state": "done",
+                            "ok": "error" not in result}}
+            fr: dict[str, Any] = {"name": name, "response": result}
+            if c.get("id"):
+                fr["id"] = c["id"]
+            replies.append({"functionResponse": fr})
+        contents.append({"role": "user", "parts": replies})
+    raw = text
+    if text.strip():
+        text = await _keep_word(ctx, task, text, contents, system, decl, TURN_SECONDS - (time.monotonic() - started))
+    yield {"answer": {"text": text, "raw": raw, "model": model}}
+
+
 async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_id: Optional[str],
                   ctx: tools.Ctx, city_hint: Optional[str] = None, language: str = "en",
                   client_history: Optional[list[dict]] = None, image: Optional[tuple[bytes, str]] = None,
@@ -450,9 +498,7 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
             yield {"done": {"conversation_id": conv, "model": "cache", "tools": hit["tools"], "cached": True,
                             "seconds": round(time.monotonic() - started, 1)}}
             return
-    lang = "Hinglish (Hindi written in Latin letters)" if code == "hi-latn" else \
-        LANGUAGES.get(code.split("-")[0], "English")
-    system = SYSTEM.format(now=_now_text(), context=_context_text(ctx, mem, city_hint), language=lang)
+    system = instructions(ctx, mem, city_hint, code, talk)
     contents = await history(s, user_id, conv, client_history or [])
     # Older than the messages sent word for word: the running summary, and earlier exchanges that bear on this one.
     if conversation_id:
@@ -468,9 +514,6 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
                 earlier = await recall(s, user_id, conv, message, min(window))
                 if earlier:
                     system += "\nEarlier messages that bear on this one:\n" + "\n".join(f"- {e}" for e in earlier)
-    if talk:
-        system += ("\nThis message is small talk. Answer in one or two warm sentences, as a companion would, with at"
-                   " most one light offer that fits where they are or what is next. No tools, lists or safety notes.")
     parts: list[dict] = [{"text": message.strip()[:2000]}]
     if image:
         parts.append(image_part(image[0], image[1]))
@@ -478,37 +521,17 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
         contents[-1]["parts"].extend(parts)
     else:
         contents.append({"role": "user", "parts": parts})
-    task = "chat_vision" if image else "chat_agent"
-    decl = [{"functionDeclarations": tools.DECLARATIONS}]
     text, model = "", None
 
     try:
-        for round_ in range(MAX_ROUNDS + 1):
-            left = TURN_SECONDS - (time.monotonic() - started)
-            last = round_ == MAX_ROUNDS or left < 15 or talk
-            res = await generate(task, contents, system=system, tools=decl,
-                                 tool_config={"functionCallingConfig": {"mode": "NONE" if last else "AUTO"}},
-                                 deadline_s=max(10.0, left))
-            model = res.model
-            calls = res.data or []
-            if not calls or last:
-                text = res.text
-                break
-            contents.append({"role": "model", "parts": _signed(res.raw.get("parts") or [{"functionCall": c} for c in calls])})
-            replies = []
-            for c in calls[:4]:
-                name, args = c.get("name", ""), c.get("args") or {}
-                yield {"tool": {"name": name, "label": tools.LABELS.get(name, "Working"), "state": "started"}}
-                result = await tools.call(ctx, name, args)
-                for e in fresh():
-                    yield e
-                yield {"tool": {"name": name, "label": tools.LABELS.get(name, "Working"), "state": "done",
-                                "ok": "error" not in result}}
-                fr: dict[str, Any] = {"name": name, "response": result}
-                if c.get("id"):
-                    fr["id"] = c["id"]
-                replies.append({"functionResponse": fr})
-            contents.append({"role": "user", "parts": replies})
+        async for ev in think(ctx, contents, system, "chat_vision" if image else "chat_agent", talk=talk,
+                              started=started):
+            if "answer" in ev:
+                text, model = ev["answer"]["text"], ev["answer"]["model"]
+                continue
+            for e in fresh():
+                yield e
+            yield ev
     except LLMError as exc:
         busy = quota_hit(exc)
         logger.info("chat v2: no model answered (%s)", exc)
@@ -520,8 +543,6 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
                              "message": "Saarthi's online assistant is busy. Your phone can answer offline."}}
             return
 
-    if text.strip():
-        text = await _keep_word(ctx, task, text, contents, system, decl, TURN_SECONDS - (time.monotonic() - started))
     if not text.strip():
         text = "Here is what I found." if ctx.blocks else "I could not find an answer to that. Could you say it another way?"
     if ctx.sources and not any(b["type"] == "source_list" for b in ctx.blocks):

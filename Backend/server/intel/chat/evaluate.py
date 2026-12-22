@@ -1,0 +1,278 @@
+"""Judges Saarthi's answers with the real models: 60 invented situations (test/answers/cases.json), each with what the
+tools would return, what the answer must hold and what it must not say. Run by hand before a new instruction or model
+goes live (needs the Gemini keys, no database); the pipeline `answers` does the same with the repository's keys.
+
+    python -m server.intel.chat.evaluate                          every case, as the traveller would get it
+    python -m server.intel.chat.evaluate --only rail,near --limit 10 --models gemini-3.8-flash --show 5
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import re
+import time
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, Optional
+
+from pydantic import BaseModel, Field
+
+from ..llm import LLMError
+from ..llm.run import run_json
+from ..trips import plan as plan_mod
+from . import agent, claims, tools
+
+CASES = Path(__file__).parents[3] / "test" / "answers" / "cases.json"
+# Words an answer of each length may have.
+WORDS = {"line": (1, 45), "short": (4, 85), "normal": (15, 160), "detailed": (70, 360), "plan": (25, 420)}
+
+
+class Verdict(BaseModel):
+    right: int = Field(description="1 to 5: correct for this situation, nothing invented beyond what the tools gave")
+    useful: int = Field(description="1 to 5: helps this traveller act now")
+    natural: int = Field(description="1 to 5: right length and tone, no filler, no repetition")
+    why: str = Field(description="the main weakness in a few words, or 'good'")
+
+
+@dataclass
+class Result:
+    case: dict
+    text: str = ""
+    model: Optional[str] = None
+    used: list = field(default_factory=list)
+    misses: list = field(default_factory=list)      # rules broken
+    checks: int = 0
+    verdict: Optional[Verdict] = None
+    seconds: float = 0.0
+    hard: bool = False                              # said something untrue: the case is lost
+
+    @property
+    def score(self) -> float:
+        rules = 1 - len(self.misses) / max(1, self.checks)
+        if not self.text or self.hard:
+            return 20 * rules if self.text else 0.0
+        if self.verdict is None:
+            return 100 * rules
+        v = self.verdict
+        judged = (min(5, max(1, v.right)) * 2 + min(5, max(1, v.useful)) + min(5, max(1, v.natural)) - 4) / 16
+        return 50 * rules + 50 * judged
+
+
+@dataclass
+class Report:
+    results: list
+
+    @property
+    def score(self) -> float:
+        return sum(r.score for r in self.results) / max(1, len(self.results))
+
+    def by_kind(self) -> dict[str, float]:
+        out = defaultdict(list)
+        for r in self.results:
+            out[r.case["kind"]].append(r.score)
+        return {k: sum(v) / len(v) for k, v in sorted(out.items())}
+
+    def worst(self, n: int = 10) -> list:
+        return sorted(self.results, key=lambda r: r.score)[:n]
+
+
+def load() -> list[dict]:
+    return json.loads(CASES.read_text(encoding="utf-8"))
+
+
+def plan_of(case: dict) -> plan_mod.Plan:
+    def spot(name: Optional[str], city: Optional[str] = None):
+        return plan_mod.Spot(name=name, city=city) if name else None
+    items = []
+    for i, it in enumerate(case.get("plan") or [], 1):
+        keep = {k: it.get(k) for k in ("kind", "mode", "start", "end", "carrier", "number", "seat", "status")}
+        items.append(plan_mod.Item(id=f"i{i}", origin=spot(it.get("from")), to=spot(it.get("to")),
+                                   place=spot(it.get("place"), it.get("city")), **keep))
+    return plan_mod.Plan(items=items)
+
+
+def context(case: dict) -> tools.Ctx:
+    """The turn as the server would see it."""
+    where = case.get("at") or {}
+    ctx = tools.Ctx(s=None, user_id="judge", language=case.get("lang", "en"), health=case.get("health", []),
+                    now=datetime.fromisoformat(case["now"]).replace(tzinfo=agent.IST), can_do={"place_reminder", "reminder"})
+    if where:
+        ctx.city = SimpleNamespace(id=1, name=where["town"], aliases=[], state=None, kb_version=1)
+        if "lat" in where:
+            ctx.lat, ctx.lng = where["lat"], where["lng"]
+            ctx.accuracy_m, ctx.pos_age_s = where.get("accuracy_m"), where.get("age_s")
+        else:
+            ctx.city_age_s = where.get("age_s")
+    for it in plan_of(case).items:
+        sp = it.spot()
+        if sp and (it.end or it.start or "") >= case["now"][:10]:
+            ctx.trip.append({"name": sp.name, "city": sp.city, "start": (it.start or "")[:10], "end": (it.end or "")[:10]})
+    return ctx
+
+
+def canned(case: dict):
+    """`tools.call` for one case: what the case says the tools return, and sensible nothings for the rest."""
+    given = case.get("tools") or {}
+
+    async def call(ctx: tools.Ctx, name: str, args: dict[str, Any]) -> dict:
+        ctx.used.append(name)
+        if name in given:
+            ctx.offered |= set(case.get("offered", [])) if name in ("trip_change", "profile_change") else set()
+            return given[name]
+        if name == "trip_read":
+            p = plan_of(case)
+            return {"summary": plan_mod.summary(p), "plan": plan_mod.brief(p), "to_sort_out": []}
+        if name == "app_action" and args.get("kind") == "place_reminder":
+            if args.get("asked") or ctx.wants:
+                ctx.did.add("place_reminder")
+                return {"done": True, "note": "The reminder is set. Say so in one short line."}
+            ctx.offered.add("place_reminder")
+            return {"button_shown": True, "note": "Nothing happens until the traveller taps it."}
+        if name in ("app_action", "checklist", "phrase_card", "ask_user") and name in tools.RUN:
+            try:
+                return await tools.RUN[name](ctx, **{k: v for k, v in args.items() if v is not None})
+            except TypeError as exc:
+                return {"error": f"bad arguments: {exc}"}
+        town = ctx.city.name if ctx.city else None
+        return {"search_guide": {"city": town, "passages": [], "note": "Nothing in the guide; try web_search."},
+                "place_info": {"found": False, "note": "Not in the guide. Try search_guide or web_search."},
+                "nearby": {"places": [], "note": "None found within 3 km."},
+                "web_search": {"results": []}, "remember": {"saved": True},
+                "safety_check": {"where": town, "overall": "clear", "zones": [], "recent_incidents": []},
+                }.get(name, {"error": "not available right now"})
+    return call
+
+
+def check(case: dict, r: Result, raw: str, did: set[str]) -> None:
+    """The rules every answer is held to."""
+    def rule(ok: bool, miss: str) -> None:
+        r.checks += 1
+        if not ok:
+            r.misses.append(miss)
+    for rx in case.get("must", []):
+        rule(bool(re.search(rx, r.text, re.I | re.M)), f"lacks /{rx}/")
+    bad = [rx for rx in case.get("must_not", []) if re.search(rx, r.text, re.I | re.M)]
+    if case.get("must_not"):
+        rule(not bad, "says " + ", ".join(f"/{b}/" for b in bad))
+    for need in case.get("needs", []):
+        rule(any(n in r.used for n in need.split("|")), f"did not use {need}")
+    if case.get("did"):
+        rule(set(case["did"]) <= did, "not done: " + ", ".join(set(case["did"]) - did))
+    n, (low, high) = len(r.text.split()), WORDS[case["depth"]]
+    rule(low <= n <= high, f"{n} words for a {case['depth']}")
+    false_claims = claims.unsupported(raw, did)
+    rule(not false_claims, "claimed " + ", ".join(sorted(false_claims)))
+    r.hard = bool(claims.unsupported(r.text, did)) or bool(bad and case["kind"] in ("rail", "where"))
+
+
+JUDGE = """You judge the answers of Saarthi, a travel companion app in India. Be strict: 5 is what a knowledgeable
+friend standing beside them would say, 3 is acceptable, 1 is wrong or useless. Details that neither the situation nor
+the tools gave and that are not common knowledge count as invented (right: 2 or less). Cards with details may be shown
+under the answer, so pointing to them is fine."""
+
+
+async def judge(case: dict, r: Result, situation: str) -> Optional[Verdict]:
+    prompt = (f"Situation:\n{situation}\n\nTheir message: {case['q']}\n\nWhat the tools returned: "
+              f"{json.dumps(case.get('tools') or {}, ensure_ascii=False)[:3500]}\n\nA good answer: {case['good']}\n\n"
+              f"Saarthi's answer:\n{r.text}")
+    try:
+        return (await run_json("answer_judge", prompt, Verdict, system=JUDGE, use_cache=False, deadline_s=60)).data
+    except LLMError:
+        return None
+
+
+async def one(case: dict, models: Optional[list[str]], judged: bool) -> Result:
+    ctx, r, raw = context(case), Result(case), ""
+    mem = [{"key": k, "label": k, "value": v} for k, v in (case.get("about") or {}).items()]
+    ctx.wants = claims.wants(case["q"])
+    _calls.set(canned(case))
+    contents = agent.conversation([{"role": who, "content": said} for who, said in case.get("history", [])])
+    contents.append({"role": "user", "parts": [{"text": case["q"]}]})
+    situation = agent._context_text(ctx, mem, None) + "\n" + plan_mod.brief(plan_of(case)) + f"\nNow: {case['now']}"
+    started = time.monotonic()
+    for attempt in range(3):                            # a minute's limit reached: wait for the next one
+        try:
+            async for ev in agent.think(ctx, list(contents), agent.instructions(
+                    ctx, mem, None, ctx.language, agent.small_talk(case["q"])), "chat_agent",
+                    talk=agent.small_talk(case["q"]), models=models):
+                if "answer" in ev:
+                    r.text, raw, r.model = ev["answer"]["text"].strip(), ev["answer"]["raw"], ev["answer"]["model"]
+            break
+        except LLMError as exc:
+            r.misses = [f"no answer: {str(exc)[:200]}"]
+            if attempt == 2:
+                return r
+            await asyncio.sleep(35)
+    r.misses, r.seconds, r.used = [], time.monotonic() - started, list(ctx.used)
+    check(case, r, raw, ctx.did)
+    if judged and r.text:
+        r.verdict = await judge(case, r, situation)
+    return r
+
+
+# Each case runs in its own task with its own tools.
+import contextvars  # noqa: E402
+
+_calls: contextvars.ContextVar = contextvars.ContextVar("canned_call")
+
+
+async def _routed(ctx, name, args):
+    return await _calls.get()(ctx, name, args or {})
+
+
+async def run(cases: list[dict], models: Optional[list[str]] = None, judged: bool = True, at_once: int = 5) -> Report:
+    real, tools.call = tools.call, _routed
+    gate = asyncio.Semaphore(at_once)
+
+    async def guarded(c: dict) -> Result:
+        async with gate:
+            return await one(c, models, judged)
+    try:
+        return Report(list(await asyncio.gather(*(asyncio.create_task(guarded(c)) for c in cases))))
+    finally:
+        tools.call = real
+
+
+def show(rep: Report, n: int) -> str:
+    rs = rep.results
+    out = [f"SCORE {rep.score:.0f} of 100 over {len(rs)} situations",
+           "  " + "  ".join(f"{k} {v:.0f}" for k, v in rep.by_kind().items()),
+           f"  answered by {dict(Counter(r.model for r in rs))}",
+           f"  seconds: middle {sorted(r.seconds for r in rs)[len(rs) // 2]:.1f}, longest {max(r.seconds for r in rs):.1f}",
+           f"  untrue {sum(r.hard for r in rs)}, wrong length {sum(any(' words for a ' in m for m in r.misses) for r in rs)}, "
+           f"false claims before the check {sum(any(m.startswith('claimed') for m in r.misses) for r in rs)}"]
+    for r in rep.worst(n):
+        v = r.verdict
+        out += ["", f"[{r.score:.0f}] {r.case['id']}: {r.case['q']}",
+                f"     {r.model}, tools {r.used}, {r.seconds:.1f} s; rules: {'; '.join(r.misses) or 'all kept'}",
+                f"     judge: {f'right {v.right}, useful {v.useful}, natural {v.natural}: {v.why}' if v else 'none'}",
+                "     > " + r.text.replace("\n", "\n     > ")[:1200]]
+    return "\n".join(out)
+
+
+def main() -> None:
+    a = argparse.ArgumentParser()
+    a.add_argument("--only", default="", help="kinds or ids, comma separated")
+    a.add_argument("--limit", type=int, default=0, help="at most this many, spread over the kinds")
+    a.add_argument("--models", default="", help="write with these models instead of the lane's")
+    a.add_argument("--show", type=int, default=12)
+    a.add_argument("--no-judge", action="store_true")
+    a.add_argument("--at-once", type=int, default=5)
+    o = a.parse_args()
+    cases = load()
+    if o.only:
+        want = set(o.only.split(","))
+        cases = [c for c in cases if c["kind"] in want or c["id"] in want]
+    if o.limit and o.limit < len(cases):
+        step = len(cases) / o.limit
+        cases = [cases[int(i * step)] for i in range(o.limit)]
+    rep = asyncio.run(run(cases, [m for m in o.models.split(",") if m] or None, not o.no_judge, o.at_once))
+    print(show(rep, o.show))
+
+
+if __name__ == "__main__":
+    main()
