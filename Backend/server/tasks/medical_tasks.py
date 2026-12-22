@@ -38,7 +38,6 @@ logger = logging.getLogger(__name__)
 @celery_app.task(
     bind=True,
     name="server.tasks.medical_tasks.analyze_document",
-    queue="medical",
     max_retries=2,
     soft_time_limit=300,  # 5 minutes
     time_limit=600,       # 10 minutes hard limit
@@ -440,7 +439,6 @@ async def update_medical_record_analysis(
 @celery_app.task(
     bind=True,
     name="server.tasks.medical_tasks.extract_health_profile",
-    queue="medical",
 )
 def extract_health_profile_task(
     self,

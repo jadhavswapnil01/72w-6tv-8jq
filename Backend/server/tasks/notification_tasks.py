@@ -5,12 +5,6 @@ from server.worker import celery_app
 
 logger = logging.getLogger(__name__)
 
-@celery_app.task(name="server.tasks.notification_tasks.check_inactivity")
-def check_inactivity():
-    """Check for inactive tourists"""
-    logger.info("Checking for inactive tourists...")
-    return {"status": "success"}
-
 @celery_app.task(name="server.tasks.notification_tasks.cleanup_cache")
 def cleanup_cache():
     """Clean up old cache entries"""

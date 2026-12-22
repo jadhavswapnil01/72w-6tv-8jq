@@ -15,9 +15,3 @@ def scrape_all_cities():
     except Exception as e:
         logger.error(f"News scraping failed: {e}")
         raise
-
-@celery_app.task(name="server.tasks.geofence_tasks.cleanup_expired")
-def cleanup_expired():
-    """Clean up expired geofences"""
-    logger.info("Cleaning up expired geofences...")
-    return {"status": "success"}
