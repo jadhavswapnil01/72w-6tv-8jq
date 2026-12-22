@@ -15,7 +15,6 @@
 // are NEW; leaveGroup, deleteGroup, updateGroup already exist.
 import 'dart:async';
 import 'dart:io';
-import '../../widgets/app_qr_code.dart';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:tourist_safety/core/ui/motion.dart';
@@ -24,7 +23,6 @@ import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:saarthi_core/saarthi_core.dart' show SosKind;
-import 'package:skeletonizer/skeletonizer.dart';
 import 'package:tourist_safety/app/routes.dart';
 import 'package:tourist_safety/app/theme/tokens.dart';
 import 'package:tourist_safety/core/ui/collapsing_header.dart';
@@ -35,9 +33,11 @@ import 'package:tourist_safety/core/ui/shared_avatar.dart';
 import 'package:tourist_safety/features/chat/chat_service.dart';
 import 'package:tourist_safety/features/chat/ui/widgets/group_avatar.dart';
 import 'package:tourist_safety/features/groups/group_details.dart';
+import 'package:tourist_safety/features/groups/group_invite.dart';
 import 'package:tourist_safety/features/groups/ui/group_member_card.dart';
 import 'package:tourist_safety/features/groups/ui/group_page_parts.dart';
 import 'package:tourist_safety/features/groups/ui/group_trips.dart';
+import 'package:tourist_safety/features/groups/ui/invite_card.dart';
 import 'package:tourist_safety/features/people/group_photos.dart';
 import 'package:tourist_safety/features/sos/sos_controller.dart';
 import 'package:tourist_safety/models/group_model.dart';
@@ -381,58 +381,18 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
   // ── Invite ──
 
   void _showInvite() {
-    final invite = _apiService.createGroupInvite(_id).then((r) => r['invite_token'] as String);
     showQuickCard<void>(
       context,
-      builder: (context) {
-        final theme = Theme.of(context);
-        final scheme = theme.colorScheme;
-        return FutureBuilder<String>(
-          future: invite,
-          builder: (context, snap) {
-            final Widget code = switch (snap) {
-              AsyncSnapshot(hasData: true, :final data?) => AppQrCode(data, size: 220, semanticsLabel: 'Invite code'),
-              AsyncSnapshot(hasError: true) => SizedBox(
-                height: 220,
-                child: Center(
-                  child: Text(
-                    'Could not make an invite. Check your connection and try again.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: scheme.error),
-                  ),
-                ),
-              ),
-              _ => LoadingSkeleton(child: Bone.square(size: 220, borderRadius: AppRadii.mdAll)),
-            };
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'Invite to ${_group.name}',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: AppSpacing.lg),
-                ClipRRect(
-                  borderRadius: AppRadii.mdAll,
-                  child: ColoredBox(
-                    color: Colors.white,
-                    child: Padding(padding: const EdgeInsets.all(AppSpacing.md), child: code),
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.lg),
-                Text(
-                  'In Saarthi, they open Groups and tap Scan QR.',
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
-                ),
-              ],
-            );
-          },
-        );
-      },
+      builder: (_) => InviteCard(
+        groupName: _group.name,
+        known: _members,
+        create: () => GroupInvite.create(_id),
+        members: () async => [for (final m in await _apiService.getGroupMembers(_id)) GroupMemberModel.fromJson(m)],
+        onJoined: (now) {
+          unawaited(_dbService.saveGroupMembers(_id, now));
+          if (mounted) setState(() => _members = now);
+        },
+      ),
     );
   }
 

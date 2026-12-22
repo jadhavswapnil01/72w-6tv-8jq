@@ -46,6 +46,7 @@ import 'route_loaders.dart';
 import 'routes.dart';
 import 'splash_screen.dart';
 import '../screens/groups/join_group_screen.dart';
+import '../screens/groups/qr_scanner_screen.dart';
 import '../features/safety/checkin_ui.dart';
 import '../features/safety/ride_check.dart';
 import '../features/emergency/help_hub.dart';
@@ -483,6 +484,7 @@ GoRouter buildRouter(AuthState auth) {
           conversationId: state.uri.queryParameters['c'],
         ),
       ),
+      screen(Routes.scan, (state) => const QRScannerScreen()),
       screen(
         Routes.join,
         (state) => JoinGroupScreen(

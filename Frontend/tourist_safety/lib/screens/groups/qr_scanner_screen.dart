@@ -1,103 +1,128 @@
-// lib/screens/groups/qr_scanner_screen.dart
-
+import 'dart:async';
 import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:iconsax/iconsax.dart';
+import 'package:permission_handler/permission_handler.dart' show openAppSettings;
+import 'package:tourist_safety/app/routes.dart';
 import 'package:tourist_safety/app/shell/saarthi_top_bar.dart';
+import 'package:tourist_safety/app/theme/tokens.dart';
+import 'package:tourist_safety/core/ui/presentation.dart';
 import 'package:tourist_safety/utils/app_colors.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:tourist_safety/features/groups/group_invite.dart';
 import 'package:tourist_safety/features/groups/group_repository.dart';
+import 'package:tourist_safety/features/groups/ui/paste_invite.dart';
 
+/// "Scan or join" in Messages: the camera opens right away; a photo of the code or the invite link work too.
 class QRScannerScreen extends StatefulWidget {
-  const QRScannerScreen({Key? key}) : super(key: key);
+  const QRScannerScreen({super.key});
 
   @override
   State<QRScannerScreen> createState() => _QRScannerScreenState();
 }
 
 class _QRScannerScreenState extends State<QRScannerScreen> {
-  final MobileScannerController? _controller = MobileScannerController();
+  final MobileScannerController _controller = MobileScannerController(formats: const [BarcodeFormat.qrCode]);
   bool _isProcessing = false;
-
 
   @override
   void reassemble() {
     super.reassemble();
     // On hot reload we restart/stop camera as needed
     if (Platform.isAndroid) {
-      _controller?.stop();
+      _controller.stop();
     }
-    _controller?.start();
+    _controller.start();
   }
 
   @override
   void dispose() {
-    _controller?.dispose();
+    _controller.dispose();
     super.dispose();
   }
 
-   Future<void> _processQRCode(String qrData) async {
+  /// A code from the camera or a photo, or a pasted invite: joins and opens the group.
+  Future<void> _use(String data) async {
     if (_isProcessing) return;
     setState(() => _isProcessing = true);
     try {
-      await _controller?.stop(); // no second scan while this one is handled
-      final inviteToken = GroupInvite.tokenFrom(qrData);
-      if (inviteToken == null) throw Exception('Invalid invite: this QR code is not a group invite.');
-
+      await _controller.stop(); // no second scan while this one is handled
+      final token = GroupInvite.tokenFrom(data);
+      if (token == null) throw Exception('Invalid invite: not a group invite.');
       // Through the repository: it settles anything pending for that group first.
-      final response = await GroupRepository.instance.acceptInvite(inviteToken);
+      final joined = await GroupRepository.instance.acceptInvite(token);
       if (!mounted) return;
-      if (response['success'] == true) {
-        _showSuccessDialog(
-          response['group_name'] ?? 'Unknown Group',
-          response['message'] ?? 'You joined the group',
-        );
-        return; // stays "processing": the success dialog leaves the screen
-      }
-      throw Exception(response['message'] ?? 'Failed to join group');
-    } catch (e) {
-      if (!mounted) return;
-      final bool retry = await _showErrorDialog(e.toString());
-      if (!mounted) return;
-      if (retry) {
-        await _controller?.start();
-        setState(() => _isProcessing = false);
+      if (joined['success'] != true) throw Exception(joined['message'] ?? 'Failed to join group');
+      unawaited(HapticFeedback.mediumImpact());
+      final name = joined['group_name'];
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(name is String && name.isNotEmpty ? 'Welcome to $name' : 'You joined the group'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      final id = joined['group_id'];
+      if (id is String && id.isNotEmpty) {
+        context.pushReplacement(Routes.group(id)); // Back leads to Messages, not to the camera
       } else {
-        Navigator.pop(context, false);
+        context.go(Routes.groups);
       }
+    } catch (e) {
+      debugPrint('[invite] not joined: ${e.runtimeType}');
+      if (!mounted) return;
+      await _explain(GroupInvite.describeError(e));
     }
   }
 
-    /// True to scan again, false to leave the scanner.
-  Future<bool> _showErrorDialog(String error) async {
-    final retry = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Row(
+  /// What went wrong, on a card over the paused camera; closing it scans again.
+  Future<void> _explain(String why) async {
+    await showQuickCard<void>(
+      context,
+      builder: (context) {
+        final theme = Theme.of(context);
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Icon(Iconsax.warning_2, color: AppColors.error, size: 24),
-            const SizedBox(width: 8),
-            const Text('Could not join'),
+            Icon(Iconsax.scan_barcode, size: 32, color: theme.colorScheme.primary),
+            const SizedBox(height: AppSpacing.md),
+            Text(why, textAlign: TextAlign.center, style: theme.textTheme.titleMedium),
+            const SizedBox(height: AppSpacing.lg),
+            FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Scan again')),
           ],
-        ),
-        content: Text(GroupInvite.describeError(error), style: TextStyle(color: AppColors.textSecondary)),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Try again')),
-        ],
-      ),
+        );
+      },
     );
-    return retry ?? true; // tapping outside the dialog = try again
+    if (!mounted) return;
+    setState(() => _isProcessing = false);
+    try {
+      await _controller.start();
+    } catch (_) {} // the camera view says what is wrong
+  }
+
+  Future<void> _paste() async {
+    if (_isProcessing) return;
+    try {
+      await _controller.stop(); // the keyboard covers the frame
+    } catch (_) {}
+    if (!mounted) return;
+    final token = await askForInvite(context);
+    if (!mounted) return;
+    if (token != null) return _use(token);
+    try {
+      await _controller.start();
+    } catch (_) {}
   }
 
     Future<void> _pickFromGallery() async {
     if (_isProcessing) return;
     final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
     if (picked == null || !mounted) return;
-    final capture = await _controller?.analyzeImage(picked.path);
+    final capture = await _controller.analyzeImage(picked.path);
     final raw = capture?.barcodes.firstOrNull?.rawValue;
     if (!mounted) return;
     if (raw == null) {
@@ -106,7 +131,7 @@ class _QRScannerScreenState extends State<QRScannerScreen> {
       );
       return;
     }
-    await _processQRCode(raw);
+    await _use(raw);
   }
 
   Widget _cameraProblem(MobileScannerException error) {
@@ -128,100 +153,32 @@ class _QRScannerScreenState extends State<QRScannerScreen> {
               const SizedBox(height: 8),
               Text(
                 denied
-                    ? 'Allow the camera for Saarthi in your phone settings (Settings > Apps > Saarthi > '
-                        'Permissions), then try again. You can also pick a photo of the QR code.'
-                    : 'Try again, or pick a photo of the QR code.',
+                    ? 'Allow it once in Settings, or use a photo of the code.'
+                    : 'Try again, or use a photo of the code.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: Colors.white.withValues(alpha: 0.8), fontSize: 14),
               ),
               const SizedBox(height: 20),
-              FilledButton(onPressed: () => _controller?.start(), child: const Text('Try again')),
-              TextButton.icon(
-                onPressed: _pickFromGallery,
-                icon: const Icon(Iconsax.gallery),
-                label: const Text('Choose a photo'),
-              ),
+              if (denied)
+                FilledButton(onPressed: () => unawaited(openAppSettings()), child: const Text('Open settings'))
+              else
+                FilledButton(onPressed: () => _controller.start(), child: const Text('Try again')),
             ],
           ),
         ),
-      ),
-    );
-  }
-
-  void _showSuccessDialog(String groupName, String message) {
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        content: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 60,
-                height: 60,
-                decoration: BoxDecoration(
-                  color: AppColors.success.withValues(alpha:0.1),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Iconsax.tick_circle,
-                  color: AppColors.success,
-                  size: 30,
-                ),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                'Welcome to $groupName',
-                style:  TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.textPrimary,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 8),
-              Text(
-                message,
-                style: TextStyle(
-                  color: AppColors.textSecondary,
-                  fontSize: 14,
-                ),
-                textAlign: TextAlign.center,
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () {
-              Navigator.pop(context); // Close dialog
-              Navigator.pop(context, true); // Return to groups screen with success
-            },
-            child:  Text(
-              'Continue',
-              style: TextStyle(
-                color: AppColors.primary,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }
 
   Future<void> _toggleTorch() async {
     try {
-      await _controller?.toggleTorch();
+      await _controller.toggleTorch();
     } catch (_) {}
   }
 
   @override
   Widget build(BuildContext context) {
-    final controller = _controller!;
+    final controller = _controller;
     final padding = MediaQuery.paddingOf(context);
     return Scaffold(
       backgroundColor: Colors.black,
@@ -237,7 +194,7 @@ class _QRScannerScreenState extends State<QRScannerScreen> {
               if (barcodes.isEmpty) return;
               final String? raw = barcodes.first.rawValue;
               if (raw != null && !_isProcessing) {
-                _processQRCode(raw);
+                _use(raw);
               }
             },
           ),
@@ -268,7 +225,7 @@ class _QRScannerScreenState extends State<QRScannerScreen> {
             left: 0,
             right: 0,
             child: SaarthiTopBar(
-              title: 'Scan an invite',
+              title: 'Scan or join',
               scrim: false,
               leading: IconButton(
                 tooltip: 'Back',
@@ -300,7 +257,7 @@ class _QRScannerScreenState extends State<QRScannerScreen> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Hold the invite\'s QR code inside the frame.',
+                    'Hold the code inside the frame.',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: Colors.white.withValues(alpha: 0.8), fontSize: 14, height: 1.4),
                   ),
@@ -333,6 +290,15 @@ class _QRScannerScreenState extends State<QRScannerScreen> {
                           label: 'From photo',
                           tooltip: 'Scan a QR code from a photo',
                           onTap: _pickFromGallery,
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: _ScanAction(
+                          icon: Icons.content_paste_rounded,
+                          label: 'Paste link',
+                          tooltip: 'Join with an invite link',
+                          onTap: _paste,
                         ),
                       ),
                     ],

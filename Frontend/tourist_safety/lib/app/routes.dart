@@ -76,6 +76,9 @@ abstract final class Routes {
   static const profileEdit = '/profile/edit';
   static const join = '/join';
 
+  /// The camera for a group's invite code, with "from a photo" and "paste a link" beside it.
+  static const scan = '/scan';
+
   /// First-run protection setup (not a deep link).
   static const protectionSetup = '/setup';
 
@@ -121,7 +124,7 @@ abstract final class Routes {
 
   static final List<RegExp> _patterns = [
     RegExp(
-      r'^/(home|map|groups|chat|assistant|sos|models|settings|profile|medical|welcome|login|register|join|share-location|update|trip|checkin|ride|help|reminders)$',
+      r'^/(home|map|groups|chat|assistant|sos|models|settings|profile|medical|welcome|login|register|join|scan|share-location|update|trip|checkin|ride|help|reminders)$',
     ),
     RegExp(
       r'^/settings/(storage|safety|permissions|privacy|emergency-profile)$',

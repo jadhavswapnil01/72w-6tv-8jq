@@ -85,9 +85,9 @@ class ConversationsScreen extends StatelessWidget {
               compactStatus: true,
               actions: [
                 IconButton(
-                  tooltip: 'Join a group',
+                  tooltip: 'Scan or join',
                   icon: const Icon(Iconsax.scan_barcode),
-                  onPressed: () => context.push(Routes.join),
+                  onPressed: () => context.push(Routes.scan),
                 ),
                 IconButton(
                   tooltip: 'New group',
@@ -731,7 +731,7 @@ class _Empty extends StatelessWidget {
             const SizedBox(width: AppSpacing.sm),
             Expanded(
               child: OutlinedButton.icon(
-                onPressed: () => context.push(Routes.join),
+                onPressed: () => context.push(Routes.scan),
                 icon: const Icon(Iconsax.scan_barcode, size: 18),
                 label: const Text('Join a group'),
               ),
