@@ -13,6 +13,7 @@ void main() {
     expect(PositionPill.wordsFor(fix(800), now: now), 'About 800 m, cell towers');
     expect(PositionPill.wordsFor(fix(2400), now: now), 'About 2.4 km, cell towers');
     expect(PositionPill.wordsFor(fix(300), now: now), 'About 300 m, Wi-Fi');
+    expect(PositionPill.wordsFor(fix(72), now: now), 'Within 72 m');
     expect(PositionPill.wordsFor(fix(12), onlyApproximate: true, now: now), 'About 12 m');
   });
 }

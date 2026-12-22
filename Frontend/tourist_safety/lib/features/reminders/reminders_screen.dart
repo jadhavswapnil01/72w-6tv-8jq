@@ -5,13 +5,13 @@
 import 'dart:async';
 
 import 'package:flutter/services.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:tourist_safety/core/ui/flush_icon.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../app/theme/tokens.dart';
+import '../../core/location/location_service.dart';
 import '../../core/permissions/permission_orchestrator.dart';
 import '../../core/permissions/system_permissions.dart';
 import '../../core/places/places_client.dart';
@@ -532,16 +532,13 @@ class _ReminderSheetState extends State<_ReminderSheet> {
   Future<void> _here() async {
     setState(() => _locating = true);
     try {
-      final last = await Geolocator.getLastKnownPosition();
-      final p =
-          last ??
-          await Geolocator.getCurrentPosition(
-            locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 15)),
-          );
+      final p = await LocationService.instance.precise();
       if (!mounted) return;
-      setState(() => _setPlace(ReminderPlace('Where I am now', p.latitude, p.longitude)));
-    } catch (_) {
-      _snack('Saarthi could not find where you are. Turn on Location and try again.');
+      if (p == null) {
+        _snack('Saarthi could not find where you are. Turn on Location and try again.');
+      } else {
+        setState(() => _setPlace(ReminderPlace('Where I am now', p.lat, p.lon)));
+      }
     } finally {
       if (mounted) setState(() => _locating = false);
     }
@@ -684,7 +681,11 @@ class _ReminderSheetState extends State<_ReminderSheet> {
                     avatar: _locating
                         ? const SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2))
                         : const Icon(Iconsax.gps, size: 16),
-                    label: const Text('Where I am now'),
+                    label: ValueListenableBuilder(
+                      valueListenable: LocationService.instance.finding,
+                      builder: (context, search, _) =>
+                          Text(_locating && search != null ? search.words : 'Where I am now'),
+                    ),
                     onPressed: _locating ? null : _here,
                   ),
                   for (final t in _trip)

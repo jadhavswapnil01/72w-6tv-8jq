@@ -1,18 +1,31 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:saarthi_core/saarthi_core.dart' show EstimateSource;
 
 import 'location_service.dart';
 
-/// "Exact, 12 m", "About 800 m, cell towers": how well the phone knows where it is, in one small pill.
+/// "Exact, 12 m", "About 800 m, cell towers": how well the phone knows where it is, in one small pill. While GPS
+/// listens it says how that goes ("35 m, getting better").
 class PositionPill extends StatelessWidget {
-  const PositionPill({super.key, required this.fix, this.saving = false, this.onlyApproximate = false, this.onTap, this.now});
+  const PositionPill({
+    super.key,
+    required this.fix,
+    this.saving = false,
+    this.onlyApproximate = false,
+    this.search,
+    this.onTap,
+    this.now,
+  });
 
-  final LocationFix fix;
+  final LocationFix? fix;
 
   /// Battery saver is on.
   final bool saving;
 
   /// The traveller allowed an approximate position only.
   final bool onlyApproximate;
+
+  /// GPS is listening.
+  final ExactSearch? search;
   final VoidCallback? onTap;
   final DateTime? now;
 
@@ -24,14 +37,19 @@ class PositionPill extends StatelessWidget {
     final minutes = (now ?? DateTime.now()).difference(fix.at).inMinutes;
     final old = minutes < 10 ? null : (minutes < 60 ? '$minutes min ago' : '${minutes ~/ 60} h ago');
     if (onlyApproximate) return ['About $far', ?old].join(', ');
-    if (fix.isApproximate) return ['About $far', old ?? (fix.accuracyM >= 800 ? 'cell towers' : 'Wi-Fi')].join(', ');
-    return old == null ? 'Exact, $far' : 'Within $far, $old';
+    if (fix.isApproximate) {
+      final towers = fix.source == null ? fix.accuracyM >= 800 : fix.source == EstimateSource.cell;
+      return ['About $far', old ?? (towers ? 'cell towers' : 'Wi-Fi')].join(', ');
+    }
+    return old == null && fix.accuracyM <= 50 ? 'Exact, $far' : ['Within $far', ?old].join(', ');
   }
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final exact = !fix.isApproximate && !onlyApproximate;
+    final f = fix;
+    final looking = search;
+    final exact = f != null && !f.isApproximate && !onlyApproximate;
     return Material(
       color: scheme.surface,
       elevation: 2,
@@ -44,11 +62,15 @@ class PositionPill extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(exact ? Icons.gps_fixed : Icons.gps_not_fixed, size: 16, color: scheme.primary),
+              if (looking != null)
+                const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2))
+              else
+                Icon(exact ? Icons.gps_fixed : Icons.gps_not_fixed, size: 16, color: scheme.primary),
               const SizedBox(width: 6),
               Flexible(
                 child: Text(
-                  wordsFor(fix, onlyApproximate: onlyApproximate, now: now),
+                  looking?.words ??
+                      (f == null ? 'Looking for you' : wordsFor(f, onlyApproximate: onlyApproximate, now: now)),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.labelMedium,

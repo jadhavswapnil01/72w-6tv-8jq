@@ -212,6 +212,8 @@ void initState() {
     _zoneReloadDebounce = Timer(const Duration(milliseconds: 400), _reloadZones);
   });
   LocationService.instance.saverMode.addListener(_onSaverChanged);
+  LocationService.instance.lastFix.addListener(_onPosition);
+  LocationService.instance.finding.addListener(_onPosition);
   ZonesV2Store.instance.revision.addListener(_onZonesV2);
   unawaited(ZonesV2Store.instance.load());
   ShownRoute.current.addListener(_onShownRoute);
@@ -248,6 +250,18 @@ void _onTripChanged() {
 
 void _onSaverChanged() {
   if (mounted) setState(() {});
+}
+
+/// The position the app keeps changed, or "Use GPS" got a better reading: the dot and its circle follow (the circle
+/// shrinks while it listens). Behind another tab it waits until the map shows again.
+void _onPosition() {
+  final svc = LocationService.instance;
+  final fix = svc.finding.value?.best ?? svc.lastFix.value;
+  if (!mounted || fix == null || !_activity.value) return;
+  setState(() {
+    _fix = fix;
+    _currentPosition = LatLng(fix.lat, fix.lon);
+  });
 }
 
 /// A way chosen in chat: drawn, and the camera fits it.
@@ -299,6 +313,8 @@ Set<Marker> _shownRouteMarkers() {
     MainShell.currentTab.removeListener(_onTabForTour);
     ThemeManager().removeListener(_onThemeChanged);
     LocationService.instance.saverMode.removeListener(_onSaverChanged);
+    LocationService.instance.lastFix.removeListener(_onPosition);
+    LocationService.instance.finding.removeListener(_onPosition);
     ZonesV2Store.instance.revision.removeListener(_onZonesV2);
     ShownRoute.current.removeListener(_onShownRoute);
     DatabaseService.profileChanges.removeListener(_onTripChanged);
@@ -429,11 +445,11 @@ Future<void> _getCurrentLocation() async {
   }
 }
 
-/// "Where am I" button: show what we know at once, then ONE exact fix (the user asked for it).
+/// "Where am I" button: show what we know at once, then listen for the exact position (the user asked for it).
 Future<void> _centerOnMe() async {
   final known = _currentPosition;
   if (known != null) _mapController?.animateCamera(CameraUpdate.newLatLngZoom(known, 15));
-  final exact = await LocationService.instance.precise();
+  final exact = await LocationService.instance.precise(refreshScore: true);
   if (!mounted) return;
   if (exact == null) {
     if (known == null) _showSnackBar('Could not get your location', isError: true);
@@ -697,6 +713,7 @@ void _onActivity() {
   if (!mounted) return;
   if (_activity.value) {
     _startGeofenceAutoRefresh();
+    _onPosition(); // where the traveller got to meanwhile
     unawaited(_loadItinerary().then((_) => _buildMapObjects())); // what the phone has: at once
     unawaited(_syncItinerary().then((changed) async {
       if (changed && mounted) await _buildMapObjects();

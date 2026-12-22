@@ -47,24 +47,25 @@ class GuardianEngine(private val io: EngineIo) {
     /** The serving cell changed: place the user from learned cells/Wi-Fi, else the shared directory, else ask for a fix. */
     suspend fun onCellChanged(cell: String): SafetyScoreSnapshot? = mutex.withLock {
         val known = io.cellEstimate(cell) ?: io.directoryEstimate(cell)
-        if (known != null) {
-            io.estimate = known.copy(atMs = io.now())
-        } else {
-            io.networkFix(force = false)?.let { io.estimate = it }
-        }
+        (known?.copy(atMs = io.now()) ?: io.networkFix(force = false))?.let(::adopt)
         decideAndAct("cell", userRefresh = false)
     }
 
     /** A fresher position arrived by itself (a fix another app made, a nearby phone's position): judge it like a cell change. */
     suspend fun onPositionHint(fix: LocationEstimate): SafetyScoreSnapshot? = mutex.withLock {
-        io.estimate = fix
+        adopt(fix)
         decideAndAct("position", userRefresh = false)
     }
 
     /** An exact fix the user asked for in the app: adopt it and, with [refresh], re-score now. */
     suspend fun onExternalFix(fix: LocationEstimate, refresh: Boolean): SafetyScoreSnapshot? = mutex.withLock {
-        io.estimate = fix
+        adopt(fix)
         decideAndAct("exact", userRefresh = refresh, refreshPosition = false)
+    }
+
+    /** The one place a position is taken over: the better of this one and what is known ([BestFix]). */
+    private fun adopt(fix: LocationEstimate) {
+        io.estimate = BestFix.best(fix, io.estimate, io.now(), io.motion().current)
     }
 
     private suspend fun decideAndAct(
@@ -72,7 +73,7 @@ class GuardianEngine(private val io: EngineIo) {
         userRefresh: Boolean,
         refreshPosition: Boolean = userRefresh,
     ): SafetyScoreSnapshot? {
-        if (refreshPosition) io.networkFix(force = true)?.let { io.estimate = it }
+        if (refreshPosition) io.networkFix(force = true)?.let(::adopt)
         repeat(MAX_STEPS) {
             val score = io.score
             val estimate = io.estimate
@@ -94,7 +95,7 @@ class GuardianEngine(private val io: EngineIo) {
             io.log("ScorePolicy: ${decision.action} reason=${decision.reason} trigger=$trigger")
             when (decision.action) {
                 Action.NONE -> return io.score
-                Action.ESTIMATE -> io.estimate = io.networkFix(force = false) ?: return io.score
+                Action.ESTIMATE -> adopt(io.networkFix(force = false) ?: return io.score)
                 // Location is off: a fix is tried first (a cell fix may still come), else the last place is re-scored.
                 Action.FETCH_LAST_PLACE -> return fetch(position())
                 Action.FETCH -> return fetch(position())
@@ -113,7 +114,7 @@ class GuardianEngine(private val io: EngineIo) {
     /** Best known position: the estimate, a fresh fix, or where the last score was taken. */
     private suspend fun position(): LocationEstimate? {
         io.estimate?.let { return it }
-        io.networkFix(force = false)?.let { io.estimate = it; return it }
+        io.networkFix(force = false)?.let { adopt(it); return io.estimate }
         val last = io.score ?: return null
         return LocationEstimate(last.lat, last.lon, last.accuracyM ?: 1000.0, EstimateSource.NETWORK, last.updatedAtMs)
     }

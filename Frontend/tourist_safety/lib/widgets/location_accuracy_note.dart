@@ -5,6 +5,7 @@ import 'package:iconsax/iconsax.dart';
 
 import '../core/location/app_location.dart';
 import '../core/location/location_capabilities.dart';
+import '../core/location/location_service.dart' show LocationService;
 import '../core/ui/presentation.dart';
 
 /// One slim row with a signal-bars cue, shown only when the position is approximate or battery saver
@@ -15,7 +16,7 @@ class LocationAccuracyNote extends ConsumerStatefulWidget {
 
   final double? accuracyM;
 
-  /// Runs one GPS fix (e.g. `AppLocation.exactOnce`). Null hides the button.
+  /// Asks for the exact position (e.g. `AppLocation.exactOnce`). Null hides the button.
   final Future<void> Function()? onUseGps;
 
   @override
@@ -36,6 +37,43 @@ class _LocationAccuracyNoteState extends ConsumerState<LocationAccuracyNote> {
 
   @override
   Widget build(BuildContext context) {
+    return ValueListenableBuilder(
+      valueListenable: LocationService.instance.finding,
+      builder: (context, search, _) => search == null ? _note(context) : _searching(context, search.words),
+    );
+  }
+
+  /// GPS is listening: how well it knows the place so far.
+  Widget _searching(BuildContext context, String words) {
+    final scheme = Theme.of(context).colorScheme;
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 44),
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          color: scheme.secondaryContainer.withValues(alpha: 0.45),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          children: [
+            const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                words,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _note(BuildContext context) {
     final accuracy = widget.accuracyM;
     if (accuracy == null) return const SizedBox.shrink();
     final caps = ref.watch(locationCapabilitiesProvider).value ?? LocationCapabilities.unknown;

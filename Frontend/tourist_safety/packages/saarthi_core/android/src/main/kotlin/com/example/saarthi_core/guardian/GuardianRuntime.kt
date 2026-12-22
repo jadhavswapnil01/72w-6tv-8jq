@@ -193,8 +193,7 @@ class GuardianRuntime private constructor(context: Context) {
         if (!coarseOnly) estimator.learn(fix.lat, fix.lon, fix.accuracyM, cellObservations, now)
         saveMapsIfDue()
         queueContribution(fix)
-        val current = store.lastEstimate
-        val useful = current == null || now - current.atMs > ADOPT_AFTER_MS || fix.accuracyM <= current.accuracyM
+        val useful = BestFix.replaces(fix, store.lastEstimate, now, io.motion().current)
         if (!useful || now - lastPassiveEvalMs < PASSIVE_EVAL_GAP_MS) return
         lastPassiveEvalMs = now
         engine.onPositionHint(fix)
@@ -214,15 +213,16 @@ class GuardianRuntime private constructor(context: Context) {
         }
         val fix = LocationEstimate(lat = peerLat, lon = peerLon, accuracyM = peerAccuracyM + range, source = EstimateSource.NETWORK, atMs = atMs)
         val now = System.currentTimeMillis()
-        val current = store.lastEstimate
-        if (now - atMs > 60_000 || (current != null && now - current.atMs < ADOPT_AFTER_MS && current.accuracyM <= fix.accuracyM)) return
+        if (now - atMs > 60_000 || !BestFix.replaces(fix, store.lastEstimate, now, io.motion().current)) return
         scope.launch { engine.onPositionHint(fix) }
     }
 
-    /** An exact position the user asked for in the app (one-shot GPS from the safety card). */
-    fun injectFix(lat: Double, lon: Double, accuracyM: Double?, refresh: Boolean) {
+    /** A position the app asked the phone for ("Use GPS", the map): the guardian keeps it for every screen when it is the best. */
+    fun injectFix(lat: Double, lon: Double, accuracyM: Double?, atMs: Long?, refresh: Boolean) {
         val now = System.currentTimeMillis()
-        val fix = LocationEstimate(lat = lat, lon = lon, accuracyM = accuracyM ?: 50.0, source = EstimateSource.NETWORK, atMs = now)
+        val accuracy = accuracyM ?: 50.0
+        val source = if (accuracy <= GPS_ACCURACY_M) EstimateSource.GPS else EstimateSource.NETWORK
+        val fix = LocationEstimate(lat = lat, lon = lon, accuracyM = accuracy, source = source, atMs = minOf(atMs ?: now, now))
         estimator.learn(fix.lat, fix.lon, fix.accuracyM, cellObservations, now)
         queueContribution(fix)
         scope.launch {
@@ -348,7 +348,7 @@ class GuardianRuntime private constructor(context: Context) {
         private const val SAVE_EVERY_MS = 5 * 60_000L
         private const val MAX_PASSIVE_ACCURACY_M = 1500.0
         private const val MAX_PASSIVE_AGE_MS = 120_000L
-        private const val ADOPT_AFTER_MS = 3 * 60_000L
+        private const val GPS_ACCURACY_M = 50.0
         private const val PASSIVE_EVAL_GAP_MS = 30_000L
         private const val CONTRIBUTE_ACCURACY_M = 100.0
         private const val MAX_QUEUED = 200

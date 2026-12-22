@@ -18,12 +18,14 @@ class LocationAccuracyPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final svc = LocationService.instance;
     return ListenableBuilder(
-      listenable: Listenable.merge([svc.lastFix, svc.saverMode, svc.grantState]),
+      listenable: Listenable.merge([svc.lastFix, svc.saverMode, svc.grantState, svc.finding]),
       builder: (context, _) {
         final fix = svc.lastFix.value;
-        if (fix == null) return const SizedBox.shrink();
+        final search = svc.finding.value;
+        if (fix == null && search == null) return const SizedBox.shrink();
         return PositionPill(
           fix: fix,
+          search: search,
           saving: svc.saverMode.value,
           onlyApproximate: svc.grantState.value == LocationGrant.approximate,
           onTap: () => unawaited(showLocationAccuracySheet(context, onGetExact: onGetExact)),

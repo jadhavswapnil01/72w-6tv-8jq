@@ -122,11 +122,23 @@ abstract final class LocationCaps {
     }
   }
 
-  /// Hands an exact position (a one-shot GPS fix the user asked for) to the guardian: it teaches the
-  /// cell and Wi-Fi maps and, with [refresh], re-scores at once.
-  static Future<void> injectFix({required double lat, required double lon, double? accuracyM, bool refresh = true}) async {
+  /// Hands a position the app found to the guardian, which keeps it when it is the best one: it teaches the cell
+  /// and Wi-Fi maps and, with [refresh], the score is judged again at once.
+  static Future<void> injectFix({
+    required double lat,
+    required double lon,
+    double? accuracyM,
+    DateTime? at,
+    bool refresh = true,
+  }) async {
     try {
-      await _channel.invokeMethod<void>('injectFix', {'lat': lat, 'lon': lon, 'accuracyM': accuracyM, 'refresh': refresh});
+      await _channel.invokeMethod<void>('injectFix', {
+        'lat': lat,
+        'lon': lon,
+        'accuracyM': accuracyM,
+        'atMs': at?.millisecondsSinceEpoch,
+        'refresh': refresh,
+      });
     } catch (e) {
       debugPrint('[location] injectFix: $e');
     }
