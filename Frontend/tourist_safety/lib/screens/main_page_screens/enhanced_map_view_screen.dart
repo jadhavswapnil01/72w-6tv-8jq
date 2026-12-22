@@ -12,7 +12,7 @@ import 'package:uuid/uuid.dart';
 import 'package:tourist_safety/core/location/geo.dart';
 import 'package:tourist_safety/core/location/location_accuracy_pill.dart';
 import 'package:tourist_safety/core/location/location_service.dart';
-import 'package:tourist_safety/core/places/places_client.dart' as gp show PlacesClient, PlaceSuggestion;
+import 'package:tourist_safety/core/places/places_client.dart' as gp show PlacesClient, PlaceDetails, PlaceSuggestion;
 import 'package:tourist_safety/features/guardian/zone_sync.dart';
 import 'package:tourist_safety/features/home/home_alerts.dart' show HomeAlert, AlertLevel, alertLevelOfRisk;
 import 'package:tourist_safety/features/map/geofence_repository.dart';
@@ -40,7 +40,9 @@ import 'package:tourist_safety/widgets/trip_dates_sheet.dart';
 import 'package:tourist_safety/core/ui/presentation.dart';
 import 'package:tourist_safety/features/map/shown_route.dart';
 import 'package:tourist_safety/features/map/stop_card.dart';
+import 'package:tourist_safety/features/map/trip_lines.dart';
 import 'package:tourist_safety/features/map/trip_roads.dart';
+import 'package:tourist_safety/widgets/loading_skeleton.dart';
 
 // Enums
 enum ViewMode { overview, editing, placeDetail, destinationDetail, geofenceDetail }
@@ -176,6 +178,9 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
   StopWay _way = StopWay.none;
   String _wayMode = 'DRIVE';
   Set<Polyline> _wayLines = {};
+
+  /// Done, today or still to come, for every leg drawn.
+  List<LegWhen> _legWhen = const [];
   int _wayGen = 0;
   final Map<PlaceFilter, List<PlaceDetails>> _cachedPlaces = {};
 
@@ -267,14 +272,11 @@ void _fitShownRoute() {
   });
 }
 
+MapLines get _lines => MapLines(MediaQuery.devicePixelRatioOf(context));
+
 Set<Polyline> _shownRouteLines() {
   final r = ShownRoute.current.value;
-  if (r == null || r.line.length < 2) return const {};
-  final color = r.clear ? AppColors.success : AppColors.warning;
-  return {
-    Polyline(polylineId: const PolylineId('shown_route_edge'), points: r.line, color: Colors.white, width: 9, zIndex: 3),
-    Polyline(polylineId: const PolylineId('shown_route'), points: r.line, color: color, width: 6, zIndex: 4),
-  };
+  return r == null ? const {} : _lines.chosen(r.line, r.clear ? AppColors.success : AppColors.warning);
 }
 
 Set<Marker> _shownRouteMarkers() {
@@ -561,6 +563,8 @@ Future<void> _buildMapObjects() async {
   final markers = <Marker>{};
   final polylines = <Polyline>{};
   final points = <LatLng>[];
+  final arrivals = <LegWhen>[]; // when each stop on the map is reached
+  final now = DateTime.now();
 
   for (int i = 0; i < _itinerary.length; i++) {
     final dest = _itinerary[i];
@@ -569,6 +573,7 @@ Future<void> _buildMapObjects() async {
     if (lat == null || lon == null || (lat == 0 && lon == 0)) continue;
     final pos = LatLng(lat, lon);
     points.add(pos);
+    arrivals.add(legWhen(dest, now));
     final hasDate = dest['date_range_start'] != null;
     final icon = i < 25
         ? await icons.asset('assets/icons/itinerary/${i + 1}.png', logicalWidth: 44, dpr: dpr)
@@ -587,6 +592,7 @@ Future<void> _buildMapObjects() async {
       ? await TripRoads.instance.known([for (var k = 0; k + 1 < points.length; k++) (a: points[k], b: points[k + 1])])
       : <RoadLeg?>[];
   if (!mounted || gen != _buildGen) return;
+  _legWhen = arrivals.skip(1).toList();
   polylines.addAll(_tripLines(points, known));
 
   for (final filter in _activeFilters) {
@@ -610,48 +616,14 @@ Future<void> _buildMapObjects() async {
   unawaited(_loadRoads(points, gen));
 }
 
-/// The trip's legs: along the road where it is known (a white edge under the line, as in a maps app), a dashed
-/// arc where there is no road to draw (a flight, a leg not drawn yet).
-Set<Polyline> _tripLines(List<LatLng> points, List<RoadLeg?> legs) {
-  final out = <Polyline>{};
-  for (var k = 0; k + 1 < points.length; k++) {
-    final leg = k < legs.length ? legs[k] : null;
-    if (leg != null && leg.onRoad) {
-      out
-        ..add(Polyline(
-          polylineId: PolylineId('leg_edge_$k'),
-          points: leg.line,
-          color: Colors.white,
-          width: 9,
-          zIndex: 1,
-          startCap: Cap.roundCap,
-          endCap: Cap.roundCap,
-          jointType: JointType.round,
-        ))
-        ..add(Polyline(
-          polylineId: PolylineId('leg_$k'),
-          points: leg.line,
-          color: AppColors.primary,
-          width: 6,
-          zIndex: 2,
-          startCap: Cap.roundCap,
-          endCap: Cap.roundCap,
-          jointType: JointType.round,
-        ));
-    } else {
-      out.add(Polyline(
-        polylineId: PolylineId('leg_$k'),
-        points: [points[k], points[k + 1]],
-        color: AppColors.primary.withValues(alpha: 0.75),
-        width: 4,
-        zIndex: 2,
-        geodesic: true,
-        patterns: [PatternItem.dash(20), PatternItem.gap(10)],
-      ));
-    }
-  }
-  return out;
-}
+/// The trip's legs, thin and dashed: today's strong, done ones grey (see [MapLines]).
+Set<Polyline> _tripLines(List<LatLng> points, List<RoadLeg?> legs) => _lines.trip(
+  points,
+  legs,
+  when: _legWhen,
+  color: AppColors.primary,
+  doneColor: AppColors.textHint,
+);
 
 /// Asks for the roads that are not known yet and redraws the legs as they arrive.
 Future<void> _loadRoads(List<LatLng> points, int gen) async {
@@ -687,7 +659,7 @@ Future<void> _loadWay(int index) async {
   setState(() {
     _way = StopWay(drive: got[0], walk: got[1]);
     if (_wayMode == 'WALK' && got[1] == null) _wayMode = 'DRIVE';
-    _wayLines = _hereLines(_wayMode == 'WALK' ? got[1] : got[0]);
+    _wayLines = _lines.way(_wayMode == 'WALK' ? got[1] : got[0]);
   });
   _fitWay(here, to);
 }
@@ -695,38 +667,8 @@ Future<void> _loadWay(int index) async {
 void _pickWayMode(String mode) {
   setState(() {
     _wayMode = mode;
-    _wayLines = _hereLines(mode == 'WALK' ? _way.walk : _way.drive);
+    _wayLines = _lines.way(mode == 'WALK' ? _way.walk : _way.drive);
   });
-}
-
-/// The blue way from here, drawn over the trip's lines.
-Set<Polyline> _hereLines(RoadLeg? leg) {
-  if (leg == null || !leg.onRoad) return const {};
-  const blue = Color(0xFF1A73E8);
-  final walking = leg.mode == 'WALK';
-  return {
-    Polyline(
-      polylineId: const PolylineId('way_edge'),
-      points: leg.line,
-      color: Colors.white,
-      width: 11,
-      zIndex: 5,
-      startCap: Cap.roundCap,
-      endCap: Cap.roundCap,
-      jointType: JointType.round,
-    ),
-    Polyline(
-      polylineId: const PolylineId('way'),
-      points: leg.line,
-      color: blue,
-      width: 7,
-      zIndex: 6,
-      startCap: Cap.roundCap,
-      endCap: Cap.roundCap,
-      jointType: JointType.round,
-      patterns: walking ? [PatternItem.dot, PatternItem.gap(8)] : const [],
-    ),
-  };
 }
 
 void _fitWay(LatLng here, LatLng to) {
@@ -1483,9 +1425,49 @@ void _selectPlace(PlaceDetails place) {
   }
 
 
+  int _placeGen = 0; // newest tapped place wins
+
+  /// A place name printed on the map was tapped: the open card gives way to that place's card.
+  Future<void> _openMapPlace(String placeId) async {
+    setState(() {
+      _resetSelection();
+      _viewMode = ViewMode.placeDetail; // no place yet: the card shows that it is loading
+      _isAddingDestination = false;
+      _searchSuggestions = [];
+    });
+    final gen = _placeGen;
+    _searchController.clear();
+    FocusScope.of(context).unfocus();
+    _cardAnimationController.forward(from: 0.0);
+    MainShell.isNavBarVisible.value = false;
+    gp.PlaceDetails? found;
+    try {
+      found = await _places.details(placeId);
+    } catch (e) {
+      debugPrint('[map] place not read: $e');
+    }
+    if (!mounted || gen != _placeGen || _viewMode != ViewMode.placeDetail) return;
+    if (found == null || found.name.isEmpty) {
+      _clearSelection();
+      _showSnackBar('Could not open that place. Check your connection and try again.', isError: true);
+      return;
+    }
+    final d = found;
+    setState(() {
+      _selectedPlace = PlaceDetails(
+        placeId: placeId,
+        name: d.name,
+        vicinity: d.formattedAddress ?? d.city ?? '',
+        location: LatLng(d.latitude, d.longitude),
+        types: const [],
+      );
+    });
+  }
+
   /// One selection at a time; every transition goes through here.
   void _resetSelection() {
     _wayGen++;
+    _placeGen++;
     _way = StopWay.none;
     _wayLines = {};
     _selectedDestinationIndex = null;
@@ -1506,8 +1488,8 @@ void _selectPlace(PlaceDetails place) {
     FocusScope.of(context).unfocus();
   }
 
+  /// Closes whatever card is open. The map stays where the traveller moved it ("Show everything" goes back to the trip).
   void _clearSelection() {
-    final hadSomething = _viewMode != ViewMode.overview || _isAddingDestination;
     setState(() {
       _resetSelection();
       _viewMode = ViewMode.overview;
@@ -1516,12 +1498,6 @@ void _selectPlace(PlaceDetails place) {
     _cardAnimationController.reverse();
     MainShell.isNavBarVisible.value = true;
     _searchController.clear();
-    if (!hadSomething) return;
-    if (_activeFilters.isNotEmpty) {
-      _zoomToRefinedFilters();
-    } else {
-      _zoomToFitAll();
-    }
   }
 
 
@@ -1592,6 +1568,9 @@ void _exitEditMode() {
                     compassEnabled: false,
                     mapToolbarEnabled: false,
                     onTap: (_) => _clearSelection(),
+                    // A name printed on the map takes the tap for itself (onTap stays silent): without this an open
+                    // card stayed, and the place could not be opened.
+                    onPointOfInterestTap: (id) => unawaited(_openMapPlace(id.value)),
                     onCameraMove: (position) => _camTarget = position.target,
                     onCameraIdle: _onCameraIdle,
                     padding: EdgeInsets.only(
@@ -1601,34 +1580,6 @@ void _exitEditMode() {
                   ),
           ),
  
-          if (_showOwnDot && _fix!.isApproximate)
-            Positioned(
-              left: 16,
-              bottom: 112,
-              child: Semantics(
-                label: 'Approximate position, ${_fix!.accuracyLabel}',
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.94),
-                    borderRadius: BorderRadius.circular(20),
-                    boxShadow: const [BoxShadow(color: Color(0x22000000), blurRadius: 6, offset: Offset(0, 2))],
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Iconsax.radar_2, size: 14, color: Color(0xFF6366F1)),
-                      const SizedBox(width: 6),
-                      Text(
-                        _fix!.accuracyM >= 800 ? 'approx. · cell towers · ${_fix!.accuracyLabel}' : 'approx. · Wi-Fi and towers · ${_fix!.accuracyLabel}',
-                        style: Theme.of(context).textTheme.labelMedium,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-
           // 2. Black overlay when searching ──────────────────────────────
           Positioned.fill(
             child: IgnorePointer(
@@ -1780,7 +1731,7 @@ void _exitEditMode() {
                           : const SizedBox.shrink(),
                     ),
                   ),
-                  const SizedBox(height: 8),
+                  if (_loadingLayers || _isLoadingGeofences) const SizedBox(height: 8),
                   LocationAccuracyPill(onGetExact: _centerOnMe),
                   if (_hasTimedZones && !_isAddingDestination) ...[
                     const SizedBox(height: 8),
@@ -1889,7 +1840,10 @@ Widget _buildBottomCards() {
           card = _GeofenceDetailCard(geofence: g, distanceMeters: _distanceToZone(g), onClose: _clearSelection);
         case ViewMode.placeDetail:
           final place = _selectedPlace;
-          if (place == null) return const SizedBox.shrink();
+          if (place == null) {
+            card = _PlaceLoadingCard(onClose: _clearSelection);
+            break;
+          }
           card = _PlaceDetailCard(
             place: place,
             onClose: _clearSelection,
@@ -2571,6 +2525,24 @@ class _ItineraryListCard extends StatelessWidget {
   }
 }
 
+/// The place's card while Google's details are on their way.
+class _PlaceLoadingCard extends StatelessWidget {
+  const _PlaceLoadingCard({required this.onClose});
+
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) => LoadingSkeleton(
+    child: IgnorePointer(
+      child: _PlaceDetailCard(
+        place: PlaceDetails(placeId: '', name: 'Name of the place', vicinity: 'Street, town and state', location: const LatLng(0, 0), types: const []),
+        onClose: onClose,
+        onAddToItinerary: () {},
+      ),
+    ),
+  );
+}
+
 class _PlaceDetailCard extends StatelessWidget {
   final PlaceDetails place;
   final VoidCallback onClose;
@@ -2585,7 +2557,6 @@ class _PlaceDetailCard extends StatelessWidget {
     return Align(
       alignment: Alignment.bottomCenter,
       child: Container(
-        margin: const EdgeInsets.only(left: 16, right: 16, bottom: 120),
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
           color: AppColors.surface,
@@ -2662,7 +2633,7 @@ class _PlaceDetailCard extends StatelessWidget {
               child: ElevatedButton.icon(
                 onPressed: onAddToItinerary,
                 icon: const Icon(Iconsax.add_circle, size: 18),
-                label: const Text('Add to Itinerary'),
+                label: const Text('Add to trip'),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.primary,
                   foregroundColor: AppColors.onPrimary,
