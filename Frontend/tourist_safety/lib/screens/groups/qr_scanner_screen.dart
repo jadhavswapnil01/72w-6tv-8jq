@@ -118,12 +118,16 @@ class _QRScannerScreenState extends State<QRScannerScreen> {
     } catch (_) {}
   }
 
-    Future<void> _pickFromGallery() async {
+  Future<void> _pickFromGallery() async {
     if (_isProcessing) return;
-    final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
-    if (picked == null || !mounted) return;
-    final capture = await _controller.analyzeImage(picked.path);
-    final raw = capture?.barcodes.firstOrNull?.rawValue;
+    String? raw;
+    try {
+      final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
+      if (picked == null || !mounted) return;
+      raw = (await _controller.analyzeImage(picked.path))?.barcodes.firstOrNull?.rawValue;
+    } catch (e) {
+      debugPrint('[invite] photo not read: ${e.runtimeType}'); // said below, like a photo without a code
+    }
     if (!mounted) return;
     if (raw == null) {
       ScaffoldMessenger.of(context).showSnackBar(
