@@ -2,7 +2,10 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: use superpowers:executing-plans (or
 > superpowers:subagent-driven-development when the owner asks for it) to work through this plan task by task. Steps use
-> checkbox (`- [ ]`) syntax. **Do not start before the owner says so.**
+> checkbox (`- [ ]`) syntax. Started on 23 December 2026; the owner's decisions are in section 30 of the design and
+> change these tasks: 2.3 (free models only: lanes without a paid key or money limit), 3.6 (nightly backups exist
+> already), 4.8 (RailRadar within 500 free calls a month), 8.1 (girl and boy start different in taste too), 8.4 (learning
+> on without a question; pause and delete stay), 10.2 (normal share menu, no Facebook App ID).
 
 **Goal:** one dated, explained record of where the traveller is and what is happening, read by every screen, answer
 and question, and on top of it a readable trip page, better answers, a live map, honest risk zones, ready trip plans
@@ -453,7 +456,7 @@ beat entry `intel.jobs.tick` every 20 s.
 
 - [ ] Decisions, questions and import jobs live in Postgres; live positions and locks in `redis_state`. Running items are
   copied on the first start. Tests: `a decision survives emptying the cache`; `an import continues after a restart`.
-- [ ] Nightly backup at 03:10, copied to the bucket when `BACKUP_BUCKET` is set; the developer overview shows its age.
+- [ ] The developer overview shows the age of the last nightly backup and whether it reached the bucket.
 - [ ] Commit.
 
 ### Task 3.7: Switches

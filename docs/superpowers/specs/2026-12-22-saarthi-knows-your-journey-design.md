@@ -1,6 +1,6 @@
 # Saarthi knows your journey: research and design
 
-Date: 2026-12-22. Status: **design only, nothing is built yet**. Building starts when the owner says so.
+Date: 2026-12-22. Status: **being built since 23 December 2026**, in the order of section 1.
 Branch: `claude/tourist-app-backend-upgrade-u4511m`.
 Steps, tests and order of work: `docs/superpowers/plans/2026-12-22-saarthi-knows-your-journey.md`.
 
@@ -108,8 +108,9 @@ Not taken: live hotel prices (they need a contract with a booking company) and a
 | Nothing changes after a journey ends | Items have no "done" at all, and the late check looks only at timed visits | Proved | Sections 4, 7 |
 
 Found on the way, not reported: three scheduled jobs go to queues that no worker reads, so they never run; the store
-that keeps questions, import jobs and live positions may delete them when its memory is full; database backups are
-made before some deploys, not every night.
+that keeps questions, import jobs and live positions may delete them when its memory is full. (An earlier version said
+backups are not made every night. That was wrong: the server's start-up script makes one nightly at 02:17 UTC and copies
+it to its own storage bucket.)
 
 ---
 
@@ -739,8 +740,8 @@ history, so those are built.
 | Phone | SQLite for state, claims, outbox, messages; guides as packs | Works offline | Extend |
 
 A time-series database and a separate vector or graph database were considered and are not needed at this size.
-Backups run every night and go to a storage bucket outside the server (the script can already do it; it needs the
-bucket's name and a timer).
+Backups already run every night and go to a storage bucket outside the server; the developer section will show the age
+of the last one.
 
 ---
 
@@ -858,7 +859,6 @@ files move there), Kotlin language server (small gain).
 | `GOOGLE_MAPS_SERVER_KEY` with Places (New) and Routes switched on | Near me, place card, directions | Free amounts are enough | R1 |
 | A Gemini key from a project with billing, as `GEMINI_PAID_KEY`, and the monthly limit | Good answers | Suggested ₹1,000 a month | R2 |
 | `DEV_ACCOUNTS` in the server settings | Developer section only for you | | R3 |
-| Name of a storage bucket as `BACKUP_BUCKET` | Nightly copy outside the server | under ₹100 | R3 |
 | Yes or no to RailRadar, `RAILRADAR_KEY` | Automatic ticket and train status | Free for 500 calls a month (non-commercial use only), then ₹999 a month | R4 |
 | `YOUTUBE_API_KEY` | Videos in guides | Free | R7 |
 | 15 minutes: mark 50 zones and 60 answers right or wrong | Measuring instead of guessing | | R2, R7 |
@@ -871,13 +871,16 @@ All keys go into GitHub secrets and the `settings` workflow as before, never int
 
 ---
 
-## 30. Decisions waiting for you
+## 30. Decisions taken by the owner (23 December 2026)
 
-1. **Order**: repairs, answers, foundations, understanding, Trip page, map, risk, taste, plans, flex. Recommended as
-   it is: every later part uses an earlier one. Flex can come earlier if you want something to show.
-2. **Paid answers** with a limit of ₹1,000 a month? Without it, answers get better but stay on small free models.
-3. **RailRadar**: start with the free 500 calls and decide after two trips? Recommended.
-4. **Learning**: ask once at the start, easy to switch off. Recommended over silently on.
-5. **Boy and girl profile**: start equal in taste, different only in safety and stay, then learn. Recommended.
-6. **Raw positions on the server** for 30 days, then only places and times. Recommended; or phone only, with weaker
-   understanding when the app is closed.
+1. **Order**: as listed.
+2. **Answers**: free models only. The three lanes stay, filled with the free models that do each job best; there is no
+   paid lane and no monthly limit.
+3. **RailRadar**: use the free 500 calls a month, then decide. The server counts them and stops before the limit.
+4. **Learning**: always on, without a question at the start. The page "What Saarthi thinks you like" with pause and
+   delete stays, and nothing is learned about anyone under 18, because the law forbids it.
+5. **Girl and boy profile**: different from the start, in taste as well. The first values are small steps, fade as the
+   person's own signals come in, and Saarthi never says "because you are a girl".
+6. **Raw positions**: 30 days on the server, then only places and times.
+7. No Facebook App ID: pictures and videos go through the phone's normal share menu.
+8. No Google Maps Code Assist connector.
