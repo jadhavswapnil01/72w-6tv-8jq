@@ -345,7 +345,7 @@ class _AssistantScreenState extends State<AssistantScreen>
           SuggestionContext(
             online: !ConnectivityService.instance.current.offline,
             hasLocalModel: hasModel,
-            city: where.city,
+            city: where.townNow(),
             guideCities: CityGuidesService.instance.states.value.keys.toSet(),
             nextStop: me.trip.isEmpty ? null : me.trip.first.split(' (').first,
             hasHealthConditions: me.conditions.isNotEmpty,

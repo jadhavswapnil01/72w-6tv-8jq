@@ -330,6 +330,9 @@ def _uid(user: Tourist) -> str:
 class ChatPoint(BaseModel):
     lat: float = Field(..., ge=-90, le=90)
     lng: float = Field(..., ge=-180, le=180)
+    accuracy_m: Optional[int] = Field(None, ge=0, le=100_000)
+    age_s: Optional[int] = Field(None, ge=0, le=31_536_000,
+                                 description="seconds since the phone was there (by the phone's own clock)")
 
 
 class ChatStop(BaseModel):
@@ -360,7 +363,8 @@ class ChatIn(BaseModel):
     message: str = Field(..., min_length=1, max_length=2000)
     conversation_id: Optional[str] = Field(None, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
     location: Optional[ChatPoint] = Field(None, description="only when the traveller shares it")
-    city: Optional[str] = Field(None, max_length=120, description="the city, when only the city is shared")
+    city: Optional[str] = Field(None, max_length=120, description="the last town the phone was in")
+    city_age_s: Optional[int] = Field(None, ge=0, le=31_536_000, description="seconds since it was there")
     trip: list[ChatStop] = Field(default_factory=list, max_length=10)
     health: list[str] = Field(default_factory=list, max_length=10)
     history: list[dict] = Field(default_factory=list, max_length=12, description="used when the server has none")
@@ -423,8 +427,10 @@ async def chat_stream(body: ChatIn, user: Tourist = Depends(get_current_user)):
                         ctx.city = await s.get(City, ctx.guide.city_id)  # the place says where they are
                 if body.location:
                     ctx.lat, ctx.lng = body.location.lat, body.location.lng
+                    ctx.accuracy_m, ctx.pos_age_s = body.location.accuracy_m, body.location.age_s
                     ctx.city = await prefetch.city_at(s, ctx.lat, ctx.lng, register=False)
                 elif body.city:
+                    ctx.city_age_s = body.city_age_s
                     ctx.city = await tools.find_city(ctx, body.city)
                 async for ev in agent.respond(
                         s, uid, message=body.message, conversation_id=body.conversation_id, ctx=ctx,

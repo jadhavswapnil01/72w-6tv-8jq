@@ -84,7 +84,7 @@ void main() {
     test('a shared position is rounded as chosen, and only when fresh', () {
       const share = ShareDecision(location: LocationDetail.approximate);
       final r = chatV2Request(message: 'hi', share: share, at: at(const Duration(minutes: 5)), now: now);
-      expect(r['location'], {'lat': 18.52, 'lng': 73.85});
+      expect(r['location'], {'lat': 18.52, 'lng': 73.85, 'accuracy_m': 1000, 'age_s': 300});
       final old = chatV2Request(message: 'hi', share: share, at: at(const Duration(hours: 7)), now: now);
       expect(old.containsKey('location'), isFalse);
     });

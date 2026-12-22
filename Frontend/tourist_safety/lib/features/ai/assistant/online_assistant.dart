@@ -223,15 +223,16 @@ class OnlineAssistant implements OnlineBackend {
     final profile = await _db.getUserProfile();
     final userId = profile?.id;
     final where = share.location == LocationDetail.none
-        ? (at: null, city: null, candidates: const <String>[])
-        : await CityContext.instance.current();
+        ? Whereabouts.unknown
+        // A question that needs the position ("near me", "what now") gets a fresh one.
+        : await CityContext.instance.current(refresh: share.location.index >= LocationDetail.approximate.index);
     final body = jsonEncode(
       chatRequest(
         message: question,
         userId: userId ?? 'anonymous',
         share: share,
         at: where.at,
-        city: where.city,
+        city: where.townNow(), // the older assistant takes a town for where they are
         itinerary: userId != null && share.itinerary
             ? _itinerary(await _db.getDestinations(userId))
             : const [],
@@ -258,6 +259,7 @@ class OnlineAssistant implements OnlineBackend {
             share: share,
             at: where.at,
             city: where.city,
+            citySeenAt: where.citySeenAt,
             trip: userId != null && share.itinerary
                 ? await UserContextService.instance.tripStops()
                 : const [],

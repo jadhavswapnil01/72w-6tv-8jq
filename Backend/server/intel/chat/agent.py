@@ -22,7 +22,7 @@ from ..common import cache
 from ..llm import LLMError
 from ..llm.run import generate, image_part, quota_hit, run_text
 from ..models import ChatTurn
-from . import answers, memory, tools
+from . import answers, memory, tools, whereabouts
 
 logger = logging.getLogger(__name__)
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -124,14 +124,7 @@ def _stop_text(tour: dict, i: Optional[int]) -> str:
 
 
 def _context_text(ctx: tools.Ctx, mem: list[dict], city_hint: Optional[str]) -> str:
-    lines = []
-    if ctx.lat is not None:
-        where = ctx.city.name if ctx.city else "an area not in the city list"
-        lines.append(f"The traveller is in {where} (location shared).")
-    elif city_hint or ctx.city:
-        lines.append(f"The traveller says they are in {ctx.city.name if ctx.city else city_hint} (no exact location).")
-    else:
-        lines.append("The traveller's location is not shared.")
+    lines = [whereabouts.where_text(ctx, city_hint)]
     if ctx.trip:
         lines.append("Trip: " + "; ".join(
             f"{t.get('name') or t.get('city')}" + (f" from {t['start']}" if t.get("start") else "") +
@@ -268,7 +261,7 @@ def suggestions(ctx: tools.Ctx, emergency: bool, talk: bool = False) -> list[str
     """Next questions that fit the moment: exploring and knowing by default, safety when it is the topic."""
     used = set(ctx.used)
     out: list[str] = []
-    city = ctx.city.name if ctx.city else None
+    city = whereabouts.here_name(ctx, ctx.now.date())
     if emergency:
         return ["Nearest police station", "Nearest hospital", "Share my live location"]
     if ctx.guide is not None:
@@ -310,14 +303,26 @@ async def history(s: AsyncSession, user_id: str, conversation_id: str, client: l
         turns += [{"role": "event", "content": r.text} for r in rows[last_answer + 1:] if r.role == "event"]
     else:
         turns = [{"role": r.role, "content": r.text} for r in rows]
-    out: list[dict] = []
+    return conversation(turns)
+
+
+def conversation(turns: list[dict]) -> list[dict]:
+    """Earlier turns for the model, alternating. A question that never got an answer (it failed, or was asked again)
+    is left out: joined to the next one, the model answered both or the wrong one."""
+    kept: list[tuple[str, str]] = []
     for t in turns:
         text = (t["content"] or "").strip()[:700]
         if not text:
             continue
-        role = "model" if t["role"] == "assistant" else "user"
-        if t["role"] == "event":
-            text = f"(The traveller changed a card: {text})"
+        kind = t["role"]
+        if kind == "user" and kept and kept[-1][0] == "user":
+            kept.pop()
+        kept.append((kind, f"(The traveller changed a card: {text})" if kind == "event" else text))
+    if kept and kept[-1][0] == "user":
+        kept.pop()
+    out: list[dict] = []
+    for kind, text in kept:
+        role = "model" if kind == "assistant" else "user"
         if out and out[-1]["role"] == role:
             out[-1]["parts"][0]["text"] += "\n" + text
         else:
@@ -385,7 +390,7 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
     # The same general question asked before in this city: answer at once (see answers.py for the guards).
     general = (not conversation_id and not client_history and not talk and not emergency and not image
                and ctx.guide is None and not ctx.health)
-    city_id = ctx.city.id if ctx.city else None
+    city_id = ctx.city.id if whereabouts.town_is_current(ctx) else None
     if general and not mem:
         try:
             hit = await answers.lookup(s, city_id, code, message)

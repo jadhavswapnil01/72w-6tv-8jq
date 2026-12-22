@@ -24,7 +24,7 @@ from ..models import City, Event, Fact, Place
 from ..signals import zones as zone_mod
 from ..signals.taxonomy import CATEGORIES
 from ..web.search import web_search
-from . import blocks, live, memory
+from . import blocks, live, memory, whereabouts
 
 logger = logging.getLogger(__name__)
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -75,7 +75,10 @@ class Ctx:
     user_id: str
     lat: Optional[float] = None
     lng: Optional[float] = None
+    accuracy_m: Optional[int] = None
+    pos_age_s: Optional[int] = None        # seconds since the phone was at lat, lng; None: the app did not say
     city: Optional[City] = None            # where the traveller is (from their location or the city they shared)
+    city_age_s: Optional[int] = None       # seconds since the phone was in the shared city
     trip: list[dict] = field(default_factory=list)
     health: list[str] = field(default_factory=list)
     language: str = "en"
@@ -218,7 +221,11 @@ DECLARATIONS = [
 
 async def find_city(ctx: Ctx, name: Optional[str]) -> Optional[City]:
     if not name or not name.strip():
-        return ctx.city
+        if whereabouts.town_is_current(ctx):
+            return ctx.city
+        name = whereabouts.here_name(ctx, ctx.now.date())     # not a town they left hours ago: where the plan has them
+        if name is None:
+            return None
     n = norm(name)
     if ctx.city and n in {norm(a) for a in [ctx.city.name, *(ctx.city.aliases or [])]}:
         return ctx.city
@@ -331,6 +338,9 @@ async def t_nearby(ctx: Ctx, kind: str, radius_km: Optional[float] = None) -> di
     if ctx.lat is None:
         return {"error": "The traveller has not shared their location for this question. Ask where they are, or "
                          "suggest turning on location sharing for Saarthi."}
+    if (ctx.pos_age_s or 0) > whereabouts.HERE_S:
+        return {"error": f"Their position is {whereabouts.ago(ctx.pos_age_s)} old, too old for what is near them now. Ask "
+                         "where they are, or ask them to turn on Location and ask again."}
     kind = kind if kind in NEARBY_KINDS else "sight"
     cats = [kind] if kind != "sight" else None
     if kind == "hospital":
@@ -707,9 +717,10 @@ async def t_app_action(ctx: Ctx, kind: str, label: str, **params) -> dict:
         if params.get("screen") not in SCREENS:
             return {"error": "screen must be one of " + ", ".join(SCREENS)}
         if params["screen"] in ("guide", "arrival") and not params.get("city"):
-            if not ctx.city:
+            here = whereabouts.here_name(ctx, ctx.now.date())
+            if not here:
                 return {"error": "give the city"}
-            params["city"] = ctx.city.name
+            params["city"] = here
     action = {"id": f"act:{len(ctx.actions) + 1}", "kind": kind, "label": label.strip()[:40] or kind.title(),
               "params": {k: v for k, v in params.items() if v not in (None, "")},
               # Opening a map or a screen changes nothing; everything else asks first on the phone.

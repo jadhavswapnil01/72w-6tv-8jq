@@ -105,7 +105,8 @@ class AssistantConversation {
 }
 
 /// The turns to hand a backend: finished, non-empty messages before [upTo] (exclusive), newest
-/// [maxTurns] of them, oldest first. Failed or unfinished answers are not history.
+/// [maxTurns] of them, oldest first. Failed or unfinished answers are not history, and neither is a question that
+/// got none: sent along, it was answered together with (or instead of) the next one.
 List<HistoryTurn> historyFor(
   List<AssistantMessage> messages, {
   int? upTo,
@@ -122,8 +123,10 @@ List<HistoryTurn> historyFor(
       continue;
     if (!m.fromUser && m.source == AnswerSource.none)
       continue; // "no model" notes are not answers
+    if (m.fromUser && turns.isNotEmpty && turns.last.user) turns.removeLast();
     turns.add(HistoryTurn(user: m.fromUser, text: m.text.trim()));
   }
+  if (turns.isNotEmpty && turns.last.user) turns.removeLast();
   return turns.length <= maxTurns
       ? turns
       : turns.sublist(turns.length - maxTurns);

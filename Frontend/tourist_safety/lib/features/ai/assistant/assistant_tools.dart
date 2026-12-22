@@ -10,8 +10,10 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../app/router.dart' show rootNavigatorKey;
 import '../../../app/routes.dart';
+import '../../../core/location/app_location.dart';
 import '../../guide/city_pack.dart';
 import '../../guide/tour/tour.dart';
+import '../../location/share_location.dart';
 import '../../trips/trip_api.dart';
 import '../rag/city_guides_service.dart';
 import 'assistant_tool_data.dart';
@@ -158,8 +160,7 @@ class ToolHost {
     ];
   }
 
-  static Future<String?> _currentCity() async =>
-      (await CityContext.instance.current()).city;
+  static Future<String?> _currentCity() async => (await CityContext.instance.current()).townNow();
 
   static Future<bool> _dial(String number) =>
       launchUrl(Uri(scheme: 'tel', path: number));
@@ -179,12 +180,11 @@ class ToolHost {
   );
 
   static Future<bool> _shareLocation() async {
-    final at = (await CityContext.instance.current()).at;
+    final at = await AppLocation.current(LocationNeed.approximate, maxAge: const Duration(minutes: 2));
     if (at == null) return false;
+    final rough = (at.accuracyM ?? 0) > 150;
     await SharePlus.instance.share(
-      ShareParams(
-        text: 'I am here: https://maps.google.com/?q=${at.lat},${at.lon}',
-      ),
+      ShareParams(text: shareText(lat: at.lat, lon: at.lon, accuracyM: at.accuracyM ?? 0, approximate: rough)),
     );
     return true;
   }

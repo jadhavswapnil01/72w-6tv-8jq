@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:saarthi_core/saarthi_core.dart' show LocationEstimate;
 
@@ -127,6 +129,8 @@ const chatToolDone = {
 /// Tools that are plumbing, not something the traveller needs to see as a step.
 const chatToolHidden = {'app_action'};
 
+int _age(DateTime now, DateTime at) => math.max(0, now.difference(at).inSeconds);
+
 /// The body of `POST /v2/chat/stream`, built from only what [share] allows (the same rules as
 /// [chatRequest]): no location unless shared, rounded as chosen; health and trip only when shared;
 /// the message and history scrubbed of phone numbers, emails and ID numbers.
@@ -136,6 +140,7 @@ Map<String, Object?> chatV2Request({
   ShareDecision share = ShareDecision.none,
   LocationEstimate? at,
   String? city,
+  DateTime? citySeenAt,
   List<Map<String, Object?>> trip = const [],
   List<String> health = const [],
   List<HistoryTurn> history = const [],
@@ -159,8 +164,18 @@ Map<String, Object?> chatV2Request({
     'message': clean.length > 2000 ? clean.substring(0, 2000) : clean,
     'conversation_id': ?conversationId,
     if (share.location != LocationDetail.none && pos != null)
-      'location': {'lat': pos.lat, 'lng': pos.lon},
-    if (share.location != LocationDetail.none && city != null) 'city': city,
+      'location': {
+        'lat': pos.lat,
+        'lng': pos.lon,
+        // Rounding the point costs accuracy too: the larger of the two is the truth.
+        'accuracy_m': math.max(at!.accuracyM.round(), share.location == LocationDetail.approximate ? 1000 : 50),
+        'age_s': _age(t, DateTime.fromMillisecondsSinceEpoch(at.atMs)),
+      },
+    // Ages, not clock times: the phone's clock and the server's need not agree.
+    if (share.location != LocationDetail.none && city != null) ...{
+      'city': city,
+      if (citySeenAt != null) 'city_age_s': _age(t, citySeenAt),
+    },
     // Names and dates only: the stops' coordinates stay on the phone.
     if (share.itinerary && trip.isNotEmpty)
       'trip': [
