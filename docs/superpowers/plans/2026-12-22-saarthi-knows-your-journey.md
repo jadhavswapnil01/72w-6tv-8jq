@@ -1,0 +1,956 @@
+# Saarthi knows your journey: implementation plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: use superpowers:executing-plans (or
+> superpowers:subagent-driven-development when the owner asks for it) to work through this plan task by task. Steps use
+> checkbox (`- [ ]`) syntax. **Do not start before the owner says so.**
+
+**Goal:** one dated, explained record of where the traveller is and what is happening, read by every screen, answer
+and question, and on top of it a readable trip page, better answers, a live map, honest risk zones, ready trip plans
+and things worth posting.
+
+**Architecture:** observations are appended, small readers turn them into dated claims, a pure function derives a small
+state; the same state logic runs on the server (Python) and, reduced, on the phone (Dart) so it works offline.
+Language models read and write language; rules, small models and a route solver decide. Every smart result carries a
+flow id so feedback can bring the whole flow back.
+
+**Tech stack:** FastAPI, Celery, Postgres with PostGIS and pgvector, MySQL, Redis; Flutter (Riverpod, go_router),
+Kotlin plugin `saarthi_core`; Gemini API; Google Places and Routes; OR-Tools; ML Kit and LiteRT on the phone.
+
+**Spec:** `docs/superpowers/specs/2026-12-22-saarthi-knows-your-journey-design.md` (section numbers below refer to it).
+
+## Global constraints
+
+- No emojis anywhere in the app UI: words and icons only. Show, then tell: icon plus few words, numbers as tiles, long
+  text behind "Read more". No screen opens with a wall of text.
+- Never commit secrets, key files, `.env*`, model weights, databases or `Backend/storage`. No README, no repository
+  description. Never rotate `MASTER_KEY` or `MOBILE_HASH_PEPPER`. Never change the release signing key.
+- The repository is public: no phone numbers, names, ticket numbers or real journeys in code, tests, commits or logs.
+  Test people and trips are invented.
+- Work on `claude/tourist-app-backend-upgrade-u4511m`; never push to `main`; open a pull request only when asked. One
+  commit per finished task; the app works after each one.
+- Older app versions keep working: server fields are added, never renamed or removed; `/v2/trip` keeps its shape.
+- A missing key or setting turns a feature off quietly; it never causes an error.
+- Times in plans stay local wall clock strings (`2026-12-24T14:00`); "now" is India time on the server and the phone's
+  clock converted to India time in the app.
+- minSdk 26, compileSdk 37. UI files import `package:material_ui/material_ui.dart`. Icons only from normal code
+  points (Task 1.3).
+- Phone tests never switch on airplane mode or switch off mobile data or Wi-Fi.
+
+## Checks before every commit
+
+```
+cd Frontend/tourist_safety && flutter analyze lib test
+flutter test --machine --no-pub > m.jsonl; python3 ../../ops/ci/flutter_check.py m.jsonl ../../ops/ci/baseline-flutter-failures.txt
+cd android && ./gradlew :saarthi_core:testDebugUnitTest          # when Kotlin changed
+cd Backend && python -m pytest test/<files that need no database> -q
+python -m pytest ops -q                                            # when ops or workflows changed
+```
+
+Expected: no analyzer issue, no failure outside the baseline list. Tests that need the running stack are marked
+**stack** and run in CI.
+
+## Review focus
+
+| Input the design implies but a reader may forget | Expected | Owner task |
+|---|---|---|
+| Phone offline for hours, then many old observations arrive in any order | State follows the time things were true, not the time they arrived | 4.2 |
+| Night journeys and "tonight" after midnight | A train at 23:50 belongs to one leg; at 00:30 "tonight" is still the night that began yesterday | 4.4, 5.3 |
+| Two trips touching the same day, a trip with one item, items without a date | Each item in exactly one trip; undated items stay visible under "Any day" | 5.2, 5.3 |
+| Same place twice in one trip, same name in two towns | Ticking one does not tick the other; nearest and planned town wins | 4.3, 5.1 |
+| Phone clock in another time zone | Trip times do not move | 4.5 |
+
+## New files at a glance
+
+| Path | Responsibility |
+|---|---|
+| `Backend/server/intel/me/` | `observe.py` log, `claims.py` merge, `weights.py` certainty, `readers/*.py`, `phases.py`, `state.py`, `questions.py`, `taste.py`, `replay.py` |
+| `Backend/server/intel/rail/` | `charts.py`, `refund.py`, `status.py`, `options.py`, `parse.py` |
+| `Backend/server/intel/chat/` | `route.py` first look, `prompt.py`, `claims.py` claim check, `cards.py`, `evaluate.py` |
+| `Backend/server/intel/near.py`, `trace.py`, `jobs.py`, `trips/store.py` | nearest places, flows, jobs, several trips |
+| `Backend/server/intel/signals/worth.py`, `same_event.py` | does it deserve a zone, is it the same event |
+| `Backend/server/intel/plans/` | best trip plans: `schema.py`, `research.py`, `read.py`, `solve.py`, `live.py` |
+| `Backend/server/routers/` | `me_v2.py`, `near_v2.py`, `feedback_v2.py`, `dev_v2.py`, `plans_v2.py` |
+| `Frontend/tourist_safety/lib/features/me/` | state cache, outbox, offline state, "How Saarthi knows" |
+| `lib/features/questions/`, `feedback/`, `best_plans/`, `flex/`, `photo_ideas/`, `dev/console/` | one folder per feature |
+| `lib/features/map/` | `trip_lines.dart`, `place_card.dart`, `journey_sheet.dart`, `show_sheet.dart`, `route_follower.dart` |
+
+---
+
+# R1. Repairs (app 3.1)
+
+### Task 1.1: The scanner opens
+
+**Files:** modify `lib/app/routes.dart`, `lib/app/router.dart` (~487), `lib/features/chat/ui/conversations_screen.dart`
+(90, 734), `lib/screens/groups/join_group_screen.dart`; test `test/screens/groups/scan_entry_test.dart`.
+
+**Interfaces:** produces `Routes.scan = '/scan'` (opens `QRScannerScreen`); uses `GroupInvite.tokenFrom(String)`.
+
+- [ ] Tests first:
+  - `scan or join opens the scanner`: tapping the button in Messages leads to `QRScannerScreen`.
+  - `join page without a code offers Scan and Paste`: finds "Scan a code" and "Paste a link", finds no "not valid".
+  - `pasted invite link joins`: pasting `saarthi://join?invite_token=abc` calls `acceptInvite('abc')`.
+  - `a wrong paste explains`: pasting `hello there` shows "That is not an invite. Copy the whole link and try again."
+- [ ] Run `flutter test test/screens/groups/scan_entry_test.dart`; expect failures.
+- [ ] Add the route, point both buttons at it, give the join page its two buttons when `inviteToken` is empty.
+- [ ] Tests pass; commit "Scan or join opens the camera again".
+
+### Task 1.2: The dot goes when the answer is on screen
+
+**Files:** modify `lib/features/ai/assistant/assistant_screen.dart` (`_inFront`, ~368); test
+`test/ai/assistant/assistant_seen_test.dart`.
+
+- [ ] Tests: `late answer shows the dot when Messages is in front`; `opening Saarthi clears the dot and its
+  notification`; `the dot does not appear when Saarthi is in front`.
+- [ ] Call `AssistantSession.markSeen()` whenever the section becomes `ChatSection.saarthi` with the tab in front, and
+  when the app returns to the front there.
+- [ ] Commit "Reading Saarthi's answer clears its dot".
+
+### Task 1.3: No icon jumps
+
+**Files:** create `lib/core/ui/flush_icon.dart`; modify `lib/app/shell/saarthi_bottom_bar.dart` (34) and the six files
+using `Iconsax.tick_circle5`; test `test/app/icon_code_points_test.dart`.
+
+**Interfaces:** `FlushIcon(IconData icon, {double? size, Color? color})`: a box of the icon's size with the glyph drawn
+from its left edge, so a glyph without width still sits right. (`Icon` centres it, which moves it by half.)
+
+- [ ] Test: read every `Iconsax.<name>` used under `lib/`, look up its code point in the package file; when
+  `RegExp(r'^\p{M}$', unicode: true)` matches the character, the name may appear only inside `FlushIcon(`. Before the fix
+  it lists exactly `routing_25` and `tick_circle5`. (`routing5`, `tick_square5`, `briefcase5` have the same fault, so
+  swapping to them does not help.)
+- [ ] The bottom bar and the six files draw these two through `FlushIcon`; the look stays the same.
+- [ ] Commit "Trip tab and tick icons stay in place".
+
+### Task 1.4: Chat header, small buttons, sources, offline strip
+
+**Files:** modify `lib/app/shell/saarthi_top_bar.dart`, `lib/features/chat/ui/chat_sections.dart`,
+`conversations_screen.dart`, `assistant_screen.dart` (~924, 1144), `chat_deck.dart` (59, 90); create
+`lib/features/ai/assistant/offline_strip.dart`; tests `test/features/chat/ui/chat_header_test.dart`,
+`test/ai/assistant/offline_strip_test.dart`.
+
+**Interfaces:** `SaarthiTopBar({Widget? below, double belowHeight = 0})`; `HeaderIconGroup({required List<Widget>
+children})` (36 px signs, 44 px touch); `OfflineStrip({required OfflineStripState state, required VoidCallback onSetUp,
+required VoidCallback onClose})` with `enum OfflineStripState { setUp, downloading, ready }`.
+
+- [ ] Tests: `switch sits inside the header block` (switch rect lies within the bar rect; the bar starts at the top of
+  the screen with a solid colour); `no message text is visible between header and switch`; `three buttons take at most
+  116 px`; `sources stack ends 8 px or less above the bubble`; `strip shows when offline without a model, hides while
+  the field has focus, returns after, stays away for 7 days after the cross`; `strip says Answering from your phone
+  when the model is there`.
+- [ ] Implement: the switch moves into `below`; stack height `42 + layers * 6` and bottom padding 2.
+- [ ] Commit "One solid chat header, closer sources, offline strip".
+
+### Task 1.5: Map repairs
+
+**Files:** create `lib/features/map/trip_lines.dart`; modify
+`lib/screens/main_page_screens/enhanced_map_view_screen.dart` (270, 615, 703, 1594, 1604 to 1632, 1784); test
+`test/features/map/trip_lines_test.dart`, `test/features/map/position_pill_test.dart`.
+
+**Interfaces:** `List<Polyline> tripLines(List<TripRoad> roads, {required DateTime today, String? selectedDay})`;
+`PositionPill({required LocationFix fix, required bool saving, required VoidCallback onUseGps})`.
+
+- [ ] Tests: `every trip road is 3 wide and dashed`; `no white border lines`; `done legs are grey`; `pill reads Exact,
+  12 m` and `About 800 m, cell towers`; `only one position badge exists on the map`.
+- [ ] Use `GoogleMap(onPointOfInterestTap: (id) => ...)`: closes any open card, then opens the existing place card for
+  that id. The journey card also closes on `onTap`.
+- [ ] Commit "Thin dashed roads, one position pill, cards close on any tap".
+
+### Task 1.6: Exact position is kept
+
+**Files:** create `packages/saarthi_core/.../guardian/BestFix.kt`; modify `GuardianEngine.kt` (48, 59, 65),
+`GuardianRuntime.kt` (187, 223), `LocationEstimate` source enum; create `lib/core/location/exact_fix.dart`; modify
+`location_service.dart` (`precise`), `app_location.dart` (`exactOnce`), `home_screen.dart` (~560); tests
+`guardian/BestFixTest.kt`, `test/core/exact_fix_test.dart`.
+
+**Interfaces:** Kotlin `object BestFix { fun uncertainty(fix: LocationEstimate, now: Long, motion: Motion): Double; fun
+replaces(new: LocationEstimate, old: LocationEstimate?, now: Long, motion: Motion): Boolean }`, growth in metres per
+second: still 0.1, walking 1.5, vehicle 15. Dart `Stream<ExactProgress> exactFix(FixSource source, {Duration limit =
+const Duration(seconds: 20), double goodM = 15, Duration settle = const Duration(seconds: 5)})`, `ExactProgress {
+LocationFix best; bool done; }`.
+
+- [ ] Kotlin tests: `cell change does not replace an exact fix while still` (exact 12 m, 20 min old, still, cell 800 m:
+  false); `in a vehicle the cell estimate wins after a while` (12 m, 10 min, vehicle: 12 + 9000 > 800: true); `a better
+  fix always wins`; `nothing before: accepted`.
+- [ ] Dart tests with a fake source: `keeps the best of 80, 35, 60, 14 m and stops at 14`; `stops 5 s after the last
+  improvement`; `returns the best at the limit`; `every exact fix is handed to the guardian`.
+- [ ] Use the rule in `onCellChanged`, `onPositionHint`, `offerPeerHint`; add `EstimateSource.EXACT`; `precise()` and
+  `exactOnce()` both go through `exactFix` and `LocationCaps.injectFix`. The button shows "35 m, getting better".
+- [ ] Commit "Use GPS listens for the best fix and keeps it".
+
+### Task 1.7: Saarthi knows how old its facts are
+
+**Files:** modify `lib/features/ai/assistant/city_context.dart`, `online_assistant.dart`, `assistant_privacy.dart`;
+`Backend/server/routers/intel_v2.py` (`ChatPoint`, `ChatIn`), `intel/chat/agent.py` (`_context_text`), `tools.py`
+(`Ctx`); tests `test/ai/assistant/city_context_test.dart`, `Backend/test/test_chat_context.py`.
+
+**Interfaces:** `ChatPoint.accuracy_m: Optional[int]`, `ChatPoint.at: Optional[datetime]`, `ChatIn.city_seen_at:
+Optional[datetime]`; `Ctx.pos_age_s`, `Ctx.city_age_s`; `def where_text(ctx, now) -> str`.
+
+- [ ] Python tests: fresh exact point gives `in Bengaluru, position 4 minutes old, 15 m`; a town seen 9 hours ago gives
+  `last seen in Ooty 9 hours ago; where they are now is not known` and never contains `is in Ooty`; no data gives `where
+  they are is not known; ask if it matters`.
+- [ ] Dart tests: `an old town is sent with its time`; `position is sent for every question about here, now, there or
+  how to get somewhere`; `medical shop near me does not send health data`.
+- [ ] Failed questions are removed from the history that is sent; two user messages in a row are not joined.
+- [ ] Commit "Saarthi is told how old a position is and no longer assumes the town".
+
+### Task 1.8: A reminder promised is a reminder set
+
+**Files:** create `Backend/server/intel/chat/claims.py`; modify `agent.py`, `tools.py` (~693), `blocks.py`;
+`lib/features/ai/assistant/chat_actions.dart`, `chat_cards.dart`, `place_reminders.dart`; tests
+`Backend/test/test_chat_claims.py`, `test/ai/assistant/auto_reminder_test.dart`.
+
+**Interfaces:** `def claimed(text: str) -> set[str]` over `{"place_reminder", "reminder", "add_to_trip",
+"share_location", "call", "booked"}`; `def unsupported(text: str, done: set[str]) -> set[str]`; `ChatIn.can_do:
+list[str]` (new app sends `["place_reminder", "reminder"]`); block `did(kind, title, params, undo)`.
+
+- [ ] Python tests:
+
+```python
+def test_promise_without_action_is_found():
+    assert claims.unsupported("Done. I'll remind you when you reach the station.", set()) == {"place_reminder"}
+def test_offer_is_not_a_claim():
+    assert claims.unsupported("Would you like me to remind you at the station?", set()) == set()
+def test_done_is_fine():
+    assert claims.unsupported("I've set a reminder for the station.", {"place_reminder"}) == set()
+def test_never_claims_a_booking():
+    assert "booked" in claims.unsupported("I have booked the cab for you.", set())
+```
+
+- [ ] With `can_do`, a missing reminder is created through the `did` block; otherwise the sentence is replaced by "Tap to
+  set it" and the button. The app saves it with `PlaceReminders.instance.save`, shows "Reminder set" with Undo, and it is
+  on the Reminders page. Dart test: `a did block creates one reminder, twice delivered still one`.
+- [ ] Commit "Saarthi only says done when it is done".
+
+### Task 1.9: Guides reach the phone
+
+**Files:** modify `Backend/server/intel/kb/build.py`, `prefetch.py`, `youtube.py` (259), `export.py`;
+`lib/features/guide/city_pack.dart` (510), `lib/features/ai/rag/guide_sync.dart`, `city_guides.dart`,
+`lib/features/guide/city_guide_screen.dart`; `guardian/GuidePrefetch.kt`; tests `Backend/test/test_kb_queue.py`,
+`test/features/guide/city_pack_test.dart`.
+
+**Interfaces:** `def rank(cities: list[CityNeed], now) -> list[CityNeed]` with `CityNeed(id, people_soon, sections,
+places, tries_without_gain, last_step_at)`; `PackProblem { String city; String reason; }`; `GuideSync.problems:
+ValueNotifier<List<PackProblem>>`.
+
+- [ ] Python tests: `a town with 0 places and 2 empty tries is set aside for 7 days`; `a town with travellers soon comes
+  first, but no town gets more than 3 steps in a row`; `cite.at is seconds as a number` (`"3:42"` becomes 222).
+- [ ] Dart tests: `one bad fact is dropped, the guide stays`; `cite.at accepts 222 and "3:42"`; `the list names why a
+  guide is missing` ("Not made yet", "No internet", "Could not be read").
+- [ ] The closed-app download uses the same pack address and file name as the app. A locality with fewer than 15 known
+  places is not registered; the nearest bigger town's guide is offered.
+- [ ] Commit "Guides are built fairly, read tolerantly, and say what is missing".
+
+### Task 1.10: Unrelated news stops becoming one zone
+
+**Files:** create `Backend/server/intel/signals/same_event.py`; modify `events.py` (`attach`), `zones.py`
+(`_reasons`, `zone_json`), `pipeline.py`; `lib/features/map/zone_sheet.dart`; test `Backend/test/test_same_event.py`.
+
+**Interfaces:** `def alike(a: Story, b: Story) -> float` (0 to 1 from words, place, hours apart); joined only at 0.55 or
+more, whatever the kind.
+
+- [ ] Tests: `two scams in one town with different victims stay two events`; `the same crash in two papers joins`; `an
+  event known only by its town makes no zone`; `the sheet has publisher and date for each source`.
+- [ ] Commit "A zone is one event, with its papers and dates".
+
+### Task 1.11: Forgotten background jobs run
+
+**Files:** modify `Backend/docker-compose.prod.yml` (168), `Backend/server/worker.py`; test
+`ops/deploy/test_worker_queues.py`.
+
+- [ ] Test: every queue named in `beat_schedule` and `task_routes` is read by the worker command in the production
+  compose file. Fails today for `geofence`, `notifications`, `default`, `medical`, `face`.
+- [ ] Look at each job before switching it on; remove the ones the newer code replaced (`cleanup_expired`,
+  `check_inactivity` if the check-in timer covers it).
+- [ ] Commit "Every scheduled job has a worker".
+
+### Task 1.12: The Trip page opens on today
+
+A first, small step before the new page of R5: same cards, better order.
+
+**Files:** create `lib/features/trips/day_groups.dart`; modify `lib/features/trips/trip_screen.dart` (`_body`); test
+`test/features/trips/day_groups_test.dart`.
+
+**Interfaces:** `DayGroups groupDays(List<(DateTime?, List<TripItem>)> days, DateTime now)` with `today, coming, earlier,
+anyDay`.
+
+- [ ] Tests: `today comes first, coming days next, earlier days last and closed`; `before the trip nothing is earlier`;
+  `after the trip everything is earlier and open`; `items without a date stay visible`.
+- [ ] Number tiles move below the days. Commit "The trip opens on today".
+
+**R1 release:** version `3.1.0+31`, release notes, phone checklist (section "Phone checks").
+
+---
+
+# R2. Answers you can trust (3.2)
+
+### Task 2.1: A question set to measure with
+
+**Files:** create `Backend/test/answers/cases.json` (60 invented cases copying real situations),
+`Backend/server/intel/chat/evaluate.py`; test `Backend/test/test_answer_cases.py`.
+
+**Interfaces:** case `{id, state, trip, history, question, must: [..], must_not: [..], depth, needs_tools: [..]}`;
+`async def run(cases, lane) -> Report(score, by_kind, worst)`.
+
+- [ ] Tests (no network): every case parses; each depth has at least 8 cases; 12 cases are "near me", 10 trains, 8 "where
+  am I" traps (old town name, no position).
+- [ ] `python -m server.intel.chat.evaluate --lane smart` prints a table; run by hand with keys, not in CI.
+- [ ] Commit "Sixty cases to judge answers with".
+
+### Task 2.2: First look
+
+**Files:** create `chat/route.py`; modify `llm/tasks.py`, `agent.py`; test `Backend/test/test_chat_route.py`.
+
+**Interfaces:** `class Look(BaseModel): intent; depth: Literal["line","short","normal","detailed","plan"]; needs:
+list[Literal["place","time","trip","live","near","rail"]]; ask: Optional[Ask]; lane: Literal["quick","smart","best"]`;
+`async def look(ctx, message, history) -> Look`; `def adjust(look, state, taste) -> Look`.
+
+- [ ] Tests with a fake model: `greeting is quick and one line without tools`; `on the move, normal becomes short`;
+  `emergency words skip the model`; `"plan my day" is best and plan`; `a failing model gives normal, smart`.
+- [ ] Commit "A quick first look chooses length, tools and model".
+
+### Task 2.3: Lanes and a monthly limit
+
+**Files:** modify `llm/tasks.py`, `llm/run.py`, `llm/quota.py`; create `llm/spend.py`; test
+`Backend/test/test_llm_spend.py`.
+
+**Interfaces:** tasks `chat_quick`, `chat_smart`, `chat_best`; settings `GEMINI_PAID_KEY`, `LLM_MONTHLY_INR` (default
+0 = free lanes only); `async def allow(task, est_tokens) -> bool`; `async def spent(month) -> float`; `def personal(task)
+-> bool`.
+
+- [ ] Tests: `no paid key: free lane, as today`; `limit reached: general questions go to the free lane without personal
+  details, personal ones return "phone"`; `prices come from one table with dates` (3.8 Flash doubles on 2027-01-01).
+- [ ] Commit "Paid lane with a monthly limit".
+
+### Task 2.4: Prompt by length, facts first
+
+**Files:** create `chat/prompt.py`; modify `agent.py`; `assistant_screen.dart` footer; test
+`Backend/test/test_chat_prompt.py`, `test/ai/assistant/length_chips_test.dart`.
+
+**Interfaces:** `def system(look: Look, facts: Facts, language: str) -> str`; `Facts.from_state(state, trip, taste,
+screen)`.
+
+- [ ] Tests: `line asks for one sentence`; `plan asks for a dated list with times`; `every fact older than 10 minutes
+  carries its age`; `no sentence limit text from the old prompt remains`. Dart: chips "Shorter" and "More" resend with
+  `want=shorter|more` and disappear after use.
+- [ ] Run the 60 cases on both candidate models for the smart lane and keep the better one; record both scores in the
+  commit message.
+- [ ] Commit "Answers as long as the question deserves".
+
+### Task 2.5: Cards that belong
+
+**Files:** create `chat/cards.py`; modify `tools.py` (`t_search_guide`); test `Backend/test/test_chat_cards.py`.
+
+**Interfaces:** `def pick(cards: list[dict], look: Look, shown: list[str], limit: int = 3) -> list[dict]`.
+
+- [ ] Tests: `a place card appears only when that place is asked about or suggested in the text`; `a card shown within
+  the last 10 messages is not repeated`; `never more than three`.
+- [ ] Commit "Only cards that answer the question".
+
+### Task 2.6: Asking with buttons
+
+**Files:** modify `tools.py`, `blocks.py`; `chat_cards.dart`, `chat_actions.dart`; tests
+`Backend/test/test_chat_ask.py`, `test/ai/assistant/ask_card_test.dart`.
+
+**Interfaces:** tool `ask_user(question: str, options: list[Option])`, `Option(label, do: Literal["share_ticket",
+"add_trip_item","open_screen","reply"], params)`; at most four options.
+
+- [ ] Tests: `a train mentioned without a ticket offers Share the ticket, Add it directly, Type the details`; Dart: `Add
+  it directly opens the filled editor`; `a chosen option stays marked and the others fade`.
+- [ ] Commit "Saarthi asks with buttons".
+
+### Task 2.7: Nearest places
+
+**Files:** create `Backend/server/intel/near.py`, `routers/near_v2.py`; modify `geo/google.py`, `chat/tools.py`
+(`t_nearby`); `lib/features/near/near_api.dart`, `near_kinds.dart`; map `_fetchNearbyPlaces` (1156), Home quick actions,
+emergency hub; tests `Backend/test/test_near.py`, `test/features/near/near_text_test.dart`.
+
+**Interfaces:** `KINDS: dict[str, Kind]` (24), `Kind(label, icon, google_types, own_categories, needs_hours)`; `async def
+find(lat, lng, kind, limit=8) -> list[Near]`, `Near(name, lat, lng, distance_m, walk_min, open_now, gid, place_id,
+source)`; `GET /v2/near?lat&lng&kind&limit`; Dart `String distanceText(int m, int? walkMin)`.
+
+- [ ] Tests with recorded answers: `Google and own rows of one shop become one`; `sorted by distance`; `grows from 500 m
+  to 1.5 km when fewer than five`; `Google down: own places, marked`; `daily limit for hours falls back to the plain
+  search`; `position is used as given, not rounded`. Dart: `180 m, 3 min walk`, `1.4 km, 18 min walk`.
+- [ ] Google text is not written to the database; only the place id.
+- [ ] Commit "Near me finds what is really nearest".
+
+### Task 2.8: Claim check for every action
+
+- [ ] Extend `claims.py` to trip changes, calls, sharing, contacts, saved preferences; add the 60-case run rule "no
+  unsupported claim" as a hard fail. Tests: 20 sentences in English, 6 in Hindi written in Latin letters.
+- [ ] Commit "Claim check covers all actions".
+
+---
+
+# R3. Foundations (3.3)
+
+### Task 3.1: Flows
+
+**Files:** `intel/models.py` (`Trace`), `intel/trace.py`; test `Backend/test/test_trace.py`.
+**Interfaces:** `class Trace(IntelBase)`: `id` (text), `user_id`, `feature`, `at`, `input`, `state`, `steps`, `output`,
+`model`, `version`, `app_version`, `kept_until`; `async with flow(uid, feature, input) as f: f.step(name, data)`; `f.id`
+is returned to the app as `flow_id`.
+
+- [ ] Tests: `steps keep order and time`; `keys, tokens and phone numbers are masked`; `a flow never breaks the request
+  when storing fails`; `kept 30 days`.
+- [ ] Used by chat, near, questions, import, replan, safety score, zones. Commit.
+
+### Task 3.2: Thumbs everywhere
+
+**Files:** `Feedback` model, `routers/feedback_v2.py`; `lib/features/feedback/helpful_bar.dart`, `reasons.dart`,
+`feedback_outbox.dart`, `local_flows.dart`; tests `Backend/test/test_feedback.py` (**stack**),
+`test/features/feedback/helpful_bar_test.dart`.
+**Interfaces:** `HelpfulBar({required String flowId, required SmartPlace place})`; `enum SmartPlace { answer, card, near,
+now, question, import_, replan, plan, guide, zone, score, directions, photoIdea, video }`; `POST /v2/feedback {flow_id,
+place, up, reason, text, flow?}`.
+
+- [ ] Tests: `thumbs down opens the reasons of that place`; `one tap on a reason is enough`; `offline feedback waits and is
+  sent once`; `first use shows what is sent`; server: `the flow is copied and kept one year`; `another person's flow is
+  refused`.
+- [ ] Existing zone and alert feedback go through the same table. Commit.
+
+### Task 3.3: Jobs with history and controls
+
+**Files:** `Job`, `JobRun` models, `intel/jobs.py`; modify `worker.py`, `tasks/intel_tasks.py`; test
+`Backend/test/test_job_clock.py`.
+**Interfaces:** `@job(name, title, every=None, cron=None, queue="intel", timeout_s=600)`; `def next_run(job, after:
+datetime) -> datetime`; `async def due(now) -> list[Job]`; `def set_job(name, enabled=None, every=None, cron=None)`; one
+beat entry `intel.jobs.tick` every 20 s.
+
+- [ ] Tests: `every 15 min from the last start`; `cron 02:17 India time`; `a job switched off is never due`; `running twice
+  at once is prevented`; `a missed night job runs once, not seven times`; `a job new in the code appears by itself`; `its
+  own time set by the developer survives a restart`.
+- [ ] All 17 present entries move over with the same times. Commit.
+
+### Task 3.4: Developer section
+
+**Files:** `routers/dev_v2.py`; `lib/features/dev/console/` (`console_screen.dart`, `overview_page.dart`,
+`jobs_page.dart`, `feedback_page.dart`, `flow_view.dart`); modify `settings_screen.dart`; tests
+`Backend/test/test_dev_access.py` (**stack**), `test/features/dev/console_test.dart`.
+**Interfaces:** setting `DEV_ACCOUNTS` (comma separated account ids or number hashes, never numbers in code); dependency
+`require_dev`; `GET /v2/me/flags -> {dev: bool, switches: {...}}`; `GET/POST /v2/dev/jobs`, `/v2/dev/jobs/{name}/run`,
+`/v2/dev/feedback`, `/v2/dev/overview`.
+
+- [ ] Tests: `every /v2/dev address answers 404 to a normal account` (loop over all routes with that prefix); `the section
+  is absent in the app without the flag`; `run now adds a run with status`; `turning a job off asks once more`.
+- [ ] Commit.
+
+### Task 3.5: City guides in the developer section
+
+**Files:** `lib/features/dev/console/guides_page.dart`, `guide_raw_page.dart`; `dev_v2.py`; `kb/build.py` writes a
+`KbStep(city_id, at, stage, took_s, model, tokens, gained)`.
+
+- [ ] Tests: `progress is sections ready of 12`; `raw shows section text, facts with sources, places, videos, essentials`;
+  `pause, build now, redo section, hide, delete act on one town`.
+- [ ] Commit.
+
+### Task 3.6: Safer storage
+
+**Files:** `docker-compose.prod.yml` (service `redis_state`: 64 MB, `noeviction`, append only), `intel/common/cache.py`
+(`state()` next to `redis()`), `intel/decide.py`, `intel/trips/extract.py`, alembic-free start-up additions in
+`intel/db.py`; job `backup` calling `ops/deploy/backup.sh` through a host timer; tests `Backend/test/test_state_store.py`,
+`ops/tests/test_backup_timer.py`.
+
+- [ ] Decisions, questions and import jobs live in Postgres; live positions and locks in `redis_state`. Running items are
+  copied on the first start. Tests: `a decision survives emptying the cache`; `an import continues after a restart`.
+- [ ] Nightly backup at 03:10, copied to the bucket when `BACKUP_BUCKET` is set; the developer overview shows its age.
+- [ ] Commit.
+
+### Task 3.7: Switches
+
+- [ ] `DevSwitch('name')` in the app and `switch_on(uid, name)` on the server read one table; unfinished features are
+  wrapped from here on. Test: `off for everyone, on for the developer account, on for all when released`. Commit.
+
+---
+
+# R4. Saarthi understands (3.4)
+
+### Task 4.1: Observations
+
+**Files:** `Observation` model (split by month, indexed by person and time, place), `me/observe.py`, `routers/me_v2.py`;
+`lib/features/me/outbox.dart`; tests `Backend/test/test_me_observe.py` (**stack**), `test/features/me/outbox_test.dart`.
+**Interfaces:** `Obs(kind, at, source, data, accuracy_m)`; kinds `position, activity, arrive, leave, ticket, trip_change,
+said, answer, reminder, photo, pnr`; `POST /v2/me/observe {items: [Obs]}` (at most 200); `async def add(s, uid, items) ->
+int` ignores repeats by `(uid, kind, at, source)`.
+
+- [ ] Tests: `sent twice, stored once`; `positions older than 30 days are removed by the nightly job`; phone: `waits
+  offline, sends in batches, keeps order`. Commit.
+
+### Task 4.2: Certainty and merging
+
+**Files:** `UserClaim` model, `me/weights.py`, `me/claims.py`; test `Backend/test/test_me_claims.py`.
+**Interfaces:** `def certainty(source: str, predicate: str, age_s: float, moving: bool) -> float` (table of design 4.3);
+`Claim(predicate, value, start, end, certainty, because: list[int])`; `def merge(open_claims, new) -> list[Claim]`.
+
+- [ ] Tests: `exact GPS after 3 h still is about 0.5`; `a saved town name never gives a present place`; `a late, older
+  observation does not overwrite a newer one` (review focus 1); `two strong claims at the same time open a question`;
+  `ending a claim keeps it in the history`. Commit.
+
+### Task 4.3: Readers
+
+**Files:** `me/readers/{stay,place,movement,night,ticket,plan,talk,answers}.py`; tests
+`Backend/test/test_me_readers.py`, data `Backend/test/journeys/*.json`.
+**Interfaces:** `@reader(kinds)` on `def read(ctx: ReadCtx, new: list[Obs]) -> list[Claim]`; `ReadCtx(plan, claims, near,
+rails, now)`.
+
+- [ ] Tests: `15 minutes within 100 m is a stay, a traffic jam on a road is not`; `the planned garden 60 m away wins over
+  an unplanned shop 40 m away`; `the same viewpoint visited twice gives two stays` (review focus 4); `60 km/h along the
+  railway during the ticket's time is the train`; `the same speed on the highway without a ticket is a car or bus`; `"we
+  reached, now lunch" gives arrive and eating`; `"trip is over, train at 4" ends the trip and starts a leg at 16:00`.
+- [ ] The talk reader uses task `me_talk` with a fixed form; offline a phrase list in Dart covers 40 sentences. Commit.
+
+### Task 4.4: Phase and state
+
+**Files:** `me/phases.py`, `me/state.py`, `me/replay.py`, `TravellerState` model; tests
+`Backend/test/test_me_state.py`.
+**Interfaces:** `PHASES` (12, design 4.4); `def phase(ev: Evidence, prev: str) -> tuple[str, float, list[Reason]]`; `def
+derive(plan, claims, now, prev) -> State`; `State.model_dump()` under 3 KB; `GET /v2/me/state`; `POST /v2/me/not-right
+{what, value?}`; `def replay(journey) -> list[State]`.
+
+- [ ] Tests, one recorded journey each: `waitlisted ticket, day passes, phone in the old town: the leg is not "done", a
+  question opens`; `fresh position in another town beats yesterday's town`; `phone off during the train: on journey until
+  arrival plus 45 min, then asks`; `train 23:50 to 08:00 is one leg across midnight` (review focus 2); `00:30 is still
+  tonight`; `home again after the last item: trip over`.
+- [ ] Commit.
+
+### Task 4.5: The phone's own state
+
+**Files:** `lib/features/me/{me_state.dart, me_store.dart, derive_offline.dart}`; `ActivityWatcher.kt`,
+`GuardianRuntime.kt` feed the outbox; tests `test/features/me/derive_offline_test.dart` with the same journeys.
+**Interfaces:** `MeState` (same fields); `MeState deriveOffline(TripPlan plan, List<LocationFix> fixes, List<Activity>
+moves, DateTime nowIndia)`; `DateTime indiaNow([DateTime? device])`.
+
+- [ ] Tests: `the six journeys give the same phase as the server`; `a phone set to London time gives the same day plan`
+  (review focus 5); `no fixes: from plan and clock, marked unsure`.
+- [ ] `lib/features/ai/models/small_models.dart`: helpers of 10 MB or less download by themselves on Wi-Fi with a checksum
+  and are listed in Settings; larger ones ask as today. First one: ML Kit entity reading, so dates, times and flight
+  numbers in a chat are understood without internet. Tests: `on mobile data it waits`; `a wrong checksum is thrown away`;
+  `"tomorrow 4 pm" without internet gives the right time`. Commit.
+
+### Task 4.6: One state on every screen
+
+**Files:** `home/now_card.dart`, `trip_today_card.dart`, `safety_card.dart`, `explore_card.dart`, `chat/prompt.py`, map
+header; `lib/features/me/how_sheet.dart`; `lib/features/dev/console/understanding_page.dart`; tests
+`test/features/me/how_sheet_test.dart`, `test/features/home/expand_test.dart`.
+
+- [ ] Tests: `Home, Trip and chat name the same town`; `How Saarthi knows lists reasons with times`; `Not right asks what is
+  right and changes all screens`; `Home cards open in place and close again; the safety card's open view shows what the
+  score is made of`; `the order of Home cards follows the phase`.
+- [ ] Developer page "Understanding": own state, claims with sources, replay of a day. The older city cache is removed.
+  Commit.
+
+### Task 4.7: Questions
+
+**Files:** `Question` model, `me/questions.py`; `lib/features/questions/{question_card.dart, question_api.dart}`;
+notification buttons in `core/notifications`; tests `Backend/test/test_me_questions.py`,
+`test/features/questions/question_card_test.dart`.
+**Interfaces:** `CATALOGUE: dict[str, Kind]` (design section 5); `def choose(state, asked, now) -> Optional[Question]`;
+`GET /v2/me/questions`, `POST /v2/me/questions/{id} {option, value}`.
+
+- [ ] Tests: `13:00 without a stay asks, with a stay does not`; `18:00 again only if still open`; `21:30, still 45 min:
+  "Is this where you are staying tonight?" with four answers`; `never while driving, during SOS, or 22:30 to 07:00`; `at
+  most four a day`; `ignored twice rests for the trip`; `answering in the notification removes it from Home, Trip and
+  chat`; `Yes adds the stay with Undo`. Commit.
+
+### Task 4.8: Trains
+
+**Files:** `intel/rail/*`, `trips/plan.py` (`Item.pnr`, `travel_class`, `chart`, `history`), `trips/extract.py`;
+`lib/features/trips/rail_card.dart`, `works_now_card.dart`; tests `Backend/test/test_rail_charts.py`,
+`test_rail_refund.py`, `test_rail_options.py`, `test/features/trips/rail_card_test.dart`.
+**Interfaces:** `def chart_times(dep: datetime, rules=RULES) -> Chart(first, final)`; setting `RAIL_RULES` overrides; `def
+refund(fare, passengers, cls, status, dep, now) -> Refund(amount, why)`; `class StatusSource(Protocol): async def
+status(pnr) -> Optional[PnrStatus]` with `RailRadar` (setting `RAILRADAR_KEY`) and `None`; `def read_reply(text) ->
+Optional[PnrStatus]` for a 139 message or screenshot text; `async def works_now(leg, now) -> list[Option]`.
+
+- [ ] Tests: `leaves 09:15: chart 20:00 the evening before`; `leaves 16:00: chart 06:00 the same day`; `leaves 03:30: chart
+  17:30 the day before`; `fully waitlisted e-ticket after the chart: cancelled by itself, fare minus 60 per person`; `30 h
+  before, confirmed: 25 percent off`; `partly confirmed is not cancelled`; `a 139 reply with CNF, RAC and WL lines is
+  read`; `600 km, 6 pm: bus tonight first, flight shown, cab not`; `no option later than its last booking time`.
+- [ ] Ticket numbers are encrypted and never in flows or logs. Commit.
+
+---
+
+# R5. The new Trip page (3.5)
+
+### Task 5.1: Done, skipped, real times
+
+**Files:** `trips/plan.py` (`Item.state: planned|now|done|skipped|missed|cancelled`, `actual_start`, `actual_end`,
+`by: you|saarthi`), `trip_v2.py`, `trip_plan.dart`, `trip_api.dart`; tests `Backend/test/test_trip_state.py`,
+`test/features/trips/trip_state_test.dart`.
+**Interfaces:** `POST /v2/trip/items/{id}/state {state, at?, by?}` returns the plan; Dart `Future<TripView> mark(String id,
+ItemState s, {DateTime? at})`.
+
+- [ ] Tests: `ticking one of two visits to the same place changes one`; `an old app's save keeps states it does not know`;
+  `undo brings back the former state and time`; `works offline, sent later`. Commit.
+
+### Task 5.2: Several trips
+
+**Files:** `Trip` model (encrypted with the person's key), `trips/store.py`, `trip_v2.py`; `lib/features/trips/
+trips_list.dart`; test `Backend/test/test_trip_store.py`.
+**Interfaces:** `def split(plan) -> list[Plan]` (gap of more than two days, or home between); `async def active(uid)`,
+`async def close(uid, trip_id)`; `GET /v2/trips`, `POST /v2/trips`, `POST /v2/trips/{id}/close`; `/v2/trip` serves the
+active one.
+
+- [ ] Tests: `one item is one trip`; `two trips touching on one day: every item in exactly one`; `undated items stay with the
+  active trip`; `closes 12 h after the last item`; `the present plan is moved once, and the old copy stays readable for a
+  month`. Commit.
+
+### Task 5.3: What to show, in which order
+
+**Files:** `lib/features/trips/trip_sections.dart`; test `test/features/trips/trip_sections_test.dart`.
+**Interfaces:** `TripSections sectionsOf(TripPlan plan, MeState me, DateTime now)` with `now, today, tonight, question,
+coming, earlier, anyDay, progress`.
+
+- [ ] Tests: `day four: today first, three earlier days closed at the end`; `after 18:00 tomorrow is open`; `00:30 still
+  shows the evening's day` (review focus 2); `items without a date under Any day`; `nothing left today: tonight and
+  tomorrow`; `trip over: recap first`. Commit.
+
+### Task 5.4: The page
+
+**Files:** replace `trip_screen.dart` body; create `trip_header.dart`, `now_faces.dart`, `today_list.dart`,
+`day_line.dart`; test `test/features/trips/trip_page_test.dart`.
+
+- [ ] Tests: `each of the 12 phases draws its face without overflow at 320 and 412 px, text 1.0 and 1.6`; `no paragraph
+  longer than two lines before a tap`; `every line has a spoken label`.
+- [ ] Follow the picture in design section 7; use `glance.dart` parts and the tokens. Commit.
+
+### Task 5.5: Managing it
+
+**Files:** `today_list.dart`, `move_sheet.dart`, `undo_bar.dart`, `replan_sheet.dart`; `trips/replan.py`; tests
+`test/features/trips/manage_test.dart`, `Backend/test/test_replan.py`.
+**Interfaces:** `def replan(plan, now, pos, matrix) -> Preview` (keeps booked items, opening hours, end of day).
+
+- [ ] Tests: `tap the circle: done with time, Undo for 8 s`; `swipe: Skip, Move`; `hold and drag changes order and times
+  with a preview`; `late by 90 min: replan drops the least important open stop and says which`. Commit.
+
+### Task 5.6: Tickets, Money, Memories
+
+**Files:** `tickets_tab.dart`, `money_tab.dart`, `memories_tab.dart`, `trips/money.py`; tests
+`test/features/trips/money_test.dart`.
+**Interfaces:** amounts in whole paise; `List<Settle> settle(List<Expense>)`.
+
+- [ ] Tests: `three people, four expenses: the fewest payments`; `a price on a ticket is offered as an expense`; `Pay opens
+  the chosen payment app with the amount; nothing is marked paid by itself`. Commit.
+
+---
+
+# R6. Map and live directions (3.6)
+
+### Task 6.1: Roads by zoom and day
+
+**Files:** `trip_lines.dart`, `trip_roads.dart`, `trip_map_model.dart`; server `trips/roads.py` (railway line for trains,
+arc for flights); test `test/features/map/trip_map_model_test.dart`.
+**Interfaces:** `TripMapModel.of(plan, roads, me, {String? day, required double zoom}) -> (pins, lines, bounds)`; levels:
+under 9 trip, 9 to 13 town, over 13 street.
+
+- [ ] Tests: `whole trip: one line per pair of towns`; `town: today strong, others faint`; `a road used twice is drawn once`;
+  `lines stop at the pin's edge`; `at most 400 points per line at any level`; `order without times is the shortest sensible
+  one`. Day strip under the map. Commit.
+
+### Task 6.2: One place card
+
+**Files:** `GET /v2/place/{gid}` in `near_v2.py`; `lib/features/map/place_card.dart`, `place_info.dart`; test
+`test/features/map/place_card_test.dart`, `Backend/test/test_place_info.py`.
+**Interfaces:** `PlaceInfo(name, kind, photos, rating, openNow, price, phone, website, distanceM, travel, ours:
+GuideBits?, trip: TripItem?)`.
+
+- [ ] Tests: `a tapped Google name opens the card within one step`; `a trip stop shows its trip part first`; `photo shows its
+  author`; `missing phone: no Call button`; `nothing of Google's text is stored`; buttons Directions, Add, Remind me here,
+  Ask, Call, Save each do one thing.
+- [ ] Saved places form a list and can be shown on the map. For stays the card has rating, price level, Call, Website and
+  a booking page opened with town and dates filled in. Commit.
+
+### Task 6.3: My journey sheet
+
+- [ ] `journey_sheet.dart` with heights 0.18, 0.5, 0.92; content from `sectionsOf`. Tests: `closes on map tap, on a place
+  name, and by pulling down`; `ticks work inside it`; `the map keeps the current stop visible above it`. Commit.
+
+### Task 6.4: Show on map
+
+- [ ] `show_sheet.dart`: six groups of design section 11 with counts, search, "Clear all"; choices are remembered per
+  trip. Tests: `24 kinds come from near_kinds`; `turning on photo spots draws them`; `zones tonight uses the evening
+  level`. Commit.
+
+### Task 6.5: Directions that follow
+
+**Files:** `route_follower.dart` (no Flutter imports), `live_directions.dart`, `directions_bar.dart`; `near_v2.py`
+`POST /v2/route {from, to, mode, heading?}`; test `test/features/map/route_follower_test.dart`.
+**Interfaces:** `class RouteFollower { RouteFollower(RoutePlan main, {List<RoutePlan> others}); FollowState onFix(LocationFix
+f, DateTime now); }`; `FollowState { progressM, left, eta, OnRoute on, RoutePlan? switchTo, bool needNew }`.
+
+- [ ] Tests with recorded tracks: `35 m beside the road for three readings is off, one wild reading is not`; `poor accuracy 60
+  m allows 120 m`; `taking a known alternative switches without asking the server`; `at most one new route in 20 s`;
+  `standing still never asks`; `wandering for 5 min pauses and offers Resume`; `no internet keeps the last route with a
+  note`.
+- [ ] "Are you travelling to X?" once per journey through Task 4.7. Button "Open in Google Maps". Commit.
+
+### Task 6.6: Cell towers from country files
+
+- [ ] Job `cells.country` downloads the daily files for India (codes 404, 405), loads changed rows, stops all area
+  requests. Tests: `columns named as in the download`; `towers not seen for 18 months go`; `credit line on the About page`.
+  Commit.
+
+---
+
+# R7. Risk zones and guides (3.7)
+
+### Task 7.1: Does it deserve a place on the map?
+
+**Files:** `signals/worth.py`; `extract.py` (event date, who is affected, what to do); test `Backend/test/test_worth.py`
+with 50 invented stories.
+**Interfaces:** `class Worth(BaseModel): happened, place_ok, still_true, meets_visitor, can_act, who: list[str], outcome:
+zone|town_note|trip_note|nothing, why`; `def decide(story, now) -> Worth`; `LIMITS_H: dict[str, int]`.
+
+- [ ] Tests: `card fraud against a resident: nothing or town note`; `fake taxi touts at the station: zone`; `crash 30 hours
+  ago: nothing`; `known only by its town: never a zone`; `three thefts in one market in 90 days: zone as a pattern`; `New
+  Year traffic order for tonight: zone until its end`; `article of today about an event of last year: nothing`. Commit.
+
+### Task 7.2: Same event with a model, patterns
+
+- [ ] `same_event.py`: near pairs (0.4 to 0.7) go to task `same_event`; different events of one kind join as
+  `Pattern(count, first, last)`; text "3 thefts reported here since October". Tests: wire copies count once; certainty no
+  longer rises with unrelated stories. Commit.
+
+### Task 7.3: For whom, and the new card
+
+- [ ] `Zone.who`; `score` in `alerts.py` uses it with the state and the profile; `zone_sheet.dart`: what, when, where, what
+  to do, papers with dates. Tests: `a night-only risk is quiet at noon`; `not on my route and not in my town: no
+  notification`; `the card names real publishers`. Commit.
+
+### Task 7.4: Judge everything once more
+
+- [ ] Job `zones.rejudge` (once), developer page Risk with the failed test of each story, sample of 50 to mark useful or
+  not. One shared speed limit for the news source, 15-minute files instead of a request per town. Tests: `limiter spaces
+  requests 5 s apart across workers`. Commit.
+
+### Task 7.5: Guides that fill up
+
+- [ ] Levels 1 to 3 (design 14), sources: state tourism pages, Wikipedia for all sights, videos with
+  `YOUTUBE_API_KEY`, emergency hospitals checked with Google; page "All guides" (on this phone, ready, being made, ask for a
+  town). Tests: `level 1 within one builder step`; `a scan centre is not a hospital`; `ready needs 8 of 12 sections and 40
+  places`; `asking for a town puts it in the queue and shows progress`. Commit.
+
+### Task 7.6: Walks that talk by themselves
+
+**Files:** `lib/features/guide/tour/` (present tour screens), `tour_follow.dart`; `intel/kb/tour.py`; test
+`test/features/guide/tour_follow_test.dart`.
+**Interfaces:** `TourStep next(TourPlan p, LocationFix f, Set<int> heard)` with the distance to the next stop.
+
+- [ ] Tests: `a story starts within 25 m of its stop, once`; `Up next, 55 m counts down`; `back and forward 15 s, speed,
+  pause at a call`; `works with the guide on the phone and no internet`; `at home it can be listened to in order`. Before
+  the start: length, distance, "Bring headphones". Commit.
+
+---
+
+# R8. Taste (3.8)
+
+### Task 8.1: The numbers
+
+**Files:** `me/taste.py`, `Taste`, `PersonaType` models; test `Backend/test/test_taste.py`.
+**Interfaces:** `DIMENSIONS` (40); `def start(types: list[PersonaType]) -> dict[str, Belief]`; `def learn(b: Belief, weight:
+float, at) -> Belief`; `def fit(item, taste, ctx) -> Fit(score, reason)`; `def type_share(n_signals) -> float` (0.30 at 0,
+0.05 from 20).
+
+- [ ] Tests: `boy and girl start equal in taste and differ only in safety, stay, evening, transport`; `after 20 own signals
+  the type counts 5 percent`; `half after 120 days`; `vegetarian is a rule: no signal changes it`; `one in eight is new`;
+  `under 18 nothing is stored`. Commit.
+
+### Task 8.2: Signals in
+
+- [ ] One function `signal(uid, kind, subject, weight)` called from trip edits, visits, skips, thumbs (only "Not my kind"),
+  opened details, questions asked, dismissed suggestions. Tests: `"Wrong place" does not lower the taste`; `the same tap
+  counts once an hour`. Commit.
+
+### Task 8.3: Used everywhere
+
+- [ ] Order and "fits you" reasons in Explore, near me, place card, best plans; pace and start time in replanning; length
+  and tone in answers; number and time of questions; alert threshold; template order. Tests: one per place with two
+  invented people giving two orders. Commit.
+
+### Task 8.4: "What Saarthi thinks you like"
+
+- [ ] `lib/features/me/taste_page.dart`: chips with reason, slider, cross; editable sentence; pause; delete all; the plain
+  question before learning starts. Tests: `delete all empties server and phone`; `an edited sentence moves the values`; `no
+  line says it is because of gender`. Commit.
+
+### Task 8.5: Finding more types
+
+- [ ] Monthly job once 200 people have 20 signals: groups similar people, proposes a type with its typical likes in the
+  developer section; used only after the owner approves it. Test: `groups under 15 people are not proposed`. Commit.
+
+---
+
+# R9. Best trip plans (3.9)
+
+### Task 9.1: One form for every plan
+
+**Files:** `plans/schema.py`, `BestPlan`, `PlanSource` models; test `Backend/test/test_plan_schema.py`.
+**Interfaces:** `BestPlan(city_id, title, theme, days, stops: list[Stop], price: Price(amount, per: person|car|group,
+seen_on), includes, excludes, contacts: list[Contact(name, kind: government|operator|stay|market, phone, whatsapp, url,
+seen_at, seen_on)], for_whom, months, versions)`.
+
+- [ ] Tests: `a price without a date is refused`; `per person and per car are never mixed`; `a contact needs a source`.
+  Commit.
+
+### Task 9.2: Finding and reading
+
+- [ ] `research.py` (searches per town and theme, respects robots rules, at most 40 pages a town a month), `read.py` for
+  pages and for posters photographed by a traveller. Tests: two invented posters and three saved pages give the expected
+  stops; `phone numbers only next to a business name and an offer`; `a poster can become "my plan" without publishing`.
+  Commit.
+
+### Task 9.3: The day calculated
+
+- [ ] `solve.py` with OR-Tools: `def build(stops, matrix, hours, day, prefs) -> Day`; optional stops have a value, meals and
+  sunset are windows. Tests: `nothing outside opening hours`; `closed on Friday is left out on Friday`; `a viewpoint wanted
+  at sunset is there at sunset`; `half a day keeps the most valuable stops`; under 5 s for 15 stops. Commit.
+
+### Task 9.4: Versions and today's fit
+
+- [ ] Saver, comfortable, premium; half, one, two days; rain; parents; children; photos. `live.py`: `def today(plan, wx,
+  zones, holidays) -> Verdict(good|better_on|avoid, why)`. Tests: `rain moves viewpoints down`; `a local holiday closes the
+  museum stop`. Commit.
+
+### Task 9.5: In the app
+
+- [ ] `lib/features/best_plans/`: list with chips (time, budget, for whom), detail (map, timeline, cost, how to arrange),
+  draft editor (remove, add, reorder, start time, budget slider), "Add to my trip" on a day with a preview of clashes.
+  Entry from Explore, Trip, guide and chat (tool `best_plans`). Tests: `a draft never changes the trip until added`;
+  `removing a stop recalculates times and cost`; `Call and WhatsApp open with a ready text`; `wrong number can be reported
+  and hides it after two reports`. Commit.
+
+### Task 9.6: Developer page and partner tours
+
+- [ ] Drafts, sources, publish, edit; Viator tours when `VIATOR_KEY` is set. Test: `nothing unpublished is served`. Commit.
+
+---
+
+# R10. Flex and photo ideas (4.0)
+
+### Task 10.1: Scenes
+
+**Files:** `lib/features/flex/scene.dart`, `scene_painter.dart`; test `test/features/flex/scene_test.dart`.
+**Interfaces:** `Scene(size, duration, layers)`; `Layer` kinds photo, text, shape, map, sticker, each with values over
+time; `void paintScene(Canvas c, Scene s, double t, SceneAssets a)`.
+
+- [ ] Tests: `the same scene and time give the same picture` (golden of three scenes); `text stays 250 px from top and bottom
+  in a story`; `long place names shrink, never cut`. Commit.
+
+### Task 10.2: Pictures out
+
+- [ ] `export_image.dart` (PNG and JPG at full size), `share_targets.dart`: Instagram story (`FACEBOOK_APP_ID`), normal share,
+  save. Tests: `a set has one shape`; `without the app id Instagram opens through the normal share`; `no ticket number,
+  home or exact stay in any text`. Commit.
+
+### Task 10.3: The map in our own drawing
+
+- [ ] `map_painter.dart` from OpenStreetMap outlines and the trip's roads in five looks; server gives small map pieces.
+  Test: `the OpenStreetMap credit is readable in every export with a map`. Commit.
+
+### Task 10.4: The right photo
+
+- [ ] `slots.dart` (`Slot(role, shape, optional, hint)`), `photo_finder.dart` (trip days, place), `photo_score.dart` (NIMA,
+  faces, labels, sharpness, duplicates). Tests with eight sample pictures: `a blurred twin loses`; `closed eyes lose`; `wide
+  view slot does not take a selfie`; `photos never leave the phone`. The two models come through `small_models.dart`.
+- [ ] A missing picture is offered as our map, a drawing, or a free stock photo (`PEXELS_KEY`) marked "Stock photo" in the
+  editor. Test: `a stock photo is never used without the traveller choosing it`. Commit.
+
+### Task 10.5: Fourteen template families
+
+- [ ] One file each under `templates/`; every family in three looks, story and post shape. Tests: goldens with short and
+  long names, 1 to 10 photos, a missing photo. Owner looks at all before release. Commit per three families.
+
+### Task 10.6: Video
+
+**Files:** `video_encoder.dart` (interface), `clipforge_encoder.dart`, `quick_encoder.dart`.
+**Interfaces:** `abstract class VideoEncoder { Stream<double> encode(Scene s, {int fps = 30, String? music, required File
+out}); }`.
+
+- [ ] Tests: `a story is never longer than 20 s`; `cancel removes the file`; `low storage explains before starting`. Try both
+  encoders on the owner's phone and keep the faster steady one. Music list with licence per track; "No sound" first in the
+  list for Instagram. Commit.
+
+### Task 10.7: Map film, beat cut, trip book
+
+- [ ] Map film: route draws, vehicle by mode, photos at stops. Beat cut: photos on the track's marks. Book: one page a day,
+  PDF. Tests: `40 stops still fit 40 s`; `a day without photos becomes a map page`. Commit.
+
+### Task 10.8: Photo ideas
+
+**Files:** `intel/photo_ideas.py`, `GET /v2/trip/photo-ideas`; `lib/features/photo_ideas/`.
+**Interfaces:** `Idea(kind, how, where, light, helper_needed, fee, warning, frame)`; `def ideas(place, at, wx, taste) ->
+list[Idea]`; `def sun(lat, lng, at) -> Sun(altitude, azimuth)`.
+
+- [ ] Tests: `17:00 gives sunset, 12:00 does not`; `moving the stop changes the ideas`; `rain ideas on a wet day`; `camera
+  not allowed is said first`; `"still needed for Route line: one wide, one of you" counts from the slots`. Commit.
+
+### Task 10.9: Where to find it
+
+- [ ] Trip over card, Memories tab, share sign on finished days and places, Home next morning. Test: `while the trip runs
+  the exact place is offered only after leaving it`. Commit.
+
+---
+
+## Phone checks after each release (for the owner)
+
+| Release | Try | Expected |
+|---|---|---|
+| R1 | Messages, scan | Camera opens |
+| | Ask "remind me when I reach the station" | "Reminder set" with Undo; it is on the Reminders page |
+| | Use GPS on Home outdoors, then lock the phone for 20 min | Number shrinks, then stays exact |
+| | Map: My journey, then tap any place name | Card closes, place opens |
+| | Trip tab | Icon does not move |
+| | Leave the chat, wait for the answer, open it | Dot appears, then goes |
+| | Trip page in the middle of a trip | Today on top, earlier days closed below |
+| R2 | "Medical shop near me" next to Google Maps | Same nearest shops |
+| | A short and a "plan my day" question | One line; a real plan |
+| R3 | Thumbs down on an answer, then Developer, Feedback | The whole flow is there |
+| | Switch a job off and on, Run now | History shows it |
+| R4 | Travel somewhere with the app closed | State and reasons fit |
+| | Evening without a booked stay | One question, right buttons |
+| R5 | Tick, skip, move, undo | Page stays clear, right order |
+| R6 | Take another road on purpose | New route within about 20 s |
+| R7 | Zones around you | Each has date, paper, reason |
+| R8 | What Saarthi thinks you like | Fits you; changes work |
+| R9 | A one-day plan, call the number shown | It is the right business |
+| R10 | Story to Instagram | Opens as a story, sharp, right size |
+
+## Self-review
+
+- Coverage: see the table below; every point of the request has a task.
+- Names checked across tasks: `MeState`, `sectionsOf`, `near_kinds`, `flow_id`, `StatusSource`, `Look`, `Slot`.
+- The five review focus rows each have a named test.
+- R3 to R10 tasks are complete in decisions and tests; before a release starts, its tasks are re-read against the code as
+  it is then, because earlier releases change it.
+
+## Where each request is built
+
+| Request | Tasks |
+|---|---|
+| Reminder not on its page | 1.8, 2.8 |
+| Near me | 2.7 |
+| Scanner | 1.1 |
+| City guides empty | 1.9, 7.5 |
+| Dot on Saarthi | 1.2 |
+| Use GPS, two badges | 1.5, 1.6 |
+| Card stays on tapping a name | 1.5, 6.3 |
+| Trip icon moves | 1.3 |
+| Chat gap, small buttons, sources, offline note | 1.4 |
+| Better answers, right length, best models | 1.7, 2.1 to 2.5 |
+| Buttons to share or add a ticket | 2.6 |
+| Understanding engine, server and phone, small models | 4.1 to 4.6 |
+| Questions through the day | 4.7 |
+| Trains, chart, waitlist, what works now | 4.8 |
+| Trip page, done, earlier, manage | 1.12, 5.1 to 5.6 |
+| Two preference profiles | 8.1 to 8.5 |
+| Thumbs everywhere with the whole flow | 3.1, 3.2 |
+| Developer section, guides, jobs with controls | 3.3 to 3.5, 3.7, 4.6, 7.4, 9.6 |
+| Right databases | 3.6, 4.1, 5.2 |
+| Risk zones | 1.10, 7.1 to 7.4 |
+| Map roads, tappable places, journey card, show on map | 1.5, 6.1 to 6.4 |
+| Directions that follow the road taken | 6.5 |
+| Best trip plans with contacts | 9.1 to 9.6 |
+| Stories, posts, videos, map film, book, templates | 10.1 to 10.7, 10.9 |
+| Which photos to take | 10.8 |
+| Guide like VoiceMap | 7.6 |
+| Left over from last round: Home cards that open, safety card view, remind me on a stop | 4.6, 6.2 |
