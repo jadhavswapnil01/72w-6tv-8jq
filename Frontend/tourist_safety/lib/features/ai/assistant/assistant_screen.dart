@@ -410,6 +410,7 @@ class _AssistantScreenState extends State<AssistantScreen>
   /// likely to type; otherwise make sure nothing brings it up.
   void _arrive() {
     if (!mounted || !_inFront) return;
+    AssistantSession.instance.markSeen(); // the answer is on screen: no dot, no notification
     final want = _intent.openOnArrival(
       hasDraft: _input.text.trim().isNotEmpty,
       answering: _busy,
