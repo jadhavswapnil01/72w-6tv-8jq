@@ -49,11 +49,11 @@ class BestFixTest {
         val kept = BestFix.best(fix(800.0, northM = 300.0), exact(10), now, Motion.STILL)
         assertEquals(exact(10).lat, kept.lat)
         assertEquals(now, kept.atMs)
-        assertEquals(72.0, kept.accuracyM, 0.01) // 12 m and 600 s at 0.1 m/s
+        assertEquals(30.0, kept.accuracyM, 0.01) // 12 m and 600 s at 0.03 m/s
         assertEquals(EstimateSource.GPS, kept.source)
 
         val worn = BestFix.best(fix(800.0, northM = 300.0), exact(60), now, Motion.STILL)
-        assertEquals(372.0, worn.accuracyM, 0.01)
+        assertEquals(120.0, worn.accuracyM, 0.01)
         assertEquals(EstimateSource.CELL, worn.source, "no longer exact: what is known now comes from the towers")
     }
 }

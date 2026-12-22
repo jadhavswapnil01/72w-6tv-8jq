@@ -14,7 +14,7 @@ object BestFix {
 
     /** Metres a second a person may have covered unseen, by what the phone says they are doing. */
     private fun driftMps(motion: Motion): Double = when (motion) {
-        Motion.STILL -> 0.1
+        Motion.STILL -> 0.03 // a phone on a table: still exact after 20 minutes, no longer after an hour
         Motion.WALKING, Motion.UNKNOWN -> 1.5
         Motion.RUNNING -> 3.0
         Motion.ON_BICYCLE -> 5.0
