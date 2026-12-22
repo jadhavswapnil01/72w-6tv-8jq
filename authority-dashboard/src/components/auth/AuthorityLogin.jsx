@@ -7,7 +7,7 @@ import { motion } from 'framer-motion';
 
 export const AuthorityLogin = () => {
   const navigate = useNavigate();
-  const { login, isLoading, error, clearError } = useAuth();
+  const { login, isAuthenticated, isLoading, error, clearError } = useAuth();
   const [password, setPassword] = useState('');
   const [askPassword, setAskPassword] = useState(false);
 
@@ -26,7 +26,8 @@ export const AuthorityLogin = () => {
   };
 
   useEffect(() => {
-    enter();
+    if (isAuthenticated) navigate('/', { replace: true });
+    else enter();
   }, []);
 
   const onSubmit = (event) => {

@@ -1035,7 +1035,7 @@ async def request_data_export(
 @router.post("/authority/login", response_model=AuthorityLoginResponse)
 async def authority_login(body: AuthorityLoginRequest, request: Request, db: AsyncSession = Depends(get_async_db)):
     """Signs in to the authority dashboard with the desk password (server/desk_access.py)."""
-    if not desk_access.is_development():
+    if body.password and not desk_access.is_development():     # opening the page without one guesses nothing
         address = request.client.host if request.client else "unknown"
         if not (await rate_limiter.is_allowed(f"desk:{address}", 8, 900)
                 and await rate_limiter.is_allowed("desk:everyone", 60, 3600)):

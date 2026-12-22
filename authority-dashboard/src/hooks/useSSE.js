@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { API_BASE_URL } from '../utils/constants';
 
 /**
  * Custom React hook for managing SSE connections
@@ -35,17 +36,11 @@ export const useSSE = (url, options = {}) => {
       try {
         console.log('🔌 Connecting to SSE:', url);
         
-        // FIX: Use the actual backend URL from environment variables
-        const baseURL = import.meta.env.VITE_API_BASE_URL;
-        
-        // Construct the full URL pointing to the backend
         // Second arg lets a relative base (e.g. "/api") resolve against the current origin
-        const connectionUrl = new URL(`${baseURL}/stream/dashboard`, window.location.origin);
+        const connectionUrl = new URL(`${API_BASE_URL}/stream/dashboard`, window.location.origin);
         connectionUrl.searchParams.append('token', authToken);
         connectionUrl.searchParams.append('ngrok-skip-browser-warning', 'true');
 
-        console.log('🔗 SSE Full URL:', connectionUrl.toString());
-        
         const eventSource = new EventSource(connectionUrl.toString());
 
         eventSourceRef.current = eventSource;

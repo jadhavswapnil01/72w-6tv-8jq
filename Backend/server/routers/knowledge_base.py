@@ -403,8 +403,6 @@ async def upload_knowledge_base(
     """
     Upload a new knowledge base JSON for a city (desk only)
     
-    No authentication required for upload.
-    
     - **city_name**: Name of the city
     - **description**: Optional description
     - **file**: JSON file containing knowledge base

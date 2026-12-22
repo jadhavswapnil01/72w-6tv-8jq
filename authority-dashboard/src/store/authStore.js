@@ -1,33 +1,25 @@
 import { create } from 'zustand';
 import { authAPI } from '../api/auth';
 
+// Read before the first page is drawn: a reload must not look like being signed out.
+const kept = () => {
+  try {
+    const token = localStorage.getItem('authority_token');
+    const authority = JSON.parse(localStorage.getItem('authority_info'));
+    if (token && authority) return { authority, token, isAuthenticated: true };
+  } catch {
+    localStorage.removeItem('authority_token');
+    localStorage.removeItem('authority_info');
+  }
+  return { authority: null, token: null, isAuthenticated: false };
+};
+
 export const useAuthStore = create((set) => ({
-  authority: null,
-  token: null,
-  isAuthenticated: false,
+  ...kept(),
   isLoading: false,
   error: null,
 
-  initialize: async () => {
-    try {
-      const token = localStorage.getItem('authority_token');
-      const authorityInfo = localStorage.getItem('authority_info');
-      
-      if (token && authorityInfo) {
-        set({
-          token,
-          authority: JSON.parse(authorityInfo),
-          isAuthenticated: true,
-          error: null
-        });
-      }
-    } catch (error) {
-      console.error('Failed to initialize auth:', error);
-      localStorage.removeItem('authority_token');
-      localStorage.removeItem('authority_info');
-      set({ isAuthenticated: false });
-    }
-  },
+  initialize: () => set(kept()),
 
   login: async (password) => {
     set({ isLoading: true, error: null });

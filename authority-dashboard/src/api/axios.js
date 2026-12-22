@@ -25,7 +25,6 @@ axiosInstance.interceptors.request.use(
     console.log('Request config:', {
       method: config.method,
       url: config.url,
-      headers: config.headers,
     });
     
     return config;
@@ -66,7 +65,8 @@ axiosInstance.interceptors.response.use(
                     error.message || 
                     'An unknown error occurred';
     
-    return Promise.reject(new Error(message));
+    // The answer goes along: the sign-in page must know a refused password from an unreachable server.
+    return Promise.reject(Object.assign(new Error(message), { response: error.response }));
   }
 );
 
