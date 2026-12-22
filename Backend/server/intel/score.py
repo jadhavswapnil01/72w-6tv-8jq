@@ -84,6 +84,8 @@ class Near:
         if not lvl:
             return None
         word = LEVEL_WORD[lvl]
+        if self.z.kind == "town":
+            return f"In the whole town: {self.title()}"
         if self.inside:
             return f"Inside a {word} zone: {self.title()}"
         return f"{word} zone {max(10, round(self.dist / 10) * 10)} m away: {self.title()}"

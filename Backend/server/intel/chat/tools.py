@@ -396,7 +396,7 @@ async def t_safety_check(ctx: Ctx, place: Optional[str] = None, city: Optional[s
         if not lvl:
             continue
         cat = CATEGORIES.get(z.category)
-        zones_out.append({"id": z.id, "level": lvl, "title": z.title, "distance_m": int(d),
+        zones_out.append({"id": z.id, "level": lvl, "title": z.title, "distance_m": int(d), "whole_town": z.kind == "town",
                           "when": zone_mod.when_text(cat) if cat else None,
                           "reasons": (z.reasons or [])[:2], "advice": z.advice, "icon": cat.icon if cat else "warning"})
         here = d <= 50
@@ -422,7 +422,7 @@ async def t_safety_check(ctx: Ctx, place: Optional[str] = None, city: Optional[s
     ctx.add_block(blocks.safety_brief(top, headline, points, zones_out))
     if zones_out:
         ctx.add_block(blocks.map_preview((lat, lng), [{"lat": lat, "lng": lng, "label": label, "icon": "place"}],
-                                         zone_ids=[z["id"] for z in zones_out], title=f"Zones near {label}"))
+                                         zone_ids=[z["id"] for z in zones_out if not z["whole_town"]], title=f"Zones near {label}"))
     return {"where": label, "overall": top, "zones": zones_out, "recent_incidents": events,
             "note": "Zones come from news, official alerts and authorities; 'checking' ones are not confirmed."}
 

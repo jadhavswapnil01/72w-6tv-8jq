@@ -81,6 +81,9 @@ CATEGORIES: dict[str, Category] = {c.key: c for c in [
 LASTING = {"violent_crime", "street_crime", "harassment", "scam", "wildlife", "nature", "road_hazard",
            "night_isolation"}
 
+# These can concern a whole town at once (a bandh, a transport strike). Anything else needs a place in it.
+TOWNWIDE = {"weather", "health", "transport", "unrest", "air"}
+
 ALIASES = {
     "crime": "street_crime", "theft": "street_crime", "robbery": "street_crime", "assault": "violent_crime",
     "murder": "violent_crime", "rally": "protest", "march": "protest", "bandh": "unrest", "strike": "transport",

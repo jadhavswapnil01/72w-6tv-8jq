@@ -204,7 +204,7 @@ def score(z: Zone, w: dict, now: datetime, weight: float = 1.0) -> Optional[dict
     conf = max(0.3, min(1.0, z.confidence))
     rel = round(sev * space * timing * weight * conf, 3)
     inside = why == "near" and dist is not None and dist <= 0.3
-    critical = peak == "danger" and inside and lead <= 0.25 and z.kind != "checking"
+    critical = peak == "danger" and inside and lead <= 0.25 and z.kind not in ("checking", "town")
     if z.kind == "official" and peak == "danger" and why == "near" and (dist or 0) <= 1.0:
         critical = True
     return {"relevance": rel, "peak": peak, "why": why, "km": dist, "critical": critical,

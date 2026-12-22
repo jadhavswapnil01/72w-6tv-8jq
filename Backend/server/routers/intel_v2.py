@@ -64,14 +64,14 @@ async def zones_sync(bbox: str, since: int = Query(0, ge=0), _: Tourist = Depend
     env = func.ST_MakeEnvelope(wb, sb, eb, nb, 4326)
     q = select(Zone).where(Zone.seq > since, Zone.geom.op("&&")(env))
     if since == 0:
-        q = q.where(Zone.deleted.is_(False), Zone.valid_until > now)
+        q = q.where(Zone.deleted.is_(False), Zone.valid_until > now, Zone.kind != "town")
     rows = list((await s.execute(q.order_by(Zone.seq).limit(PAGE + 1))).scalars().all())
     more = len(rows) > PAGE
     rows = rows[:PAGE]
     live, gone = [], []
     for z in rows:
-        if z.deleted or (z.valid_until and z.valid_until <= now):
-            gone.append(z.id)
+        if z.deleted or z.kind == "town" or (z.valid_until and z.valid_until <= now):
+            gone.append(z.id)          # a notice for a whole town is never drawn
         else:
             live.append(zone_mod.zone_json(z, at=now))
     top = rows[-1].seq if rows else since
