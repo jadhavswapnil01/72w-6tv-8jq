@@ -12,7 +12,6 @@ from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, Respon
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
-from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field, field_validator, validator
 from sqlalchemy import delete, func, update
 from sqlalchemy.orm import Session
@@ -39,8 +38,6 @@ from ..crypto_utils import (
     generate_token_id, CryptoError
 )
 from ..blockchain import get_blockchain_manager, BlockchainError
-from web3 import Web3
-from datetime import timedelta
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["Authentication"])
