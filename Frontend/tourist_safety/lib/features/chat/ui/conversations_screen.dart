@@ -9,7 +9,6 @@ import 'package:iconsax/iconsax.dart';
 
 import '../../../app/routes.dart';
 import '../../../app/shell/saarthi_bottom_bar.dart';
-import '../../../app/shell/saarthi_top_bar.dart';
 import '../../../app/shell/shell_tabs.dart';
 import '../../../app/shell/tab_activity.dart';
 import '../../../main_screen.dart' show MainShell;
@@ -21,6 +20,7 @@ import '../data/chat_models.dart';
 import '../../people/person_safety.dart';
 import '../mentions.dart' show mentionMark;
 import 'chat_format.dart';
+import 'chat_header.dart';
 import 'chat_sections.dart';
 import 'chat_view.dart';
 import 'widgets/avatar_peek.dart';
@@ -70,19 +70,14 @@ class ConversationsScreen extends StatelessWidget {
         children: [
           Positioned.fill(child: body),
           Positioned(
-            top: ChatSectionBar.topOf(context),
-            left: 0,
-            right: 0,
-            child: ChatSectionBar(saarthiKey: ChatTourKeys.messagesSwitch, messagesKey: ChatTourKeys.messagesSegment),
-          ),
-          Positioned(
             top: 0,
             left: 0,
             right: 0,
-            child: SaarthiTopBar(
+            child: ChatHeader(
               title: 'Messages',
               icon: Iconsax.message_text_1,
-              compactStatus: true,
+              switchKey: ChatTourKeys.messagesSwitch,
+              messagesKey: ChatTourKeys.messagesSegment,
               actions: [
                 IconButton(
                   tooltip: 'Scan or join',
@@ -105,14 +100,8 @@ class ConversationsScreen extends StatelessWidget {
   }
 }
 
-/// Below the floating top bar and clear of its shadow (it reaches about 24 dp under the bar).
-double _top(BuildContext context) =>
-    MediaQuery.paddingOf(context).top +
-    AppBars.gap +
-    AppBars.topHeight +
-    AppSpacing.xs +
-    ChatSectionBar.height +
-    AppSpacing.md;
+/// Below the header and clear of its shadow.
+double _top(BuildContext context) => ChatHeader.heightOf(context) + AppSpacing.md;
 
 double _bottom(BuildContext context) =>
     MediaQuery.paddingOf(context).bottom +

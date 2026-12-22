@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:iconsax/iconsax.dart';
 
+import '../../chat/ui/chat_header.dart';
 import '../../chat/ui/chat_sections.dart';
 import '../../../core/notifications/app_event.dart';
 import '../../../core/notifications/app_events.dart';
@@ -14,14 +15,15 @@ import '../../../core/push/push_channels.dart';
 import 'assistant_session.dart' show AssistantSession;
 import '../../../app/routes.dart';
 import '../../../app/shell/saarthi_bottom_bar.dart';
-import '../../../app/shell/saarthi_top_bar.dart';
 import '../../../app/shell/shell_tabs.dart';
+import '../../../app/theme/app_layout.dart';
 import '../../../app/theme/tokens.dart';
 import '../../../core/net/connectivity_service.dart';
 import '../../../core/ui/keyboard_intent.dart';
 import '../../../main_screen.dart';
 import '../../../utils/app_colors.dart';
 import '../engine/active_model.dart';
+import '../models/model_download_manager.dart';
 import '../models/model_entry.dart' show ModelCap;
 import '../rag/city_guides_service.dart';
 import '../ui/offline_setup_sheet.dart';
@@ -41,6 +43,7 @@ import 'chat_v2.dart';
 import 'chat_v2_api.dart';
 import 'city_context.dart';
 import 'local_llm.dart';
+import 'offline_strip.dart';
 import 'online_assistant.dart';
 import 'photo_picker.dart';
 import '../../../core/photos/photo_editor.dart';
@@ -331,6 +334,7 @@ class _AssistantScreenState extends State<AssistantScreen>
   // --- Suggestions --------------------------------------------------------------------------
 
   void _refreshSuggestions() {
+    unawaited(_refreshStrip());
     _suggestTimer?.cancel();
     _suggestTimer = Timer(const Duration(milliseconds: 400), () async {
       try {
@@ -411,10 +415,13 @@ class _AssistantScreenState extends State<AssistantScreen>
   void _arrive() {
     if (!mounted || !_inFront) return;
     AssistantSession.instance.markSeen(); // the answer is on screen: no dot, no notification
-    final want = _intent.openOnArrival(
-      hasDraft: _input.text.trim().isNotEmpty,
-      answering: _busy,
-    );
+    final want =
+        // Offline with nothing to answer: the keyboard would hide the note that says so.
+        (_strip != OfflineStripState.setUp || _input.text.trim().isNotEmpty) &&
+        _intent.openOnArrival(
+          hasDraft: _input.text.trim().isNotEmpty,
+          answering: _busy,
+        );
     if (!want) {
       _focus.unfocus();
     } else if (_focus.hasFocus) {
@@ -803,6 +810,67 @@ class _AssistantScreenState extends State<AssistantScreen>
     if (picked != null && mounted) setState(() => _voiceLanguage = picked);
   }
 
+  // --- No internet --------------------------------------------------------------------------
+
+  /// The note on the text bar while there is no internet; null for none (or closed this week).
+  OfflineStripState? _strip;
+
+  Future<void> _refreshStrip() async {
+    final manager = ModelDownloadManager.instance;
+    OfflineStripState? next;
+    try {
+      final offline = ConnectivityService.instance.current.offline;
+      if (offline) {
+        next = OfflineStripState.of(
+          offline: true,
+          hasModel: await _local.available(),
+          downloading: manager.activeDownloads.isNotEmpty,
+        );
+        if (next != null && await OfflineStripMemory.closed(next)) next = null;
+      }
+    } catch (e) {
+      debugPrint('[assistant] offline note: $e');
+    }
+    if (mounted && next != _strip) setState(() => _strip = next);
+  }
+
+  Future<void> _closeStrip(OfflineStripState s) async {
+    setState(() => _strip = null);
+    await OfflineStripMemory.close(s);
+  }
+
+  /// The text bar with the note joined to its top edge. While someone types the note steps aside.
+  Widget _withStrip(Widget bar) => ListenableBuilder(
+    listenable: _focus,
+    builder: (context, _) {
+      final strip = _focus.hasFocus ? null : _strip;
+      return Stack(
+        children: [
+          if (strip != null)
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: OfflineStrip(
+                state: strip,
+                onSetUp: () async {
+                  await showOfflineSetupSheet(context);
+                  await _refreshStrip();
+                },
+                onClose: () => unawaited(_closeStrip(strip)),
+              ),
+            ),
+          AnimatedPadding(
+            duration: AppLayout.motion(context, AppMotion.short),
+            curve: AppMotion.standard,
+            padding: EdgeInsets.only(top: strip == null ? 0 : OfflineStrip.visible),
+            child: bar,
+          ),
+        ],
+      );
+    },
+  );
+
   // --- Scrolling ----------------------------------------------------------------------------
 
   void _onScroll() {
@@ -841,13 +909,7 @@ class _AssistantScreenState extends State<AssistantScreen>
               AppBars.gap +
               AppBars.bottomHeight +
               SaarthiBottomBar.sosOverhang;
-    final top =
-        padding.top +
-        AppBars.gap +
-        AppBars.topHeight +
-        AppSpacing.xs +
-        ChatSectionBar.height +
-        AppSpacing.sm;
+    final top = ChatHeader.heightOf(context) + AppSpacing.md;
 
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
@@ -903,7 +965,7 @@ class _AssistantScreenState extends State<AssistantScreen>
                   child: RouteCover(
                     onCovered: _covered,
                     onUncovered: _arrive,
-                    child: _InputBar(
+                    child: _withStrip(_InputBar(
                       controller: _input,
                       focus: _focus,
                       busy: _busy,
@@ -915,26 +977,20 @@ class _AssistantScreenState extends State<AssistantScreen>
                       onAttach: _canSee ? _attach : null,
                       onRemoveImage: (i) => setState(() => _images.removeAt(i)),
                       onEditImage: (i) => unawaited(_editImage(i)),
-                    ),
+                    )),
                   ),
                 ),
               ],
             ),
           ),
           Positioned(
-            top: ChatSectionBar.topOf(context),
-            left: 0,
-            right: 0,
-            child: ChatSectionBar(saarthiKey: ChatTourKeys.saarthiSwitch),
-          ),
-          Positioned(
             top: 0,
             left: 0,
             right: 0,
-            child: SaarthiTopBar(
+            child: ChatHeader(
               title: 'Saarthi',
               icon: Iconsax.magic_star,
-              compactStatus: true,
+              switchKey: ChatTourKeys.saarthiSwitch,
               actions: [
                 IconButton(
                   key: ChatTourKeys.models,
@@ -949,7 +1005,7 @@ class _AssistantScreenState extends State<AssistantScreen>
                 ),
                 PopupMenuButton<String>(
                   tooltip: 'More',
-                  icon: const Icon(Icons.more_vert, size: 20),
+                  icon: const Icon(Icons.more_vert),
                   onSelected: (v) {
                     switch (v) {
                       case 'history':

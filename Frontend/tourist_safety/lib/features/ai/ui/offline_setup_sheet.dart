@@ -11,6 +11,7 @@ import 'package:saarthi_core/saarthi_core.dart';
 
 import '../../../app/routes.dart';
 import '../../../app/theme/tokens.dart';
+import '../../../core/net/connectivity_service.dart';
 import '../models/model_download_manager.dart';
 import '../models/model_entry.dart';
 import '../models/model_recommender.dart';
@@ -49,6 +50,7 @@ Future<void> showOfflineSetupSheet(BuildContext context, {bool firstOffer = fals
         content: Text(switch (started) {
           null => 'This phone does not have room for an offline model right now.',
           _ when choice.installed => '${started.displayName} now answers when you are offline.',
+          _ when ConnectivityService.instance.current.offline => '${started.displayName} downloads once you are online.',
           _ when choice.wifiOnly => '${started.displayName} downloads when you are on Wi-Fi.',
           _ => 'Downloading ${started.displayName} in the background.',
         }),

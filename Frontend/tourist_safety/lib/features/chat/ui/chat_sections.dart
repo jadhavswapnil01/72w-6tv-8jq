@@ -40,39 +40,17 @@ abstract final class ChatTourKeys {
   static final messagesSegment = GlobalKey(debugLabel: 'tour-chat-messages-segment');
 }
 
-/// The switch as an ordinary row under the top bar, on the page's own background: content scrolls beneath it and
-/// nothing hangs off the bar. [height] is what content below it must clear.
-class ChatSectionBar extends StatelessWidget {
-  const ChatSectionBar({super.key, this.saarthiKey, this.messagesKey, this.segmentKey});
-
-  /// Row height including its padding.
-  static const double height = 54;
-
-  final Key? saarthiKey;
-  final GlobalKey? messagesKey;
-  final Key? segmentKey;
-
-  /// Where the row starts: just under the floating top bar.
-  static double topOf(BuildContext context) =>
-      MediaQuery.paddingOf(context).top + AppBars.gap + AppBars.topHeight + AppSpacing.xs;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    height: height,
-    color: Theme.of(context).scaffoldBackgroundColor,
-    padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.xs, AppSpacing.lg, AppSpacing.sm),
-    child: ChatSectionSwitch(key: saarthiKey, messagesKey: messagesKey, expand: true),
-  );
-}
-
 /// "Saarthi | Messages" switch.
 class ChatSectionSwitch extends StatelessWidget {
   const ChatSectionSwitch({super.key, this.messagesKey, this.expand = false});
 
+  /// Its height when [expand] is on.
+  static const double wideHeight = 40;
+
   /// On the Messages side, for a tour step to point at.
   final GlobalKey? messagesKey;
 
-  /// Two equal halves across the whole width it is given (the top bar), instead of hugging the words.
+  /// Two equal halves across the whole width it is given (the header), instead of hugging the words.
   final bool expand;
 
   @override
@@ -81,7 +59,7 @@ class ChatSectionSwitch extends StatelessWidget {
     return ValueListenableBuilder<ChatSection>(
       valueListenable: ChatSections.current,
       builder: (context, section, _) => Container(
-        height: expand ? 40 : 36,
+        height: expand ? wideHeight : 36,
         padding: const EdgeInsets.all(AppSpacing.xxs + 1),
         decoration: BoxDecoration(
           color: scheme.surfaceContainerHighest,
