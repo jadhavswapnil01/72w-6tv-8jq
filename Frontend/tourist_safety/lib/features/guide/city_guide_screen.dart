@@ -14,6 +14,7 @@ import '../../utils/app_colors.dart';
 import '../../widgets/app_page.dart';
 import '../ai/assistant/chat_cards.dart' show cardIcon;
 import '../ai/rag/city_guides_service.dart';
+import '../ai/rag/guide_sync.dart' show PackProblem;
 import 'city_pack.dart';
 import 'essentials_row.dart';
 import 'guide_sheets.dart';
@@ -58,6 +59,23 @@ class _CityGuideListScreenState extends State<CityGuideListScreen> {
     unawaited(_lastPosition().then((p) {
       if (mounted && p != null) setState(() => _here = p);
     }));
+    // A guide that arrives while the list is open (or was fetched while Saarthi was closed) appears by itself.
+    CityGuidesService.instance.packsChanged.addListener(_reload);
+    // What is missing and why is only known after a look: a quiet one, on the usual rules.
+    unawaited(CityGuidesService.sync.run());
+  }
+
+  @override
+  void dispose() {
+    CityGuidesService.instance.packsChanged.removeListener(_reload);
+    super.dispose();
+  }
+
+  void _reload() {
+    if (!mounted) return;
+    setState(() {
+      _packs = CityPacks.instance.onPhone();
+    });
   }
 
   Future<void> _fetch() async {
@@ -78,10 +96,17 @@ class _CityGuideListScreenState extends State<CityGuideListScreen> {
     return AppPage(
       title: 'City guides',
       onRefresh: _fetch,
-      bodyBuilder: (context, inset) => FutureBuilder<List<CityPack>>(
+      bodyBuilder: (context, inset) => ValueListenableBuilder<List<PackProblem>>(
+        valueListenable: CityGuidesService.sync.problems,
+        builder: (context, problems, _) => _list(context, inset, problems),
+      ),
+    );
+  }
+
+  Widget _list(BuildContext context, EdgeInsets inset, List<PackProblem> problems) => FutureBuilder<List<CityPack>>(
         future: _packs,
         builder: (context, snap) {
-          if (snap.connectionState != ConnectionState.done) {
+          if (snap.connectionState != ConnectionState.done && !snap.hasData) {
             return ListView(
               padding: inset,
               children: [
@@ -93,7 +118,14 @@ class _CityGuideListScreenState extends State<CityGuideListScreen> {
               ],
             );
           }
-          final packs = [...?snap.data];
+          final all = snap.data ?? const <CityPack>[];
+          final packs = [for (final p in all) if (p.hasGuide) p];
+          final missing = [
+            for (final p in all)
+              if (!p.hasGuide) PackProblem(p.name, PackProblem.notMade),
+            for (final p in problems)
+              if (!all.any((x) => x.name == p.city)) p,
+          ];
           final here = _here;
           if (here != null) {
             // The city the traveller is in comes first.
@@ -107,7 +139,7 @@ class _CityGuideListScreenState extends State<CityGuideListScreen> {
             return ListView(
               padding: inset,
               physics: const AlwaysScrollableScrollPhysics(),
-              children: [_NoGuides(fetching: _fetching, onFetch: _fetch)],
+              children: [_NoGuides(fetching: _fetching, missing: missing, onFetch: _fetch)],
             );
           }
           return ListView(
@@ -115,8 +147,7 @@ class _CityGuideListScreenState extends State<CityGuideListScreen> {
             physics: const AlwaysScrollableScrollPhysics(),
             children: [
               Text(
-                'Each guide works without internet: places to see, food, safety, and the nearest '
-                'hospitals, police and ATMs. Guides for your trip download by themselves.',
+                'They work without internet. Guides for your trip come by themselves.',
                 style: TextStyle(fontSize: 13, height: 1.4, color: AppColors.textSecondary),
               ),
               const SizedBox(height: AppSpacing.md),
@@ -126,7 +157,16 @@ class _CityGuideListScreenState extends State<CityGuideListScreen> {
                   here: here != null && p.covers(here.$1, here.$2),
                   onTap: () => context.push(Routes.cityGuide(p.id)),
                 ),
-              if (_fetching)
+              if (missing.isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.md),
+                Text(
+                  'Not on this phone yet',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textSecondary),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                _MissingGuides(problems: missing, fetching: _fetching, onFetch: _fetch),
+              ],
+              if (_fetching && missing.isEmpty)
                 const Padding(
                   padding: EdgeInsets.all(AppSpacing.lg),
                   child: Center(child: CircularProgressIndicator()),
@@ -134,6 +174,72 @@ class _CityGuideListScreenState extends State<CityGuideListScreen> {
             ],
           );
         },
+      );
+}
+
+/// The guides the trip needs that are not here, each with why; one button when trying again can help.
+class _MissingGuides extends StatelessWidget {
+  const _MissingGuides({required this.problems, required this.fetching, required this.onFetch});
+
+  final List<PackProblem> problems;
+  final bool fetching;
+  final VoidCallback onFetch;
+
+  static IconData _icon(String reason) => switch (reason) {
+    PackProblem.notMade => Iconsax.edit_2,
+    PackProblem.offline || PackProblem.noAnswer => Iconsax.wifi_square,
+    PackProblem.wifi => Iconsax.wifi,
+    PackProblem.later => Iconsax.calendar_1,
+    _ => Iconsax.warning_2,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainer,
+        borderRadius: AppRadii.lgAll,
+        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5)),
+      ),
+      child: Column(
+        children: [
+          for (final (i, p) in problems.indexed) ...[
+            if (i > 0) Divider(height: 1, color: scheme.outlineVariant.withValues(alpha: 0.5)),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.sm, AppSpacing.xs, AppSpacing.sm),
+              child: Row(
+                children: [
+                  IconDisc(_icon(p.reason), color: AppColors.textSecondary, size: 36),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (p.city.isNotEmpty)
+                          Text(
+                            p.city,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+                          ),
+                        Text(p.reason, style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+                      ],
+                    ),
+                  ),
+                  if (p.canRetry)
+                    fetching
+                        ? const Padding(
+                            padding: EdgeInsets.all(AppSpacing.md),
+                            child: SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+                          )
+                        : TextButton(onPressed: onFetch, child: const Text('Get it')),
+                ],
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -222,9 +328,10 @@ class _GuideTile extends StatelessWidget {
 }
 
 class _NoGuides extends StatelessWidget {
-  const _NoGuides({required this.fetching, required this.onFetch});
+  const _NoGuides({required this.fetching, required this.onFetch, this.missing = const []});
 
   final bool fetching;
+  final List<PackProblem> missing;
   final VoidCallback onFetch;
 
   @override
@@ -265,6 +372,10 @@ class _NoGuides extends StatelessWidget {
               : const Icon(Iconsax.import_1, size: 18),
           label: Text(fetching ? 'Looking for guides' : 'Get guides now'),
         ),
+        if (missing.isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.xl),
+          _MissingGuides(problems: missing, fetching: fetching, onFetch: onFetch),
+        ],
       ],
     ),
   );

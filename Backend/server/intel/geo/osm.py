@@ -95,6 +95,11 @@ async def reverse(lat: float, lng: float, zoom: int = 10) -> Optional[dict]:
 
 async def overpass(query: str, ttl: int = TTL) -> list[dict]:
     """Raw Overpass QL (must ask for [out:json]); elements list."""
+    return await overpass_or_none(query, ttl) or []
+
+
+async def overpass_or_none(query: str, ttl: int = TTL) -> Optional[list[dict]]:
+    """The same, but None when no server answered: "nothing there" and "not known" are different things."""
     async def fetch():
         await _slot("overpass", 2000)
         for url in OVERPASS_MIRRORS:
@@ -107,7 +112,7 @@ async def overpass(query: str, ttl: int = TTL) -> list[dict]:
                 logger.info("overpass %s failed: %r", url.split("/")[2], exc)
         return None
 
-    return await cache.cached(cache.key("ovp", query), ttl, fetch, keep=lambda v: v is not None) or []
+    return await cache.cached(cache.key("ovp", query), ttl, fetch, keep=lambda v: v is not None)
 
 
 def _escape(name: str) -> str:

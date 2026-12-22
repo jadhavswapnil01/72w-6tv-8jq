@@ -25,6 +25,8 @@ import java.net.URLEncoder
  *
  * The app and the guardian share `files/guides`: the app writes `state.json` (the guides it has, the trip with
  * dates); the guardian saves each guide it fetches into `inbox/`, and the app takes them in when it next runs.
+ * A guide is two files: the pack the guide screens show (`inbox/packs/city-<id>.json`, the address and the name the
+ * app itself uses) and the text the offline assistant searches (`inbox/<name>.json`).
  */
 object GuidePrefetch {
     private const val TAG = "GuidePrefetch"
@@ -89,31 +91,53 @@ object GuidePrefetch {
             JSONObject()
         }
         val have = state.optJSONObject("have") ?: JSONObject()
+        val packs = state.optJSONObject("packs") ?: JSONObject()
         // The app's copy of the trip has dates; without it, the stops the app last gave the guardian, in order.
         val trip = state.optJSONArray("trip") ?: JSONArray().also { a ->
             trips.sortedBy { it.order }.forEach { a.put(JSONObject().put("name", it.name).put("lat", it.lat).put("lng", it.lon)) }
         }
-        val body = JSONObject().put("lat", lat).put("lng", lon).put("trip", trip).put("have", JSONObject())
+        val body = JSONObject().put("lat", lat).put("lng", lon).put("trip", trip).put("have", packs)
         val plan = request(config, "/v2/kb/prefetch", body.toString()) ?: return 0
         val cities = JSONObject(String(plan, Charsets.UTF_8)).optJSONArray("cities") ?: return 0
         var saved = 0
         for (i in 0 until cities.length()) {
             val c = cities.getJSONObject(i)
             if (c.optString("download") != "now") continue
-            val legacy = c.optJSONObject("legacy_guide") ?: continue
-            val name = legacy.optString("name").takeIf { it.isNotBlank() } ?: continue
-            val version = legacy.optInt("version", 0)
-            if (have.optInt(name, 0) >= version) continue
-            val file = File(inbox, slug(name) + ".json")
-            if (file.exists() && waiting(file) >= version) continue
-            val path = "/knowledge-base/get-kb-json/" + URLEncoder.encode(name, "UTF-8").replace("+", "%20")
-            val guide = request(config, path, null) ?: continue
-            inbox.mkdirs()
-            val tmp = File(inbox, slug(name) + ".tmp")
-            tmp.writeBytes(guide)
-            if (tmp.renameTo(file)) saved++ else tmp.delete()
+            if (savePack(config, File(inbox, "packs"), c, packs)) saved++
+            if (saveText(config, inbox, c, have)) saved++
         }
         return saved
+    }
+
+    private fun savePack(config: CoreConfig, dir: File, c: JSONObject, packs: JSONObject): Boolean {
+        val path = c.optString("pack_url").takeIf { it.startsWith("/") } ?: return false
+        val id = c.optJSONObject("city")?.optInt("id", 0) ?: 0
+        val version = c.optJSONObject("kb")?.optInt("version", 0) ?: 0
+        val onPhone = packs.optInt(id.toString(), 0)
+        if (id <= 0 || version <= onPhone) return false
+        val file = File(dir, "city-$id.json")
+        if (file.exists() && waiting(file) >= version) return false
+        return keep(file, request(config, "$path?have=$onPhone", null) ?: return false)
+    }
+
+    private fun saveText(config: CoreConfig, dir: File, c: JSONObject, have: JSONObject): Boolean {
+        val legacy = c.optJSONObject("legacy_guide") ?: return false
+        val name = legacy.optString("name").takeIf { it.isNotBlank() } ?: return false
+        val version = legacy.optInt("version", 0)
+        if (have.optInt(name, 0) >= version) return false
+        val file = File(dir, slug(name) + ".json")
+        if (file.exists() && waiting(file) >= version) return false
+        val path = "/knowledge-base/get-kb-json/" + URLEncoder.encode(name, "UTF-8").replace("+", "%20")
+        return keep(file, request(config, path, null) ?: return false)
+    }
+
+    /** Written beside its place first, so the app never reads half a guide. */
+    private fun keep(file: File, bytes: ByteArray): Boolean {
+        if (bytes.isEmpty()) return false
+        file.parentFile?.mkdirs()
+        val tmp = File(file.parentFile, file.nameWithoutExtension + ".tmp")
+        tmp.writeBytes(bytes)
+        return tmp.renameTo(file) || run { tmp.delete(); false }
     }
 
     /** Version of a guide already waiting in the inbox for the app. */

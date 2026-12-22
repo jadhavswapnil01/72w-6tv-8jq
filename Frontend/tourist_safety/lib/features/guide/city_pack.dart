@@ -43,25 +43,22 @@ class CityPack {
       aliases: [for (final a in (city['aliases'] as List?) ?? const []) '$a'],
       version: (j['version'] as num?)?.toInt() ?? 1,
       generatedAt: DateTime.tryParse('${j['generated_at'] ?? ''}'),
-      sections: [
-        for (final s in _maps(j['sections']))
-          if ('${s['body'] ?? ''}'.trim().isNotEmpty) GuideSectionData.fromJson(s),
-      ],
-      places: [for (final p in _maps(j['places'])) PackPlace.fromJson(p)],
-      services: [
-        for (final p in _maps(j['services']))
-          if (p['lat'] is num && p['lng'] is num) PackService.fromJson(p),
-      ],
-      facts: {for (final f in _maps(j['facts'])) (f['id'] as num).toInt(): PackFact.fromJson(f)},
+      sections: _each(
+        j['sections'],
+        (s) => '${s['body'] ?? ''}'.trim().isEmpty ? null : GuideSectionData.fromJson(s),
+      ),
+      places: _each(j['places'], PackPlace.fromJson),
+      services: _each(j['services'], (p) => p['lat'] is num && p['lng'] is num ? PackService.fromJson(p) : null),
+      facts: {for (final f in _each(j['facts'], PackFact.fromJson)) f.id: f},
       attribution: [for (final a in (j['attribution'] as List?) ?? const []) '$a'],
-      arrival: switch (j['arrival']) {
-        final Map a => ArrivalBrief.fromJson(a.cast<String, Object?>()),
+      arrival: _each([j['arrival']], ArrivalBrief.fromJson).firstOrNull,
+      essentials: _each(switch (j['essentials']) {
+        final Map m => m['groups'],
         _ => null,
-      },
-      essentials: [
-        for (final g in _maps((j['essentials'] as Map?)?['groups']))
-          if (EssentialsGroup.fromJson(g) case final e when !e.isEmpty) e,
-      ],
+      }, (g) => switch (EssentialsGroup.fromJson(g)) {
+        final e when !e.isEmpty => e,
+        _ => null,
+      }),
     );
   }
 
@@ -109,8 +106,26 @@ class CityPack {
       facts.values.where((f) => f.placeId == placeId).toList()
         ..sort((a, b) => b.confidence.compareTo(a.confidence));
 
+  /// Whether there is something to read: a pack may hold only the services nearby while its guide is being made.
+  bool get hasGuide => sections.isNotEmpty || places.isNotEmpty;
+
   static Iterable<Map<String, Object?>> _maps(Object? v) =>
       (v is List ? v : const []).whereType<Map>().map((m) => m.cast<String, Object?>());
+
+  /// Each item read on its own: one that cannot be read is left out, the guide stays.
+  static List<T> _each<T extends Object>(Object? v, T? Function(Map<String, Object?> m) read) {
+    final out = <T>[];
+    var bad = 0;
+    for (final m in _maps(v)) {
+      try {
+        if (read(m) case final x?) out.add(x);
+      } catch (_) {
+        bad++;
+      }
+    }
+    if (bad > 0) debugPrint('[guides] $bad ${T}s could not be read and were left out');
+    return out;
+  }
 }
 
 @immutable
@@ -507,8 +522,15 @@ class PackCite {
     url: j['url'] as String?,
     label: j['label'] as String?,
     kind: j['kind'] as String?,
-    at: (j['at'] as num?)?.toInt(),
+    at: _seconds(j['at']),
   );
+
+  /// 222, or "3:42" as older guides write it.
+  static int? _seconds(Object? v) {
+    if (v is num) return v.toInt();
+    final m = RegExp(r'^\s*(?:(\d+):)?(\d{1,2}):(\d{2})\s*$').firstMatch('${v ?? ''}');
+    return m == null ? null : int.parse(m[1] ?? '0') * 3600 + int.parse(m[2]!) * 60 + int.parse(m[3]!);
+  }
 
   final String? url;
   final String? label;

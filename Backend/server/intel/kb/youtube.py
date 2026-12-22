@@ -27,6 +27,7 @@ from ..llm.quota import pacific_day
 from ..llm.run import text_part, video_url_part
 from ..models import City, Fact, KbSource, KbVideo, Place
 from . import facts as facts_mod
+from .export import seconds
 from .skeleton import _source
 
 logger = logging.getLogger(__name__)
@@ -38,7 +39,8 @@ LOCAL_WORDS = {"ta": "சுற்றுலா", "kn": "ಪ್ರವಾಸ", "ml
 
 
 def key() -> str:
-    return (os.getenv("YOUTUBE_API_KEY") or "").strip()
+    """Its own key, else the server's Google key (the YouTube Data API is switched on for it)."""
+    return (os.getenv("YOUTUBE_API_KEY") or os.getenv("GOOGLE_MAPS_SERVER_KEY") or "").strip()
 
 
 def _iso_duration(d: str) -> int:
@@ -203,18 +205,6 @@ async def discover(s: AsyncSession, city: City, max_queries: int = 12) -> dict:
     return {"queries": ran, "found": len(vids), "added": added}
 
 
-def _mmss(at: Optional[str]) -> Optional[int]:
-    if not at:
-        return None
-    parts = [int(x) for x in re.findall(r"\d+", at)][:3]
-    if not parts:
-        return None
-    sec = 0
-    for p in parts:
-        sec = sec * 60 + p
-    return sec
-
-
 async def analyse(s: AsyncSession, city: City, video: KbVideo) -> dict:
     """One video into facts (Gemini watches the public URL)."""
     if not await _budget("seconds", int(video.duration_s or 0), VIDEO_SECONDS_PER_DAY):
@@ -254,9 +244,9 @@ async def analyse(s: AsyncSession, city: City, video: KbVideo) -> dict:
         if item.place and place is None:
             stats["unplaced"] += 1
             continue
-        sec = _mmss(item.at)
+        sec = seconds(item.at)
         cite = {"source_id": sid, "url": f"https://youtu.be/{video.video_id}" + (f"?t={sec}" if sec else ""),
-                "at": item.at, "label": video.title[:120], "kind": "youtube"}
+                "at": sec, "label": video.title[:120], "kind": "youtube"}
         r = await facts_mod.upsert(s, city, place, item, src, cite, facts_mod._as_of(item.as_of, video.published_at))
         stats[r] += 1
         stats["facts"] += 1

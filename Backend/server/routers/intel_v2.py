@@ -304,6 +304,7 @@ async def place_detail(place_id: int, _: Tourist = Depends(get_current_user),
                        s: AsyncSession = Depends(intel_db.get_session)):
     """One place: its card and every fact known about it, each with where it came from and when."""
     _ready()
+    from ..intel.kb.export import cites
     p = await s.get(Place, place_id)
     if p is None:
         raise HTTPException(404, "place not found")
@@ -316,7 +317,7 @@ async def place_detail(place_id: int, _: Tourist = Depends(get_current_user),
             "facts": [{"id": f.id, "topic": f.topic, "key": f.key, "text": f.text, "value": f.value,
                        "confidence": f.confidence, "status": f.status, "sources": f.n_sources,
                        "seen": f.observed_at.isoformat() if f.observed_at else None,
-                       "cite": [{k: c.get(k) for k in ("url", "at", "label", "kind")} for c in (f.citations or [])]}
+                       "cite": cites(f.citations, 10)}
                       for f in rows]}
 
 
