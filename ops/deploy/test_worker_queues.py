@@ -29,6 +29,16 @@ def test_every_queue_a_job_is_sent_to_is_read_in_production_and_in_development()
         assert not {q: where for q, where in queues.items() if q not in read_by_the_worker(compose)}, compose
 
 
+def test_whoever_runs_our_jobs_can_send_a_push():
+    """The worker had no key until 3.3.1: SOS follow-ups, area alerts and the morning brief never reached a phone."""
+    text = (BACKEND / "docker-compose.prod.yml").read_text(encoding="utf-8")
+    services = re.split(r"^  (\w+):\n", text[text.index("\nservices:"):], flags=re.M)
+    ours = {name: body for name, body in zip(services[1::2], services[2::2])
+            if re.search(r"command: (uvicorn server\.|celery .* worker )", body)}
+    assert {"backend", "worker"} <= set(ours)
+    assert [name for name, body in ours.items() if "/secrets/firebase-key.json:/app/firebase-key.json:ro" not in body] == []
+
+
 def test_every_scheduled_job_exists():
     tasks = "\n".join(f.read_text(encoding="utf-8") for f in (BACKEND / "server" / "tasks").glob("*.py"))
     scheduled = re.findall(r'"task": "([\w.]+)"', WORKER)

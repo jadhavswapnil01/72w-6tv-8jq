@@ -170,6 +170,8 @@ services:
     cpu_shares: 256
     <<: *app-env
     volumes:
+      # Area alerts, the morning brief and SOS follow-ups are sent from here: without the key no push leaves.
+      - ${DATA_DIR:-/opt/saarthi/data}/secrets/firebase-key.json:/app/firebase-key.json:ro
       - ${DATA_DIR:-/opt/saarthi/data}/storage:/app/storage
     depends_on:
       db: {condition: service_healthy}
