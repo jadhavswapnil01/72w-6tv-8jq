@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 import random
 import re
 import sys
@@ -21,6 +20,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "Backend")]
 import alone  # noqa: E402,F401
+import power  # noqa: E402
 import write  # noqa: E402
 from server.intel.small import grounded  # noqa: E402
 
@@ -34,6 +34,8 @@ hf_logging.set_verbosity_error()
 OUT = HERE / "out"
 MAX_TOKENS = grounded.OWN_TOKENS
 ELSEWHERE = 0.05                                  # how much the words count that are neither number nor changed
+WARM = 1 / 12                                     # of all rounds, in which it learns faster and faster
+ROOM = 6144                                       # word pieces in one step, so that long facts fit the graphics card
 
 
 # ---- what is taught --------------------------------------------------------------------------------------
@@ -128,8 +130,12 @@ def encode(tok, x: dict) -> dict:
 
 
 def batches(items, size, pad, rng=None):
-    order = sorted(range(len(items)), key=lambda i: len(items[i]["ids"]))
-    groups = [order[s:s + size] for s in range(0, len(order), size)]
+    groups: list[list[int]] = []
+    for i in sorted(range(len(items)), key=lambda i: len(items[i]["ids"])):
+        if groups and len(groups[-1]) < size and (len(groups[-1]) + 1) * len(items[i]["ids"]) <= ROOM:
+            groups[-1].append(i)
+        else:
+            groups.append([i])
     if rng:
         rng.shuffle(groups)
     for g in groups:
@@ -147,7 +153,7 @@ def chances(model, items, pad, device) -> list[list[float]]:
     """For every point of every answer: how likely it is made up (the mean over its word pieces)."""
     model.eval()
     out: list = [None] * len(items)
-    for g, b in batches(items, 24, pad):
+    for g, b in batches(items, 64, pad):
         with torch.autocast(device.type, torch.bfloat16, enabled=device.type == "cuda"):
             z = model(input_ids=b["input_ids"].to(device), attention_mask=b["attention_mask"].to(device)).logits.float()
         p = z.softmax(-1)[..., 1].cpu().numpy()
@@ -182,6 +188,7 @@ def main(base: str, epochs: int, name: str, size: int, rate: float, rows: int) -
     random.seed(7)
     torch.manual_seed(7)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    torch.set_float32_matmul_precision("high")
     tok = AutoTokenizer.from_pretrained(OUT / "models" / base)
     model = AutoModelForTokenClassification.from_pretrained(OUT / "models" / base, attn_implementation="sdpa").to(device)
     all_ = examples()
@@ -198,26 +205,29 @@ def main(base: str, epochs: int, name: str, size: int, rate: float, rows: int) -
     before = chances(model, hand, tok.pad_token_id, device)
     print("  before teaching, on the hand-written claims: " + ", ".join("from %.1f: %.0f%% found, %.0f%% doubted" % (
         t, *(100 * x for x in balance(before, hand, t))) for t in (.5, .9)), flush=True)
-    opt = torch.optim.AdamW(model.parameters(), lr=rate, weight_decay=0.01)
-    steps = math.ceil(len(items) / size) * epochs
-    warm = max(1, steps // 12)
-    plan = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: s / warm if s < warm else max(0.0, (steps - s) / max(1, steps - warm)))
+    model.get_input_embeddings().requires_grad_(False)            # most of its numbers, for words we hardly show it
+    learns = [p for p in model.parameters() if p.requires_grad]
+    opt = torch.optim.AdamW(learns, lr=rate, weight_decay=0.01, fused=device.type == "cuda")
     rng, best = random.Random(5), (-9.0, None)
     for epoch in range(epochs):
         model.train()
-        started, total, k = time.monotonic(), 0.0, 0
-        for _, b in batches(items, size, tok.pad_token_id, rng):
-            b = {key: v.to(device) for key, v in b.items()}
+        started, total, k, seen = time.monotonic(), torch.zeros((), device=device), 0, 0
+        for g, b in batches(items, size, tok.pad_token_id, rng):
+            power.wait()
+            b = {key: (v.pin_memory() if device.type == "cuda" else v).to(device, non_blocking=True) for key, v in b.items()}
             with torch.autocast(device.type, torch.bfloat16, enabled=device.type == "cuda"):
                 z = model(input_ids=b["input_ids"], attention_mask=b["attention_mask"]).logits
             each = nn.functional.cross_entropy(z.float().flatten(0, 1), b["y"].flatten(), reduction="none") * b["w"].flatten()
             loss = each.sum() / b["w"].sum().clamp(min=1)
             loss.backward()
-            nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            nn.utils.clip_grad_norm_(learns, 1.0)
+            seen += len(g)
+            done = (epoch + seen / len(items)) / epochs
+            for group in opt.param_groups:
+                group["lr"] = rate * min(done / WARM, (1 - done) / (1 - WARM) + 0.01)
             opt.step()
-            plan.step()
             opt.zero_grad(set_to_none=True)
-            total, k = total + loss.item(), k + 1
+            total, k = total + loss.detach(), k + 1
         p = chances(model, check, tok.pad_token_id, device)
         found, doubted = balance(p, check, .5)
         print(f"  round {epoch + 1}: loss {total / k:.3f}, {time.monotonic() - started:.0f} s; on the checking set {found:.0%} found, "
@@ -250,7 +260,7 @@ if __name__ == "__main__":
     a.add_argument("--base", default="checker-guard")
     a.add_argument("--epochs", type=int, default=4)
     a.add_argument("--as", dest="name", default="checker")
-    a.add_argument("--batch", type=int, default=12)
+    a.add_argument("--batch", type=int, default=32)
     a.add_argument("--rate", type=float, default=3e-5)
     a.add_argument("--rows", type=int, default=0)
     a = a.parse_args()

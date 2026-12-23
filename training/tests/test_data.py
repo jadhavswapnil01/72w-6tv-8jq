@@ -36,13 +36,19 @@ def test_kinds_are_the_servers():
     assert set(write.KIND_SAYS) == set(L.KINDS) - {"none"}
 
 
-def test_marks_come_from_the_text_and_not_from_what_the_writer_was_offered():
+def test_marks_come_from_the_text_and_not_from_what_the_writer_was_offered(monkeypatch):
+    monkeypatch.setattr(data, "_names", lambda: {"shop": .01, "sim's park": .99, "old fort": .5})
+    monkeypatch.setattr(data, "_sights", lambda: {"dal": ["dal lake"]})
+
     def marked(text, **copied):
         found, all_ = data.marks_of({"text": text, **copied}, text)
         return [(text[s:e], m) for s, e, m in found], all_
     assert marked("Bus from Madurai to Rameswaram at 6?", town="Madurai", vehicle="Bus", when="") == (
         [("Bus", "vehicle"), ("Madurai", "town"), ("Rameswaram", "town")], True), "the second town counts too"
-    assert marked("Any shop still open?", town="Valsad", vehicle="unknown", place="shop") == ([("shop", "place")], True), "offered, not said"
+    assert marked("Any shop still open?", town="Valsad", vehicle="unknown", place="shop") == ([], True), "a kind of place, no name"
+    assert marked("Is Sim's Park open?", place="Sim's Park") == ([("Sim's Park", "place")], True)
+    assert marked("Is the old fort open?", place="old fort") == ([], False), "it may be a name: nothing is known"
+    assert marked("from dal lake to Leh", town="Leh") == ([("dal lake", "place"), ("Leh", "town")], True), "a sight nobody copied"
     assert marked("अगली बस कब है?", vehicle="bus") == ([], False), "said in other letters: nothing is known about the rest"
     assert marked("மதுரைக்கு எப்படி போறது?", town="மதுரை") == ([("மதுரை", "town")], True)
     listed = {"text": "Parli situation? Anything shutting down? Parli, market, morning, bus", "town": "Parli", "place": "market",
