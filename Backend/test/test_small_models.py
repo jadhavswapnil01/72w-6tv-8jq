@@ -87,6 +87,16 @@ async def test_the_reader_understands_what_leans_on_the_message_before(monkeypat
     reads("fact", needs={"guide": 0.9}, marks={"town": ["Tirthan"]})
     assert await route.own_look("is Tirthan open?") is None, "a town that is not known here"
 
+    async def second(name, text):
+        return got["second"]
+    monkeypatch.setattr(heads, "read", second)
+    reads("fact", needs={"guide": 0.9})
+    got["second"] = [("trip line trip", 0.9), ("fact line guide", 0.1)]
+    assert await route.own_look("is it open on Monday?", said) is None, "two readings that differ are not sure"
+    got["second"] = [("follow line -", 0.8), ("fact line guide", 0.19), ("trip line trip", 0.01)]
+    assert (await route.own_look("is it open on Monday?", said)).intent == "fact", "with what was said before nothing stands alone"
+    got["second"] = []
+
     async def busy(*a, **kw):
         raise LLMError("busy")
     monkeypatch.setattr(route, "run_json", busy)
