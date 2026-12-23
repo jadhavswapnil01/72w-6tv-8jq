@@ -11,7 +11,6 @@ from __future__ import annotations
 import argparse
 import collections
 import json
-import math
 import random
 import sys
 import time
@@ -19,6 +18,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "Backend")]
+import alone  # noqa: E402,F401
 import labels as L  # noqa: E402
 import write  # noqa: E402
 from server.intel.small.reader import _spans  # noqa: E402
@@ -34,6 +34,8 @@ OUT = HERE / "out"
 MAX_TOKENS = 160                                  # the message and what was said before it
 WEIGHT = {"asks": 1.0, "length": 0.4, "kind": 0.6, "needs": 0.6, "flags": 0.6, "feels": 0.4, "said": 0.4, "likes": 0.3, "marks": 0.4}
 FROM_JUDGE = 0.25                                 # how much of the second reader's doubt is taught along with the label
+WARM = 1 / 12                                     # of all rounds, in which it learns faster and faster
+ROOM = 3072                                       # words and fill in one batch
 OTHER_TOPIC = 0.3                                 # of the messages that stand alone, so many follow an unrelated exchange
 
 
@@ -78,13 +80,27 @@ def encode(tok, r: dict, before=None) -> dict:
     return item
 
 
+def groups_of(order: list[int], items: list[dict], size: int):
+    """At most [size] sentences at once, fewer of the long ones: what does not fit the graphics card is swapped out, slowly."""
+    group, width = [], 0
+    for i in order:
+        n = len(items[i]["ids"])
+        if group and (len(group) == size or (len(group) + 1) * max(width, n) > ROOM):
+            yield group
+            group, width = [], 0
+        group.append(i)
+        width = max(width, n)
+    if group:
+        yield group
+
+
 def batches(items: list[dict], size: int, pad: int, rng: random.Random | None = None):
     order = list(range(len(items)))
     if rng:
         rng.shuffle(order)
         chunk = size * 40                                         # sorted by length within a stretch: less padding
         order = [i for s in range(0, len(order), chunk) for i in sorted(order[s:s + chunk], key=lambda i: len(items[i]["ids"]))]
-    groups = [order[s:s + size] for s in range(0, len(order), size)]
+    groups = list(groups_of(order, items, size))
     if rng:
         rng.shuffle(groups)
     for group in groups:
@@ -101,7 +117,14 @@ def batches(items: list[dict], size: int, pad: int, rng: random.Random | None = 
         for head in L.MANY:
             b[head] = torch.tensor([p[head] for p in part])
             b[head + "_known"] = torch.tensor([p[head + "_known"] for p in part])
+        # What there is to learn in it, found here: asking the graphics card for it would stop it a dozen times a step.
+        b["has"] = ({h for h in L.SINGLE if any(p[h] >= 0 for p in part)} | {h for h in L.MANY if any(any(p[h + "_known"]) for p in part)}
+                    | {"marks" for p in part if any(m != -100 for m in p["marks"])})
         yield b
+
+
+def onto(b: dict, device) -> dict:
+    return {k: v if k == "has" else (v.pin_memory() if device.type == "cuda" else v).to(device, non_blocking=True) for k, v in b.items()}
 
 
 class Reader(nn.Module):
@@ -127,23 +150,22 @@ class Reader(nn.Module):
 def loss_of(out: dict, b: dict, weights: dict) -> torch.Tensor:
     total = 0.0
     for head in L.SINGLE:
-        known = b[head] >= 0
-        if not known.any():
+        if head not in b["has"]:
             continue
-        z, y = out[head].float()[known], b[head][known]
+        z, y = out[head].float(), b[head].clamp(min=0)
+        counts = weights[head][y] * (b[head] >= 0)
         target = nn.functional.one_hot(y, z.shape[1]).float()
         if head == "asks":
-            soft = b["soft"][known]
-            sure = soft.sum(1, keepdim=True).clamp(max=1.0) * FROM_JUDGE
-            target = (1 - sure) * target + FROM_JUDGE * soft
-        each = -(target * nn.functional.log_softmax(z, 1)).sum(1) * weights[head][y]
-        total = total + WEIGHT[head] * each.sum() / weights[head][y].sum()
+            sure = b["soft"].sum(1, keepdim=True).clamp(max=1.0) * FROM_JUDGE
+            target = (1 - sure) * target + FROM_JUDGE * b["soft"]
+        each = -(target * nn.functional.log_softmax(z, 1)).sum(1) * counts
+        total = total + WEIGHT[head] * each.sum() / counts.sum()
     for head in L.MANY:
-        known = b[head + "_known"]
-        if known.sum() > 0:
+        if head in b["has"]:
+            known = b[head + "_known"]
             each = nn.functional.binary_cross_entropy_with_logits(out[head].float(), b[head], reduction="none")
             total = total + WEIGHT[head] * (each * known).sum() / known.sum()
-    if (b["marks"] != -100).any():
+    if "marks" in b["has"]:
         total = total + WEIGHT["marks"] * nn.functional.cross_entropy(out["marks"].float().flatten(0, 1), b["marks"].flatten(),
                                                                      ignore_index=-100)
     return total
@@ -265,10 +287,11 @@ def marks_report(model, tok, device, others: list[tuple[dict, np.ndarray]], show
     return out
 
 
-def main(base: str, epochs: int, name: str, rows: int, size: int, rate: float, seed: int = 13) -> None:
+def main(base: str, epochs: int, name: str, rows: int, size: int, rate: float, words: bool = False, seed: int = 13) -> None:
     random.seed(seed)
     torch.manual_seed(seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    torch.set_float32_matmul_precision("high")
     tok = AutoTokenizer.from_pretrained(OUT / "models" / base)
     pad = tok.pad_token_id
     train_rows, val_rows = (read(OUT / "data" / "reader" / f"{n}.jsonl") for n in ("train", "val"))
@@ -287,31 +310,37 @@ def main(base: str, epochs: int, name: str, rows: int, size: int, rate: float, s
     for head, values in L.SINGLE.items():
         count = np.bincount([values.index(r[head]) for r in train_rows if r.get(head) in values], minlength=len(values)).astype(float)
         weights[head] = torch.tensor(np.clip(np.sqrt(count.mean() / np.maximum(count, 1)), 0.5, 3.0), dtype=torch.float32, device=device)
-    body = list(model.encoder.parameters())
+    if not words:                                                 # two thirds of all numbers, for words we mostly never show it
+        model.encoder.get_input_embeddings().requires_grad_(False)
+    body = [p for p in model.encoder.parameters() if p.requires_grad]
     heads = [p for n, p in model.named_parameters() if not n.startswith("encoder.")]
-    opt = torch.optim.AdamW([{"params": body, "lr": rate}, {"params": heads, "lr": 20 * rate}], weight_decay=0.01)
-    steps = math.ceil(len(train_rows) / size) * epochs
-    warm = max(1, steps // 12)
-    plan = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: s / warm if s < warm else max(0.0, (steps - s) / max(1, steps - warm)))
+    opt = torch.optim.AdamW([{"params": body, "lr": rate}, {"params": heads, "lr": 20 * rate}], weight_decay=0.01,
+                            fused=device.type == "cuda")
+    rates = [g["lr"] for g in opt.param_groups]
     rng, best = random.Random(seed), (-1.0, None)
+    alone = [encode(tok, r) for r in train_rows]
     for epoch in range(epochs):
-        items = []
-        for r in train_rows:                                      # other unrelated exchanges in every round
+        started, items = time.monotonic(), []
+        for r, item in zip(train_rows, alone):                    # other unrelated exchanges in every round
             others = exchanges.get(r.get("lang"), []) if "before" not in r and r.get("asks") != "follow" and r.get("leans") == 0 else []
-            items.append(encode(tok, r, rng.choice(others) if others and rng.random() < OTHER_TOPIC else None))
+            items.append(encode(tok, r, rng.choice(others)) if others and rng.random() < OTHER_TOPIC else item)
         model.train()
-        started, total, n = time.monotonic(), 0.0, 0
+        total, n, seen = torch.zeros((), device=device), 0, 0
         for b in batches(items, size, pad, rng):
-            b = {k: v.to(device, non_blocking=True) for k, v in b.items()}
+            b = onto(b, device)
             with torch.autocast(device.type, torch.bfloat16, enabled=device.type == "cuda"):
                 out = model(b["input_ids"], b["attention_mask"], b["message"])
             loss = loss_of(out, b, weights)
             loss.backward()
-            nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            nn.utils.clip_grad_norm_(body + heads, 1.0)
+            seen += len(b["asks"])
+            done = (epoch + seen / len(items)) / epochs           # quick at first, then slower and slower
+            for g, r in zip(opt.param_groups, rates):
+                g["lr"] = r * min(done / WARM, (1 - done) / (1 - WARM) + 0.01)
             opt.step()
-            plan.step()
             opt.zero_grad(set_to_none=True)
-            total, n = total + loss.item(), n + 1
+            total, n = total + loss.detach(), n + 1
+        total = total.item()
         v = score(answers_of(model, val, pad, device), val)
         worth = v.get("asks", 0) + 0.2 * v.get("needs", 0) + 0.2 * v.get("kind", 0) + 0.1 * v.get("length", 0)
         print(f"  round {epoch + 1}: loss {total / n:.3f}, {time.monotonic() - started:.0f} s; on the checking set "
@@ -323,7 +352,7 @@ def main(base: str, epochs: int, name: str, rows: int, size: int, rate: float, s
     t = certainty(val_out, val)
     print(f"  certainty is divided by {t:.2f}; the hand-labelled messages, never taught:")
     hand_out = answers_of(model, hand, pad, device)
-    scores = {"base": base, "taught": len(train_rows), "temperature": t, "check": score(val_out, val),
+    scores = {"base": base, "taught": len(train_rows), "rounds": epochs, "rate": rate, "words": words, "temperature": t, "check": score(val_out, val),
               "hand": hand_report(softmax(np.stack(hand_out["asks"]) / t), hand_rows),
               "leans": score(hand_out, [h | {"flags": [0, 0, float(r.get("leans", r["asks"] == "follow"))], "flags_known": [0, 0, 1.0]}
                                         for h, r in zip(hand, hand_rows)]).get("leans")}
@@ -344,7 +373,9 @@ if __name__ == "__main__":
     a.add_argument("--epochs", type=int, default=5)
     a.add_argument("--as", dest="name", default="")
     a.add_argument("--rows", type=int, default=0, help="only so many sentences, to try it")
-    a.add_argument("--batch", type=int, default=32)
-    a.add_argument("--rate", type=float, default=4e-5)
+    a.add_argument("--batch", type=int, default=64)
+    a.add_argument("--rate", type=float, default=5e-5)
+    a.add_argument("--words", action="store_true", help="teach the word table too: slower, twice the memory")
+    a.add_argument("--seed", type=int, default=13)
     a = a.parse_args()
-    main(a.base, a.epochs, a.name or a.base, a.rows, a.batch, a.rate)
+    main(a.base, a.epochs, a.name or a.base, a.rows, a.batch, a.rate, a.words, a.seed)

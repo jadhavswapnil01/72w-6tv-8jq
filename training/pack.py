@@ -23,6 +23,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "Backend")]
+import alone  # noqa: E402,F401
 import labels as L  # noqa: E402
 import write  # noqa: E402
 

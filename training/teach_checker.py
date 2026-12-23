@@ -20,6 +20,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "Backend")]
+import alone  # noqa: E402,F401
 import write  # noqa: E402
 from server.intel.small import grounded  # noqa: E402
 

@@ -155,11 +155,14 @@ def examples() -> list[tuple[str, dict]]:
 class Server:
     """llama.cpp's server with one model, started here and stopped here."""
 
-    def __init__(self, name: str, room: int):
+    def __init__(self, name: str, room: int, reading: bool = False):
         self.name, (model, self.slots) = name, MODELS[name]
         args = [str(SERVER), "-m", str(model), "-ngl", "99", "--parallel", str(self.slots), "-c", str(room * self.slots),
                 "--port", str(PORT), "--host", "127.0.0.1", "--reasoning", "off", "-ctk", "q8_0", "-ctv", "q8_0", "--no-ui",
-                "-cram", "1024"]                          # it would keep 8 GB of old prompts in the computer's memory
+                # It would copy every old prompt out of the graphics card and keep 8 GB of them: most of the time of short calls.
+                "-cram", "0", "-ctxcp", "0", "--swa-full"]
+        if reading:                                      # questions of unequal length in one go; writing is faster without it
+            args.append("--kv-unified")
         DATA.mkdir(parents=True, exist_ok=True)
         self.log = open(DATA / f"server-{name}.log", "w", encoding="utf-8")
         self.proc = subprocess.Popen(args, stdout=self.log, stderr=subprocess.STDOUT)
@@ -210,7 +213,7 @@ def work(name: str, room: int, jobs: list, do: Callable, path: Optional[Path], l
     print(f"{label}: {len(jobs)} calls", flush=True)
     if not jobs:
         return out
-    with Server(name, room) as server, ThreadPoolExecutor(server.slots) as ex:
+    with Server(name, room, reading=unit == "answers") as server, ThreadPoolExecutor(server.slots) as ex:
         print(f"  {name} ready in {time.monotonic() - started:.0f} s, {server.slots} at once", flush=True)
         started = time.monotonic()
         sink = open(path, "a", encoding="utf-8") if path else None

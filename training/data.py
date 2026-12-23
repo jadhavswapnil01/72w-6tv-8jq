@@ -151,8 +151,10 @@ def from_written() -> list[dict]:
         reads = {}
         for other in DATA.glob(f"read-{path.stem[5:]}-by-*.jsonl"):
             reads |= {r["id"]: r["read"] for r in map(json.loads, other.read_text(encoding="utf-8").splitlines())}
-        for made in map(json.loads, path.read_text(encoding="utf-8").splitlines()):
-            if made["id"] in reads:
+        written = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines()]
+        times = collections.Counter(m["id"] for m in written)
+        for made in written:
+            if made["id"] in reads and times[made["id"]] == 1:        # written twice: which of them was read is not known
                 asked += 1
                 if (row := taught(made, reads[made["id"]])) is not None:
                     out.append(row)
