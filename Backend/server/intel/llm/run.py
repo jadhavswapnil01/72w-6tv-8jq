@@ -19,7 +19,7 @@ import os
 import re
 import time
 from dataclasses import dataclass, field
-from typing import Any, Optional, Type, TypeVar
+from typing import Any, Callable, Optional, Type, TypeVar
 
 import httpx
 from pydantic import BaseModel, ValidationError
@@ -312,15 +312,70 @@ async def _feature_rejected(model: str, message: str) -> bool:
 
 SECOND_WALK_S = 5               # how long someone who waits is made to wait for room
 _FULL = " (full)"
+AT_ONCE = 3                     # models asked beside each other, when the first one is silent
+SLOW_REST_S = 90                # how long a model that was overtaken is left alone
+
+
+async def _stream(model: str, payload: dict, timeout: float, key: str, sink: Callable[[str], None]) -> tuple[int, dict]:
+    """Like _call, with every piece of the answer handed to [sink] as it arrives. The body returned is the whole answer."""
+    if not key:
+        return 401, {"error": {"message": "GEMINI_API_KEY is not set"}}
+
+    async def run() -> tuple[int, dict]:
+        rid = await catalog.real_id(model, key)
+        async with client().stream("POST", f"{API_ROOT}/{rid}:streamGenerateContent", params={"alt": "sse"},
+                                   json=payload, timeout=timeout, headers={"x-goog-api-key": key}) as resp:
+            if resp.status_code != 200:
+                raw = await resp.aread()
+                try:
+                    body = json.loads(raw)
+                    return resp.status_code, body[0] if isinstance(body, list) else body
+                except (ValueError, IndexError):
+                    return resp.status_code, {"error": {"message": raw[:300].decode("utf-8", "replace")}}
+            parts, usage, finish, grounding, feedback = [], {}, None, None, None
+            async for line in resp.aiter_lines():
+                if not line.startswith("data:"):
+                    continue
+                chunk = json.loads(line[5:])
+                if "error" in chunk:
+                    return int(chunk["error"].get("code") or 500), chunk
+                usage = chunk.get("usageMetadata") or usage
+                feedback = chunk.get("promptFeedback") or feedback
+                cand = (chunk.get("candidates") or [{}])[0]
+                got = (cand.get("content") or {}).get("parts") or []
+                parts += got                    # as sent: thought signatures go back unchanged in the next round
+                finish = cand.get("finishReason") or finish
+                grounding = cand.get("groundingMetadata") or grounding
+                for p in got:
+                    if p.get("text") and not p.get("thought"):
+                        sink(p["text"])
+            if parts and finish is None:        # the line was closed before the model was done: half an answer
+                return 599, {"error": {"message": "network: the answer broke off"}, "usageMetadata": usage}
+            return 200, {"candidates": [{"content": {"parts": parts}, "finishReason": finish,
+                                         "groundingMetadata": grounding}],
+                         "usageMetadata": usage, "promptFeedback": feedback}
+
+    try:
+        async with asyncio.timeout(timeout):          # in this task, so [sink] knows whose words these are
+            return await run()
+    except TimeoutError:
+        return 599, {"error": {"message": "network: timed out"}}
+    except (httpx.HTTPError, OSError, ValueError) as exc:
+        return 599, {"error": {"message": f"network: {exc}"}}
 
 
 async def generate(task: str, contents: list[dict], *, system: Optional[str] = None, schema: Optional[dict] = None,
                    tools: Optional[list] = None, tool_config: Optional[dict] = None, priority: Optional[str] = None,
                    max_tokens: Optional[int] = None, thinking: Optional[str] = None,
                    models: Optional[list[str]] = None, deadline_s: Optional[float] = None,
-                   skip: tuple[str, ...] = ()) -> LLMResult:
+                   skip: tuple[str, ...] = (), on_text: Optional[Callable[[str], None]] = None,
+                   on_restart: Optional[Callable[[], None]] = None) -> LLMResult:
     """Raw generation for a task (text or function calls), walking its model chain. Someone who waits for the answer
-    ([deadline_s], interactive) gets a second walk after a few seconds when every model was full. Raises LLMError."""
+    ([deadline_s], interactive) gets a second walk after a few seconds when every model was full.
+
+    A task with [hedge_s] does not wait for a silent model: the next one is asked beside it, and the first to answer
+    counts. [on_text] gets the answer piece by piece, from one model only; when that model breaks off and another takes
+    over, [on_restart] is called first. Raises LLMError."""
     spec = TASKS[task]
     prio = priority or spec.priority
     keys = api_keys()
@@ -337,94 +392,179 @@ async def generate(task: str, contents: list[dict], *, system: Optional[str] = N
     started = time.monotonic()
     chain = [m for m in models or spec.models if m not in skip]
     waits = prio == "interactive" and deadline_s is not None
-    for n_walk, model in [(w, m) for w in range(2 if waits else 1) for m in chain]:
-        if n_walk and model == chain[0]:
+    hedge = spec.hedge_s if prio == "interactive" else 0
+    used: set[tuple[str, str]] = set()      # (model, key slot) asked already in this walk
+    dropped: set[str] = set()               # models another key would not help
+    walk = 0
+
+    async def pick(busy: set[str]):
+        """The next model and key to ask: the same model on the next key before a weaker model (quality first, the keys
+        only add room). [busy]: models being waited for now, so one beside them must be another one."""
+        nonlocal walk
+        while True:
+            for model in chain:
+                if model in dropped or model in busy or (tools and not await _cap_on(model, "tools")):
+                    continue
+                for n, (slot, key) in enumerate(keys, 1):
+                    if (model, slot) in used:
+                        continue
+                    if deadline_s is not None and time.monotonic() - started > deadline_s - 4:
+                        if busy:
+                            return None
+                        errors.append("out of time")
+                        raise LLMError(f"{task}: " + "; ".join(errors))
+                    used.add((model, slot))
+                    if not await quota.acquire(model, est, prio, slot, spec.day_share):
+                        errors.append(f"{model} (key {n}): busy" + _FULL)
+                        continue
+                    return model, n, slot, key
             # Full for a moment, not wrong: the minute's room comes back, an overloaded model answers again.
-            if deadline_s - (time.monotonic() - started) < SECOND_WALK_S + 8 or not all(e.endswith(_FULL) for e in errors):
-                break
+            if busy or walk or not waits or deadline_s - (time.monotonic() - started) < SECOND_WALK_S + 8 \
+                    or not all(e.endswith(_FULL) for e in errors):
+                return None
+            walk = 1
+            used.clear()
+            dropped.clear()
             await asyncio.sleep(SECOND_WALK_S)
-        if tools and not await _cap_on(model, "tools"):
-            continue
-        # The same model on the next key before a weaker model: quality first, the keys only add room.
-        next_model = False
-        for n, (slot, key) in enumerate(keys, 1):
-            if next_model:
-                break
-            if deadline_s is not None and time.monotonic() - started > deadline_s - 4:
-                errors.append("out of time")
-                raise LLMError(f"{task}: " + "; ".join(errors))
-            if not await quota.acquire(model, est, prio, slot, spec.day_share):
-                errors.append(f"{model} (key {n}): busy" + _FULL)
+
+    async def attempt(model: str, n: int, slot: str, key: str, sink) -> tuple[str, Optional[LLMResult]]:
+        """("ok", the answer), ("model", None) when this model is done with, or ("key", None): try its next key."""
+        for tries in range(3):                 # feature-rejection retries on the same model
+            payload = await _payload(model, contents, system, spec, schema, tools, tool_config, max_tokens,
+                                     thinking, strict=(task, model) not in _LOOSE)
+            timeout = spec.timeout_s
+            if deadline_s is not None:
+                timeout = max(4.0, min(timeout, deadline_s - (time.monotonic() - started)))
+            status, body = await (_stream(model, payload, timeout, key, sink) if sink else
+                                  _call(model, payload, timeout, key))
+            if status == 400 and tries < 2 and schema is not None and (task, model) not in _LOOSE and \
+                    _schema_too_big(str((body.get("error") or {}).get("message", ""))):
+                _LOOSE.add((task, model))
+                logger.warning("LLM %s: schema too complex for %s; asking in JSON mode there", task, model)
                 continue
-            for attempt in range(3):               # feature-rejection retries on the same model
-                payload = await _payload(model, contents, system, spec, schema, tools, tool_config, max_tokens,
-                                         thinking, strict=(task, model) not in _LOOSE)
-                timeout = spec.timeout_s
-                if deadline_s is not None:
-                    timeout = max(4.0, min(timeout, deadline_s - (time.monotonic() - started)))
-                status, body = await _call(model, payload, timeout, key)
-                if status == 400 and attempt < 2 and schema is not None and (task, model) not in _LOOSE and \
-                        _schema_too_big(str((body.get("error") or {}).get("message", ""))):
-                    _LOOSE.add((task, model))
-                    logger.warning("LLM %s: schema too complex for %s; asking in JSON mode there", task, model)
-                    continue
-                if status == 400 and attempt < 2 and await _feature_rejected(
-                        model, str((body.get("error") or {}).get("message", ""))):
-                    continue
-                break
-            usage = body.get("usageMetadata") or {}
-            t_in = int(usage.get("promptTokenCount") or 0)
-            t_out = int(usage.get("candidatesTokenCount") or 0) + int(usage.get("thoughtsTokenCount") or 0)
-            await quota.settle_tokens(model, est, t_in + t_out, slot)
-            if status == 200:
-                text, calls, finish = _text_of(body)
-                if finish in ("SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII") and not text:
-                    await quota.record_usage(task, model, t_in, t_out, False)
-                    errors.append(f"{model}: blocked ({finish})")
-                    next_model = True
-                    continue
-                if text or calls:
-                    await quota.record_usage(task, model, t_in, t_out, True)
-                    # The model's parts exactly as sent (function calls carry thought signatures that must go
-                    # back unchanged in the next request of the same turn).
-                    cand = (body.get("candidates") or [{}])[0]
-                    parts = ((cand.get("content") or {}).get("parts")) or []
-                    return LLMResult(data=calls or None, text=text, model=model, tokens_in=t_in, tokens_out=t_out,
-                                     raw={"finish": finish, "calls": calls, "parts": parts,
-                                          "grounding": cand.get("groundingMetadata")})
+            if status == 400 and tries < 2 and await _feature_rejected(
+                    model, str((body.get("error") or {}).get("message", ""))):
+                continue
+            break
+        usage = body.get("usageMetadata") or {}
+        t_in = int(usage.get("promptTokenCount") or 0)
+        t_out = int(usage.get("candidatesTokenCount") or 0) + int(usage.get("thoughtsTokenCount") or 0)
+        await quota.settle_tokens(model, est, t_in + t_out, slot)
+        if status == 200:
+            text, calls, finish = _text_of(body)
+            if finish in ("SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII") and not text:
                 await quota.record_usage(task, model, t_in, t_out, False)
-                errors.append(f"{model}: empty ({finish})")
-                next_model = True
-                continue
-            error = body.get("error") or {}
-            msg = str(error.get("message", ""))[:200]
-            errors.append(f"{model} (key {n}): {status} {msg}" + (_FULL if status == 429 or status >= 500 else ""))
+                errors.append(f"{model}: blocked ({finish})")
+                return "model", None
+            if text or calls:
+                await quota.record_usage(task, model, t_in, t_out, True)
+                # The model's parts exactly as sent (function calls carry thought signatures that must go
+                # back unchanged in the next request of the same turn).
+                cand = (body.get("candidates") or [{}])[0]
+                parts = ((cand.get("content") or {}).get("parts")) or []
+                return "ok", LLMResult(data=calls or None, text=text, model=model, tokens_in=t_in, tokens_out=t_out,
+                                       raw={"finish": finish, "calls": calls, "parts": parts,
+                                            "grounding": cand.get("groundingMetadata")})
             await quota.record_usage(task, model, t_in, t_out, False)
-            low = msg.lower()
-            if status == 429:
-                # This key's quota for the model: the next key may still have room.
-                if _daily(error):
-                    await quota.exhaust_day(model, slot)
-                    await quota.cool_down(model, quota.seconds_to_pacific_midnight(), "daily quota", slot)
-                else:
-                    await quota.cool_down(model, _retry_delay(error) or 60, "rate limited", slot)
-            elif status in (401, 403) or (status == 400 and "api key" in low):
-                if "api key" in low or "api_key" in low or status == 401:
-                    await quota.cool_key(slot, 3600, "key refused")
-                    logger.warning("LLM: key %s refused (%s); the other keys serve", n, status)
-                else:
-                    await quota.cool_down(model, 600, "not allowed", slot)
-            elif status == 404:
-                # "No longer available to new users": retired for this key, not a hiccup.
-                gone = "no longer available" in low
-                await quota.cool_down(model, 7 * 86400 if gone else 6 * 3600, "model retired" if gone
-                                      else "model not found", slot)
-            elif status >= 500:
-                await quota.cool_down(model, SECOND_WALK_S - 1 if waits else 20, "server error")
-                next_model = True
+            errors.append(f"{model}: empty ({finish})")
+            return "model", None
+        error = body.get("error") or {}
+        msg = str(error.get("message", ""))[:200]
+        errors.append(f"{model} (key {n}): {status} {msg}" + (_FULL if status == 429 or status >= 500 else ""))
+        await quota.record_usage(task, model, t_in, t_out, False)
+        low = msg.lower()
+        verdict = "key"
+        if status == 429:
+            # This key's quota for the model: the next key may still have room.
+            if _daily(error):
+                await quota.exhaust_day(model, slot)
+                await quota.cool_down(model, quota.seconds_to_pacific_midnight(), "daily quota", slot)
             else:
-                next_model = True                  # a 400 about the request: another key would say the same
-            logger.info("LLM %s: %s on key %s failed (%s %s)", task, model, n, status, msg[:120])
+                await quota.cool_down(model, _retry_delay(error) or 60, "rate limited", slot)
+        elif status in (401, 403) or (status == 400 and "api key" in low):
+            if "api key" in low or "api_key" in low or status == 401:
+                await quota.cool_key(slot, 3600, "key refused")
+                logger.warning("LLM: key %s refused (%s); the other keys serve", n, status)
+            else:
+                await quota.cool_down(model, 600, "not allowed", slot)
+        elif status == 404:
+            # "No longer available to new users": retired for this key, not a hiccup.
+            gone = "no longer available" in low
+            await quota.cool_down(model, 7 * 86400 if gone else 6 * 3600, "model retired" if gone
+                                  else "model not found", slot)
+        elif status >= 500:
+            await quota.cool_down(model, SECOND_WALK_S - 1 if waits else 20, "server error")
+            verdict = "model"
+        else:
+            verdict = "model"                  # a 400 about the request: another key would say the same
+        logger.info("LLM %s: %s on key %s failed (%s %s)", task, model, n, status, msg[:120])
+        return verdict, None
+
+    running: dict[asyncio.Task, tuple[str, float]] = {}          # task -> (model, since)
+    writer: Optional[asyncio.Task] = None                        # the one whose words are being passed on
+    slow: list[str] = []                                         # models that were overtaken by one asked later
+
+    def stop_others(winner: asyncio.Task) -> None:
+        mine = running[winner][1] if winner in running else float("inf")
+        for other, (model, since) in list(running.items()):
+            if other is not winner:
+                other.cancel()
+                running.pop(other)
+                if since < mine:
+                    slow.append(model)
+
+    async def rest_the_slow() -> None:
+        while slow:                             # on every key: a model that hangs does so at Google, not on our side
+            await quota.cool_down(slow.pop(), SLOW_REST_S, "slow")
+
+    def start(choice) -> None:
+        model, n, slot, key = choice
+
+        def sink(piece: str) -> None:
+            nonlocal writer
+            me = asyncio.current_task()
+            if writer is None:
+                writer = me
+                stop_others(me)
+            if writer is me:
+                on_text(piece)
+
+        running[asyncio.create_task(attempt(model, n, slot, key, sink if on_text else None))] = (model, time.monotonic())
+
+    try:
+        while True:
+            if not running:
+                choice = await pick(set())
+                if choice is None:
+                    break
+                start(choice)
+            patience = hedge if hedge and writer is None and len(running) < AT_ONCE else None
+            done, _ = await asyncio.wait(set(running), timeout=patience, return_when=asyncio.FIRST_COMPLETED)
+            await rest_the_slow()
+            if not done:
+                if writer is None and (choice := await pick({m for m, _ in running.values()})):
+                    logger.info("LLM %s: silent for %.0f s, asking %s beside", task, patience, choice[0])
+                    start(choice)
+                continue
+            for task_done in done:
+                if task_done not in running:
+                    continue                      # stopped a moment ago
+                verdict, result = task_done.result()
+                if verdict == "ok":
+                    stop_others(task_done)
+                    running.pop(task_done)
+                    await rest_the_slow()
+                    return result
+                model, _ = running.pop(task_done)
+                if verdict == "model":
+                    dropped.add(model)
+                if writer is task_done:           # the one being shown broke off
+                    writer = None
+                    if on_restart:
+                        on_restart()
+    finally:
+        for left in running:
+            left.cancel()
     raise LLMError(f"{task}: " + ("; ".join(errors) or "no model available"))
 
 
