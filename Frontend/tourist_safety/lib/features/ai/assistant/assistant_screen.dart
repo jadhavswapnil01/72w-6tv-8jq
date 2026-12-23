@@ -580,6 +580,7 @@ class _AssistantScreenState extends State<AssistantScreen>
     }
     if (!mounted) return;
     _input.clear();
+    _focus.unfocus(); // room for the answer, as after the keyboard's own send key
     final cid = await _ensureConversation();
     final now = DateTime.now().millisecondsSinceEpoch;
     final user = AssistantMessage(
