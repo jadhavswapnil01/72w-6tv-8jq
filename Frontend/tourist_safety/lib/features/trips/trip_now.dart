@@ -6,10 +6,11 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/theme/tokens.dart';
 import '../../core/ui/glance.dart' show IconDisc;
+import '../../core/ui/place_picture.dart';
 import '../../utils/app_colors.dart';
 import '../ai/assistant/assistant_screen.dart';
 import '../guide/city_pack.dart';
-import '../guide/guide_sheets.dart' show placeIcon, showPlaceSheet;
+import '../guide/guide_sheets.dart' show CategoryBand, placeIcon, showPlaceSheet;
 import '../home/explore_card.dart' show DayPart, dayPartOf, goodNow, kmLabel, pickExplorePlaces;
 import '../onboarding/travel_style.dart';
 import 'trip_next_up.dart';
@@ -262,7 +263,7 @@ class _TripNowSectionState extends State<TripNowSection> {
         if (_must.isNotEmpty && pack != null) ...[
           _Heading(icon: Iconsax.star_1, title: 'Must see here'),
           SizedBox(
-            height: 128,
+            height: 156,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               clipBehavior: Clip.none,
@@ -393,18 +394,22 @@ class _MustTile extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                IconDisc(placeIcon(place.category), size: 36),
-                const Spacer(),
-                Text(place.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, height: 1.2)),
-                const SizedBox(height: 2),
-                Text('${place.categoryLabel}  ·  ${kmLabel(km)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary)),
-              ],
-            ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: PlacePicture(place.photos, meanwhile: CategoryBand(place.category))),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.sm, AppSpacing.md, AppSpacing.sm + 2),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(place.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, height: 1.2)),
+                    const SizedBox(height: 2),
+                    Text('${place.categoryLabel}  ·  ${kmLabel(km)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary)),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
       ),

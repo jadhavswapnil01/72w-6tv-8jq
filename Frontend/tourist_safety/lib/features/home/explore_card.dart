@@ -6,11 +6,12 @@ import 'package:saarthi_core/saarthi_core.dart';
 
 import '../../app/theme/tokens.dart';
 import '../../core/ui/glance.dart';
+import '../../core/ui/place_picture.dart';
 import '../../utils/app_colors.dart';
 import '../ai/assistant/assistant_screen.dart';
 import '../ai/rag/city_guides_service.dart';
 import '../guide/city_pack.dart';
-import '../guide/guide_sheets.dart' show placeIcon, showPlaceSheet;
+import '../guide/guide_sheets.dart' show CategoryBand, showPlaceSheet;
 import '../onboarding/travel_style.dart';
 
 /// The part of the day, which decides what is worth suggesting.
@@ -274,7 +275,7 @@ class _ExploreCardState extends State<ExploreCard> {
               : Padding(
                   padding: const EdgeInsets.only(top: AppSpacing.md),
                   child: SizedBox(
-                    height: 132,
+                    height: 178,
                     child: ListView.separated(
                       scrollDirection: Axis.horizontal,
                       clipBehavior: Clip.none,
@@ -283,6 +284,7 @@ class _ExploreCardState extends State<ExploreCard> {
                       itemBuilder: (context, i) {
                         final (place, km) = _places[i];
                         return _PlaceTile(
+                          key: ValueKey(place.id),
                           place: place,
                           km: km,
                           now: goodNow(place.category, _part),
@@ -349,15 +351,15 @@ class _IdeaTile extends StatelessWidget {
   }
 }
 
-Color _categoryColor(String c) => switch (c) {
-  'park' || 'nature' || 'viewpoint' || 'zoo' => AppColors.success,
-  'heritage' || 'museum' || 'religious' => AppColors.warning,
-  'food' || 'market' || 'shopping' || 'nightlife' => const Color(0xFFF97316),
-  _ => AppColors.info,
-};
-
 class _PlaceTile extends StatelessWidget {
-  const _PlaceTile({required this.place, required this.km, required this.now, required this.onOpen, this.featured = false});
+  const _PlaceTile({
+    super.key,
+    required this.place,
+    required this.km,
+    required this.now,
+    required this.onOpen,
+    this.featured = false,
+  });
 
   final bool featured;
 
@@ -369,13 +371,12 @@ class _PlaceTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final color = _categoryColor(place.category);
     return Semantics(
       button: true,
       label: '${place.name}, ${place.categoryLabel}, ${kmLabel(km)} away${now ? ', good now' : ''}',
       excludeSemantics: true,
       child: SizedBox(
-        width: featured ? 210 : 150,
+        width: featured ? 236 : 166,
         child: Material(
           color: scheme.surfaceContainer,
           shape: RoundedRectangleBorder(
@@ -388,29 +389,24 @@ class _PlaceTile extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // A tinted band with the category's icon stands in for a photo.
-                Container(
-                  height: featured ? 68 : 56,
+                SizedBox(
+                  height: 106,
                   width: double.infinity,
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [color.withValues(alpha: 0.28), color.withValues(alpha: 0.08)],
-                    ),
-                  ),
-                  padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-                  child: Row(
+                  child: Stack(
+                    fit: StackFit.expand,
                     children: [
-                      Icon(placeIcon(place.category), color: color, size: featured ? 30 : 24),
-                      const Spacer(),
+                      PlacePicture(place.photos, meanwhile: CategoryBand(place.category)),
                       if (now)
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(color: scheme.surface, borderRadius: AppRadii.smAll),
-                          child: Text(
-                            'Good now',
-                            style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.successText),
+                        Positioned(
+                          top: AppSpacing.sm,
+                          left: AppSpacing.sm,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                            decoration: BoxDecoration(color: scheme.surface, borderRadius: AppRadii.smAll),
+                            child: Text(
+                              'Good now',
+                              style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: AppColors.successText),
+                            ),
                           ),
                         ),
                     ],

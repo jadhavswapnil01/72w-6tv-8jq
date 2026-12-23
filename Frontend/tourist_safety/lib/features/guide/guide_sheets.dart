@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../app/routes.dart';
 import '../../app/theme/tokens.dart';
 import '../../core/ui/glance.dart';
+import '../../core/ui/place_picture.dart';
 import '../../core/ui/presentation.dart';
 import '../../utils/app_colors.dart';
 import '../../widgets/app_feedback.dart';
@@ -40,6 +41,35 @@ IconData placeIcon(String category) => switch (category) {
   'information' => Icons.info_outline,
   _ => Icons.place_outlined,
 };
+
+/// Where a photo of a place could be: its kind in a soft colour.
+class CategoryBand extends StatelessWidget {
+  const CategoryBand(this.category, {super.key});
+
+  final String category;
+
+  static Color _color(String c) => switch (c) {
+    'park' || 'nature' || 'viewpoint' || 'zoo' => AppColors.success,
+    'heritage' || 'museum' || 'religious' => AppColors.warning,
+    'food' || 'market' || 'shopping' || 'nightlife' => const Color(0xFFF97316),
+    _ => AppColors.info,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final color = _color(category);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [color.withValues(alpha: 0.28), color.withValues(alpha: 0.08)],
+        ),
+      ),
+      child: Center(child: Icon(placeIcon(category), color: color, size: 32)),
+    );
+  }
+}
 
 /// Opens Google Maps with directions to a point (or the place itself when it has a Google id).
 Future<void> openDirections(
@@ -209,6 +239,7 @@ class _PlaceSheetState extends State<_PlaceSheet> {
       controller: widget.scroll,
       padding: const EdgeInsets.fromLTRB(AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.xl),
       children: [
+        PlaceGallery(p.photos, meanwhile: CategoryBand(p.category)),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

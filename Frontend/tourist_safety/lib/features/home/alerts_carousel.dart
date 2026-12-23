@@ -1,13 +1,13 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 import 'package:iconsax/iconsax.dart';
 
 import '../../app/theme/tokens.dart';
+import '../../core/ui/peek_pager.dart';
 import 'alert_style.dart';
 import 'home_alerts.dart';
 
-/// Home's live alerts: one 92 dp card per page, swiped; a tap opens the alert.
-class AlertsCarousel extends StatefulWidget {
+/// Home's live alerts: one 92 dp card each, the next one looking in from the side; a tap opens the alert.
+class AlertsCarousel extends StatelessWidget {
   const AlertsCarousel({super.key, required this.alerts, required this.onOpen});
 
   /// Null while loading.
@@ -17,50 +17,14 @@ class AlertsCarousel extends StatefulWidget {
   static const cardHeight = 92.0;
 
   @override
-  State<AlertsCarousel> createState() => _AlertsCarouselState();
-}
-
-class _AlertsCarouselState extends State<AlertsCarousel> {
-  final _pages = PageController();
-  int _page = 0;
-
-  @override
-  void dispose() {
-    _pages.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final alerts = widget.alerts;
+    final alerts = this.alerts;
     if (alerts == null) return const _Loading(key: ValueKey('alerts-loading'));
     if (alerts.isEmpty) return const _AllClear();
-    final theme = Theme.of(context);
-    final page = _page.clamp(0, alerts.length - 1);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        SizedBox(
-          height: AlertsCarousel.cardHeight,
-          child: PageView.builder(
-            controller: _pages,
-            itemCount: alerts.length,
-            onPageChanged: (i) {
-              HapticFeedback.selectionClick();
-              setState(() => _page = i);
-            },
-            itemBuilder: (context, i) => _AlertCard(alert: alerts[i], onTap: () => widget.onOpen(alerts[i].id)),
-          ),
-        ),
-        if (alerts.length > 1)
-          Padding(
-            padding: const EdgeInsets.only(top: AppSpacing.xs),
-            child: Text(
-              '${page + 1} of ${alerts.length}',
-              style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-            ),
-          ),
-      ],
+    return PeekPager(
+      count: alerts.length,
+      height: cardHeight,
+      itemBuilder: (context, i) => _AlertCard(alert: alerts[i], onTap: () => onOpen(alerts[i].id)),
     );
   }
 }

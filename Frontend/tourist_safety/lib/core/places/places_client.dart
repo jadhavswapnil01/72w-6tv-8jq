@@ -9,6 +9,7 @@
 //    photoUri, so no key ends up in Image.network URLs, image caches or logs.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
@@ -156,6 +157,41 @@ class PlacesClient {
     return _summaries(_decode(response));
   }
 
+  /// The photos Google has of a place, at most ten, the best first. Asking which there are costs next to nothing;
+  /// [photoUri] is what is billed.
+  Future<List<PlacePhoto>> photosOf(String placeId) async {
+    final response = await _http
+        .get(Uri.parse('$_base/places/$placeId'), headers: await _headers(fieldMask: 'photos', json: false))
+        .timeout(timeout);
+    return [
+      for (final p in (_decode(response)['photos'] as List?) ?? const [])
+        if (p is Map && p['name'] is String) PlacePhoto.fromJson(p.cast<String, dynamic>()),
+    ];
+  }
+
+  /// Google's id of [name] when it is right at this point (within about [withinM]); null when nothing there is called so.
+  Future<String?> idOf(String name, {required double lat, required double lng, double withinM = 500}) async {
+    final up = withinM / 111320, side = up / math.max(0.2, math.cos(lat * math.pi / 180));
+    final response = await _http
+        .post(
+          Uri.parse('$_base/places:searchText'),
+          headers: await _headers(fieldMask: 'places.id'),
+          body: jsonEncode({
+            'textQuery': name,
+            'maxResultCount': 1,
+            'locationRestriction': {
+              'rectangle': {
+                'low': {'latitude': lat - up, 'longitude': lng - side},
+                'high': {'latitude': lat + up, 'longitude': lng + side},
+              },
+            },
+          }),
+        )
+        .timeout(timeout);
+    final first = ((_decode(response)['places'] as List?) ?? const []).firstOrNull;
+    return first is Map ? first['id'] as String? : null;
+  }
+
   /// A displayable image URL for a photo resource name (`places/…/photos/…`), or null.
   /// The URL is short-lived and carries no API key. Names expire: fetch them fresh.
   Future<String?> photoUri(String photoName, {int maxWidthPx = 600}) async {
@@ -196,6 +232,27 @@ class PlacesClient {
   }
 
   void close() => _http.close();
+}
+
+/// A photo of a place. [name] is Google's word for it and expires: it is never stored.
+class PlacePhoto {
+  const PlacePhoto({required this.name, this.by, this.byLink});
+
+  factory PlacePhoto.fromJson(Map<String, dynamic> json) {
+    final by = ((json['authorAttributions'] as List?) ?? const []).whereType<Map<String, Object?>>().firstOrNull;
+    final link = by?['uri'] as String?;
+    return PlacePhoto(
+      name: json['name'] as String,
+      by: by?['displayName'] as String?,
+      byLink: link == null || !link.startsWith('//') ? link : 'https:$link',
+    );
+  }
+
+  final String name;
+
+  /// Who took it, and their page. Google asks for the name wherever the photo shows.
+  final String? by;
+  final String? byLink;
 }
 
 class _CachedUri {

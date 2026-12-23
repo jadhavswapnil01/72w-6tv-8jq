@@ -495,74 +495,162 @@ class BarPill extends StatelessWidget {
   }
 }
 
-/// "See the zones as they will be": now, in 3 hours, tonight, tomorrow morning. Zones v2 change
-/// with the time of day (a market that is risky after dark, a rally from 4 pm).
-class ZoneTimeChips extends StatelessWidget {
-  const ZoneTimeChips({super.key, required this.selected, required this.onSelected});
+/// "See the zones as they will be": now, in 3 hours, tonight, tomorrow morning. Zones v2 change with the time of day (a
+/// market that is risky after dark, a rally from 4 pm). Small until it is touched; then it opens sideways, and closes by
+/// itself when nobody has touched it for three seconds.
+class ZoneTimeButton extends StatefulWidget {
+  const ZoneTimeButton({super.key, required this.selected, required this.onSelected});
 
+  /// Null: now.
   final DateTime? selected;
   final ValueChanged<DateTime?> onSelected;
 
   @override
-  Widget build(BuildContext context) {
+  State<ZoneTimeButton> createState() => _ZoneTimeButtonState();
+}
+
+class _ZoneTimeButtonState extends State<ZoneTimeButton> {
+  static const _stays = Duration(seconds: 3);
+
+  bool _open = false;
+  Timer? _closing;
+
+  @override
+  void dispose() {
+    _closing?.cancel();
+    super.dispose();
+  }
+
+  void _touched() {
+    _closing?.cancel();
+    if (!_open || MediaQuery.accessibleNavigationOf(context)) return;
+    _closing = Timer(_stays, () {
+      if (mounted) setState(() => _open = false);
+    });
+  }
+
+  void _toggle() {
+    HapticFeedback.selectionClick();
+    setState(() => _open = !_open);
+    _touched();
+  }
+
+  /// The word in the open row, the words when it stands alone, and the time.
+  List<(String, String, DateTime?)> get _options {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
-    final options = <(String, DateTime?)>[
-      ('Now', null),
-      ('In 3 hours', now.add(const Duration(hours: 3))),
-      if (now.hour < 21) ('Tonight', today.add(const Duration(hours: 22))),
-      ('Tomorrow 9 am', today.add(const Duration(days: 1, hours: 9))),
+    return [
+      ('Now', 'Now', null),
+      ('In 3 hrs', 'In 3 hours', now.add(const Duration(hours: 3))),
+      if (now.hour < 21) ('Tonight', 'Tonight', today.add(const Duration(hours: 22))),
+      ('Tomorrow', 'Tomorrow 9 am', today.add(const Duration(days: 1, hours: 9))),
     ];
-    final scheme = Theme.of(context).colorScheme;
-    bool isSelected(DateTime? t) {
-      final s = selected;
-      if (t == null || s == null) return t == s;
-      return (t.difference(s).inMinutes).abs() < 90;
-    }
+  }
 
-    return Material(
-      color: scheme.surface.withValues(alpha: 0.96),
-      elevation: 2,
-      shadowColor: const Color(0x33000000),
-      borderRadius: AppRadii.pillAll,
-      child: Padding(
-        padding: const EdgeInsets.all(3),
-        child: SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final selected = widget.selected;
+    final options = _options;
+    final chosen = options.indexWhere(
+      (o) => selected == null ? o.$3 == null : o.$3 != null && o.$3!.difference(selected).inMinutes.abs() < 20,
+    );
+    final label = chosen >= 0 ? options[chosen].$2 : DateFormat('EEE h:mm a').format(selected!);
+    final later = selected != null;
+
+    Widget choice(String text, String said, {required bool on, required VoidCallback onTap}) => Semantics(
+      button: true,
+      selected: on,
+      label: 'Show zones ${said.toLowerCase()}',
+      excludeSemantics: true,
+      child: InkWell(
+        borderRadius: AppRadii.pillAll,
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: AppMotion.short,
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+          decoration: BoxDecoration(color: on ? AppColors.primary : Colors.transparent, borderRadius: AppRadii.pillAll),
+          child: Text(
+            text,
+            style: TextStyle(
+              fontSize: 12.5,
+              height: 1.2,
+              fontWeight: FontWeight.w600,
+              color: on ? AppColors.onPrimary : AppColors.textPrimary,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final small = Semantics(
+      button: true,
+      label: 'Zones are shown for $label. Choose another time.',
+      excludeSemantics: true,
+      child: InkWell(
+        borderRadius: AppRadii.pillAll,
+        onTap: _toggle,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(9, 7, 7, 7),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Padding(
-                padding: const EdgeInsets.only(left: 8, right: 4),
-                child: Icon(Iconsax.clock, size: 14, color: AppColors.textSecondary),
-              ),
-              for (final (label, t) in options)
-                Semantics(
-                  button: true,
-                  selected: isSelected(t),
-                  label: 'Show zones ${label.toLowerCase()}',
-                  child: InkWell(
-                    borderRadius: AppRadii.pillAll,
-                    onTap: () => onSelected(t),
-                    child: AnimatedContainer(
-                      duration: AppMotion.short,
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: isSelected(t) ? AppColors.primary : Colors.transparent,
-                        borderRadius: AppRadii.pillAll,
-                      ),
-                      child: Text(
-                        label,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: isSelected(t) ? AppColors.onPrimary : AppColors.textPrimary,
-                        ),
-                      ),
-                    ),
+              Icon(Iconsax.clock, size: 16, color: later ? AppColors.primary : AppColors.textSecondary),
+              if (!_open) ...[
+                const SizedBox(width: 6),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    height: 1.2,
+                    fontWeight: FontWeight.w700,
+                    color: later ? AppColors.primary : AppColors.textPrimary,
                   ),
                 ),
+                Icon(Icons.chevron_right_rounded, size: 16, color: AppColors.textSecondary),
+              ],
             ],
+          ),
+        ),
+      ),
+    );
+
+    return Listener(
+      onPointerDown: (_) => _touched(),
+      onPointerUp: (_) => _touched(),
+      child: Material(
+        color: scheme.surface.withValues(alpha: 0.97),
+        elevation: 2,
+        shadowColor: const Color(0x33000000),
+        shape: RoundedRectangleBorder(
+          borderRadius: AppRadii.pillAll,
+          side: BorderSide(color: later ? AppColors.primary.withValues(alpha: 0.5) : Colors.transparent),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: AnimatedSize(
+          duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : AppMotion.medium,
+          curve: AppMotion.standard,
+          alignment: Alignment.centerLeft,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.all(2),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                small,
+                if (_open)
+                  for (final (i, (text, said, time)) in options.indexed)
+                    choice(
+                      text,
+                      said,
+                      on: i == chosen,
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        widget.onSelected(time);
+                      },
+                    ),
+              ],
+            ),
           ),
         ),
       ),

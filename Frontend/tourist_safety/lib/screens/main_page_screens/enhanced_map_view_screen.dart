@@ -1189,6 +1189,7 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
     if (!mounted) return;
     final store = ZonesV2Store.instance;
     final now = DateTime.now();
+    if (_zoneTime?.isBefore(now) ?? false) _zoneTime = null; // chosen long ago: that hour has passed
     final at = _zoneTime ?? now;
     final out = <Polygon>{};
     for (final z in store.zones) {
@@ -1455,10 +1456,9 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
         LocationAccuracyPill(onGetExact: _centerOnMe),
         if (_hasTimedZones) ...[
           const SizedBox(height: AppSpacing.sm),
-          ZoneTimeChips(
+          ZoneTimeButton(
             selected: _zoneTime,
             onSelected: (t) {
-              HapticFeedback.selectionClick();
               _zoneTime = t;
               _onZonesV2();
             },
