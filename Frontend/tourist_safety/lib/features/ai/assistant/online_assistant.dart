@@ -448,7 +448,10 @@ class OnlineAssistant implements OnlineBackend {
         final list = data['suggestions'];
         if (list is List) turn.setSuggestions([for (final x in list) '$x']);
       case 'done':
-        turn.depth = (data['done'] as Map?)?['depth'] as String?;
+        final done = data['done'] as Map?;
+        turn
+          ..depth = done?['depth'] as String?
+          ..flow = done?['flow_id'] as String?;
     }
   }
 

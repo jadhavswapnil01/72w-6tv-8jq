@@ -15,14 +15,14 @@ from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from server.db import Authority, AuthorityRole, Tourist
 from server.routers.auth import get_current_authority, get_current_user
 
-from ..intel import db as intel_db, trace
+from ..intel import db as intel_db, feedback, trace
 from ..intel.common import cache as cache_mod
 from ..intel.cities import active_cities
 from ..intel.models import City, Event, Fact, GuideSection, KbVideo, Place, RawItem, Signal, Zone
@@ -609,11 +609,12 @@ async def memory_put(body: MemoryIn, user: Tourist = Depends(get_current_user),
 @router.delete("/me/memory")
 async def memory_delete(key: Optional[str] = Query(None, max_length=40), user: Tourist = Depends(get_current_user),
                         s: AsyncSession = Depends(intel_db.get_session)):
-    """Delete one item, or everything when no key is given; then also how the answers came about."""
+    """Delete one item, or everything when no key is given; then also how the answers came about and the thumbs."""
     _ready()
     from ..intel.chat import memory
     if key is None:
         await trace.forget(_uid(user))
+        await feedback.forget(_uid(user))
     return {"deleted": await memory.forget(s, _uid(user), key)}
 
 
@@ -788,13 +789,48 @@ class AlertFeedback(BaseModel):
 
 
 @router.post("/alerts/feedback")
-async def alerts_feedback(body: AlertFeedback, user: Tourist = Depends(get_current_user)):
-    """Useful, Not relevant (fewer alerts like it) or Wrong (Saarthi checks the event again)."""
+async def alerts_feedback(body: AlertFeedback, user: Tourist = Depends(get_current_user),
+                          s: AsyncSession = Depends(intel_db.get_session), app: Optional[str] = Depends(app_version)):
+    """Useful, Not relevant (fewer alerts like it) or Wrong (Saarthi checks the event again). Newer apps send a thumb (/feedback)."""
+    reason = {"useful": None, "not_relevant": "not_for_me", "wrong": "not_true"}[body.kind]
+    return await _thumb(s, user, feedback.Said(id=f"zone-{body.zone_id}", place="zone", up=body.kind == "useful", reason=reason,
+                                               about=str(body.zone_id)), app)
+
+
+class ThumbIn(BaseModel):
+    """One thumb. The phone makes the id: the same thumb with a reason, or turned round, changes what was said."""
+    id: str = Field(..., min_length=4, max_length=48, pattern=r"^[A-Za-z0-9_.:-]+$")
+    place: str = Field(..., pattern=r"^[a-z_]{2,16}$")
+    up: bool
+    reason: Optional[str] = Field(None, pattern=r"^[a-z_]{2,40}$")
+    text: Optional[str] = Field(None, max_length=600)
+    about: Optional[str] = Field(None, max_length=80)
+    flow_id: Optional[str] = Field(None, max_length=24)
+    shown: Optional[dict[str, Any]] = None
+
+    @field_validator("shown")
+    @classmethod
+    def _not_too_much(cls, v):
+        if v is not None and len(json.dumps(v, default=str)) > 20_000:
+            raise ValueError("shown is too long")
+        return v
+
+
+async def _thumb(s: AsyncSession, user: Tourist, said: feedback.Said, app: Optional[str]) -> dict:
     _ready()
-    from ..intel import alerts
-    if not await cache_mod.incr_window(f"intel:fb:{user.id}", 3600) <= 60:
+    if not await cache_mod.incr_window(f"intel:fb:{user.id}", 3600) <= 120:
         raise HTTPException(429, "too many at once; try again later")
-    return await alerts.feedback(user.id, body.zone_id, body.kind)
+    try:
+        return await feedback.give(s, user.id, said, app)
+    except feedback.NotYours:
+        raise HTTPException(404, "no such answer of yours")
+
+
+@router.post("/feedback")
+async def thumb(body: ThumbIn, user: Tourist = Depends(get_current_user), s: AsyncSession = Depends(intel_db.get_session),
+                app: Optional[str] = Depends(app_version)):
+    """A thumb up or down under anything smart. How the answer came about goes along with it and is kept for a year."""
+    return await _thumb(s, user, feedback.Said(**body.model_dump()), app)
 
 
 @router.get("/verification")

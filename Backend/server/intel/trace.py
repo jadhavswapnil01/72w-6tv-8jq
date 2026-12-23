@@ -96,6 +96,12 @@ def _texts(value: Any) -> list[str]:
     return [t for v in inside for t in _texts(v)]
 
 
+async def hidden(*values: Any) -> Optional[list[Any]]:
+    """[values] as they may be kept; None when names cannot be found now."""
+    found = await hide.people(_texts(list(values)))
+    return None if found is None else [masked(v, _words(found)) for v in values]
+
+
 def who(account: str) -> str:
     """Whose rows these are: a hash of the account id, not the id itself."""
     return hashlib.sha256(f"saarthi-chat:{account}".encode()).hexdigest()[:40]

@@ -927,10 +927,10 @@ async def delete_account(
     try:
         from sqlalchemy import delete as sa_delete
         from ..intel import db as intel_db
-        from ..intel.models import ChatTurn, Trace, UserMemory
+        from ..intel.models import ChatTurn, Feedback, Trace, UserMemory
         from .intel_v2 import _uid
         async with intel_db.session() as s:
-            for m in (ChatTurn, UserMemory, Trace):
+            for m in (ChatTurn, UserMemory, Trace, Feedback):
                 await s.execute(sa_delete(m).where(m.user_id == _uid(current_user)))
             await s.commit()
     except Exception as e:
@@ -969,6 +969,26 @@ async def update_consent(
         "consent_version": request.consent_version or "2026-12-v1",
         "updated_at": now,
     }
+
+
+async def _saarthi_data(user: Tourist) -> Dict[str, Any]:
+    """What the intelligence database holds about them: what Saarthi remembers, the chat, and the thumbs they gave."""
+    try:
+        from ..intel import db as intel_db
+        from ..intel.models import ChatTurn, Feedback, UserMemory
+        from .intel_v2 import _uid
+        async with intel_db.session() as s:
+            async def mine(model, order):
+                return (await s.execute(select(model).where(model.user_id == _uid(user)).order_by(order))).scalars().all()
+            return {
+                "remembered": [{"what": m.key, "value": m.value, "at": m.updated_at} for m in await mine(UserMemory, UserMemory.id)],
+                "chat": [{"by": t.role, "text": t.text, "at": t.created_at} for t in await mine(ChatTurn, ChatTurn.id)],
+                "feedback": [{"about": f.place, "helpful": f.up, "reason": f.reason, "text": f.text, "at": f.at}
+                             for f in await mine(Feedback, Feedback.at)],
+            }
+    except Exception as e:
+        logger.warning(f"[export_data] Saarthi's part left out: {e}")
+        return {"unavailable": True}
 
 
 @router.get("/export-data")
@@ -1015,6 +1035,7 @@ async def export_user_data(
             {"id": a.id, "alert_type": getattr(a, "alert_type", None), "created_at": getattr(a, "created_at", None)}
             for a in alerts_res.scalars().all()
         ],
+        "saarthi": await _saarthi_data(current_user),
     }
 
 

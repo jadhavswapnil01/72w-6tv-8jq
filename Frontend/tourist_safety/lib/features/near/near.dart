@@ -179,13 +179,16 @@ enum NearSource { server, phone, guide }
 
 @immutable
 class NearFound {
-  const NearFound(this.places, this.source, {this.credit});
+  const NearFound(this.places, this.source, {this.credit, this.flow});
 
   final List<NearPlace> places;
   final NearSource source;
 
   /// Whose texts these are: "Google Maps" must stand where its places are listed away from its map.
   final String? credit;
+
+  /// How the server found them (its number there): goes along with a thumb.
+  final String? flow;
 }
 
 /// Nothing could be searched: no internet and no guide for here.
@@ -234,7 +237,13 @@ class NearApi {
         final places = [
           for (final p in (j['places'] as List).whereType<Map>()) NearPlace.fromJson(p.cast<String, Object?>()),
         ];
-        return _keep(kind, lat, lng, limit, NearFound(places, NearSource.server, credit: j['credit'] as String?));
+        return _keep(
+          kind,
+          lat,
+          lng,
+          limit,
+          NearFound(places, NearSource.server, credit: j['credit'] as String?, flow: j['flow_id'] as String?),
+        );
       } catch (e) {
         debugPrint('[near] server: $e');
       }

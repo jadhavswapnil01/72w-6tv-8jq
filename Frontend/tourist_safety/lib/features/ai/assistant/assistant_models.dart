@@ -28,6 +28,7 @@ class AssistantMessage extends ChangeNotifier {
     this.cards = const [],
     this.actions = const [],
     this.depth,
+    this.flow,
     int? createdAt,
   }) : _text = text,
        createdAt = createdAt ?? DateTime.now().millisecondsSinceEpoch;
@@ -61,6 +62,9 @@ class AssistantMessage extends ChangeNotifier {
 
   /// How long the server made this answer, while it can still be asked for shorter or fuller; null once it was.
   String? depth;
+
+  /// How the server got to this answer (its number there): goes along with a thumb.
+  String? flow;
 
   bool get fromUser => role == AssistantRole.user;
   String get text => _text;

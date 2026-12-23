@@ -149,6 +149,7 @@ class AssistantStore {
               ChatAction.fromJson(a.cast<String, Object?>()),
           ],
           depth: _extra(r['extras'], 'depth') as String?,
+          flow: _extra(r['extras'], 'flow') as String?,
           createdAt: r['created_at']! as int,
         ),
     ];
@@ -181,12 +182,13 @@ class AssistantStore {
         'source': m.source.name,
         'failed': m.failed ? 1 : 0,
         'shared': m.shared.join('|'),
-        'extras': m.cards.isEmpty && m.actions.isEmpty && m.depth == null
+        'extras': m.cards.isEmpty && m.actions.isEmpty && m.depth == null && m.flow == null
             ? ''
             : jsonEncode({
                 'cards': m.cards,
                 'actions': [for (final a in m.actions) a.toJson()],
                 'depth': ?m.depth,
+                'flow': ?m.flow,
               }),
         'created_at': m.createdAt,
       }, conflictAlgorithm: ConflictAlgorithm.replace);

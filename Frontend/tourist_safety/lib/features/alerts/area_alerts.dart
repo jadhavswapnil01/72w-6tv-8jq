@@ -10,17 +10,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/location/geo.dart';
 import '../ai/assistant/chat_v2_api.dart';
 
-/// What a traveller can say about a zone or an alert.
-enum AlertFeedback {
-  useful('useful'),
-  notRelevant('not_relevant'),
-  wrong('wrong');
-
-  const AlertFeedback(this.wire);
-
-  final String wire;
-}
-
 /// Area alerts from the server (alerts engine v2): the phone tells it roughly where to look (a position rounded
 /// to about 500 m, and the trip's next stops), and the server pushes the zones that matter, at most 3 a day
 /// unless one is dangerous where the traveller is. The server keeps this for a day and never stores it.
@@ -164,20 +153,6 @@ class AreaAlerts {
       debugPrint('[alerts] watch: ${e.message}');
     } catch (e) {
       debugPrint('[alerts] watch failed: $e');
-    }
-  }
-
-  /// Useful, Not relevant (fewer like it) or Wrong (Saarthi checks again). True when the server took it.
-  Future<bool> feedback(int zoneId, AlertFeedback kind) async {
-    try {
-      final j = await ChatV2Api.instance.send('POST', '/v2/alerts/feedback', body: {
-        'zone_id': zoneId,
-        'kind': kind.wire,
-      });
-      return j is Map && j['ok'] == true;
-    } catch (e) {
-      debugPrint('[alerts] feedback failed: $e');
-      return false;
     }
   }
 

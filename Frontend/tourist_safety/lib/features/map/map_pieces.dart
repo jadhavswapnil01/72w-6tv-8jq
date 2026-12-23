@@ -13,6 +13,8 @@ import '../../core/places/places_client.dart' show PlaceSuggestion;
 import '../../core/ui/glance.dart';
 import '../../core/ui/presentation.dart';
 import '../../utils/app_colors.dart';
+import '../feedback/helpful_bar.dart';
+import '../feedback/thumbs.dart';
 import '../home/home_alerts.dart' show AlertLevel, HomeAlert, alertLevelOfRisk;
 import 'shown_route.dart';
 import 'zone_sheet.dart' show pastColor;
@@ -735,15 +737,35 @@ class ShownRouteChip extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 6),
-            FilledButton.tonalIcon(
-              onPressed: () => unawaited(route.openInMaps()),
-              icon: const Icon(Iconsax.export_3, size: 16),
-              label: const Text('Open in Google Maps'),
-              style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(38),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                shape: RoundedRectangleBorder(borderRadius: AppRadii.mdAll),
-              ),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton.tonalIcon(
+                    onPressed: () => unawaited(route.openInMaps()),
+                    icon: const Icon(Iconsax.export_3, size: 16),
+                    label: const Text('Open in Google Maps'),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size.fromHeight(38),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      shape: RoundedRectangleBorder(borderRadius: AppRadii.mdAll),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.xs),
+                HelpfulBar(
+                  place: SmartPlace.directions,
+                  subject: '${route.label}.${route.destination.name}.${route.minutes}.${route.km?.round()}',
+                  shown: () => {
+                    'way': route.label,
+                    'to': route.destination.name,
+                    'mode': route.mode,
+                    'minutes': route.minutes,
+                    'km': route.km,
+                    'zones': route.zones,
+                    'stops': [for (final s in route.stops) s.name],
+                  },
+                ),
+              ],
             ),
           ],
         ),

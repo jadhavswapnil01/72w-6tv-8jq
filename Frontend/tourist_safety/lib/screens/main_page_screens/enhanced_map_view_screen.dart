@@ -1224,7 +1224,7 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
       }
       final found = from.here
           ? got
-          : NearFound([for (final p in got.places) p.withoutWay()], got.source, credit: got.credit);
+          : NearFound([for (final p in got.places) p.withoutWay()], got.source, credit: got.credit, flow: got.flow);
       setState(() => _near[kind] = found);
       unawaited(_drawNear());
       _openSpot(
@@ -1939,7 +1939,7 @@ class _NearPlaces extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(kind.label, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-                    NearCredit(found.credit ?? 'From the city guide'),
+                    NearFoot(kind: kind, found: found),
                   ],
                 ),
               ),

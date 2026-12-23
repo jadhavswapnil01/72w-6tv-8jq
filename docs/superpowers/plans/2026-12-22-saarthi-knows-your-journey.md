@@ -505,10 +505,10 @@ is returned to the app as `flow_id`.
 now, question, import_, replan, plan, guide, zone, score, directions, photoIdea, video }`; `POST /v2/feedback {flow_id,
 place, up, reason, text, flow?}`.
 
-- [ ] Tests: `thumbs down opens the reasons of that place`; `one tap on a reason is enough`; `offline feedback waits and is
+- [x] Tests: `thumbs down opens the reasons of that place`; `one tap on a reason is enough`; `offline feedback waits and is
   sent once`; `first use shows what is sent`; server: `the flow is copied and kept one year`; `another person's flow is
   refused`.
-- [ ] Existing zone and alert feedback go through the same table. The developer page groups what people wrote by meaning, so
+- [x] Existing zone and alert feedback go through the same table. The developer page groups what people wrote by meaning, so
   twenty ways of saying the same thing are one line with a count. Commit.
 
 ### Task 3.3: Jobs with history and controls

@@ -15,6 +15,8 @@ import '../../utils/app_colors.dart';
 import '../ai/assistant/chat_cards.dart' show cardIcon;
 import '../ai/assistant/chat_v2_api.dart';
 import '../decisions/decisions.dart';
+import '../feedback/helpful_bar.dart';
+import '../feedback/thumbs.dart';
 import '../map/zone_sheet.dart' show zoneColor;
 import '../map/zones_v2.dart' show ZoneLevel;
 
@@ -205,6 +207,15 @@ class NowPanel extends StatelessWidget {
                   style: TextStyle(fontSize: 10.5, letterSpacing: 0.6, fontWeight: FontWeight.w700, color: AppColors.primary),
                 ),
                 const Spacer(),
+                HelpfulBar(
+                  place: SmartPlace.now,
+                  subject: data.items.map((i) => i.title).join('.'),
+                  size: 16,
+                  shown: () => {
+                    'at': data.at.toIso8601String(),
+                    'items': [for (final i in data.items) {'kind': i.kind, 'title': i.title, 'line': i.line}],
+                  },
+                ),
                 if (temp != null)
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm, vertical: 3),

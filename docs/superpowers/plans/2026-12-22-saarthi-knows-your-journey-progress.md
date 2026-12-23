@@ -37,7 +37,8 @@ R3, task by task:
 | Task | State | Commit |
 |---|---|---|
 | 3.1 Flows | Done for chat, places nearby and plan import | `4701efa` |
-| 3.2 to 3.7 | Open: thumbs, jobs with history, developer section, guides in it, safer storage, switches | |
+| 3.2 Thumbs everywhere | Done under answers, places nearby, zones, the score, "right now", guide parts, ways on the map and read trips | this commit |
+| 3.3 to 3.7 | Open: jobs with history, developer section, guides in it, safer storage, switches | |
 | Asked for: words that were shown stay | Done | `4701efa` |
 | Asked for: Home with photos, more to swipe, folding time button | Done | `8182ed5` |
 | Asked for: directions on our own map first | Done | `74e70e7` |
@@ -148,6 +149,12 @@ Each line: what was decided, why, and what it costs if it was wrong.
   violence are an area for 6 h, 24 h when it was grave; a crash for 24 h. A crime is red only with an official word. If the
   hours are too short, somebody walks into a place that is still unsafe; if the pattern is too strict, a bad corner is told
   too late.
+- Thumbs: the phone gives each thumb its number, so a changed mind, a reason added later or a second try after no internet
+  stays one row. They wait in the queue the app already has for things to send. Whoever deletes what Saarthi remembers, or
+  the account, deletes them too, and "Download my data" now holds them, the chat and what is remembered.
+- "Not for me" and "too careful" about an area mean fewer like it; every other reason sends the report to be checked again.
+- Replanning, best plans, single questions, photo ideas and videos get their thumbs when they exist. Counting the quiet
+  signals (undo, asked again) and putting alike complaints together belongs to the developer section (3.4).
 - Photos of places come from Google through the app and are shown with their author; a phone loads one place's photo once a
   day and at most 60 a day. When the free amount is used up the coloured band is shown.
 

@@ -8,4 +8,4 @@ A tour that shows it :: It opens, types, swipes and drops a pin by itself, and c
 Home with pictures :: Explore comes first, places show their photo, and you see when there is more to swipe :: location
 More room on the map :: "Now, in 3 hours, tonight" folds itself away and opens with a tap :: map
 Plans that fit :: When you move a stop, Saarthi says if the hour does not suit it :: update
-Repaired by example :: How an answer came about is kept for 30 days to fix wrong ones; names and numbers are taken out first :: shield
+Say what helped :: Two small thumbs under answers, places, zones, ways and guides. How it came about goes along without names or phone numbers: kept 30 days, with a thumb for a year :: assistant

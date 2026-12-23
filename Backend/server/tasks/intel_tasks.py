@@ -173,11 +173,11 @@ def alerts_run():
 
 @celery_app.task(name="intel.traces.clean", ignore_result=True, time_limit=300, soft_time_limit=280)
 def traces_clean():
-    """How answers came about is kept for 30 days."""
+    """How answers came about is kept for 30 days, what was said about them for a year."""
     async def go():
         if await _ready():
-            from server.intel import trace
-            return await trace.clean()
+            from server.intel import feedback, trace
+            return await feedback.clean(), await trace.clean()
     return _run(go())
 
 
