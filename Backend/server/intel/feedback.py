@@ -17,7 +17,7 @@ from .models import Feedback, Trace
 
 KEEP = timedelta(days=365)
 _FLOW = ("feature", "took_s", "input", "state", "steps", "models", "output", "model", "version", "app_version")
-_FEWER = {None, "not_for_me", "too_strict"}      # about a zone: fewer like it; with any other reason it is looked into again
+_FEWER = {"not_for_me", "too_strict"}      # about a zone: fewer like it; with any other reason it is looked into again
 
 
 class NotYours(Exception):
@@ -62,7 +62,8 @@ async def give(s: AsyncSession, account: str, said: Said, app: Optional[str] = N
     row.version, row.app_version = trace.version(), (app or "")[:24] or None
     row.at, row.kept_until = now, now + KEEP
     await s.commit()
-    if new and said.place == "zone" and (said.about or "").isdigit():
+    if new and (said.up or said.reason) and said.place == "zone" and (said.about or "").isdigit():
+        # A thumb down alone changes no alert: nobody shall be warned less because of a tap that could mean anything.
         kind = "useful" if said.up else "not_relevant" if said.reason in _FEWER else "wrong"
         return await alerts.feedback(account, int(said.about), kind)
     return {"ok": True}

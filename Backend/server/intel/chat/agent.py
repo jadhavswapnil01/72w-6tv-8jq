@@ -36,6 +36,7 @@ MAX_ROUNDS = 3
 # What an answer may take in each lane, in seconds since the question: all of it, looking things up (after that it is written
 # from what is there), and the first words (after that a quick model writes beside the one that is still thinking).
 LIMITS = {"quick": (40, 9, 6), "smart": (55, 16, 12), "best": (70, 28, 24)}
+WAIT_S = 8                      # for the first words of one call: whole answers of the better models took 3 s, the longest 7.8
 MOST = {"web_search": 2, "weather": 2, "search_guide": 3, "plan_day": 3, "nearby": 3}   # how often one tool may run in a turn
 _ENOUGH = {"note": "Looked up often enough. Write the answer from what you have and say in a few words what was not found."}
 HISTORY_TURNS = 6               # messages kept word for word (older ones come back through recall and the gist)
@@ -407,7 +408,7 @@ async def think(ctx: tools.Ctx, contents: list[dict], system: str, look: route.L
         writing = asyncio.create_task(generate(
             task, contents, system=f"{system}\n\n{note}" if note else system, tools=decl, on_text=door.feed, on_restart=door.restart,
             tool_config={"functionCallingConfig": {"mode": "NONE" if last else "AUTO"}}, deadline_s=max(10.0, whole - spent),
-            words_s=max(3.0, words - spent), models=models))
+            words_s=max(3.0, min(WAIT_S, words - spent)), models=models))
         try:
             async for piece in door.until(writing):
                 if live:

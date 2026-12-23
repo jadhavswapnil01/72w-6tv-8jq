@@ -80,6 +80,11 @@ class Result:
     trail: list = field(default_factory=list)       # who was asked: (task, model, second it began, how long, what came of it)
 
     @property
+    def calls(self) -> int:
+        """How many times a model had to answer until the first words were there: what it looked up in between costs time."""
+        return sum(task != "chat_look" and what == "answered" and at < self.first for task, _, at, _, what in self.trail)
+
+    @property
     def score(self) -> float:
         rules = 1 - len(self.misses) / max(1, self.checks)
         if not self.text or self.hard:
@@ -287,11 +292,21 @@ async def run(cases: list[dict], models: Optional[list[str]] = None, judged: boo
         tools.call = real
 
 
+def _grouped(rs: list, key, line) -> str:
+    out = defaultdict(list)
+    for r in rs:
+        out[key(r)].append(r)
+    return "; ".join(line(k, v) for k, v in sorted(out.items(), key=lambda x: (-len(x[1]), str(x[0]))))
+
+
 def show(rep: Report, n: int) -> str:
     rs = rep.results
     out = [f"SCORE {rep.score:.0f} of 100 over {len(rs)} situations",
            "  " + "  ".join(f"{k} {v:.0f}" for k, v in rep.by_kind().items()),
-           f"  answered by {dict(Counter(r.model for r in rs))}",
+           "  answered by " + _grouped(rs, lambda r: r.model, lambda m, v: f"{m} {len(v)} times, "
+                                       f"score {sum(r.score for r in v) / len(v):.0f}"),
+           "  first words after " + _grouped([r for r in rs if not r.refused], lambda r: r.calls, lambda c, v: f"{c} calls {len(v)} times, "
+                                             f"middle {sorted(r.first for r in v)[len(v) // 2]:.1f} s"),
            f"  seconds: middle {sorted(r.seconds for r in rs)[len(rs) // 2]:.1f}, longest {max(r.seconds for r in rs):.1f}; "
            f"first words: middle {sorted(r.first for r in rs)[len(rs) // 2]:.1f}, longest {max(r.first for r in rs):.1f}; "
            f"changed after they were shown: {sum(r.changed for r in rs)}; "

@@ -10,7 +10,7 @@
 |---|---|
 | R1 Repairs (3.1.0) | Merged and live since 23 December 2026, pull request 22 |
 | R2 Answers you can trust (3.2.0) | Merged and live since 23 December 2026, pull request 23; our own taught models (2.14) follow without a deploy |
-| R3 Foundations (3.3) | Under way on `saarthi-3.3`, see below. 3.3.0 carries flows and what the owner asked for on the way |
+| R3 Foundations (3.3) | 3.3.0 merged and live since 23 December 2026, pull request 24: flows and what the owner asked for on the way. Going on in `saarthi-3.3.1` |
 | R4 to R10 | Not started; each task is read again against the code before it begins |
 
 R2, task by task:
@@ -37,8 +37,9 @@ R3, task by task:
 | Task | State | Commit |
 |---|---|---|
 | 3.1 Flows | Done for chat, places nearby and plan import | `4701efa` |
-| 3.2 Thumbs everywhere | Done under answers, places nearby, zones, the score, "right now", guide parts, ways on the map and read trips | this commit |
+| 3.2 Thumbs everywhere | Done under answers, places nearby, zones, the score, "right now", guide parts, ways on the map and read trips | `f898780` |
 | 3.3 to 3.7 | Open: jobs with history, developer section, guides in it, safer storage, switches | |
+| Quick also when Google is busy | A silent model gets a resting one beside it at once, nobody is waited for longer than 8 s, and the models stand in the order of how often they answer. To be measured after the next free allowance | this commit |
 | Asked for: words that were shown stay | Done | `4701efa` |
 | Asked for: Home with photos, more to swipe, folding time button | Done | `8182ed5` |
 | Asked for: directions on our own map first | Done | `74e70e7` |
@@ -153,6 +154,7 @@ Each line: what was decided, why, and what it costs if it was wrong.
   stays one row. They wait in the queue the app already has for things to send. Whoever deletes what Saarthi remembers, or
   the account, deletes them too, and "Download my data" now holds them, the chat and what is remembered.
 - "Not for me" and "too careful" about an area mean fewer like it; every other reason sends the report to be checked again.
+  A thumb down without a reason changes no alert: nobody is warned less because of a tap that could mean anything.
 - Replanning, best plans, single questions, photo ideas and videos get their thumbs when they exist. Counting the quiet
   signals (undo, asked again) and putting alike complaints together belongs to the developer section (3.4).
 - Photos of places come from Google through the app and are shown with their author; a phone loads one place's photo once a
