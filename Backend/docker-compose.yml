@@ -238,7 +238,7 @@ services:
       - dtid_network
 
   # ============================================
-  # 8. Celery Beat (Scheduled Tasks)
+  # 8. The clock (server/intel/clock.py): starts the scheduled jobs, does the urgent ones itself
   # ============================================
   scheduler:
     build:
@@ -246,19 +246,26 @@ services:
       dockerfile: Dockerfile.worker
     container_name: dtid_scheduler
     restart: unless-stopped
-    command: celery -A server.worker.celery_app beat --loglevel=info
+    command: python -m server.intel.clock
     volumes:
       - .:/app
+      - ./storage:/app/storage
     env_file:
       - .env.docker
       - path: .env.local
         required: false
     environment:
+      - MYSQL_URI=mysql+aiomysql://root:root123@db:3306/dtid_db
+      - REDIS_URL=redis://redis:6379/0
       - CELERY_BROKER_URL=redis://redis:6379/1
       - CELERY_RESULT_BACKEND=redis://redis:6379/2
     depends_on:
-      - redis
-      - worker
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
     networks:
       - dtid_network
 

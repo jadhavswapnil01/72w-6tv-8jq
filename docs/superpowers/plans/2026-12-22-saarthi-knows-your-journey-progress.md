@@ -10,7 +10,7 @@
 |---|---|
 | R1 Repairs (3.1.0) | Merged and live since 23 December 2026, pull request 22 |
 | R2 Answers you can trust (3.2.0) | Merged and live since 23 December 2026, pull request 23; our own taught models (2.14) follow without a deploy |
-| R3 Foundations (3.3) | 3.3.0 merged and live since 23 December 2026, pull request 24: flows and what the owner asked for on the way. Going on in `saarthi-3.3.1` |
+| R3 Foundations (3.3) | 3.3.0 to 3.3.3 merged and live since 23 December 2026 (pull requests 24, 25, 26): flows, thumbs and what the owner asked for on the way. 3.3.4 (27) writes the whole answer first and its cards after it. Jobs come next |
 | R4 to R10 | Not started; each task is read again against the code before it begins |
 
 R2, task by task:
@@ -38,8 +38,14 @@ R3, task by task:
 |---|---|---|
 | 3.1 Flows | Done for chat, places nearby and plan import | `4701efa` |
 | 3.2 Thumbs everywhere | Done under answers, places nearby, zones, the score, "right now", guide parts, ways on the map and read trips | `f898780` |
-| 3.3 to 3.7 | Open: jobs with history, developer section, guides in it, safer storage, switches | |
-| Quick also when Google is busy | A silent model gets a resting one beside it at once, nobody is waited for longer than 8 s, and the models stand in the order of how often they answer. To be measured after the next free allowance | this commit |
+| 3.3 Jobs with history and controls | Done on the server: a clock of our own in place of Celery's beat. The developer's page for it comes with 3.4 | the commit "A clock that remembers" |
+| 3.4 to 3.7 | Open: developer section, guides in it, safer storage, switches | |
+| Quick also when Google is busy | A silent model gets a resting one beside it at once, nobody is waited for longer than 8 s, and the models stand in the order of how often they answer. To be measured after the next free allowance | `56d3250` |
+| Alerts from the worker | They never left the server: the worker had no key for pushes. Done | `b2f359a` |
+| Reported: an answer that never ended | Done: the last words of an answer that came in one piece were lost, a mistake of `4701efa` | `3e1e7d0` |
+| Reported: "near" that was far away | Done: words and cards come from one search around the traveller, and the app is asked for the position when an answer has to know it | `1195aa9`, `a1c7c2a` |
+| Public logs | Positions and account numbers are hidden in what `diagnose` prints | `f093fcd` |
+| Reported: a few words, a pause, then a card and the rest at once | Done: sentences are checked beside each other, the models stay loaded, and the cards build after the last word | `7a8607c`, `aaac0ce`, `2861672` |
 | Asked for: words that were shown stay | Done | `4701efa` |
 | Asked for: Home with photos, more to swipe, folding time button | Done | `8182ed5` |
 | Asked for: directions on our own map first | Done | `74e70e7` |
@@ -159,6 +165,20 @@ Each line: what was decided, why, and what it costs if it was wrong.
   signals (undo, asked again) and putting alike complaints together belongs to the developer section (3.4).
 - Photos of places come from Google through the app and are shown with their author; a phone loads one place's photo once a
   day and at most 60 a day. When the free amount is used up the coloured band is shown.
+- An answer begins when 90 letters of it are checked, or when it is over. The first words come a moment later than they
+  could, and then none stands alone. Three sentences are checked at a time. Hours that stand in the record of the very
+  place are compared by code; a doubt of the small model about them does not count.
+- The two models every answer needs are loaded when the server starts and stay while 3 GB of memory are free: loading one
+  holds the whole server for one to two seconds. It costs about 1.4 GB. A worker still frees them after each task.
+- In the chat the newest question stands at the top and the answer is written below it. Below a short answer there is empty
+  room, as in other assistants; in exchange nothing moves while it is read. A chat that is opened again shows its end.
+- Jobs: the clock is a process of its own (the scheduler's container), not an entry in Celery's beat. The worker has three
+  slots and jobs of up to 50 minutes; the follow-up to an SOS waited behind them. That one, check-in timers and alerts are
+  done by the clock itself, and go on by the times in the code when the table cannot be read. If that process hangs it ends
+  itself after five minutes and Docker starts it again.
+- Jobs: `at="02:17"` in India in place of cron lines; nothing we have needs more. The file is `intel/clock.py`, as there is a
+  `common/jobs.py` for something else. Runs are kept for 14 days, those that found nothing to do for one.
+- The hourly count of cache entries went with Celery's beat: the server does the same every six hours.
 
 ## Small things left for later
 

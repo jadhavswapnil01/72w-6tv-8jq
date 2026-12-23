@@ -89,7 +89,7 @@ jobs:
         # The server builds this image too; it shares the backend's dependency layer, so this takes seconds.
         run: |
           docker compose build worker
-          docker compose run --rm --no-deps worker python -c "from server.worker import celery_app as a; a.loader.import_default_modules(); print(len([t for t in a.tasks if not t.startswith('celery.')]), 'tasks,', len(a.conf.beat_schedule), 'scheduled')"
+          docker compose run --rm --no-deps worker python -c "from server.worker import celery_app as a; a.loader.import_default_modules(); from server.intel import clock; print(len([t for t in a.tasks if not t.startswith('celery.')]), 'tasks,', len(clock.load()), 'scheduled')"
       - name: Logs on failure
         if: failure()
         run: docker compose logs --tail 150 backend db redis postgres

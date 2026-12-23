@@ -1,7 +1,10 @@
-"""Background work of the intelligence layer (queue "intel"). Each task runs its coroutine on a fresh loop."""
+"""Background work of the intelligence layer (queue "intel"). Each task runs its coroutine on a fresh loop.
+
+What has @job runs by itself: its times stand here, the developer can change them (server/intel/clock.py)."""
 import asyncio
 import logging
 
+from server.intel.clock import HERE, job
 from server.worker import celery_app
 
 logger = logging.getLogger(__name__)
@@ -19,65 +22,50 @@ async def _ready() -> bool:
     return FEATURES["postgis"]
 
 
-@celery_app.task(name="intel.cities.seed_pilots", ignore_result=True)
-def seed_pilots():
-    async def go():
-        if await _ready():
-            from server.intel import cities
-            return await cities.seed_pilots()
-    return _run(go())
+@job("seed", "Towns to begin with", "The pilot towns are in the list of towns", every=12 * 3600, timeout_s=240, task="intel.cities.seed_pilots")
+async def seed_pilots():
+    from server.intel import cities
+    return await cities.seed_pilots()
 
 
-@celery_app.task(name="intel.cities.recount_trips", ignore_result=True, time_limit=1800, soft_time_limit=1700)
-def recount_trips():
-    async def go():
-        if await _ready():
-            from server.intel import cities
-            return await cities.recount_trips()
-    return _run(go())
+@job("towns", "Towns in use", "Counts which towns are on somebody's way", at="02:17", timeout_s=1700, task="intel.cities.recount_trips")
+async def recount_trips():
+    from server.intel import cities
+    return await cities.recount_trips()
 
 
-@celery_app.task(name="intel.cities.enrich_pending", ignore_result=True)
-def enrich_pending():
+@job("borders", "Borders of towns", "Border and encyclopedia for towns in use that have none yet", every=20 * 60, timeout_s=240, task="intel.cities.enrich_pending")
+async def enrich_pending():
     """Boundary and wiki ids for the towns in use that have none yet."""
-    async def go():
-        if not await _ready():
-            return 0
-        from sqlalchemy import select
-        from server.intel import cities, db
-        from server.intel.models import City
-        async with db.session() as s:
-            ids = (await s.execute(select(City.id).where(
-                cities.using(), ~City.meta.has_key("enriched_at")).limit(20))).scalars().all()
-        for cid in ids:
-            try:
-                await cities.enrich(cid)
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("enrich %s failed: %s", cid, exc)
-        return len(ids)
-    return _run(go())
+    from sqlalchemy import select
+    from server.intel import cities, db
+    from server.intel.models import City
+    async with db.session() as s:
+        ids = (await s.execute(select(City.id).where(
+            cities.using(), ~City.meta.has_key("enriched_at")).limit(20))).scalars().all()
+    for cid in ids:
+        try:
+            await cities.enrich(cid)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("enrich %s failed: %s", cid, exc)
+    return len(ids)
 
 
 # ------------------------------------------------------------------------------- signals and zones (phase 1)
 
-@celery_app.task(name="intel.signals.official", ignore_result=True, time_limit=900, soft_time_limit=840)
-def poll_official():
+@job("official", "Official warnings", "SACHET, weather and earthquake warnings become areas", every=15 * 60, timeout_s=840, task="intel.signals.official",
+     off="No official warning reaches anybody.")
+async def poll_official():
     """SACHET, Google Weather alerts and USGS: new alerts become regional zones (no model involved)."""
-    async def go():
-        if await _ready():
-            from server.intel.signals import pipeline
-            return await pipeline.ingest_official()
-    return _run(go())
+    from server.intel.signals import pipeline
+    return await pipeline.ingest_official()
 
 
-@celery_app.task(name="intel.signals.news", ignore_result=True, time_limit=3000, soft_time_limit=2900)
-def poll_news():
+@job("news", "City news", "Headlines of towns in use become reports and areas", every=30 * 60, timeout_s=2900, task="intel.signals.news")
+async def poll_news():
     """Every active city: headlines, extraction, places, events, zones."""
-    async def go():
-        if await _ready():
-            from server.intel.signals import pipeline
-            return await pipeline.refresh_all()
-    return _run(go())
+    from server.intel.signals import pipeline
+    return await pipeline.refresh_all()
 
 
 @celery_app.task(name="intel.signals.city", ignore_result=True, time_limit=1800, soft_time_limit=1700)
@@ -89,26 +77,21 @@ def refresh_city(city_id: int):
     return _run(go())
 
 
-@celery_app.task(name="intel.zones.rebuild", ignore_result=True, time_limit=600, soft_time_limit=560)
-def rebuild_zones():
+@job("zones", "Areas on the map", "Areas grow, fade and end with time, also when nothing new arrives", at=":07,:22,:37,:52", timeout_s=560,
+     task="intel.zones.rebuild", off="Areas that are over stay on the map.")
+async def rebuild_zones():
     """Schedules and decay move with time even when nothing new arrives."""
-    async def go():
-        if await _ready():
-            from server.intel.signals import pipeline
-            return await pipeline.rebuild_all_zones()
-    return _run(go())
+    from server.intel.signals import pipeline
+    return await pipeline.rebuild_all_zones()
 
 
 # ------------------------------------------------------------------------------------ knowledge base (phase 2)
 
-@celery_app.task(name="intel.kb.tick", ignore_result=True, time_limit=2400, soft_time_limit=2300)
-def kb_tick():
+@job("guides", "City guides", "One step on the guide that is needed most", every=10 * 60, timeout_s=2300, task="intel.kb.tick")
+async def kb_tick():
     """One bounded step on the city whose guide is needed most (asked for, trip soon, on a trip); towns nobody travels to wait."""
-    async def go():
-        if await _ready():
-            from server.intel.kb import build
-            return await build.tick()
-    return _run(go())
+    from server.intel.kb import build
+    return await build.tick()
 
 
 @celery_app.task(name="intel.kb.city", ignore_result=True, time_limit=2400, soft_time_limit=2300)
@@ -122,14 +105,11 @@ def kb_city(city_id: int, force=None):
 
 # ------------------------------------------------------------------------------------- proactive (phase 4)
 
-@celery_app.task(name="intel.signals.investigate", ignore_result=True, time_limit=900, soft_time_limit=840)
-def investigate_due():
+@job("checks", "Unclear reports", "The reports most worth checking are checked again", every=5 * 60, timeout_s=840, task="intel.signals.investigate")
+async def investigate_due():
     """The research agent: the events most worth checking now, a few per run (plan section 9)."""
-    async def go():
-        if await _ready():
-            from server.intel.signals import investigate
-            return await investigate.run_due(limit=3)
-    return _run(go())
+    from server.intel.signals import investigate
+    return await investigate.run_due(limit=3)
 
 
 @celery_app.task(name="intel.signals.investigate_one", ignore_result=True, time_limit=400, soft_time_limit=360)
@@ -141,70 +121,57 @@ def investigate_one(event_id: int):
     return _run(go())
 
 
-@celery_app.task(name="intel.cells.seed", ignore_result=True, time_limit=2100, soft_time_limit=2000)
-def cells_seed():
+@job("cells", "Cell towers", "Towers around towns in use, so that phones find themselves without GPS", every=30 * 60, timeout_s=2000,
+     task="intel.cells.seed")
+async def cells_seed():
     """Cell towers from OpenCelliD around pilot and trip cities, so phones can place themselves by cell there."""
-    async def go():
-        if await _ready():
-            from server.cells import seed
-            return await seed.tick()
-    return _run(go())
+    from server.cells import seed
+    return await seed.tick()
 
 
-@celery_app.task(name="intel.brief.morning", ignore_result=True, time_limit=900, soft_time_limit=840)
-def brief_morning():
+@job("brief", "Morning brief", "One message between 7:15 and 9:30 for whoever has something to know today", every=15 * 60, timeout_s=840,
+     task="intel.brief.morning")
+async def brief_morning():
     """The morning brief: one push a day between 7:15 and 9:30 in India for travellers with something to know."""
-    async def go():
-        if await _ready():
-            from server.intel import now
-            return await now.morning()
-    return _run(go())
+    from server.intel import now
+    return await now.morning()
 
 
-@celery_app.task(name="intel.alerts.run", ignore_result=True, time_limit=600, soft_time_limit=560)
-def alerts_run():
+@job("alerts", "Alerts", "Tells those concerned about areas that changed", every=3 * 60, lane=HERE, timeout_s=560, task="intel.alerts.run",
+     off="Nobody is warned of a new danger.")
+async def alerts_run():
     """Alerts engine v2: who should hear about the zones that changed (plan section 11)."""
-    async def go():
-        if await _ready():
-            from server.intel import alerts
-            return await alerts.run()
-    return _run(go())
+    from server.intel import alerts
+    return await alerts.run()
 
 
-@celery_app.task(name="intel.traces.clean", ignore_result=True, time_limit=300, soft_time_limit=280)
-def traces_clean():
+@job("tidy", "Tidying up", "What was kept for its time goes: flows, thumbs, runs of jobs", at="03:11", timeout_s=280, task="intel.traces.clean",
+     off="Data stays longer than the app promises.")
+async def traces_clean():
     """How answers came about is kept for 30 days, what was said about them for a year."""
-    async def go():
-        if await _ready():
-            from server.intel import feedback, trace
-            return await feedback.clean(), await trace.clean()
-    return _run(go())
+    from server.intel import clock, feedback, trace
+    return {"thumbs": await feedback.clean(), "flows": await trace.clean(), "runs": await clock.clean()}
 
 
-@celery_app.task(name="intel.history.refresh", ignore_result=True, time_limit=2400, soft_time_limit=2300)
-def history_refresh(force: bool = False):
-    """Ten years of news events per city from GDELT on BigQuery: baselines, month profiles and history zones."""
-    async def go():
-        if await _ready():
-            from server.intel.signals import history
-            return await history.refresh(force=bool(force))
-    return _run(go())
+@job("history", "Past events", "Ten years of news per town from GDELT; it is read when missing or a month old", at="03:41", timeout_s=2300,
+     task="intel.history.refresh")
+async def history_refresh():
+    """Reads BigQuery at most once in six days."""
+    from server.intel.signals import history
+    return await history.refresh(force=False)
 
 
-@celery_app.task(name="intel.desk.tick", ignore_result=True, time_limit=170, soft_time_limit=150)
-def desk_tick():
+@job("desk", "SOS follow-up", "Looks after an open SOS: call 112, are you safe, a person when it is unclear", every=60, lane=HERE,
+     timeout_s=150, always=True, task="intel.desk.tick", off="Nobody follows up an SOS that no officer has picked up.")
+async def desk_tick():
     """The authority desk on autopilot: SOS follow-ups and unclear reports, a person only for what is unclear."""
-    async def go():
-        await _ready()
-        from server import desk
-        return await desk.tick()
-    return _run(go())
+    from server import desk
+    return await desk.tick()
 
 
-@celery_app.task(name="intel.checkin.tick", ignore_result=True, time_limit=120, soft_time_limit=100)
-def checkin_tick():
+@job("checkin", "Check-in timers", "Asks at the deadline, tells the chosen groups five minutes later", every=60, lane=HERE, timeout_s=100,
+     always=True, task="intel.checkin.tick", off="Only the app's own server looks after check-in timers.")
+async def checkin_tick():
     """Check-in timers: "Are you safe?" at the deadline, the chosen groups told five minutes later."""
-    async def go():
-        from server import checkin
-        return await checkin.tick()
-    return _run(go())
+    from server import checkin
+    return await checkin.tick()

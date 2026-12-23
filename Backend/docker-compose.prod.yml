@@ -179,15 +179,30 @@ services:
     networks: [dtid_network]
     logging: *logging
 
+  # The clock (server/intel/clock.py): starts every scheduled job, and does itself what somebody in trouble waits for (the
+  # follow-up to an SOS, check-in timers, alerts), so that it never waits behind an hour of news in the worker.
   scheduler:
     image: saarthi-worker:local
     container_name: dtid_scheduler
     restart: unless-stopped
-    command: celery -A server.worker.celery_app beat --loglevel=info --schedule=/tmp/celerybeat-schedule
+    command: python -m server.intel.clock
     <<: *app-env
-    depends_on: [redis, worker]
+    volumes:
+      - ${DATA_DIR:-/opt/saarthi/data}/secrets/firebase-key.json:/app/firebase-key.json:ro
+      - ${DATA_DIR:-/opt/saarthi/data}/storage:/app/storage
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      postgres: {condition: service_healthy}
     networks: [dtid_network]
     logging: *logging
+    healthcheck:
+      # It touches this file at every look, each 20 seconds.
+      test: ["CMD-SHELL", "[ $$(( $$(date +%s) - $$(stat -c %Y /tmp/clock) )) -lt 120 ]"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 90s
 
   nginx:
     image: nginx:alpine

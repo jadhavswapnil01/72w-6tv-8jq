@@ -20,10 +20,8 @@ HOW IT WORKS:
 import json
 import os
 import logging
-from datetime import timedelta
 
 from celery import Celery
-from celery.schedules import crontab
 
 logger = logging.getLogger(__name__)
 os.environ.setdefault("SMALL_MODELS_IDLE_S", "60")      # a worker needs them for one task, not all day
@@ -45,7 +43,6 @@ celery_app = Celery(
         "server.tasks.medical_tasks",
         "server.tasks.face_tasks",
         "server.tasks.geofence_tasks",
-        "server.tasks.notification_tasks",
         "server.tasks.intel_tasks",
     ]
 )
@@ -72,8 +69,8 @@ celery_app.conf.update(
     worker_prefetch_multiplier=1,  # One task at a time per worker
     worker_concurrency=2,  # 2 worker threads (adjust based on CPU)
     
-    # Every queue named here must be read by the worker (-Q in the compose files): a job in any other queue
-    # is never run and nobody is told. ops/deploy/test_worker_queues.py checks it.
+    # Every queue named here, and every lane of a job, must be read by the worker (-Q in the compose files): a job in any
+    # other queue is never run and nobody is told. ops/deploy/test_worker_queues.py checks it.
     task_routes={
         "tasks.face.*": {"queue": "face_tasks"},
         "intel.*": {"queue": "intel"},
@@ -87,54 +84,8 @@ celery_app.conf.update(
     task_reject_on_worker_lost=True,
 )
 
-# ============================================
-# Scheduled Tasks (Celery Beat)
-# ============================================
-
-INTEL = {"queue": "intel"}
-
-celery_app.conf.beat_schedule = {
-    # ---- intelligence layer (docs/superpowers/plans/2026-12-17-saarthi-intelligence-upgrade.md) ----
-    "intel-seed-pilots": {"task": "intel.cities.seed_pilots", "schedule": timedelta(hours=12), "options": INTEL},
-    "intel-enrich-cities": {"task": "intel.cities.enrich_pending", "schedule": timedelta(minutes=20),
-                            "options": INTEL},
-    "intel-recount-trips": {"task": "intel.cities.recount_trips", "schedule": crontab(hour=2, minute=17),
-                            "options": INTEL},
-    "intel-official-alerts": {"task": "intel.signals.official", "schedule": timedelta(minutes=15),
-                              "options": INTEL},
-    "intel-city-news": {"task": "intel.signals.news", "schedule": timedelta(minutes=30), "options": INTEL},
-    "intel-rebuild-zones": {"task": "intel.zones.rebuild", "schedule": crontab(minute="7,22,37,52"),
-                            "options": INTEL},
-    # The research agent checks the events Saarthi is unsure of (re-checks at 10 min, 30 min, 2 h, 6 h).
-    "intel-investigate": {"task": "intel.signals.investigate", "schedule": timedelta(minutes=5), "options": INTEL},
-    # Alerts v2: the zones that changed, scored for each traveller who may care.
-    "intel-alerts": {"task": "intel.alerts.run", "schedule": timedelta(minutes=3), "options": INTEL},
-    # The morning brief: every 15 minutes, it sends only between 7:15 and 9:30 in India, once a day each.
-    "intel-brief": {"task": "intel.brief.morning", "schedule": timedelta(minutes=15), "options": INTEL},
-    # City guides: one bounded step every 10 minutes on the city that needs it most (overlapping ticks skip).
-    "intel-cells-seed": {"task": "intel.cells.seed", "schedule": timedelta(minutes=30), "options": INTEL},
-    "intel-kb-step": {"task": "intel.kb.tick", "schedule": timedelta(minutes=10), "options": INTEL},
-    # Reads BigQuery at most once in six days, and only when a city's history is missing or a month old.
-    "intel-checkin": {"task": "intel.checkin.tick", "schedule": timedelta(minutes=1), "options": INTEL},
-    # The authority desk runs itself: SOS follow-ups, unclear reports settled, a person only when truly unclear.
-    "intel-desk": {"task": "intel.desk.tick", "schedule": timedelta(minutes=1), "options": INTEL},
-    "intel-traces": {"task": "intel.traces.clean", "schedule": crontab(hour=3, minute=11), "options": INTEL},
-    "intel-history": {"task": "intel.history.refresh", "schedule": crontab(hour=3, minute=41), "options": INTEL},
-
-    # How many cache entries there are, for the log (Redis removes expired ones by itself).
-    "cache-cleanup": {
-        "task": "server.tasks.notification_tasks.cleanup_cache",
-        "schedule": timedelta(hours=1),
-        "options": {"queue": "celery"},
-    },
-}
-
-# A job that had to wait longer than twice its own rhythm is not run any more: after an hour without a worker there
-# is one alert pass, not twenty.
-for _job in celery_app.conf.beat_schedule.values():
-    _at = _job["schedule"]
-    _every = _at.total_seconds() if isinstance(_at, timedelta) else 86400 / (len(_at.minute) * len(_at.hour))
-    _job["options"] = {**_job["options"], "expires": max(120, int(2 * _every))}
+# What runs by itself, and when: @job in server/tasks/intel_tasks.py and the clock in server/intel/clock.py. Celery's own
+# beat is not used: it forgets its runs, and a job cannot be paused, moved to another time or started by hand.
 
 
 # ============================================

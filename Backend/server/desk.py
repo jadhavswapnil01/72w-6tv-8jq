@@ -409,7 +409,7 @@ async def events_pass() -> dict:
 # ------------------------------------------------------------------------------------------------ run
 
 async def tick() -> dict:
-    """One pass (every minute on the worker); a lock lets one run at a time."""
+    """One pass (every minute, intel/clock.py); a lock lets one run at a time."""
     r = cache.redis()
     if not await r.set("desk:tick", "1", nx=True, ex=110):
         return {"skipped": True}

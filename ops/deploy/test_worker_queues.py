@@ -15,6 +15,9 @@ def read_by_the_worker(compose: str) -> set[str]:
 def named_queues() -> dict[str, str]:
     """Every queue a job can be sent to, and where it is named."""
     found = {q: "worker.py" for q in re.findall(r'"queue": "(\w+)"|task_default_queue="(\w+)"', WORKER) for q in q if q}
+    clock = (BACKEND / "server" / "intel" / "clock.py").read_text(encoding="utf-8")
+    jobs = (BACKEND / "server" / "tasks" / "intel_tasks.py").read_text(encoding="utf-8")
+    found |= {q: "a job" for q in re.findall(r'\blane(?:: str)? ?= ?"(\w+)"', clock + jobs)}      # HERE: in the clock itself
     for f in (BACKEND / "server").rglob("*.py"):
         text = f.read_text(encoding="utf-8")
         if "celery" in text or "apply_async" in text:
@@ -34,13 +37,16 @@ def test_whoever_runs_our_jobs_can_send_a_push():
     text = (BACKEND / "docker-compose.prod.yml").read_text(encoding="utf-8")
     services = re.split(r"^  (\w+):\n", text[text.index("\nservices:"):], flags=re.M)
     ours = {name: body for name, body in zip(services[1::2], services[2::2])
-            if re.search(r"command: (uvicorn server\.|celery .* worker )", body)}
-    assert {"backend", "worker"} <= set(ours)
+            if re.search(r"command: (uvicorn server\.|celery .* worker |python -m server\.)", body)}
+    assert {"backend", "worker", "scheduler"} <= set(ours)
     assert [name for name, body in ours.items() if "/secrets/firebase-key.json:/app/firebase-key.json:ro" not in body] == []
 
 
-def test_every_scheduled_job_exists():
-    tasks = "\n".join(f.read_text(encoding="utf-8") for f in (BACKEND / "server" / "tasks").glob("*.py"))
-    scheduled = re.findall(r'"task": "([\w.]+)"', WORKER)
-    assert len(scheduled) > 10
-    assert [t for t in scheduled if f'name="{t}"' not in tasks] == []
+def test_what_somebody_in_trouble_waits_for_never_waits_for_the_worker():
+    """Three slots, and jobs of up to 50 minutes in them: an SOS was followed up when one of them was over."""
+    jobs = (BACKEND / "server" / "tasks" / "intel_tasks.py").read_text(encoding="utf-8")
+    declared = dict(re.findall(r'^@job\("(\w+)", (.*?)\)\nasync def ', jobs, re.M | re.S))
+    assert len(declared) > 12
+    assert all("lane=HERE" in declared[name] for name in ("desk", "checkin", "alerts"))
+    for compose in ("docker-compose.prod.yml", "docker-compose.yml"):
+        assert "command: python -m server.intel.clock\n" in (BACKEND / compose).read_text(encoding="utf-8"), compose
