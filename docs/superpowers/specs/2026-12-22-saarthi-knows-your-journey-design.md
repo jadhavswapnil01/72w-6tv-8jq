@@ -747,22 +747,75 @@ of the last one.
 
 ## 23. Models: which one does what
 
-| Job | Model | Runs on |
-|---|---|---|
-| Moving, vehicle, still | Android's activity detector (already there) plus our state model | Phone |
-| Stays, place, phase, chart | Rules and small probability models | Phone and server |
-| Reading chat, first look | Gemini 3.5 Flash-Lite with a fixed form | Server |
-| Names, dates, places in text, without internet | ML Kit (5.6 MB) | Phone |
-| Same in bulk on the server | GLiNER2 multilingual (tested first against Flash-Lite) | Server, no GPU |
-| Same event? Similar feedback? | Small multilingual embeddings; test Granite 97M and e5-small on Hindi, Tamil, English lines | Server |
-| Answers | Three lanes, section 8 | Server |
-| Day planning | Route solver (OR-Tools) | Server |
-| Taste | Counted signals with certainty | Both |
-| Best photos | NIMA (2 x 6.4 MB), ML Kit faces (0.8 MB) and labels (0.2 MB) | Phone |
-| Speech | As today | |
-| Offline answers | Phone's language model, chosen by the user as today | Phone |
+"Model" here means a machine-learning model of any kind: one that decides, finds, checks, reads, sees, hears or predicts.
+Five rules decide what goes in:
 
-Small ones (about 20 MB together) download by themselves on Wi-Fi; larger ones still ask.
+1. **Free for an app like this**: Apache-2.0, MIT, BSD, CC0. Left out for their licence: OpenJev, Crivo and the fastText
+   language finder (not for business use), DINOv3, FastVLM, MobileCLIP and LFM2.5-VL (own licences).
+2. **Small enough**: it runs on our server without a graphics card, or on the phone.
+3. **Measured on our own sentences first.** A famous name does not count.
+4. **It says when it is not sure.** Then the free Google model decides, as before.
+5. **Exact files**: pinned version and checksum, never in git, each one can be switched off.
+
+### 23.1 Decision models: what was tried
+
+Jev (TypeSafe AI, September 2026) made "decision models" known: you give it a question with fixed answers and it returns
+the chance of each answer instead of text. Jev itself is a paid service with closed weights, so it is not used. Open ones
+were tried on 179 messages in nine languages that were labelled by hand:
+
+| Way | Right | Time on our kind of server |
+|---|---|---|
+| Laya multilingual, ready made | 44 % | 0.34 s |
+| Reranker small, ready made | 47 % | 0.18 s |
+| Granite embeddings 97M, ready made | 41 % | short |
+| **EmbeddingGemma 2 and our own small deciding part, taught with 584 sentences** | **94 %** (99 % when it is sure, which is 82 % of the time) | **0.05 s** |
+
+So the way of Jev is used (fixed answers with chances), taught with Saarthi's own sentences. Larger open decision models
+(27B) need a graphics card we do not have.
+
+### 23.2 One model for each job
+
+| Job | Model | Licence | Runs on | Since or planned |
+|---|---|---|---|---|
+| Decide: what a message asks, how long an answer, what to look up, which kind of place | EmbeddingGemma 2 + own deciding part; later our own Reader (23.3) | Apache-2.0 | Server, then phone | 3.2, phone 3.4 |
+| Find: guide passages in any language, same question asked before | EmbeddingGemma 2 | Apache-2.0 | Server (the phone uses it already) | 3.2 |
+| Check: words of an answer the facts do not support | Groundedness Guard small; later our own | Apache-2.0 | Server | 3.2 |
+| Find a town in a sentence | A table from Wikidata, no model | CC0 | Server | 3.2 |
+| Answer | Free Google models in three lanes (section 8) | | Server | 3.2 |
+| Read names, dates, places offline | ML Kit entities (5.6 MB), own Reader | Google, own | Phone | 3.4 |
+| Ask a yes or no question on newer phones | ML Kit Decisions with Gemini Nano, where the phone has it, never needed | Google | Phone | 3.4, optional |
+| Hide names and numbers before anything is logged | GLiNER2.5 PII multilingual | Apache-2.0 | Server | 3.3 |
+| Same kind of feedback | EmbeddingGemma 2, groups | Apache-2.0 | Server | 3.3 |
+| Is this news worth a zone, same event, how bad | Our own news judge on the Reader's base | own | Server | 3.7 |
+| What is on a photo: monument, dish, ticket, sign | SigLIP 2 base + own list of Indian sights and dishes | Apache-2.0 | Server, then phone | 3.4 and 4.0 |
+| Text on tickets, menus and signs offline | ML Kit text (Latin, Devanagari), PP-OCRv6 as second | Google, Apache-2.0 | Phone, server | 3.4 |
+| Best photos | NIMA (6.4 MB), ML Kit faces and labels | Apache-2.0, Google | Phone | 4.0 |
+| Hear | Whisper large v3 turbo as today; IndicConformer compared on Indian languages | MIT | Server | 3.4 |
+| Speak | Phone voice as today; Kokoro and Indic Parler compared for guide stories | Apache-2.0 | Server | 3.7 |
+| Unusual sound during a walk home (scream, crash) | YAMNet (4 MB), only while the timer runs | Apache-2.0 | Phone | 3.4, asks first |
+| How busy, how late: numbers over time | Chronos-2 | Apache-2.0 | Server | 3.9 |
+| Plan a day | Route solver (OR-Tools) | Apache-2.0 | Server | 3.9 |
+| Taste | Counted signals with certainty; closeness by EmbeddingGemma 2 | | Both | 3.8 |
+| Offline answers | The phone's language model, chosen by the traveller as today | | Phone | |
+
+NVIDIA's own: Nemotron 3.5 decision (8B) and cuOpt need an NVIDIA card in the server; their small speech and personal-data
+models are on the list to compare when that job is built.
+
+### 23.3 Our own trained models
+
+The owner's laptop has a graphics card (RTX 4050, 6 GB). Four models are trained there; `training/` holds the data
+builders, the training and the tests, so any computer with such a card can do it again.
+
+| Model | Learns from | Replaces | Goes in when |
+|---|---|---|---|
+| **Reader**: one pass gives what is asked, length, lookups, kind of place, town, dates, feeling, "we arrived", likes | Our sentences; sentences made from patterns with 1,500 towns; MASSIVE and CLINC150; sentences written by a free model on the laptop in 13 languages and checked by a second pass | The deciding part above | Better on the hand-labelled messages in every language, and as fast |
+| **Checker**: marks words the facts do not support | RAGTruth, PsiloQA (14 languages), and our own facts with planted mistakes: wrong price, time, day, name, platform | Groundedness Guard | More mistakes found with no more false alarms |
+| **News judge**: worth a zone or not, kind, how bad, for whom | Indian headlines (CC0) labelled in two passes | Part of the Google calls in R7 | Agrees with 200 headlines labelled by hand |
+| **Eyes**: monuments, dishes, tickets, signs | Free photos of Indian sights and dishes | Nothing, new | Right on photos it never saw, and says "not sure" for others |
+
+Rules: a sentence used for testing is never used for teaching; the test sets are large and split by language; the
+certainty is tested too, not only the answers; nothing from travellers is used. The trained files go to the owner's private
+storage and from there to the server, never into git.
 
 ---
 
@@ -807,6 +860,8 @@ Looked up on 22 December 2026. Pages marked (s) were seen through a search summa
 **Position and map.** [Current location](https://developer.android.com/training/location/retrieve-current) (s), [LocationRequest](https://developers.google.com/android/reference/com/google/android/gms/location/LocationRequest.Builder), [permissions](https://developer.android.com/develop/sensors-and-location/location/permissions/runtime), [Android 17 location](https://developer.android.com/blog/posts/redefining-location-privacy-new-tools-and-improvements-for-android-17), [activity transitions](https://developer.android.com/guide/topics/location/transitions) (s), [geofences](https://developer.android.com/training/location/geofencing) (s), [India prices](https://developers.google.com/maps/billing-and-pricing/pricing-india), [Places rules](https://developers.google.com/maps/documentation/places/web-service/policies), [map package changes](https://pub.dev/packages/google_maps_flutter/changelog), [Navigation billing](https://developers.google.com/maps/documentation/navigation/android-sdk/pricing), [Navigation package](https://github.com/googlemaps/flutter-navigation-sdk), [Ferrostar off-route check](https://docs.rs/crate/ferrostar/0.51.0/source/src/deviation_detection.rs) (s), [OpenCelliD limits](https://wiki.opencellid.org/docs/getting-started/access-and-limits).
 
 **Understanding and answers.** [Dated facts, Zep](https://arxiv.org/abs/2501.13956) (s), [stay points](https://arxiv.org/pdf/2507.09137) (s), [travel mode from speed](https://arxiv.org/abs/2603.00340) (s), [low-energy travel mode](https://arxiv.org/html/2404.15323v1) (s), [interruptions survey](https://arxiv.org/pdf/1711.10171) (s), [well-timed help](https://arxiv.org/pdf/2507.21378) (s), [claimed but not done](https://neurips.cc/virtual/2026/173318), [routing with a small classifier](https://arxiv.org/html/2604.23577) (s), [routing survey](https://arxiv.org/pdf/2502.00409) (s), [Gemini prices](https://ai.google.dev/gemini-api/docs/pricing), [GLiNER2](https://arxiv.org/abs/2507.18546) (s), [Granite embeddings](https://huggingface.co/blog/ibm-granite/granite-embedding-multilingual-r2) (s), [ML Kit entities](https://developers.google.com/ml-kit/language/entity-extraction/android), [NIMA for phones](https://huggingface.co/litert-community/NIMA-LiteRT) (s).
+
+**Models of every kind (looked up on 23 December 2026).** [Open decision models compared](https://hackernoon.com/20-best-open-source-ai-decision-models-you-can-run-locally-in-2026) (s), [decision models, papers](https://arxiv.org/abs/2610.17205) (s) and [a second](https://arxiv.org/html/2610.33775v1) (s), [Laya multilingual](https://huggingface.co/convaiinnovations/laya-multilingual), [GLiNER2.5 Decide](https://huggingface.co/fastino/GLiNER2.5-multi-Decide), [OneJev](https://huggingface.co/OmniJev/OneJev1.6-0.8B), [vLLM decision edge](https://huggingface.co/vllm-sr/d3-edge), [Laya for phones](https://huggingface.co/litert-community/MediaPipe-DecisionMaker-Laya), [EmbeddingGemma 2](https://huggingface.co/google/embeddinggemma-2), [Groundedness Guard](https://huggingface.co/Tamarillo/groundedness-guard-small), [NVIDIA's models](https://huggingface.co/nvidia/models), [small picture models](https://roboflow.com/blog/best-small-vision-language-models) (s), [Indian speech, Vaani](https://vaani.iisc.ac.in/models) (s). Training sets: [MASSIVE](https://huggingface.co/datasets/mteb/amazon_massive_intent) (CC BY 4.0), [CLINC150](https://huggingface.co/datasets/clinc/clinc_oos) (CC BY 3.0), [PsiloQA](https://huggingface.co/datasets/s-nlp/PsiloQA) (CC BY 4.0), [RAGTruth](https://huggingface.co/datasets/jakobsnel/RAGTruth_Xtended) (MIT), [Times of India headlines](https://huggingface.co/datasets/community-datasets/times_of_india_news_headlines) (CC0), [Indian dishes](https://huggingface.co/datasets/bharat-raghunathan/indian-foods-dataset) (CC0); base models [mmBERT](https://huggingface.co/jhu-clsp/mmBERT-small) (MIT) and [Gemma 4](https://huggingface.co/google/gemma-4-E4B-it) (Apache-2.0) as the writer of sentences.
 
 **Preferences, feedback, law.** [Editable text profiles](https://aclanthology.org/2024.acl-long.753) (s), [starting values in learning systems](https://arxiv.org/abs/2602.00943) (s), [cold start in travel](https://arxiv.org/pdf/1607.07904) (s), [women travellers survey](https://www.outlooktraveller.com/celebrating-people/what-women-want-survey-decoding-the-woman-traveller), [gender guessed from ratings](https://arxiv.org/abs/2501.04420) (s), [feedback patterns](https://latitude.so/blog/feedback-collection-ux-patterns-for-llms) (s), [Langfuse needs](https://langfuse.com/self-hosting/deployment/docker-compose), [data law timeline](https://www.taxmann.com/post/blog/analysis-indias-dpdp-act-and-rules/).
 
@@ -884,3 +939,8 @@ All keys go into GitHub secrets and the `settings` workflow as before, never int
 6. **Raw positions**: 30 days on the server, then only places and times.
 7. No Facebook App ID: pictures and videos go through the phone's normal share menu.
 8. No Google Maps Code Assist connector.
+
+Wishes added the same day, all part of 3.2: the itinerary on the map by day with a long press to add any point and
+"Clear trip" with Undo; Home buttons that do what they say; one tidy list of city guides that are really filled; a new
+tour that points at the right thing and lets people try the swipe; free models of every kind (section 23), trained and
+tested on large data on the owner's laptop (23.3).
