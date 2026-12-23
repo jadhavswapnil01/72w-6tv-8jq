@@ -136,6 +136,9 @@ async def test_our_own_checker_is_asked_about_everything_that_can_be_wrong_and_n
     answer = ("Adults pay **₹150**, so two pay ₹600. It is closed on Friday and not free. An auto costs about ₹90. "
               "Call 112 in need, and see 3 rooms in 30 minutes.")
     assert await grounded.wrong(facts, "Ticket for two?", answer) == ["₹150", "Friday"], "a child's price told to adults"
+    assert grounded.spoken('"far_m": 2400, 1500 m, until "17:30"') == '"far_m": 2400 (2.4 km), 1500 m (1.5 km), until "17:30 (5:30 pm)"'
+    for said, words in (("அரண்மனை திங்கட்கிழமை மூடப்பட்டிருக்கும்", 2), ("দুর্গ সোমবার বন্ধ, প্রবেশ বিনামূল্যে।", 3), ("Kila somwar ko band rehta hai", 2)):
+        assert len(grounded.checkable(said)) == words, "days, open and closed in our languages"
     assert asked == ["₹150", "closed", "Friday", "not free"]
 
 

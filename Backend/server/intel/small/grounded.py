@@ -51,6 +51,10 @@ def own_ready() -> bool:
     return shelf.enabled() and shelf.has_own(JOB)
 
 
+# A distance as the maps give it: "distance_m": 2400, "2400 m".
+_FAR = re.compile(r'_m"?\s*:\s*(?P<a>\d{4,6})\b|(?<![\d.,])(?P<b>\d{4,6})\s?m(?:et(?:er|re)s?)?\b')
+
+
 def said(clock: str) -> str:
     """"14:00" as people say it: "2 pm"."""
     h, m = int(clock.split(":")[0]), clock.split(":")[1][:2]
@@ -58,8 +62,9 @@ def said(clock: str) -> str:
 
 
 def spoken(text: str) -> str:
-    """The facts with every time in both ways, so "2 pm" is not taken for something new."""
-    return _CLOCK.sub(lambda m: f"{m.group()} ({said(m.group())})", text or "")
+    """The facts with every time and every longer distance in both ways, so "2 pm" and "2.4 km" are not taken for new."""
+    text = _CLOCK.sub(lambda m: f"{m.group()} ({said(m.group())})", text or "")
+    return _FAR.sub(lambda m: f"{m.group()} ({float(m['a'] or m['b']) / 1000:.1f} km)".replace(".0 km", " km"), text)
 
 
 _WORD = re.compile(r"[^\W_]{3,}|\d+")
@@ -167,10 +172,36 @@ _NUMBER = re.compile(
     r"min(?:ute)?s?\b|h(?:ou)?rs?\b|days?\b|rupees?\b|rs\b|/-|%|baje\b|बजे|रुपये|रुपए|मिनट|घंटे))?", re.I)
 _ABOUT = re.compile(r"(?:\b(?:about|around|roughly|approximately|approx\.?|usually|often|typically|nearly|almost|up to|at least|under|over|"
                     r"between|lagbhag|karib|kareeb|say)|लगभग|क़रीब|करीब|~)\s*(?:₹|rs\.?|\d[\d,.:]*\s*(?:to|-|–|and)\s*)?\s*$", re.I)
+# "open" and "closed" in our languages. In Indian scripts the beginning of the word: endings are glued on.
+OPEN = {"en": "open", "hing": "khula khuli khule", "hi": "खुला खुली खुले", "mr": "उघडे उघडा उघडी", "gu": "ખુલ્લ", "pa": "ਖੁੱਲ੍ਹ ਖੁਲ੍ਹ ਖੁੱਲ",
+        "bn": "খোলা", "or": "ଖୋଲା", "ta": "திறந்தி", "te": "తెరిచి తెరచి", "kn": "ತೆರೆದಿ", "ml": "തുറന്നി", "ur": "کھلا کھلی کھلے"}
+CLOSED = {"en": "closed shut", "hing": "band", "hi": "बंद", "gu": "બંધ", "pa": "ਬੰਦ", "bn": "বন্ধ", "or": "ବନ୍ଦ", "ta": "மூடப்பட்டி மூடியி", "te": "మూసి",
+          "kn": "ಮುಚ್ಚಿ", "ml": "അടച്ചി", "ur": "بند"}
+FREE = {"en": "free", "hi": "मुफ़्त मुफ्त", "mr": "मोफत", "gu": "મફત", "pa": "ਮੁਫ਼ਤ ਮੁਫਤ", "bn": "বিনামূল্যে", "ta": "இலவச", "te": "ఉచిత", "kn": "ಉಚಿತ", "ml": "സൗജന്യ",
+        "ur": "مفت"}
+# From Monday to Sunday.
+DAYS = {"en": "monday tuesday wednesday thursday friday saturday sunday", "hing": "somwar mangalwar budhwar guruwar shukrawar shaniwar raviwar",
+        "hi": "सोमवार मंगलवार बुधवार गुरुवार शुक्रवार शनिवार रविवार", "mr": "सोमवार मंगळवार बुधवार गुरुवार शुक्रवार शनिवार रविवार",
+        "gu": "સોમવાર મંગળવાર બુધવાર ગુરુવાર શુક્રવાર શનિવાર રવિવાર", "pa": "ਸੋਮਵਾਰ ਮੰਗਲਵਾਰ ਬੁੱਧਵਾਰ ਵੀਰਵਾਰ ਸ਼ੁੱਕਰਵਾਰ ਸ਼ਨੀਵਾਰ ਐਤਵਾਰ",
+        "bn": "সোমবার মঙ্গলবার বুধবার বৃহস্পতিবার শুক্রবার শনিবার রবিবার", "or": "ସୋମବାର ମଙ୍ଗଳବାର ବୁଧବାର ଗୁରୁବାର ଶୁକ୍ରବାର ଶନିବାର ରବିବାର",
+        "ta": "திங்கட்கிழமை செவ்வாய்க்கிழமை புதன்கிழமை வியாழக்கிழமை வெள்ளிக்கிழமை சனிக்கிழமை ஞாயிற்றுக்கிழமை",
+        "te": "సోమవారం మంగళవారం బుధవారం గురువారం శుక్రవారం శనివారం ఆదివారం", "kn": "ಸೋಮವಾರ ಮಂಗಳವಾರ ಬುಧವಾರ ಗುರುವಾರ ಶುಕ್ರವಾರ ಶನಿವಾರ ಭಾನುವಾರ",
+        "ml": "തിങ്കളാഴ്ച ചൊവ്വാഴ്ച ബുധനാഴ്ച വ്യാഴാഴ്ച വെള്ളിയാഴ്ച ശനിയാഴ്ച ഞായറാഴ്ച", "ur": "سوموار منگل بدھ جمعرات جمعہ سنیچر اتوار"}
+
+
+def _any_of(*lists: dict[str, str]) -> str:
+    """Latin and Arabic words stand alone, the others are beginnings."""
+    words = {w for words in lists for w in " ".join(words.values()).split()}
+    whole = [w for w in words if w.isascii() or "\u0600" <= w[0] <= "\u06ff"]
+    return rf"\b(?:{'|'.join(sorted(whole, key=len, reverse=True))})\b|{'|'.join(sorted(words - set(whole), key=len, reverse=True))}"
+
+
+_STATE = re.compile(rf"{_any_of(OPEN, CLOSED, FREE)}|\b(?:allowed|banned|prohibited|forbidden)\b|मना", re.I)
+# The same for the ready-made checker, which was not tried on the other languages.
 _OPEN_OR_NOT = re.compile(r"\b(?:closed|shut|open|free|allowed|banned|prohibited|forbidden)\b|बंद|खुला|खुली|मुफ़्त|मना", re.I)
 _NOT_THAT = re.compile(r"\bnot (?:allowed|open|permitted|needed|required|closed|free)\b", re.I)
-_DAY = re.compile(r"\b(?:mon|tues|wednes|thurs|fri|satur|sun)days?\b|\b(?:som|mangal|budh|guru|shukra|shani|ravi)w?aa?r\b|"
-                  r"(?:सोम|मंगल|बुध|गुरु|शुक्र|शनि|रवि)वार", re.I)
+_DAY = re.compile(rf"{_any_of({k: v for k, v in DAYS.items() if k not in ('en', 'hing')})}|\b(?:mon|tues|wednes|thurs|fri|satur|sun)days?\b|"
+                  r"\b(?:som|mangal|budh|guru|shukra|shani|ravi)[wv]?aa?r\b", re.I)
 # Numbers everybody may be told, only as they are and never as a price.
 _HELPLINES = {float(n) for n in helplines.NUMBERS}
 _MIDNIGHT = 1e6
@@ -210,7 +241,7 @@ def _counts(m: re.Match) -> bool:
 def checkable(answer: str) -> list[tuple[int, int]]:
     """What an answer can have wrong: its prices, times, distances and longer numbers, days, "open", "closed", "free"."""
     out = [m.span() for m in _NUMBER.finditer(answer) if _counts(m)]
-    for rx in (_NOT_THAT, _OPEN_OR_NOT, _DAY):
+    for rx in (_NOT_THAT, _STATE, _DAY):
         out += [m.span() for m in rx.finditer(answer) if not any(s < m.end() and m.start() < e for s, e in out)]
     return sorted(out)
 
