@@ -1037,9 +1037,18 @@ async def t_trip_change(ctx: Ctx, summary: str, changes: list) -> dict:
     ctx.offered.add("add_to_trip")
     ctx.add_block(blocks.trip_change(summary.strip()[:80] or "Change to your trip", base.rev, diff,
                                      plan_mod.dump(new), notes))
-    return {"preview_shown": True, "changes": [f"{c['op']} {c['title']}" for c in diff],
-            "not_found_on_map": missing, "problems": errors,
-            "note": "Nothing is changed until the traveller taps Keep on the preview."}
+    opening = {}
+    for it in new.items:                             # "at 5 pm" where the last jeep goes up at 5 pm
+        if it.id in changed and it.kind == "visit" and it.place and it.place.place_id:
+            p = await ctx.s.get(Place, it.place.place_id)
+            d = (p.details or {}) if p else {}
+            if hours := (d.get("card") or {}).get("hours") or d.get("opening_hours"):
+                opening[p.name] = str(hours)[:200]
+    out = {"preview_shown": True, "changes": [f"{c['op']} {c['title']}" for c in diff],
+           "not_found_on_map": missing, "problems": errors, "clashes": [f"{x['title']}. {x['line']}" for x in found if x["item"] in changed][:4],
+           "opening_times": opening, "note": "Nothing is changed until the traveller taps Keep on the preview. If a clash or the opening "
+                                             "times do not fit the hour, say that first."}
+    return {k: v for k, v in out.items() if v}
 
 
 async def t_start_tour(ctx: Ctx, place: str, city: Optional[str] = None) -> dict:
