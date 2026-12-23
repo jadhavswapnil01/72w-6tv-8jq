@@ -158,7 +158,8 @@ class Server:
     def __init__(self, name: str, room: int):
         self.name, (model, self.slots) = name, MODELS[name]
         args = [str(SERVER), "-m", str(model), "-ngl", "99", "--parallel", str(self.slots), "-c", str(room * self.slots),
-                "--port", str(PORT), "--host", "127.0.0.1", "--reasoning", "off", "-ctk", "q8_0", "-ctv", "q8_0", "--no-ui"]
+                "--port", str(PORT), "--host", "127.0.0.1", "--reasoning", "off", "-ctk", "q8_0", "-ctv", "q8_0", "--no-ui",
+                "-cram", "1024"]                          # it would keep 8 GB of old prompts in the computer's memory
         DATA.mkdir(parents=True, exist_ok=True)
         self.log = open(DATA / f"server-{name}.log", "w", encoding="utf-8")
         self.proc = subprocess.Popen(args, stdout=self.log, stderr=subprocess.STDOUT)

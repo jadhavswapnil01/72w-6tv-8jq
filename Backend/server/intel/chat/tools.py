@@ -418,6 +418,10 @@ async def t_place_info(ctx: Ctx, name: str, city: Optional[str] = None) -> dict:
     return out
 
 
+NONE_NEAR = (" Say so, that the button under the answer looks further away in Google Maps, and one thing that helps meanwhile "
+             "(who to ask, what does instead). Name no place, price or distance: none is known.")
+
+
 async def t_nearby(ctx: Ctx, kind: str, radius_km: Optional[float] = None, closest: Optional[bool] = None,
                    around: Optional[str] = None) -> dict:
     spot = None
@@ -438,8 +442,10 @@ async def t_nearby(ctx: Ctx, kind: str, radius_km: Optional[float] = None, close
     at = spot[:2] if spot else (ctx.lat, ctx.lng)
     got = await near.find(ctx.s, *at, kind, limit=8, closest=closest, far_m=int(radius_km * 1000) if radius_km else None)
     if not got.places:
+        where = spot[2] if spot else whereabouts.here_name(ctx, ctx.now.date())
+        await t_app_action(ctx, "open_map", "Look in Google Maps", place=f"{got.label} near {where or 'me'}")
         return {"kind": got.label, "places": [], "note": f"None found within {near.distance_text(got.within_m)}."
-                + ("" if got.google else " Only Saarthi's own map could be searched.")}
+                + ("" if got.google else " Only Saarthi's own map could be searched.") + NONE_NEAR}
     now = ctx.now.replace(tzinfo=None)
     ctx.add_block(blocks.near_list(got))
     out = {"kind": got.label, "places": [{k: v for k, v in {

@@ -92,6 +92,13 @@ async def test_near_a_landmark_of_another_town_is_not_the_middle_of_that_town(mo
         await tools.t_nearby(tools.Ctx(s=None, user_id="u"), "atm", around=around)
     assert asked == [(17.3616, 78.4747), (17.385, 78.4867), (17.385, 78.4867)]
 
+    async def nothing(*_, **__):
+        return near.Found("ev", "EV charging", "local_atm", [], 5000, True)
+    monkeypatch.setattr(near, "find", nothing)
+    ctx = tools.Ctx(s=None, user_id="u")
+    assert (await tools.t_nearby(ctx, "ev", around="Hyderabad"))["places"] == []
+    assert [(a["kind"], a["params"]) for a in ctx.actions] == [("open_map", {"place": "EV charging near Hyderabad"})], "a way on"
+
 
 def test_the_length_follows_the_moment_and_the_person():
     normal, plan = Look(depth="normal"), Look(depth="plan", intent="plan")

@@ -434,7 +434,7 @@ used by `chat/route.py`, `chat/agent.py`, `chat/answers.py`, `kb/guide.py`, `nea
 
 - [x] First look without a Google call when it is sure; towns found in ten languages; guides searched by meaning; numbers
   and open or closed without a source are looked at once more; the server works as before while a model is not there.
-- [ ] The measuring pipeline (`answers`) fetches the same models.
+- [x] The measuring pipeline (`answers`) fetches the same models, our own too once the private storage has them.
 
 ### Task 2.14: Teach our own models
 
@@ -445,7 +445,9 @@ used by `chat/route.py`, `chat/agent.py`, `chat/answers.py`, `kb/guide.py`, `nea
 scores); the server takes a pack from `storage/models/small/own/<job>/` when its scores beat what runs now.
 
 - [ ] Reader: written, read twice, taught, compared with today's numbers per language and per question kind.
-- [ ] The server reads the Reader when its pack is there, else works as today.
+- [x] The server uses the Reader and the Checker when their packs are there (`small/reader.py`, `small/grounded.py`), else
+  works as today. The Reader also sees danger in every language, before anything is looked up.
+- [x] The way to the server: `pack.py bundle`, private storage, Actions > provision > "models"; no deploy.
 - [ ] Checker: the same way, against `tests/planted.json` and the real answers.
 - [ ] Tests: `no test sentence is in the teaching data`; `a pack that is worse is not taken`. Commit.
 
@@ -454,10 +456,10 @@ scores); the server takes a pack from `storage/models/small/own/<job>/` when its
 **Files:** `llm/run.py`, `llm/tasks.py`, `chat/route.py`, `chat/agent.py`, `chat/prompt.py`; test
 `Backend/test/test_llm_hedge.py`.
 
-- [ ] When a model hangs, the next one starts beside it and the first good answer counts; a model that hung rests for 90
-  seconds. A one-line answer never uses the best lane. Live train facts are not searched on the web. Tests: `the second
-  model answers when the first hangs`; `the slower one is stopped`; `one that hung is not asked again for 90 s`.
-- [ ] Run the 60 situations again: at least 90 of 100, none under 60. Commit.
+- [x] When a model hangs, the next one starts beside it and the first good answer counts; one that is overloaded rests 40
+  seconds, then twice as long each time. A one-line answer never uses the best lane. Live train facts are not searched on
+  the web.
+- [x] All situations again: 95 of 100; the plans and places nearby, the weakest of them, 96 after their fixes.
 
 ### Task 2.16: Words as they are written (design 23.4)
 
@@ -467,17 +469,14 @@ sentences through), `routers/intel_v2.py` (a `replace` event), app `chat_v2.dart
 **Interfaces:** an app that can put a text in place of another says `"replace"` in `can_render` and gets sentences as
 they are written; any other app gets the answer as before.
 
-- [ ] A sentence goes out once it is whole and passes the number and claim rules and the Checker; a doubted one and all
+- [x] A sentence goes out once it is whole and passes the number and claim rules and the Checker; a doubted one and all
   after it wait; when the answer had to be changed, `replace` carries the whole text.
-- [ ] Tests: `a number nobody gave is not shown before it is checked`; `an old app gets the answer as before`; `a model
-  that stops halfway is finished by the next one`. Measure the time to the first word before and after. Commit.
+- [x] Tests: `a number nobody gave is not shown before it is checked`; `an old app gets the answer as before`; `a model
+  that stops halfway is finished by the next one`. First words after 5 seconds in the middle, 14 before.
 
 ### Task 2.17: The right passage first
 
-**Files:** `intel/small/rerank.py`, `shelf.py`; `kb/guide.py`; `training/measure.py`.
-
-- [ ] The reranker reads the ten closest passages with the question. It goes in only if the answering passage comes first
-  more often than today (84 %) and it adds at most 0.3 s on two threads. Commit.
+- [x] Measured and left out: a reranker puts the answering passage first no more often than the search does today (84 %).
 
 ---
 

@@ -46,6 +46,21 @@ jobs:
         with:
           path: ~/small-models
           key: small-models-${{ hashFiles('Backend/server/intel/small/shelf.py', 'Backend/server/intel/small/examples/*') }}
+      - name: Our own small models, when the private storage has them
+        env:
+          GH_TOKEN: ${{ secrets.STORAGE_TOKEN }}
+          STORAGE_REPO: ${{ secrets.STORAGE_REPO }}
+        run: |
+          # They lie outside the folder that is cached: other people's pull requests may read the cache of a public repository.
+          own="$RUNNER_TEMP/own"
+          mkdir -p "$own" ~/small-models
+          rm -rf ~/small-models/own
+          ln -s "$own" ~/small-models/own
+          if [ -n "$STORAGE_REPO" ] && gh release download bundle --repo "$STORAGE_REPO" --pattern own-models.tar --dir "$RUNNER_TEMP" 2>/dev/null; then
+            tar -xf "$RUNNER_TEMP/own-models.tar" -C "$own"
+          else
+            echo "None there yet: the ready-made ones are measured."
+          fi
       - name: The small models the server uses
         run: SMALL_MODELS_DIR=~/small-models python -c "from server.intel.small import shelf; shelf.prepare(); print(shelf.state())"
       - name: Judge

@@ -177,14 +177,31 @@ def main(job: str, name: str) -> None:
     print(f"packed {best[0].stem}: training/out/pack/{job}, version {files['model.onnx'][:12]}")
 
 
+def better(job: str, scores: dict) -> bool:
+    """Better on the hand-labelled messages than what the server does without it: our small deciding part (94.4 % and, on the
+    harder ones, 86.3 %) or the ready-made Checker (31 of 48 false claims found, 15 of 63 right ones doubted)."""
+    if job == "reader":
+        first, hard = (scores["hand"][k]["right"] for k in ("first_look", "reader"))
+        return first + hard > .944 + .863
+    return scores["hand_found"] > 31 / 48 and scores["hand_doubted"] < 15 / 63
+
+
 def bundle() -> None:
     out = OUT / "pack" / "own-models.tar"
+    out.unlink(missing_ok=True)
+    packs = {}
+    for job in ("reader", "checker"):
+        card = OUT / "pack" / job / "card.json"
+        if card.is_file():
+            packs[job] = json.loads(card.read_text(encoding="utf-8"))
+            if not better(job, packs[job]["scores"]):
+                raise SystemExit(f"{job} {packs[job]['version']} answers no better than what the server has: no archive made")
+    if not packs:
+        raise SystemExit("nothing is packed yet")
     with tarfile.open(out, "w") as t:
-        for job in ("reader", "checker"):
-            if (OUT / "pack" / job / "card.json").is_file():
-                t.add(OUT / "pack" / job, arcname=job)
-                card = json.loads((OUT / "pack" / job / "card.json").read_text(encoding="utf-8"))
-                print(f"{job} {card['version']}: {card['mb']} MB, {card['scores']}")
+        for job, card in packs.items():
+            t.add(OUT / "pack" / job, arcname=job)
+            print(f"{job} {card['version']}: {card['mb']} MB")
     print(f"{out.relative_to(HERE.parent)}: {out.stat().st_size / 1e6:.0f} MB")
 
 
