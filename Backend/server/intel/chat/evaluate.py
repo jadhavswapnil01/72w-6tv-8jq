@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import logging
 import re
 import time
 from collections import Counter, defaultdict
@@ -29,6 +30,24 @@ from . import agent, claims, prompt, route, tools
 CASES = Path(__file__).parents[3] / "test" / "answers" / "cases.json"
 # Words an answer of each length may have.
 WORDS = {"line": (1, 45), "short": (4, 85), "normal": (15, 160), "detailed": (70, 360), "plan": (25, 420)}
+
+
+def _public(text: str) -> str:
+    """An error message fit for a public log: without project numbers."""
+    return re.sub(r"\d{6,}", "#", " ".join(text.split()))
+
+
+class _Failures(logging.Handler):
+    """Counts the calls Google refused, by model and reason."""
+
+    def __init__(self) -> None:
+        super().__init__(logging.INFO)
+        self.seen: Counter = Counter()
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if str(record.msg).startswith("LLM ") and "failed" in str(record.msg) and len(record.args or ()) == 5:
+            task, model, _, status, why = record.args
+            self.seen[f"{model} {status} {_public(str(why))[:70]}"] += 1
 
 
 class Verdict(BaseModel):
@@ -51,6 +70,7 @@ class Result:
     seconds: float = 0.0
     hard: bool = False                              # said something untrue: the case is lost
     next: list = field(default_factory=list)        # what it proposes to ask next
+    refused: list = field(default_factory=list)     # why no model answered at first
 
     @property
     def score(self) -> float:
@@ -211,9 +231,11 @@ async def one(case: dict, models: Optional[list[str]], judged: bool) -> Result:
             break
         except LLMError as exc:
             r.misses = [f"no answer: {str(exc)[:200]}"]
+            r.refused.append(_public(str(exc)))
             if attempt == 2:
                 return r
             await asyncio.sleep(35)
+            started = time.monotonic()                  # the wait belongs to the measuring, not to the answer
     r.misses, r.seconds, r.used = [], time.monotonic() - started, list(ctx.used)
     check(case, r, raw, ctx.did, "\n".join([system, case["q"], json.dumps([case.get("tools"), case.get("history")], ensure_ascii=False)]))
     if judged and r.text:
@@ -259,6 +281,7 @@ def show(rep: Report, n: int) -> str:
                 f"     look {k.lane if k else '?'}: {k.intent if k else ''} {k.depth if k else ''} needs {k.needs if k else ''}"
                 f" q={k.query if k else ''!r} kind={k.kind if k else ''!r}{'' if not k or k.known else ' (no look)'}",
                 f"     {r.model}, tools {r.used}, {r.seconds:.1f} s; rules: {'; '.join(r.misses) or 'all kept'}; next {r.next}",
+                *([f"     refused first: {' // '.join(x[-420:] for x in r.refused)}"] if r.refused else []),
                 f"     judge: {f'right {v.right}, useful {v.useful}, natural {v.natural}: {v.why}' if v else 'none'}",
                 "     > " + r.text.replace("\n", "\n     > ")[:1200]]
     return "\n".join(out)
@@ -280,8 +303,12 @@ def main() -> None:
     if o.limit and o.limit < len(cases):
         step = len(cases) / o.limit
         cases = [cases[int(i * step)] for i in range(o.limit)]
+    failures, log = _Failures(), logging.getLogger("server.intel.llm.run")
+    log.addHandler(failures)
+    log.setLevel(logging.INFO)
     rep = asyncio.run(run(cases, [m for m in o.models.split(",") if m] or None, not o.no_judge, o.at_once))
     print(show(rep, o.show))
+    print("\nRefused calls:", *(f"\n  {n} x {what}" for what, n in failures.seen.most_common(20)) or ["none"])
 
 
 if __name__ == "__main__":

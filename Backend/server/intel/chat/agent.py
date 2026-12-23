@@ -30,8 +30,11 @@ from . import answers, cards, claims, memory, prompt, route, tools, whereabouts
 
 logger = logging.getLogger(__name__)
 IST = timezone(timedelta(hours=5, minutes=30))
-MAX_ROUNDS = 4
+MAX_ROUNDS = 3
 TURN_SECONDS = 75
+LOOK_UP_SECONDS = 30            # after that the answer is written from what is there
+MOST = {"web_search": 2, "weather": 2, "search_guide": 3, "plan_day": 3, "nearby": 3}   # how often one tool may run in a turn
+_ENOUGH = {"note": "Looked up often enough. Write the answer from what you have and say in a few words what was not found."}
 HISTORY_TURNS = 6               # messages kept word for word (older ones come back through recall and the gist)
 SHOWN_TURNS = 10                # a card is not shown again within this many messages
 TASK_OF = {"quick": "chat_quick", "smart": "chat_smart", "best": "chat_best"}
@@ -244,6 +247,10 @@ def _chunks(text: str, size: int = 28) -> list[str]:
     return out
 
 
+_TAPPABLE = ("ask", "trip_change", "profile_change", "did", "place_card", "place_list", "tour_card", "checklist", "day_timeline",
+             "route_compare", "fare_check", "price_check", "map_preview")
+
+
 async def _keep_word(ctx: tools.Ctx, text: str, contents: list[dict], system: str, decl: list[dict], left: float) -> str:
     """The answer with its word kept. What it says was done but was not, is done or offered now: the model gets one
     more call in which it may only use the tool it spoke of. What is still not true after that is said as it is."""
@@ -256,9 +263,14 @@ async def _keep_word(ctx: tools.Ctx, text: str, contents: list[dict], system: st
     reminder = bool(missing & claims.REMINDERS) and not ready & claims.REMINDERS
     names = sorted({claims.TOOL[k] for k in missing & set(claims.TOOL)
                     if (reminder if k in claims.REMINDERS else k not in ready)})
+    tappable = lambda: ctx.actions or any(b["type"] in _TAPPABLE for b in ctx.blocks)  # noqa: E731
+    no_button = not names and claims.points_down(text) and not tappable()
+    if no_button:
+        names = ["app_action", *(["ask_user"] if ctx.can_ask else [])]
     if names and left > 12:
-        ask = ("(Your answer says this is taken care of, but no tool ran. Call the tool now, with the details from "
-               "this conversation" + ("; for the reminder: kind place_reminder or reminder.)" if reminder else ".)"))
+        ask = "(Your answer speaks of a button or card that is not there. Make it now with the tool.)" if no_button else (
+            "(Your answer says this is taken care of, but no tool ran. Call the tool now, with the details from "
+            "this conversation" + ("; for the reminder: kind place_reminder or reminder.)" if reminder else ".)"))
         try:
             res = await generate("chat_quick", [*contents, {"role": "model", "parts": [{"text": text}]},
                                                 {"role": "user", "parts": [{"text": ask}]}], system=system, tools=decl,
@@ -272,7 +284,8 @@ async def _keep_word(ctx: tools.Ctx, text: str, contents: list[dict], system: st
     if missing:
         logger.info("chat: said but not done: %s; now done %s, offered %s", sorted(missing), sorted(ctx.did),
                     sorted(ctx.offered))
-    return claims.settle(text, ctx.did, ctx.offered, ctx.language)
+    text = claims.settle(text, ctx.did, ctx.offered, ctx.language)
+    return claims.without_pointing(text) if no_button and not tappable() else text
 
 
 def lookups(ctx: tools.Ctx, look: route.Look, message: str) -> list[tuple[str, dict]]:
@@ -341,8 +354,8 @@ async def think(ctx: tools.Ctx, contents: list[dict], system: str, look: route.L
             {"functionResponse": {"id": f"look{i}", "name": n, "response": r}} for i, ((n, _), r) in enumerate(zip(first, results))]})
     raw, model = "", None
     for round_ in range(MAX_ROUNDS + 1):
-        left = TURN_SECONDS - (time.monotonic() - started)
-        last = round_ == MAX_ROUNDS or left < 15 or look.talk or look.emergency
+        spent = time.monotonic() - started
+        left, last = TURN_SECONDS - spent, round_ == MAX_ROUNDS or spent > LOOK_UP_SECONDS or look.talk or look.emergency
         res = await generate(task, contents, system=system, tools=decl,
                              tool_config={"functionCallingConfig": {"mode": "NONE" if last else "AUTO"}},
                              deadline_s=max(10.0, left), models=models)
@@ -355,12 +368,22 @@ async def think(ctx: tools.Ctx, contents: list[dict], system: str, look: route.L
         replies = []
         for c in calls[:4]:
             name = c.get("name", "")
-            yield _step(name, "started")
-            result = await tools.call(ctx, name, c.get("args") or {})
-            yield _step(name, "done", result)
+            if ctx.used.count(name) >= MOST.get(name, 5):
+                result = _ENOUGH
+            else:
+                yield _step(name, "started")
+                result = await tools.call(ctx, name, c.get("args") or {})
+                yield _step(name, "done", result)
             known.append(json.dumps(result, ensure_ascii=False, default=str))
             replies.append({"functionResponse": {"name": name, "response": result, **({"id": c["id"]} if c.get("id") else {})}})
         contents.append({"role": "user", "parts": replies})
+    if not raw.strip():                                 # it wanted to look up still more instead of answering
+        contents.append({"role": "user", "parts": [{"text": "(No more lookups. Write your answer to my message now from what "
+                                                    "you have, and say in a few words what you could not find.)"}]})
+        res = await generate("chat_quick", contents, system=system, tools=decl,
+                             tool_config={"functionCallingConfig": {"mode": "NONE"}},
+                             deadline_s=max(15.0, TURN_SECONDS - (time.monotonic() - started)))
+        raw, model = res.text, res.model
     raw, nexts = prompt.split_next(prompt.tidy(raw))
     answer = raw
     if answer:

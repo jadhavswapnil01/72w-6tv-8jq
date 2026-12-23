@@ -63,8 +63,9 @@ class Form(BaseModel):
                          "money, health or permits matter. plan: steps over hours or days, also after a journey went wrong")
     needs: list[Need] = Field(default_factory=list, description="what must be looked up to answer well. guide: places, "
                               "timings, prices, food, customs of a town; near: places of one kind close to them; trip: their "
-                              "own plan; weather; news: closures, strikes, today's events, rules or prices that change; "
-                              "safety: risk zones around them")
+                              "own plan; weather; news: closures, strikes, today's events, or prices that change (never "
+                              "whether a train is late or a ticket confirmed, nor railway rules: that is known or cannot be "
+                              "looked up); safety: risk zones around them")
     query: str = Field("", description="for guide and news: what to look up, in English, a few words, with names instead of "
                        "'there' or 'that place'")
     town: str = Field("", description="the town it is about, only if they named one or it is clear from the chat")
@@ -98,7 +99,8 @@ def lane_of(look: Look) -> Lane:
         return "best"
     if look.emergency or look.talk:
         return "quick"
-    if not look.hard and (look.depth == "line" or (look.depth == "short" and look.intent in ("near", "app", "do", "chat"))):
+    if look.intent == "other" or not look.hard and (
+            look.depth == "line" or (look.depth == "short" and look.intent in ("near", "app", "do", "chat"))):
         return "quick"
     return "smart"
 

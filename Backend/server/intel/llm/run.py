@@ -10,6 +10,7 @@ or failing is skipped; a parse failure retries once on the same model and then m
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import json
@@ -309,12 +310,17 @@ async def _feature_rejected(model: str, message: str) -> bool:
     return False
 
 
+SECOND_WALK_S = 5               # how long someone who waits is made to wait for room
+_FULL = " (full)"
+
+
 async def generate(task: str, contents: list[dict], *, system: Optional[str] = None, schema: Optional[dict] = None,
                    tools: Optional[list] = None, tool_config: Optional[dict] = None, priority: Optional[str] = None,
                    max_tokens: Optional[int] = None, thinking: Optional[str] = None,
                    models: Optional[list[str]] = None, deadline_s: Optional[float] = None,
                    skip: tuple[str, ...] = ()) -> LLMResult:
-    """Raw generation for a task (text or function calls), walking its model chain. Raises LLMError."""
+    """Raw generation for a task (text or function calls), walking its model chain. Someone who waits for the answer
+    ([deadline_s], interactive) gets a second walk after a few seconds when every model was full. Raises LLMError."""
     spec = TASKS[task]
     prio = priority or spec.priority
     keys = api_keys()
@@ -329,8 +335,15 @@ async def generate(task: str, contents: list[dict], *, system: Optional[str] = N
     est = _estimate_tokens(contents, system, tools) + (max_tokens or spec.max_tokens) // 3
     errors: list[str] = []
     started = time.monotonic()
-    for model in models or spec.models:
-        if model in skip or (tools and not await _cap_on(model, "tools")):
+    chain = [m for m in models or spec.models if m not in skip]
+    waits = prio == "interactive" and deadline_s is not None
+    for n_walk, model in [(w, m) for w in range(2 if waits else 1) for m in chain]:
+        if n_walk and model == chain[0]:
+            # Full for a moment, not wrong: the minute's room comes back, an overloaded model answers again.
+            if deadline_s - (time.monotonic() - started) < SECOND_WALK_S + 8 or not all(e.endswith(_FULL) for e in errors):
+                break
+            await asyncio.sleep(SECOND_WALK_S)
+        if tools and not await _cap_on(model, "tools"):
             continue
         # The same model on the next key before a weaker model: quality first, the keys only add room.
         next_model = False
@@ -341,7 +354,7 @@ async def generate(task: str, contents: list[dict], *, system: Optional[str] = N
                 errors.append("out of time")
                 raise LLMError(f"{task}: " + "; ".join(errors))
             if not await quota.acquire(model, est, prio, slot, spec.day_share):
-                errors.append(f"{model} (key {n}): busy")
+                errors.append(f"{model} (key {n}): busy" + _FULL)
                 continue
             for attempt in range(3):               # feature-rejection retries on the same model
                 payload = await _payload(model, contents, system, spec, schema, tools, tool_config, max_tokens,
@@ -385,7 +398,7 @@ async def generate(task: str, contents: list[dict], *, system: Optional[str] = N
                 continue
             error = body.get("error") or {}
             msg = str(error.get("message", ""))[:200]
-            errors.append(f"{model} (key {n}): {status} {msg}")
+            errors.append(f"{model} (key {n}): {status} {msg}" + (_FULL if status == 429 or status >= 500 else ""))
             await quota.record_usage(task, model, t_in, t_out, False)
             low = msg.lower()
             if status == 429:
@@ -407,7 +420,7 @@ async def generate(task: str, contents: list[dict], *, system: Optional[str] = N
                 await quota.cool_down(model, 7 * 86400 if gone else 6 * 3600, "model retired" if gone
                                       else "model not found", slot)
             elif status >= 500:
-                await quota.cool_down(model, 20, "server error")
+                await quota.cool_down(model, SECOND_WALK_S - 1 if waits else 20, "server error")
                 next_model = True
             else:
                 next_model = True                  # a 400 about the request: another key would say the same
