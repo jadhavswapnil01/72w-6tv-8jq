@@ -5,39 +5,68 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../widgets/chat/markdown_message.dart';
 
-/// Lets an answer flow onto the screen. The server sends whole sentences, a model on the phone 20-60 tokens a second; both
-/// come out word by word at an even pace, in a few updates a second, and are there half a second after they arrived.
+/// Lets an answer flow onto the screen as if it were written in one go. The server sends whole sentences, now two at once,
+/// then none for a second; a model on the phone a few letters at a time. Both come out word by word at a pace that only
+/// changes softly: some words are always kept back to go on with, and the last ones are out soon after the end.
 class ChunkPump {
   ChunkPump({
     required this.onFlush,
-    this.every = const Duration(milliseconds: 50),
+    this.every = const Duration(milliseconds: 40),
   });
 
   final void Function(String text) onFlush;
   final Duration every;
 
-  /// In how many updates what is waiting goes out.
-  static const _steps = 8;
-  static final _gap = RegExp(r'\s');
+  /// While more is to come, what is waiting is spread over so many seconds.
+  static const _ahead = 1.6;
+
+  /// Letters a second: never fewer while there are any, and about so many once nothing more comes.
+  static const _slowest = 40.0, _atTheEnd = 260.0;
+
+  /// Words are cut apart after a space, and anywhere in writing that has none.
+  static final _gap = RegExp(r'[\s\u0E00-\u0E7F\u3000-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]');
   var _waiting = '';
-  var _letters = 0;
+  var _pace = 0.0;
+
+  /// Letters that may be shown by now.
+  var _due = 0.0;
+
+  /// Seconds for what is waiting, once nothing more comes.
+  double? _left;
   Timer? _timer;
   Completer<void>? _empty;
 
+  /// Whether the answer has begun.
+  bool get begun => _begun;
+  var _begun = false;
+
   void add(String text) {
     if (text.isEmpty) return;
+    _begun = true;
     _waiting += text;
-    _letters = math.max(_letters, (_waiting.length / _steps).ceil());
+    if (_left != null) _left = _forTheRest;
     _timer ??= Timer.periodic(every, (_) => _next());
   }
 
+  double get _forTheRest => (_waiting.length / _atTheEnd).clamp(0.5, 1.8);
+
   void _next() {
-    // Less than one step is left: the end of what came. (Looking for a space behind the end is an error.)
-    if (_waiting.length <= _letters) return flush();
-    final end = _waiting.indexOf(_gap, _letters - 1);
-    if (end < 0 || end + 1 >= _waiting.length) return flush();
-    final piece = _waiting.substring(0, end + 1);
-    _waiting = _waiting.substring(end + 1);
+    final tick = every.inMicroseconds / Duration.microsecondsPerSecond;
+    final left = _left;
+    final wanted = left == null ? math.max(_slowest, _waiting.length / _ahead) : _waiting.length / math.max(left, tick);
+    _pace = _pace == 0 ? wanted : _pace + (wanted - _pace) * 0.2;
+    _due = math.min(_due + _pace * tick, _waiting.length.toDouble());
+    if (left != null) {
+      _left = left - tick;
+      if (_due >= _waiting.length || left <= tick) return flush();
+    }
+    if (_due < 1) return;
+    final cut = _waiting.lastIndexOf(_gap, _due.floor() - 1) + 1;
+    if (cut == 0) return; // a long word: when its turn is over
+    if (cut == _waiting.length) return flush();
+    final piece = _waiting.substring(0, cut);
+    _waiting = _waiting.substring(cut);
+    _due -= cut;
     onFlush(piece);
   }
 
@@ -53,15 +82,19 @@ class ChunkPump {
     _timer?.cancel();
     _timer = null;
     _waiting = '';
-    _letters = 0;
+    _pace = _due = 0;
+    _left = null;
     _empty?.complete();
     _empty = null;
   }
 
-  /// Done when nothing is waiting any more. What still waits after [atMost] comes out at once: an answer always ends.
-  Future<void> drained({Duration atMost = const Duration(seconds: 2)}) => _waiting.isEmpty
-      ? Future.value()
-      : (_empty ??= Completer<void>()).future.timeout(atMost, onTimeout: flush);
+  /// Nothing more comes. Done when all of it is shown; what still waits after [atMost] comes out at once: an answer always
+  /// ends.
+  Future<void> finish({Duration atMost = const Duration(milliseconds: 2500)}) {
+    if (_waiting.isEmpty) return Future.value();
+    _left ??= _forTheRest;
+    return (_empty ??= Completer<void>()).future.timeout(atMost, onTimeout: flush);
+  }
 
   void dispose() => clear();
 }

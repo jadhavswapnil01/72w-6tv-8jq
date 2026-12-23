@@ -33,7 +33,7 @@ def _load():
     return session, tokenizer, [KINDS.get(names[str(i)].partition("-")[2], "") for i in range(len(names))]
 
 
-_model = shelf.LazyModel(_load, idle_s=shelf.IDLE_S, name="kavach")
+_model = shelf.lazy(_load, "kavach", wanted=lambda: ready())
 
 
 def ready() -> bool:

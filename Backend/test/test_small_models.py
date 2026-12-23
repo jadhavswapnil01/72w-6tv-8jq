@@ -136,6 +136,9 @@ async def test_our_own_checker_is_asked_about_everything_that_can_be_wrong_and_n
     answer = ("Adults pay **₹150**, so two pay ₹600. It is closed on Friday and not free. An auto costs about ₹90. "
               "Call 112 in need, and see 3 rooms in 30 minutes.")
     assert await grounded.wrong(facts, "Ticket for two?", answer) == ["₹150", "Friday"], "a child's price told to adults"
+    assert grounded.spoken('"far_m": 2400, 1500 m, until "17:30"') == '"far_m": 2400 (2.4 km), 1500 m (1.5 km), until "17:30 (5:30 pm)"'
+    for said, words in (("அரண்மனை திங்கட்கிழமை மூடப்பட்டிருக்கும்", 2), ("দুর্গ সোমবার বন্ধ, প্রবেশ বিনামূল্যে।", 3), ("Kila somwar ko band rehta hai", 2)):
+        assert len(grounded.checkable(said)) == words, "days, open and closed in our languages"
     assert asked == ["₹150", "closed", "Friday", "not free"]
 
 
@@ -159,6 +162,28 @@ def test_marked_words_are_joined_and_a_long_message_keeps_its_beginning():
     parts = [None] + [0] * 6 + [None] + [1] * 4 + [None]
     assert reader._keep(parts, 10) == [0, 1, 2, 3, 4, 5, 6, 7, 8, 12]
     assert reader._keep(parts, 7) == [0, 1, 2, 3, 4, 7, 12]
+
+
+def test_what_answers_need_is_loaded_ahead_and_stays_while_there_is_memory(monkeypatch):
+    """Loading a model stops the whole server for seconds. It happened in the middle of the first answer after every quiet hour."""
+    free = [6000]
+    monkeypatch.setattr(shelf, "_all", [])
+    monkeypatch.setattr(shelf, "free_mb", lambda: free[0])
+    needed, absent = shelf.lazy(lambda: "a model", "needed", lambda: True), shelf.lazy(lambda: 1 / 0, "absent", lambda: False)
+    broken = shelf.lazy(lambda: 1 / 0, "broken", lambda: True)
+    shelf.warm()
+    shelf._LOADER.submit(lambda: None).result(5)
+    assert (needed.loaded, absent.loaded, broken.loaded) == (True, False, False)
+
+    def after_a_quiet_hour(answers_here):
+        monkeypatch.setattr(shelf, "_answers_here", answers_here)
+        needed.get()
+        needed._used -= shelf.IDLE_S + 1
+        return needed.release_if_idle()
+    assert not after_a_quiet_hour(True), "it stays"
+    assert after_a_quiet_hour(False), "a worker needs it for one task only"
+    free[0] = 1000
+    assert after_a_quiet_hour(True), "others need the memory more"
 
 
 def test_a_pack_with_another_file_in_it_is_not_opened(tmp_path, monkeypatch):
@@ -213,6 +238,36 @@ async def test_a_sentence_is_read_with_what_stands_before_it(monkeypatch):
     assert await grounded.wrong(facts, "total?", "That is ₹900 in all.") == ["₹900"]
     assert await grounded.wrong(facts, "total?", "That is ₹900 in all.", before="**Three** of you go. ") == []
     assert await grounded.wrong(facts, "total?", "It closes early.", before="It costs ₹777 and is open. ") == [], "judged before"
+
+
+@pytest.mark.asyncio
+async def test_what_the_record_of_a_place_says_about_its_hours_needs_no_model(monkeypatch):
+    """Every sentence about a place nearby says "open until": a model read the whole list again for each, seconds long."""
+    asked = []
+
+    async def doubts(f, q, a):
+        asked.append(a)
+        return []
+    monkeypatch.setattr(grounded, "doubts", doubts)
+    facts = ('{"places": [{"name": "Annapurna Bhojanalay", "distance": "350 m, 5 min walk", "open": "open until 23:00"}, '
+             '{"name": "Govind Thali", "distance": "520 m", "open": "closed, opens Thu 09:00"}, {"name": "Lake Mess", "open": "hours: 9-5"}]}')
+
+    async def goes_to_the_model(answer, before=""):
+        asked.clear()
+        assert await grounded.wrong(facts, "veg food near me", answer, before) == []
+        return bool(asked)
+    for told in ("**Annapurna Bhojanalay** is 350 m away and open until 11 pm.", "**Govind Thali** is closed now, it opens at 9 am.",
+                 "Annapurna Bhojanalay रात 11 बजे तक खुला है.", "Annapurna Bhojanalay is open, Govind Thali is closed."):
+        assert not await goes_to_the_model(told), told
+    assert not await goes_to_the_model("It is open until 11 pm.", before="**Annapurna Bhojanalay** is the closest. ")
+    for else_ in ("**Annapurna Bhojanalay** is closed now.", "**Govind Thali** is open until 11 pm.", "Lake Mess is open.", "It is open until 11 pm.",
+                  "Annapurna Bhojanalay is open and entry is free."):
+        assert await goes_to_the_model(else_), else_
+
+    async def doubts_all(f, q, a):
+        return [grounded.Doubt(a[i:i + 4], i, i + 4, 0.99) for w in ("open", "free") if (i := a.find(w)) >= 0]
+    monkeypatch.setattr(grounded, "doubts", doubts_all)
+    assert await grounded.wrong(facts, "veg food near me", "Annapurna Bhojanalay is open and entry is free.") == ["free"], "read, not guessed"
 
 
 def test_alike_questions_that_are_not_the_same():

@@ -36,6 +36,7 @@ class ToolCard {
     required this.actionLabel,
     required this.action,
     this.second,
+    this.urgent = false,
   });
 
   final IconData icon;
@@ -46,6 +47,9 @@ class ToolCard {
 
   /// A second, smaller action drawn as an icon button: Call next to Directions.
   final ({IconData icon, String label, Future<void> Function() run})? second;
+
+  /// For an emergency: it does not wait until the answer is written.
+  final bool urgent;
 }
 
 /// One thing the assistant did while answering, shown above the answer ("Looked up the city guide").
@@ -782,6 +786,7 @@ class AssistantTools {
               action: () async {
                 await host.dial(number);
               },
+              urgent: true,
             ),
           );
         case 'find_help_nearby':

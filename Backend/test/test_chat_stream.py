@@ -13,12 +13,12 @@ FACTS = "Marudhar Express 14854, leaves Jaipur Junction at 17:15"
 
 def _shown(text, settle=lambda s: s, size=5, restart_after=None, may_look=False, calls=None):
     """What a gate lets through when [text] arrives in small pieces, and what is left."""
-    async def judge(sentence):
+    async def judge(sentence, before):
         await asyncio.sleep(0)
         return settle(sentence)
 
     async def run():
-        door = gate.Gate(judge)
+        door = gate.Gate(judge, enough=0)
         door.begin(may_look)
 
         async def write():
@@ -55,6 +55,37 @@ def test_what_is_wrong_is_put_right_where_it_stands():
     assert _shown("Go early.\nNEXT: How far is it? | Any food? | Is it open?\n")[0] == ["Go early.\n"]
 
 
+def test_a_few_words_never_stand_alone_while_the_rest_is_checked():
+    """"Sure, here you go!", nothing for four seconds, then all the rest: each sentence waited until the one before was checked."""
+    text = ("Sure, here you go! The closest one is Annapurna, 350 m away, about five minutes on foot. Govind is 520 m away. "
+            "It is cheaper, too. Enjoy your dinner!\nNEXT: How do I get there?")
+    busy, most, seen = [], [], []
+
+    async def judge(sentence, before):
+        busy.append(sentence)
+        most.append(len(busy))
+        seen.append((sentence, before))
+        await asyncio.sleep(0.05 if "Annapurna" in sentence else 0.01)          # a later one is through before it
+        busy.remove(sentence)
+        return sentence
+
+    async def run():
+        door = gate.Gate(judge)
+        door.begin()
+
+        async def write():
+            for i in range(0, len(text), 9):
+                await asyncio.sleep(0)
+                door.feed(text[i:i + 9])
+            return LLMResult(data=None, text=text, model="m", raw={})
+        return [s async for s in door.until(asyncio.create_task(write()))], door
+    pieces, door = asyncio.run(run())
+    assert "".join(pieces) == text.split("NEXT")[0] and door.unshown().startswith("NEXT"), "in their order, whoever is through first"
+    assert pieces[0].startswith("Sure, here you go! The closest one is Annapurna, 350 m away, about five minutes on foot. ")
+    assert max(most) >= 3, "side by side"
+    assert all(before == text[:text.index(sentence)] for sentence, before in seen)
+
+
 def test_an_item_goes_with_its_beginning():
     """"10:00 Visit the fort" cannot be, so "It is lovely there" has nothing to stand on."""
     text = "Your day:\n- **10:00** Visit the fort. It is lovely there.\n- **11:00** Eat. Take your time.\n12:00 The fort. Lovely. Go"
@@ -66,13 +97,13 @@ def test_an_item_goes_with_its_beginning():
 
 def test_let_me_look_is_no_answer():
     assert _shown("Let me look that up. ", may_look=True, calls=[{"name": "x"}])[0] == []
-    assert _shown("It opens at 9. Bring water. Then", may_look=True)[0] == ["It opens at 9. ", "Bring water. "]
+    assert "".join(_shown("It opens at 9. Bring water. Then", may_look=True)[0]) == "It opens at 9. Bring water. "
     assert _shown("It opens at 9. ", may_look=True)[0] == ["It opens at 9. "]
 
 
 def test_another_model_goes_on_from_what_they_have_read():
-    assert _shown("Half of a sent|Go by bus. It is cheap. Really", restart_after=15, size=15) == (
-        ["Go by bus. ", "It is cheap. "], "Really", [None]), "nothing was read yet: it starts anew"
+    pieces, left, told = _shown("Half of a sent|Go by bus. It is cheap. Really", restart_after=15, size=15)
+    assert ("".join(pieces), left, told) == ("Go by bus. It is cheap. ", "Really", [None]), "nothing was read yet: it starts anew"
     pieces, left, told = _shown("Go by bus. It is |It is a short ride. Go by bus... Really", restart_after=18, size=9)
     assert pieces[0] == "Go by bus. " and "It is a short ride. " in pieces and "Go by bus." in told[0]
     text = "Take the blue line to Egmore. It Take the blue line to Egmore. Then walk. Bye"
@@ -113,8 +144,7 @@ def test_only_the_sentence_with_the_mistake_changes_and_before_it_is_shown(monke
     """The first words stood there after 2 s; ten seconds later all of it was replaced because of one number."""
     events, answer = _think(monkeypatch, "Your train leaves at 5:15 pm. It goes from platform 4. Be there early. Safe travels!",
                             "The board at the station shows the platform.")
-    assert events == [{"delta": "Your train leaves at 5:15 pm. "}, {"delta": "The board at the station shows the platform. "},
-                      {"delta": "Be there early. "}]
+    assert "".join(e["delta"] for e in events) == "Your train leaves at 5:15 pm. The board at the station shows the platform. Be there early. "
     assert answer["text"] == "".join(e["delta"] for e in events) + "Safe travels!" and answer["put_right"] == 1
     assert gate.rest(answer["text"], answer["shown"]) == "Safe travels!"
 
@@ -215,10 +245,11 @@ def _lookup(text):
 def test_the_answer_goes_on_after_a_lookup(monkeypatch):
     told = []
     events, answer = _think(monkeypatch, _lookup("Let me look. "), "It leaves from platform 4. Go now", told=told)
-    assert [next(iter(e)) for e in events] == ["tool", "tool", "delta"] and "NOT SHOWN" in told[1]
-    assert (answer["shown"], answer["text"]) == ("It leaves from platform 4. ", "It leaves from platform 4. Go now")
+    assert [next(iter(e)) for e in events] == ["tool", "tool"] and "NOT SHOWN" in told[1]
+    assert (answer["shown"], answer["text"]) == ("", "It leaves from platform 4. Go now"), "too short to be shown in two parts"
     told.clear()
-    events, answer = _think(monkeypatch, _lookup("Your train leaves at 5:15 pm. I look for the platform. "),
+    events, answer = _think(monkeypatch, _lookup("Your train leaves at 5:15 pm. Be there half an hour before that, and have your ticket "
+                                                 "and an ID at hand. I look for the platform. "),
                             "It leaves from platform 4. Go now", told=told)
     assert [next(iter(e)) for e in events] == ["delta", "tool", "tool", "delta"]
     assert answer["text"].startswith("Your train leaves at 5:15 pm. ") and answer["text"].endswith("It leaves from platform 4. Go now")

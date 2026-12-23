@@ -1,9 +1,7 @@
 # Notes shown in the app's "Update available" for the release that changes this file.
 # One per line: title :: detail :: icon (icons: chat sos map bluetooth shield speed battery location
 # notification assistant group health offline update). At most eight lines are used.
-Near means near :: Saarthi looks around the place where you are, and asks you first when it needs to know it :: location
-Honest distances :: Every place says how far it is and from where, and what takes a ride is no longer called close :: map
-Answers that end :: The last words of an answer are no longer cut off, and the square for stopping goes away when it is complete :: chat
-Alerts that arrive :: Area alerts, the morning brief and the follow-up to an SOS now also reach your phone when Saarthi is closed :: notification
-Say what helped :: Two small thumbs under answers, places, areas, ways and guides; one tap on a reason is enough :: assistant
-Quick when it is busy :: Saarthi no longer waits for a model that does not answer :: speed
+Words first, then cards :: The whole answer is written in one smooth go; its map, places and buttons then build underneath :: chat
+No more waiting mid-sentence :: Saarthi used to stop for some seconds after the first words, that is gone :: speed
+Nothing jumps while you read :: Your question stays at the top and the answer is written below it; an arrow takes you to the end :: assistant
+Help comes at once :: In an emergency the SOS and call buttons are there before the first word, and stay where they are :: sos

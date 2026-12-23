@@ -13,6 +13,7 @@ import asyncio
 import json
 import logging
 import re
+from concurrent.futures import ThreadPoolExecutor
 from typing import NamedTuple, Optional
 
 from .. import helplines
@@ -22,7 +23,7 @@ logger = logging.getLogger(__name__)
 
 DOUBT = 0.9
 MOST_TOKENS = 1100
-_model = shelf.model(shelf.GROUNDED, "onnx/model_quantized.onnx", "onnx/tokenizer.json")
+_model = shelf.model(shelf.GROUNDED, "onnx/model_quantized.onnx", "onnx/tokenizer.json", wanted=lambda: ready() and not own_ready())
 _CLOCK = re.compile(r"(?<![\d:.])([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?(?!\d|\s*[ap]\.?m)", re.I)
 
 
@@ -40,7 +41,8 @@ def _load_own():
     return session, tokenizer, float(json.loads((folder / "labels.json").read_text(encoding="utf-8"))["from"])
 
 
-_own = shelf.LazyModel(_load_own, idle_s=shelf.IDLE_S, name="checker")
+_own = shelf.lazy(_load_own, "checker", wanted=lambda: own_ready())
+_READERS = ThreadPoolExecutor(2, "checker")            # so many sentences are read at a time: the others need the processor too
 
 
 def ready() -> bool:
@@ -51,6 +53,10 @@ def own_ready() -> bool:
     return shelf.enabled() and shelf.has_own(JOB)
 
 
+# A distance as the maps give it: "distance_m": 2400, "2400 m".
+_FAR = re.compile(r'_m"?\s*:\s*(?P<a>\d{4,6})\b|(?<![\d.,])(?P<b>\d{4,6})\s?m(?:et(?:er|re)s?)?\b')
+
+
 def said(clock: str) -> str:
     """"14:00" as people say it: "2 pm"."""
     h, m = int(clock.split(":")[0]), clock.split(":")[1][:2]
@@ -58,19 +64,21 @@ def said(clock: str) -> str:
 
 
 def spoken(text: str) -> str:
-    """The facts with every time in both ways, so "2 pm" is not taken for something new."""
-    return _CLOCK.sub(lambda m: f"{m.group()} ({said(m.group())})", text or "")
+    """The facts with every time and every longer distance in both ways, so "2 pm" and "2.4 km" are not taken for new."""
+    text = _CLOCK.sub(lambda m: f"{m.group()} ({said(m.group())})", text or "")
+    return _FAR.sub(lambda m: f"{m.group()} ({float(m['a'] or m['b']) / 1000:.1f} km)".replace(".0 km", " km"), text)
 
 
 _WORD = re.compile(r"[^\W_]{3,}|\d+")
 
 
 def _relevant(facts: str, answer: str) -> str:
-    """The lines of the facts that share words or numbers with the answer, in their order, up to what the checker reads."""
+    """The lines of the facts that share words or numbers with the answer, in their order. For one sentence fewer of them: it finds
+    as much, and a model reads each letter."""
     want = {w.lower() for w in _WORD.findall(answer)}
     lines = [x.strip() for x in re.split(r"\n+|(?<=\})\s*,\s*(?=\{)", facts) if x.strip()]
     scored = sorted(range(len(lines)), key=lambda i: -len(want & {w.lower() for w in _WORD.findall(lines[i])}) / (len(lines[i]) + 80) ** 0.35)
-    keep, room = [], 3000
+    keep, room = [], min(3000, 900 + 2 * len(answer))
     for i in scored:
         part = lines[i][:1500]
         if not want & {w.lower() for w in _WORD.findall(part)} or len(part) > room:
@@ -108,7 +116,7 @@ async def _by_own(facts: str, question: str, answer: str, spans: list[tuple[int,
     if not own_ready() or not facts.strip():
         return None
     try:
-        return await asyncio.to_thread(_made_up, facts, question, answer, spans) if spans else []
+        return await asyncio.get_running_loop().run_in_executor(_READERS, _made_up, facts, question, answer, spans) if spans else []
     except shelf.NotNow as exc:
         logger.info("grounded: %s", exc)
     except Exception as exc:  # noqa: BLE001 - a helper, never the reason an answer fails
@@ -153,7 +161,7 @@ async def doubts(facts: str, question: str, answer: str) -> list[Doubt]:
     if not ready() or not facts.strip() or not answer.strip():
         return []
     try:
-        return await asyncio.to_thread(_doubts, facts, question, answer)
+        return await asyncio.get_running_loop().run_in_executor(_READERS, _doubts, facts, question, answer)
     except shelf.NotNow as exc:
         logger.info("grounded: %s", exc)
     except Exception as exc:  # noqa: BLE001 - a helper, never the reason an answer fails
@@ -167,10 +175,36 @@ _NUMBER = re.compile(
     r"min(?:ute)?s?\b|h(?:ou)?rs?\b|days?\b|rupees?\b|rs\b|/-|%|baje\b|बजे|रुपये|रुपए|मिनट|घंटे))?", re.I)
 _ABOUT = re.compile(r"(?:\b(?:about|around|roughly|approximately|approx\.?|usually|often|typically|nearly|almost|up to|at least|under|over|"
                     r"between|lagbhag|karib|kareeb|say)|लगभग|क़रीब|करीब|~)\s*(?:₹|rs\.?|\d[\d,.:]*\s*(?:to|-|–|and)\s*)?\s*$", re.I)
+# "open" and "closed" in our languages. In Indian scripts the beginning of the word: endings are glued on.
+OPEN = {"en": "open", "hing": "khula khuli khule", "hi": "खुला खुली खुले", "mr": "उघडे उघडा उघडी", "gu": "ખુલ્લ", "pa": "ਖੁੱਲ੍ਹ ਖੁਲ੍ਹ ਖੁੱਲ",
+        "bn": "খোলা", "or": "ଖୋଲା", "ta": "திறந்தி", "te": "తెరిచి తెరచి", "kn": "ತೆರೆದಿ", "ml": "തുറന്നി", "ur": "کھلا کھلی کھلے"}
+CLOSED = {"en": "closed shut", "hing": "band", "hi": "बंद", "gu": "બંધ", "pa": "ਬੰਦ", "bn": "বন্ধ", "or": "ବନ୍ଦ", "ta": "மூடப்பட்டி மூடியி", "te": "మూసి",
+          "kn": "ಮುಚ್ಚಿ", "ml": "അടച്ചി", "ur": "بند"}
+FREE = {"en": "free", "hi": "मुफ़्त मुफ्त", "mr": "मोफत", "gu": "મફત", "pa": "ਮੁਫ਼ਤ ਮੁਫਤ", "bn": "বিনামূল্যে", "ta": "இலவச", "te": "ఉచిత", "kn": "ಉಚಿತ", "ml": "സൗജന്യ",
+        "ur": "مفت"}
+# From Monday to Sunday.
+DAYS = {"en": "monday tuesday wednesday thursday friday saturday sunday", "hing": "somwar mangalwar budhwar guruwar shukrawar shaniwar raviwar",
+        "hi": "सोमवार मंगलवार बुधवार गुरुवार शुक्रवार शनिवार रविवार", "mr": "सोमवार मंगळवार बुधवार गुरुवार शुक्रवार शनिवार रविवार",
+        "gu": "સોમવાર મંગળવાર બુધવાર ગુરુવાર શુક્રવાર શનિવાર રવિવાર", "pa": "ਸੋਮਵਾਰ ਮੰਗਲਵਾਰ ਬੁੱਧਵਾਰ ਵੀਰਵਾਰ ਸ਼ੁੱਕਰਵਾਰ ਸ਼ਨੀਵਾਰ ਐਤਵਾਰ",
+        "bn": "সোমবার মঙ্গলবার বুধবার বৃহস্পতিবার শুক্রবার শনিবার রবিবার", "or": "ସୋମବାର ମଙ୍ଗଳବାର ବୁଧବାର ଗୁରୁବାର ଶୁକ୍ରବାର ଶନିବାର ରବିବାର",
+        "ta": "திங்கட்கிழமை செவ்வாய்க்கிழமை புதன்கிழமை வியாழக்கிழமை வெள்ளிக்கிழமை சனிக்கிழமை ஞாயிற்றுக்கிழமை",
+        "te": "సోమవారం మంగళవారం బుధవారం గురువారం శుక్రవారం శనివారం ఆదివారం", "kn": "ಸೋಮವಾರ ಮಂಗಳವಾರ ಬುಧವಾರ ಗುರುವಾರ ಶುಕ್ರವಾರ ಶನಿವಾರ ಭಾನುವಾರ",
+        "ml": "തിങ്കളാഴ്ച ചൊവ്വാഴ്ച ബുധനാഴ്ച വ്യാഴാഴ്ച വെള്ളിയാഴ്ച ശനിയാഴ്ച ഞായറാഴ്ച", "ur": "سوموار منگل بدھ جمعرات جمعہ سنیچر اتوار"}
+
+
+def _any_of(*lists: dict[str, str]) -> str:
+    """Latin and Arabic words stand alone, the others are beginnings."""
+    words = {w for words in lists for w in " ".join(words.values()).split()}
+    whole = [w for w in words if w.isascii() or "\u0600" <= w[0] <= "\u06ff"]
+    return rf"\b(?:{'|'.join(sorted(whole, key=len, reverse=True))})\b|{'|'.join(sorted(words - set(whole), key=len, reverse=True))}"
+
+
+_STATE = re.compile(rf"{_any_of(OPEN, CLOSED, FREE)}|\b(?:allowed|banned|prohibited|forbidden)\b|मना", re.I)
+# The same for the ready-made checker, which was not tried on the other languages.
 _OPEN_OR_NOT = re.compile(r"\b(?:closed|shut|open|free|allowed|banned|prohibited|forbidden)\b|बंद|खुला|खुली|मुफ़्त|मना", re.I)
 _NOT_THAT = re.compile(r"\bnot (?:allowed|open|permitted|needed|required|closed|free)\b", re.I)
-_DAY = re.compile(r"\b(?:mon|tues|wednes|thurs|fri|satur|sun)days?\b|\b(?:som|mangal|budh|guru|shukra|shani|ravi)w?aa?r\b|"
-                  r"(?:सोम|मंगल|बुध|गुरु|शुक्र|शनि|रवि)वार", re.I)
+_DAY = re.compile(rf"{_any_of({k: v for k, v in DAYS.items() if k not in ('en', 'hing')})}|\b(?:mon|tues|wednes|thurs|fri|satur|sun)days?\b|"
+                  r"\b(?:som|mangal|budh|guru|shukra|shani|ravi)[wv]?aa?r\b", re.I)
 # Numbers everybody may be told, only as they are and never as a price.
 _HELPLINES = {float(n) for n in helplines.NUMBERS}
 _MIDNIGHT = 1e6
@@ -210,9 +244,38 @@ def _counts(m: re.Match) -> bool:
 def checkable(answer: str) -> list[tuple[int, int]]:
     """What an answer can have wrong: its prices, times, distances and longer numbers, days, "open", "closed", "free"."""
     out = [m.span() for m in _NUMBER.finditer(answer) if _counts(m)]
-    for rx in (_NOT_THAT, _OPEN_OR_NOT, _DAY):
+    for rx in (_NOT_THAT, _STATE, _DAY):
         out += [m.span() for m in rx.finditer(answer) if not any(s < m.end() and m.start() < e for s, e in out)]
     return sorted(out)
+
+
+# What a lookup says about one place, and its hours as near.open_text writes them.
+_RECORD = re.compile(r'\{[^{}]*?"name": ?"((?:[^"\\]|\\.){3,})"[^{}]*\}')
+_HOURS = re.compile(r':\s*"((open)(?: until [^"]+| now| 24 hours)|closed(?: now|, opens [^"]+))"')
+_IS_OPEN, _IS_CLOSED = re.compile(_any_of(OPEN), re.I), re.compile(_any_of(CLOSED), re.I)
+_SENTENCE_END = re.compile(r"(?<!\b[ap]\.m)[.!?।]+[\s\"'”’)]+|\n+", re.I)
+
+
+def _on_record(plain: str, spans: list[tuple[int, int]], facts: str) -> set[tuple[int, int]]:
+    """Those of [spans] that are "open" or "closed", with their hour, exactly as the record of the very place says. The place is the
+    last one named before it, at the beginning of a sentence the first one after it. Code reads this at once and without a mistake;
+    a model read the whole list again for every sentence."""
+    named = sorted((m.start(), m.end(), record) for name, record in {(r[1], r.group()) for r in _RECORD.finditer(facts)}
+                   for m in re.finditer(r"[\W_]+".join(map(re.escape, re.findall(r"[^\W_]+", name))) or r"(?!)", plain, re.I))
+    out = set()
+    for s, e in spans:
+        begins = max((m.end() for m in _SENTENCE_END.finditer(plain, 0, s)), default=0)
+        ends = m.start() if (m := _SENTENCE_END.search(plain, e)) else len(plain)
+        before, behind = [x for x in named if x[1] <= s], [x for x in named if e <= x[0] < ends]
+        last = behind[0] if behind and not (before and before[-1][1] > begins) else before[-1] if before else None
+        if last is None:
+            continue
+        number = _NUMBER.match(plain, s)
+        for told, is_open in (x for name in named if name[:2] == last[:2] for x in _HOURS.findall(name[2])):
+            if {v for m in _NUMBER.finditer(told) for v in _values(m) if v >= _MIDNIGHT} & _values(number) if number else (
+                    _IS_OPEN if is_open else _IS_CLOSED).fullmatch(plain, s, e):
+                out.add((s, e))
+    return out
 
 
 def _same(a: float, have: set[float], price: bool = False) -> bool:
@@ -276,11 +339,13 @@ async def wrong(facts: str, question: str, answer: str, before: str = "") -> lis
     spans = [(s, e) for s, e in checkable(plain) if s >= at and not ((m := _NUMBER.match(plain, s)) and (
         _ABOUT.search(plain[max(0, s - 40):s]) or not m["unit"] and not m["money"] and _values(m) & _HELPLINES
         or m["money"] and any(_reckoned(v, amounts, counts) for v in _values(m) if v not in amounts)))]
+    true = _on_record(plain, spans, facts)
+    spans = [x for x in spans if x not in true]
     if (made_up := await _by_own(facts, question, plain, spans)) is not None:
         return list(dict.fromkeys(plain[s:e].strip(" .") for (s, e), bad in zip(spans, made_up) if bad))
-    if not new and not _OPEN_OR_NOT.search(plain, at) and not _NOT_THAT.search(plain, at):
+    if not new and not any(m.span() not in true for rx in (_NOT_THAT, _OPEN_OR_NOT) for m in rx.finditer(plain, at)):
         return []                                       # nothing in it that would count: the checker need not read it
-    found = [d for d in await doubts(facts, question, plain) if d.end > at]
+    found = [d for d in await doubts(facts, question, plain) if d.end > at and not any(s <= d.start and d.end <= e for s, e in true)]
     if not found:
         return []
     out = [m.group().strip(" .") for m in new if any(d.start < m.end() and d.end > m.start() for d in found)]

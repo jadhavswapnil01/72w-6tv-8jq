@@ -23,6 +23,7 @@ import '../../near/near_row.dart';
 import '../../reminders/did_card.dart';
 import 'ask_card.dart';
 import 'assistant_language.dart';
+import 'build_in.dart';
 import 'chat_actions.dart';
 import 'chat_v2.dart';
 import 'route_card.dart';
@@ -162,6 +163,7 @@ class ChatCards extends StatelessWidget {
     required this.onChanged,
     this.onReply,
     this.showSources = true,
+    this.since,
   });
 
   final List<Map<String, Object?>> cards;
@@ -174,11 +176,16 @@ class ChatCards extends StatelessWidget {
   /// False where the answer's deck above the reply already lists them.
   final bool showSources;
 
+  /// When they came, if that was just now: then they build themselves one after the other.
+  final DateTime? since;
+
   @override
   Widget build(BuildContext context) {
     final sources = showSources ? cards.where((c) => c['type'] == 'source_list') : const <Map<String, Object?>>[];
     final shown = [for (final c in cards) if (c['type'] != 'source_list') c];
     final go = _goTo(shown);
+    var place = 0;
+    Widget part(Widget child) => BuildIn(since: since, place: place++, child: child);
     return ConstrainedBox(
       constraints: BoxConstraints(
         maxWidth: math.min(MediaQuery.sizeOf(context).width * 0.9, 440),
@@ -186,19 +193,23 @@ class ChatCards extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (go != null) _NavCard(place: go.place, title: go.title),
+          if (go != null) part(_NavCard(place: go.place, title: go.title)),
           for (final c in shown)
             if (!identical(c, go?.card) || c['type'] != 'place_list' || _maps(c['items']).length > 1)
-              Padding(
-                padding: const EdgeInsets.only(top: AppSpacing.sm),
-                child: _card(context, c, first: identical(c, go?.card)),
+              part(
+                Padding(
+                  padding: const EdgeInsets.only(top: AppSpacing.sm),
+                  child: _card(context, c, first: identical(c, go?.card)),
+                ),
               ),
           if (actions.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: AppSpacing.sm),
-              child: _ActionButtons(actions: actions, cards: cards),
+            part(
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.sm),
+                child: ActionButtons(actions: actions, cards: cards),
+              ),
             ),
-          for (final c in sources) _SourceList(card: c),
+          for (final c in sources) part(_SourceList(card: c)),
         ],
       ),
     );
@@ -2078,8 +2089,9 @@ class _PhraseCard extends StatelessWidget {
 
 // ------------------------------------------------------------------------- buttons and sources
 
-class _ActionButtons extends StatelessWidget {
-  const _ActionButtons({required this.actions, required this.cards});
+/// The buttons Saarthi offers.
+class ActionButtons extends StatelessWidget {
+  const ActionButtons({super.key, required this.actions, this.cards = const []});
 
   final List<ChatAction> actions;
   final List<Map<String, Object?>> cards;

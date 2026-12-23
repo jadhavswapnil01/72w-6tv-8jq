@@ -1,9 +1,11 @@
 import '../../../core/ui/route_cover.dart';
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/rendering.dart' show RenderAbstractViewport, ScrollDirection;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -42,6 +44,7 @@ import 'assistant_sheets.dart';
 import 'assistant_store.dart';
 import 'assistant_suggestions.dart';
 import 'assistant_tools.dart';
+import 'build_in.dart';
 import 'chat_deck.dart';
 import 'chat_cards.dart';
 import 'chat_v2.dart';
@@ -61,7 +64,11 @@ import 'voice_io.dart';
 /// model with the downloaded city guides. Conversations are kept on the phone, follow-ups use the
 /// conversation so far, and answers can be regenerated, questions edited, chats exported.
 class AssistantScreen extends StatefulWidget {
-  const AssistantScreen({super.key});
+  const AssistantScreen({super.key, this.online});
+
+  /// In tests: a server of their own.
+  @visibleForTesting
+  final OnlineAssistant? online;
 
   /// A question another screen wants asked (Home's "Explore" ideas). The screen sends it once the
   /// saved chat is back and nothing is being answered, then clears it.
@@ -109,7 +116,7 @@ class _AssistantScreenState extends State<AssistantScreen>
   final _messages = <AssistantMessage>[];
   final _store = AssistantStore.instance;
   final _local = LocalAssistant(tools: const AssistantTools());
-  final _online = OnlineAssistant()..live = true;
+  late final _online = (widget.online ?? OnlineAssistant())..live = true;
   late final _router = AssistantRouter(
     online: _online,
     local: _local,
@@ -146,6 +153,17 @@ class _AssistantScreenState extends State<AssistantScreen>
 
   /// Follow the answer as it grows, unless the user scrolled up to read.
   bool _follow = true;
+
+  /// Only as far as its beginning stays in view: at [_held].
+  bool _hold = false;
+  double? _held;
+
+  /// The newest question was asked just now: it stands at the top, and its answer is written into free room below, so that
+  /// nothing moves while it is read.
+  bool _roomy = false;
+
+  /// There is more below what the screen shows.
+  final _below = ValueNotifier<bool>(false);
 
   List<String> _suggestions = const ['Emergency numbers'];
   AssistantLanguage _voiceLanguage = AssistantLanguage.english;
@@ -227,6 +245,7 @@ class _AssistantScreenState extends State<AssistantScreen>
     _focus.dispose();
     _shown.dispose();
     _scroll.dispose();
+    _below.dispose();
     super.dispose();
   }
 
@@ -247,7 +266,9 @@ class _AssistantScreenState extends State<AssistantScreen>
       setState(() {
         _conversationId = id;
         _messages.addAll(saved);
+        _roomy = false;
       });
+      _hold = false;
       _follow = true;
       _toBottom();
     } catch (e) {
@@ -270,7 +291,9 @@ class _AssistantScreenState extends State<AssistantScreen>
       _messages
         ..clear()
         ..addAll(saved);
+      _roomy = false;
     });
+    _hold = false;
     _follow = true;
     _toBottom();
   }
@@ -557,6 +580,7 @@ class _AssistantScreenState extends State<AssistantScreen>
     }
     if (!mounted) return;
     _input.clear();
+    _focus.unfocus(); // room for the answer, as after the keyboard's own send key
     final cid = await _ensureConversation();
     final now = DateTime.now().millisecondsSinceEpoch;
     final user = AssistantMessage(
@@ -591,7 +615,7 @@ class _AssistantScreenState extends State<AssistantScreen>
       actions: old?.actions ?? const [],
       steps: old?.steps ?? const [],
       createdAt: again?.old.createdAt ?? _messages[userIndex].createdAt + 1,
-    );
+    )..urgent = old?.urgent ?? 0;
     _again = again;
     final history = historyFor(_messages, upTo: userIndex);
     final photos = _messages[userIndex].images;
@@ -610,6 +634,12 @@ class _AssistantScreenState extends State<AssistantScreen>
     final turn = _turn = RichTurn(conversationId: cid)
       ..cards.addAll(answer.cards)
       ..actions.addAll(answer.actions);
+    final pump = _pump = ChunkPump(
+      onFlush: (t) {
+        answer.append(t);
+        _toBottom();
+      },
+    );
     var sent = share;
     _online
       ..turn = turn
@@ -635,18 +665,28 @@ class _AssistantScreenState extends State<AssistantScreen>
         },
       };
     _turnListener = () {
-      answer.update(cards: List.of(turn.cards), actions: List.of(turn.actions));
-      _toBottom();
+      if (pump.begun) {
+        // Cards come after the last word: they are built once all of the answer can be read.
+        unawaited(
+          pump.finish().then((_) {
+            if (_running == answer) _build(answer, turn);
+          }),
+        );
+      } else if (turn.actions.length > answer.actions.length && turn.cards.length == answer.cards.length) {
+        // Buttons before the first word are for an emergency: they do not wait.
+        answer
+          ..urgent = turn.actions.length
+          ..update(actions: List.of(turn.actions));
+        _toBottom();
+      }
     };
     turn.addListener(_turnListener!);
-    setState(() => _messages.add(answer));
+    setState(() {
+      _messages.add(answer);
+      _roomy = true;
+    });
+    _hold = true;
     _toBottom(force: true);
-    final pump = _pump = ChunkPump(
-      onFlush: (t) {
-        answer.append(t);
-        _toBottom();
-      },
-    );
     _running = answer;
     final language = AssistantLanguage.detect(question);
     _answer =
@@ -699,11 +739,19 @@ class _AssistantScreenState extends State<AssistantScreen>
             _finish(answer);
           },
           onDone: () async {
-            await pump.drained();
+            await pump.finish();
             if (_running == answer) _finish(answer);
           },
           cancelOnError: true,
         );
+  }
+
+  /// The words are all there: the cards and buttons that came with them build themselves under them.
+  void _build(AssistantMessage answer, RichTurn turn) {
+    answer
+      ..builtAt ??= DateTime.now()
+      ..update(cards: List.of(turn.cards), actions: List.of(turn.actions));
+    _toBottom();
   }
 
   /// The answer is complete (or failed): stop streaming and keep it.
@@ -728,10 +776,11 @@ class _AssistantScreenState extends State<AssistantScreen>
       _putBack(answer, again);
       return;
     }
+    if (turn != null) _build(answer, turn);
     // Cards from an answer that fell back to the phone's own model would not match its text.
     if (answer.source != AnswerSource.online &&
         (answer.cards.isNotEmpty || answer.actions.isNotEmpty))
-      answer.update(cards: const [], actions: const []);
+      answer.update(cards: const [], actions: answer.actions.take(answer.urgent).toList());
     _local.images = const [];
     if (_running == answer) {
       _pump?.dispose();
@@ -835,6 +884,7 @@ class _AssistantScreenState extends State<AssistantScreen>
     _running = null;
     if (_turn != null && _turnListener != null)
       _turn!.removeListener(_turnListener!);
+    if (_turn case final turn? when answer != null && answer.source == AnswerSource.online) _build(answer, turn);
     _turn = null;
     _turnListener = null;
     _online
@@ -1089,31 +1139,102 @@ class _AssistantScreenState extends State<AssistantScreen>
 
   // --- Scrolling ----------------------------------------------------------------------------
 
+  double get _left => _scroll.hasClients ? _scroll.position.maxScrollExtent - _scroll.position.pixels : 0;
+
   void _onScroll() {
     if (!_scroll.hasClients) return;
     final p = _scroll.position;
-    _follow = p.maxScrollExtent - p.pixels < 120;
+    if (p.userScrollDirection == ScrollDirection.forward) {
+      _follow = false; // up, to what was said before
+    } else if (p.userScrollDirection == ScrollDirection.reverse && _left < 120) {
+      _follow = true;
+      if (p.pixels > (_held ?? 0) + 1) _hold = false; // to the end of a long answer
+    }
+    _below.value = _left > 80;
+  }
+
+  /// The list became longer or shorter without being scrolled: a card is building itself, the keyboard came.
+  bool _onLength(ScrollMetricsNotification _) {
+    _below.value = _left > 80;
+    _toBottom();
+    return false;
   }
 
   void _toBottom({bool force = false}) {
     if (force) _follow = true;
-    if (!_follow) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!_scroll.hasClients) return;
-      final max = _scroll.position.maxScrollExtent;
-      if (force) {
-        _scroll.animateTo(
-          max,
-          duration: AppMotion.short,
-          curve: AppMotion.standard,
-        );
-      } else {
-        _scroll.jumpTo(max);
-      }
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted || !_scroll.hasClients || !_follow) return;
+      final p = _scroll.position;
+      if (!force && p.isScrollingNotifier.value) return; // on its way, or under their finger
+      _held = _hold ? _newest : null;
+      final to = math.min(p.maxScrollExtent, math.max(p.pixels, _held ?? double.infinity));
+      if ((to - p.pixels).abs() < 0.5) return;
+      if (!force || MediaQuery.disableAnimationsOf(context)) return _scroll.jumpTo(to);
+      await _scroll.animateTo(to, duration: AppMotion.long, curve: AppMotion.enter);
+      _toBottom();
     });
   }
 
+  /// Where the newest question stands at the top; of a very long one only its end, so that there is room for the answer.
+  double? get _newest {
+    if (_messages.length < 2 || _messages.last.fromUser) return null;
+    double? at(AssistantMessage m) {
+      final box = GlobalObjectKey(m).currentContext?.findRenderObject();
+      return box == null || !box.attached ? null : RenderAbstractViewport.of(box).getOffsetToReveal(box, 0).offset;
+    }
+
+    final (question, answer) = (at(_messages[_messages.length - 2]), at(_messages.last));
+    if (question == null || answer == null) return null;
+    final top = ChatHeader.heightOf(context) + AppSpacing.md;
+    return math.max(question, answer - (_scroll.position.viewportDimension - top) * 0.3) - top;
+  }
+
+  /// To the end of the chat, by their own wish.
+  void _jumpDown() {
+    _hold = false;
+    _toBottom(force: true);
+  }
+
   // --- Build --------------------------------------------------------------------------------
+
+  /// The chat, [height] high and [top] of it under the header. The newest question and its answer are one item, which takes
+  /// at least the whole room when it was asked just now.
+  Widget _list(double top, double height) {
+    final turn = math.max(0, _messages.lastIndexWhere((m) => m.fromUser));
+    return ListView.builder(
+      controller: _scroll,
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      padding: EdgeInsets.fromLTRB(AppSpacing.lg, top, AppSpacing.lg, AppSpacing.md),
+      itemCount: turn + 1,
+      itemBuilder: (context, i) => i < turn
+          ? _bubble(i)
+          : ConstrainedBox(
+              constraints: BoxConstraints(minHeight: _roomy ? math.max(0, height - top - AppSpacing.md) : 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [for (var j = turn; j < _messages.length; j++) _bubble(j)],
+              ),
+            ),
+    );
+  }
+
+  Widget _bubble(int i) {
+    final m = _messages[i];
+    return _Bubble(
+      key: GlobalObjectKey(m), // keeps what is open in it when the next question makes it an item of its own
+      message: m,
+      asked: _messages.take(i).where((x) => x.fromUser).lastOrNull?.text,
+      isLast: i == _messages.length - 1,
+      lastAsked: m.fromUser && !_messages.skip(i + 1).any((x) => x.fromUser),
+      busy: _busy,
+      onCopy: () => _copy(m.text),
+      onEdit: m.fromUser ? () => _edit(m) : null,
+      onRegenerate: _regenerate,
+      onAgain: _askAgain,
+      onReply: (t) => AssistantScreen.pending.value = t,
+      onCardChanged: (card, {summary}) => _cardChanged(m, card, summary: summary),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1142,36 +1263,18 @@ class _AssistantScreenState extends State<AssistantScreen>
                           suggestions: _suggestions,
                           onAsk: _send,
                         )
-                      : ListView.builder(
-                          controller: _scroll,
-                          keyboardDismissBehavior:
-                              ScrollViewKeyboardDismissBehavior.onDrag,
-                          padding: EdgeInsets.fromLTRB(
-                            AppSpacing.lg,
-                            top,
-                            AppSpacing.lg,
-                            AppSpacing.md,
-                          ),
-                          itemCount: _messages.length,
-                          itemBuilder: (context, i) {
-                            final m = _messages[i];
-                            return _Bubble(
-                              key: ValueKey(m.id),
-                              message: m,
-                              asked: _messages.take(i).where((x) => x.fromUser).lastOrNull?.text,
-                              isLast: i == _messages.length - 1,
-                              lastAsked: m.fromUser && !_messages.skip(i + 1).any((x) => x.fromUser),
-                              busy: _busy,
-                              onCopy: () => _copy(m.text),
-                              onEdit: m.fromUser ? () => _edit(m) : null,
-                              onRegenerate: _regenerate,
-                              onAgain: _askAgain,
-                              onReply: (t) =>
-                                  AssistantScreen.pending.value = t,
-                              onCardChanged: (card, {summary}) =>
-                                  _cardChanged(m, card, summary: summary),
-                            );
-                          },
+                      : Stack(
+                          children: [
+                            NotificationListener<ScrollMetricsNotification>(
+                              onNotification: _onLength,
+                              child: LayoutBuilder(builder: (context, box) => _list(top, box.maxHeight)),
+                            ),
+                            Positioned(
+                              right: AppSpacing.md,
+                              bottom: AppSpacing.xs,
+                              child: _JumpDown(below: _below, onTap: _jumpDown),
+                            ),
+                          ],
                         ),
                 ),
                 AnimatedPadding(
@@ -1368,6 +1471,14 @@ class _Bubble extends StatelessWidget {
   Widget _content(BuildContext context) {
     final user = message.fromUser;
     final waiting = message.streaming && message.text.isEmpty;
+    final sources = user ? const <Map<String, Object?>>[] : _sources(message);
+    // What was looked up stands above the answer while it is written; pages alone come with its cards.
+    final deckBelow = message.steps.isEmpty;
+    Widget deck() => TourSpot(
+      Spots.sources,
+      ready: isLast && !busy && !message.streaming,
+      child: ThinkingDeck(steps: message.steps, sources: sources, working: message.streaming),
+    );
     final bubble = Container(
       constraints: BoxConstraints(
         maxWidth: MediaQuery.sizeOf(context).width * 0.84,
@@ -1401,7 +1512,21 @@ class _Bubble extends StatelessWidget {
                 height: 1.45,
               ),
             )
-          : StreamingMarkdown(text: message.text, streaming: message.streaming),
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                StreamingMarkdown(text: message.text, streaming: message.streaming),
+                AnimatedSize(
+                  duration: AppLayout.motion(context, AppMotion.medium),
+                  curve: AppMotion.standard,
+                  alignment: Alignment.topLeft,
+                  child: message.streaming
+                      ? const Padding(padding: EdgeInsets.only(top: 6), child: _Typing(dot: 5))
+                      : const SizedBox.shrink(),
+                ),
+              ],
+            ),
     );
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.md),
@@ -1434,12 +1559,14 @@ class _Bubble extends StatelessWidget {
               ),
             ),
           if (!user) ...[
-            if (_sources(message).isNotEmpty || message.steps.isNotEmpty)
-              TourSpot(
-                Spots.sources,
-                ready: isLast && !busy && !message.streaming,
-                child: ThinkingDeck(steps: message.steps, sources: _sources(message), working: message.streaming),
+            if (!deckBelow) deck(),
+            // For an emergency: at once, and where they stay while the answer is written below them.
+            if (message.urgent > 0)
+              Padding(
+                padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                child: ActionButtons(actions: message.actions.take(message.urgent).toList()),
               ),
+            _ToolCards(steps: message.steps, urgent: true),
           ],
           TourSpot(
             Spots.question,
@@ -1449,27 +1576,37 @@ class _Bubble extends StatelessWidget {
               child: bubble,
             ),
           ),
-          if (!user && message.steps.any((s) => s.cards.isNotEmpty)) _ToolCards(steps: message.steps),
-          if (!user && (message.cards.isNotEmpty || message.actions.isNotEmpty))
+          if (!user && !message.streaming) _ToolCards(steps: message.steps, since: message.builtAt),
+          if (deckBelow && sources.isNotEmpty)
+            BuildIn(
+              since: message.builtAt,
+              child: Padding(padding: const EdgeInsets.only(top: AppSpacing.xs), child: deck()),
+            ),
+          if (!user && (message.cards.isNotEmpty || message.actions.length > message.urgent))
             ChatCards(
               cards: message.cards,
-              actions: message.actions,
+              actions: message.actions.skip(message.urgent).toList(),
               onChanged: onCardChanged,
               onReply: onReply,
               showSources: false,
+              since: message.builtAt,
             ),
           if (!user && !message.streaming)
-            TourSpot(
-              Spots.answer,
-              ready: isLast && !busy && (canShorten(message.depth) || canSayMore(message.depth)),
-              child: _Footer(
-                message: message,
-                asked: asked,
-                isLast: isLast,
-                busy: busy,
-                onCopy: onCopy,
-                onRegenerate: onRegenerate,
-                onAgain: onAgain,
+            BuildIn(
+              since: message.builtAt,
+              place: math.min(message.cards.length + 1, 5),
+              child: TourSpot(
+                Spots.answer,
+                ready: isLast && !busy && (canShorten(message.depth) || canSayMore(message.depth)),
+                child: _Footer(
+                  message: message,
+                  asked: asked,
+                  isLast: isLast,
+                  busy: busy,
+                  onCopy: onCopy,
+                  onRegenerate: onRegenerate,
+                  onAgain: onAgain,
+                ),
               ),
             ),
         ],
@@ -1519,20 +1656,33 @@ List<Map<String, Object?>> _sources(AssistantMessage message) => [
       for (final s in (c['sources'] as List? ?? const []).whereType<Map>()) s.cast<String, Object?>(),
 ];
 
-/// The actions Saarthi offers while answering (call, directions, share), under the reply where they are used.
+/// The actions Saarthi offers while answering (directions, share), under the reply once it is written; those for an
+/// emergency ([urgent]) above it, at once.
 class _ToolCards extends StatelessWidget {
-  const _ToolCards({required this.steps});
+  const _ToolCards({required this.steps, this.urgent = false, this.since});
 
   final List<ToolStep> steps;
+  final bool urgent;
+  final DateTime? since;
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
+  Widget build(BuildContext context) {
+    final cards = [
       for (final s in steps)
-        for (final card in s.cards) _ToolCardView(card: card),
-    ],
-  );
+        for (final card in s.cards)
+          if (card.urgent == urgent) card,
+    ];
+    if (cards.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: EdgeInsets.only(bottom: urgent ? AppSpacing.sm : 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final (i, card) in cards.indexed) BuildIn(since: since, place: i, child: _ToolCardView(card: card)),
+        ],
+      ),
+    );
+  }
 }
 
 /// An action Saarthi offers (call, directions, share): nothing happens until the traveller taps it.
@@ -1770,8 +1920,48 @@ class _LengthChip extends StatelessWidget {
   );
 }
 
+/// A way down to what is below the screen: more of a long answer, its cards.
+class _JumpDown extends StatelessWidget {
+  const _JumpDown({required this.below, required this.onTap});
+
+  final ValueListenable<bool> below;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: below,
+    builder: (context, more, _) => IgnorePointer(
+      ignoring: !more,
+      child: AnimatedScale(
+        scale: more ? 1 : 0.6,
+        duration: AppLayout.motion(context, AppMotion.medium),
+        curve: AppMotion.enter,
+        child: AnimatedOpacity(
+          opacity: more ? 1 : 0,
+          duration: AppLayout.motion(context, AppMotion.short),
+          child: IconButton(
+            tooltip: 'Go to the end',
+            onPressed: onTap,
+            style: IconButton.styleFrom(
+              backgroundColor: AppColors.surface,
+              side: BorderSide(color: AppColors.border),
+              elevation: 3,
+              shadowColor: Colors.black54,
+              minimumSize: const Size.square(40),
+            ),
+            icon: Icon(Iconsax.arrow_down_1, size: 18, color: AppColors.primary),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// Saarthi is writing: alone before the first word, smaller under the words while more are to come.
 class _Typing extends StatefulWidget {
-  const _Typing();
+  const _Typing({this.dot = 7});
+
+  final double dot;
 
   @override
   State<_Typing> createState() => _TypingState();
@@ -1791,7 +1981,7 @@ class _TypingState extends State<_Typing> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) => SizedBox(
-    height: 20,
+    height: widget.dot + (widget.dot < 7 ? 3 : 13),
     child: AnimatedBuilder(
       animation: _c,
       builder: (context, _) => Row(
@@ -1804,8 +1994,8 @@ class _TypingState extends State<_Typing> with SingleTickerProviderStateMixin {
                 opacity:
                     0.3 + 0.7 * (1 - ((_c.value * 3 - i) % 3).clamp(0.0, 1.0)),
                 child: Container(
-                  width: 7,
-                  height: 7,
+                  width: widget.dot,
+                  height: widget.dot,
                   decoration: BoxDecoration(
                     color: AppColors.textSecondary,
                     shape: BoxShape.circle,

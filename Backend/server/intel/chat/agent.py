@@ -25,7 +25,7 @@ from ..common import cache
 from ..llm import LLMError
 from ..llm.run import generate, image_part, quota_hit, run_text
 from ..models import ChatTurn
-from ..small import grounded
+from ..small import grounded, shelf
 from ..trips import plan as plan_mod
 from .. import trace
 from . import answers, cards, claims, gate, memory, prompt, route, tools, whereabouts
@@ -388,19 +388,19 @@ async def think(ctx: tools.Ctx, contents: list[dict], system: str, look: route.L
     def left() -> float:
         return whole - (time.monotonic() - started)
 
-    async def right(text: str, part: bool = False) -> str:
+    async def right(text: str, before: str, part: bool = True) -> str:
         """[text], a sentence or more of the answer, without what nobody said."""
         text = await _keep_facts(text, "\n".join(known), contents, system, left(), part)
         return text if small_talk or not text else await _second_look(text, "\n".join(said), message, contents, system, left(),
-                                                                      odd, part, door.shown)
+                                                                      odd, part, before)
 
-    async def settle(sentence: str) -> Optional[str]:
+    async def settle(sentence: str, before: str) -> Optional[str]:
         """What a sentence says was done, and a button it speaks of, can only be judged when the model is through."""
         if claims.unsupported(sentence, ctx.did) or (claims.points_down(sentence) and not _tappable(ctx)):
             return None
-        return await right(sentence, part=True)
+        return await right(sentence, before)
 
-    door = gate.Gate(settle)
+    door = gate.Gate(settle, enough=0 if look.emergency else gate.ENOUGH)
     for round_ in range(MAX_ROUNDS + 1):
         spent = time.monotonic() - started
         last = round_ == MAX_ROUNDS or spent > looking or look.talk or look.emergency
@@ -452,7 +452,7 @@ async def think(ctx: tools.Ctx, contents: list[dict], system: str, look: route.L
     if door.shown or rest:
         trace.step("written", raw)
         rest = await _keep_word(ctx, rest, contents, system, decl, left(), look.intent == "app", door.shown)
-        rest = await right(rest, part=bool(door.shown)) if rest else ""
+        rest = await right(rest, door.shown, part=bool(door.shown)) if rest else ""
     yield {"answer": {"text": (door.shown + rest).strip(), "raw": raw, "model": model, "next": nexts,
                       "shown": door.shown if live else "", "put_right": door.put_right}}
 
@@ -569,6 +569,7 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
     started = time.monotonic()
     conv = conversation_id or uuid.uuid4().hex
     yield {"meta": {"conversation_id": conv}}
+    shelf.warm()
     code = (language or "en").lower()
     images = list(images)
     sure = route.rules(message, bool(images)) or await route.danger(message)
@@ -659,7 +660,8 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
         contents += [{"role": "model", "parts": [{"text": previous.strip()[:4000]}]}, {"role": "user", "parts": [{"text":
                      "(They tapped More: go deeper than that answer, with what it left out. Do not repeat it.)"}]}]
 
-    answer, model, nexts, seen, mended, first = "", None, [], "", 0, None      # seen: what stands on their screen already
+    answer, model, nexts, seen, mended = "", None, [], "", 0        # seen: what stands on their screen already
+    came: list[float] = []                              # when words went out
     try:
         async for ev in think(ctx, contents, system, look, message, facts=facts, image=bool(images), started=started,
                               models=None if images else await route.models_for(user_id, TASK_OF[look.lane]),
@@ -667,8 +669,8 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
             if "answer" in ev:
                 answer, model, nexts, seen, mended = (ev["answer"][k] for k in ("text", "model", "next", "shown", "put_right"))
             else:
-                if first is None and "delta" in ev:
-                    first = time.monotonic() - started
+                if "delta" in ev:
+                    came.append(time.monotonic() - started)
                 yield ev
     except LLMError as exc:
         logger.info("chat: no model answered (%s)", exc)
@@ -695,8 +697,10 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
         yield {"replace": answer}
     for piece in _chunks(more or ""):
         yield {"delta": piece}
-    logger.info("chat: first words after %.1f s, all after %.1f s (%s, %d put right)", first if first is not None else
-                time.monotonic() - started, time.monotonic() - started, "replaced" if more is None else "as written" if seen
+    if more or not came:
+        came.append(time.monotonic() - started)
+    logger.info("chat: first words after %.1f s, all after %.1f s, longest wait in between %.1f s (%s, %d put right)", came[0], came[-1],
+                max((b - a for a, b in zip(came, came[1:])), default=0), "replaced" if more is None else "as written" if seen
                 else "at once", mended)
     for b in shown:
         yield {"block": b}
