@@ -31,7 +31,7 @@ class ApiService {
   /// From --dart-define API_BASE_URL (see AppConfig). No hard-coded fallback host.
   String get baseUrl => AppConfig.apiBase;
 
-  bool get _isNgrok => baseUrl.contains('ngrok');
+  bool get _isNgrok => AppConfig.apiBaseUrl.contains('ngrok');
 
   // Single-flight token refresh (see _authToken). Becomes false if the server has no /auth/refresh.
   Future<void>? _refreshing;
