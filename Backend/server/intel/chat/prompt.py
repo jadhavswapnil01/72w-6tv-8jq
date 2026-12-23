@@ -98,6 +98,8 @@ RAIL = """INDIAN RAILWAYS, rules as of December 2026 (up to date: do not search 
   tell the stay), then how to use the time."""
 _RAIL = re.compile(r"\b(trains?|railway|rail|pnr|irctc|wait(?:ing|list\w*)|wl ?\d*|rac|chart|platform|coach|berth|tatkal|boarding|"
                    r"gaadi)\b|ट्रेन|गाड़ी|प्लेटफॉर्म|वेटिंग", re.I)
+# Said by someone whose plan holds a train, these are about it too: "can I get on at the next one instead?"
+_ABOARD = re.compile(r"\b(?:get|got|getting|hop|climb) (?:on|off|in|down)\b|\b(?:board|chart|seat|refund|chad?h\w*|utar\w*)\b|चढ़|उतर|சீட்|ఎక్క|ഇറങ്ങ", re.I)
 
 NEXT = ("On the last line write NEXT: and two or three things they are likely to ask or want next, each under seven words, in "
         "their language, separated by |\n")
@@ -275,7 +277,8 @@ def system(look: Look, facts_text: str, language: str = "en", *, message: str = 
         if photo:
             rules.append("They sent a photo: say what it shows first and how sure you are. Prices in it: read every item and call "
                          "price_check. Text in it: give the sense, not a word by word reading.")
-    train = _RAIL.search(message) or (look.intent in ("trip", "trouble") and "train" in facts_text)
+    train = _RAIL.search(message) or ("train" in facts_text and (
+        look.intent in ("trip", "trouble") or not look.known or _ABOARD.search(message)))
     if train and not look.talk and not look.emergency:
         rules.append(RAIL)
     return SYSTEM.format(facts=facts_text, rules="\n".join(rules), language=language_name(language),

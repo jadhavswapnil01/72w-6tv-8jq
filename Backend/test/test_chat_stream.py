@@ -3,7 +3,7 @@ import asyncio
 
 import pytest
 
-from server.intel.chat import agent, gate, tools
+from server.intel.chat import agent, gate, prompt, tools
 from server.intel.chat.route import Look
 from server.intel.llm.run import LLMResult
 
@@ -85,6 +85,37 @@ def test_a_number_nobody_gave_is_not_shown_before_it_is_checked(monkeypatch):
     assert events == [{"delta": "Your train leaves at 5:15 pm. "}]
     assert "platform 4" not in answer["text"]
     assert gate.rest(answer["text"], answer["shown"]) == "The board at the station shows the platform. Safe travels!"
+
+
+def test_a_question_about_the_app_gets_the_button_too(monkeypatch):
+    asked = []
+
+    async def model(task, contents, on_text=None, tool_config=None, **kw):
+        asked.append(tool_config["functionCallingConfig"])
+        if len(asked) == 1:
+            on_text("Share the ticket and Saarthi reads it. ")
+            return LLMResult(data=None, text="Share the ticket and Saarthi reads it.", model="m", raw={})
+        return LLMResult(data=[{"name": "app_action", "args": {"kind": "open_screen"}}], text="", model="m", raw={})
+
+    async def call(ctx, name, args):
+        ctx.actions.append({"kind": args["kind"]})
+        return {}
+    monkeypatch.setattr(agent, "generate", model)
+    monkeypatch.setattr(tools, "call", call)
+    ctx = tools.Ctx(s=None, user_id="u")
+
+    async def run():
+        return [e async for e in agent.think(ctx, [], "be kind", Look(intent="app", depth="line"), "how do I add my ticket", live=True)]
+    events = asyncio.run(run())
+    assert events[0] == {"delta": "Share the ticket and Saarthi reads it. "}       # the words did not wait for the button
+    assert asked[1] == {"mode": "ANY", "allowedFunctionNames": ["app_action"]} and ctx.actions == [{"kind": "open_screen"}]
+
+
+@pytest.mark.parametrize("message,look,rules", [
+    ("Can I get on at Sawai Madhopur instead of Jaipur?", Look(intent="fact"), True), ("what is the lake like", Look(intent="fact"), False),
+    ("instead of Jaipur?", Look(known=False), True)])
+def test_the_railway_rules_come_along_when_the_plan_holds_a_train(message, look, rules):
+    assert ("INDIAN RAILWAYS" in prompt.system(look, "Today: train 12399 from Jaipur", message=message)) == rules
 
 
 def test_words_before_a_lookup_are_taken_back(monkeypatch):

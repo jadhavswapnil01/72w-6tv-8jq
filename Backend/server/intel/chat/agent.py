@@ -257,9 +257,11 @@ def _tappable(ctx: tools.Ctx) -> bool:
     return bool(ctx.actions) or any(b["type"] in _TAPPABLE for b in ctx.blocks)
 
 
-async def _keep_word(ctx: tools.Ctx, text: str, contents: list[dict], system: str, decl: list[dict], left: float) -> str:
+async def _keep_word(ctx: tools.Ctx, text: str, contents: list[dict], system: str, decl: list[dict], left: float,
+                     about_app: bool = False) -> str:
     """The answer with its word kept. What it says was done but was not, is done or offered now: the model gets one
-    more call in which it may only use the tool it spoke of. What is still not true after that is said as it is."""
+    more call in which it may only use the tool it spoke of. What is still not true after that is said as it is.
+    [about_app]: they asked how to do something in the app, so the button that opens the screen belongs to the answer."""
     missing = claims.unsupported(text, ctx.did)
     ready = ctx.did | ctx.offered
     if ctx.wants and not ready & claims.REMINDERS and not text.rstrip().endswith("?"):
@@ -270,10 +272,11 @@ async def _keep_word(ctx: tools.Ctx, text: str, contents: list[dict], system: st
     names = sorted({claims.TOOL[k] for k in missing & set(claims.TOOL)
                     if (reminder if k in claims.REMINDERS else k not in ready)})
     no_button = not names and claims.points_down(text) and not _tappable(ctx)
-    if no_button:
-        names = ["app_action", *(["ask_user"] if ctx.can_ask else [])]
+    if no_button or (about_app and not names and not _tappable(ctx)):
+        names = ["app_action", *(["ask_user"] if ctx.can_ask and not about_app else [])]
     if names and left > 12:
         ask = "(Your answer speaks of a button or card that is not there. Make it now with the tool.)" if no_button else (
+            "(Now add the button that opens the screen your answer is about: app_action with kind open_screen.)" if about_app else
             "(Your answer says this is taken care of, but no tool ran. Call the tool now, with the details from "
             "this conversation" + ("; for the reminder: kind place_reminder or reminder.)" if reminder else ".)"))
         try:
@@ -421,7 +424,8 @@ async def think(ctx: tools.Ctx, contents: list[dict], system: str, look: route.L
     raw, nexts = prompt.split_next(prompt.tidy(raw))
     answer = raw
     if answer:
-        answer = await _keep_word(ctx, answer, contents, system, decl, TURN_SECONDS - (time.monotonic() - started))
+        answer = await _keep_word(ctx, answer, contents, system, decl, TURN_SECONDS - (time.monotonic() - started),
+                                  look.intent == "app")
         answer = await _keep_facts(answer, "\n".join(known), contents, system, TURN_SECONDS - (time.monotonic() - started))
         if not small_talk:
             answer = await _second_look(answer, "\n".join(said), message, contents, system, TURN_SECONDS - (time.monotonic() - started))

@@ -70,6 +70,7 @@ class Result:
     verdict: Optional[Verdict] = None
     seconds: float = 0.0
     first: float = 0.0                              # seconds until the first sentence was on the screen
+    looked: float = 0.0                             # seconds until it was clear what the message asks for
     changed: bool = False                           # what was shown while it was written had to be replaced
     hard: bool = False                              # said something untrue: the case is lost
     next: list = field(default_factory=list)        # what it proposes to ask next
@@ -222,6 +223,7 @@ async def one(case: dict, models: Optional[list[str]], judged: bool) -> Result:
     contents.append({"role": "user", "parts": [{"text": case["q"]}]})
     started, first = time.monotonic(), None
     r.look = look = await route.look(case["q"], moment=prompt.moment_text(ctx, ctx.plan), before=list(case.get("history", [])))
+    r.looked = time.monotonic() - started
     look = route.adjust(look, moving=bool(plan_mod.moment(ctx.plan, ctx.now).travelling))
     facts = prompt.facts(ctx, look, mem=mem, plan=ctx.plan)
     situation = facts + "\n" + plan_mod.brief(ctx.plan)
@@ -244,6 +246,8 @@ async def one(case: dict, models: Optional[list[str]], judged: bool) -> Result:
             started, first = time.monotonic(), None     # the wait belongs to the measuring, not to the answer
     r.misses, r.seconds, r.used = [], time.monotonic() - started, list(ctx.used)
     r.first = first - started if first else r.seconds
+    if r.refused:                                       # asked again after a wait: without the look, which came before it
+        r.looked = 0.0
     check(case, r, raw, ctx.did, "\n".join([system, case["q"], json.dumps([case.get("tools"), case.get("history")], ensure_ascii=False)]))
     if judged and r.text:
         r.verdict = await judge(case, r, situation)
@@ -281,6 +285,15 @@ def show(rep: Report, n: int) -> str:
            f"  seconds: middle {sorted(r.seconds for r in rs)[len(rs) // 2]:.1f}, longest {max(r.seconds for r in rs):.1f}; "
            f"first words: middle {sorted(r.first for r in rs)[len(rs) // 2]:.1f}, longest {max(r.first for r in rs):.1f}; "
            f"changed after they were shown: {sum(r.changed for r in rs)}",
+           "  what the message asks for was clear: " + "; ".join(
+               f"{name} {len(v)} times, middle {sorted(v)[len(v) // 2]:.1f} s, longest {max(v):.1f}" for name, v in (
+                   ("by rules or our own model", [r.looked for r in rs if r.look and (r.look.own or r.look.talk or r.look.emergency)]),
+                   ("by Google's", [r.looked for r in rs if r.look and r.look.known and not (r.look.own or r.look.talk or r.look.emergency)]),
+                   ("not at all", [r.looked for r in rs if r.look and not r.look.known])) if v),
+           "  from then to the first words: " + "; ".join(
+               f"{m} {len(v)} times, middle {sorted(v)[len(v) // 2]:.1f} s" for m, v in sorted(
+                   {m: [r.first - r.looked for r in rs if r.model == m] for m in {r.model for r in rs if r.model}}.items(),
+                   key=lambda x: -len(x[1]))),
            f"  untrue {sum(r.hard for r in rs)}, wrong length {sum(any(' words for a ' in m for m in r.misses) for r in rs)}, "
            f"false claims before the check {sum(any(m.startswith('claimed') for m in r.misses) for r in rs)}"]
     for r in rep.worst(n):
