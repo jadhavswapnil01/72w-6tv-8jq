@@ -5,6 +5,8 @@
 from datetime import date
 from types import SimpleNamespace
 
+import pytest
+
 from server.intel.chat import agent, tools
 from server.intel.chat import whereabouts as where
 
@@ -59,3 +61,27 @@ def test_questions_without_an_answer_are_not_joined_to_the_next():
     assert [t["role"] for t in out] == ["user", "model", "user", "model", "user"]
     assert out[2]["parts"] == [{"text": "best time to go?"}]
     assert out[4]["parts"] == [{"text": "(The traveller changed a card: kept the plan)"}]
+
+
+@pytest.mark.asyncio
+async def test_a_changed_plan_tells_when_the_hour_does_not_fit(monkeypatch):
+    from server.intel.trips import advice, places
+    from server.intel.trips.plan import Plan
+
+    async def found(_s, items):
+        for it in items:
+            it.place.place_id, it.place.lat, it.place.lng = 7, 24.59, 73.63
+        return []
+
+    async def checks(_s, plan):
+        return [{"item": plan.items[0].id, "icon": "schedule", "title": "Two things at 17:00", "line": "Boat on the lake, too"}]
+
+    class Known:
+        async def get(self, _model, place_id):
+            return SimpleNamespace(name="Monsoon Palace", details={"card": {"hours": "9 am to 6 pm, last jeep up at 5 pm"}})
+    monkeypatch.setattr(places, "resolve_plan", found)
+    monkeypatch.setattr(advice, "checks", checks)
+    ctx = tools.Ctx(s=Known(), user_id="u", use_trip=True, plan=Plan())
+    got = await tools.t_trip_change(ctx, "Monsoon Palace", [{"op": "add", "place": "Monsoon Palace", "city": "Udaipur", "start": "2027-02-11T17:00"}])
+    assert got["opening_times"] == {"Monsoon Palace": "9 am to 6 pm, last jeep up at 5 pm"}
+    assert got["clashes"] == ["Two things at 17:00. Boat on the lake, too"] and "problems" not in got
