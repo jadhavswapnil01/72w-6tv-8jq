@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import os
+from datetime import datetime, timezone
 from typing import Optional
 
 from ..common import cache
@@ -217,3 +218,90 @@ async def routes(start: tuple[float, float], end: tuple[float, float], mode: str
     from .shapes import decode_polyline
     return [{"line": [(lat, lng) for lng, lat in decode_polyline(r["poly"])], "metres": r["metres"],
              "seconds": r["seconds"]} for r in got]
+
+
+# ------------------------------------------------------------------------------------------- places close by
+
+PLACES_URL = "https://places.googleapis.com/v1/places"
+MATRIX_URL = "https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix"
+# Calls a day this app allows itself, inside India's free monthly amounts: 35,000 plain searches of each kind, 7,000
+# with hours, phone and rating, 70,000 walking times.
+PER_DAY = {"near": 1100, "text": 1100, "near_full": 220, "text_full": 220, "walk": 2200}
+_PLAIN = ("id", "displayName", "location", "types", "primaryType", "businessStatus", "shortFormattedAddress")
+_FULL = ("currentOpeningHours.openNow", "currentOpeningHours.nextOpenTime", "currentOpeningHours.nextCloseTime",
+         "nationalPhoneNumber", "rating", "userRatingCount")
+
+
+async def _allowed(kind: str, by: int = 1) -> bool:
+    n = await cache.incr_window(f"intel:gmaps:{kind}:{datetime.now(timezone.utc):%Y%m%d}", 26 * 3600, by)
+    if n and n > PER_DAY[kind]:
+        logger.info("google %s: today's share is used", kind)
+        return False
+    return True
+
+
+async def places_near(lat: float, lng: float, radius_m: float, *, types: tuple[str, ...] = (), words: str = "",
+                      full: bool = False, by_distance: bool = True, language: str = "en") -> Optional[list[dict]]:
+    """Up to 20 open businesses around a point, by [types] (Google's table A) or by [words]; None when Google could not
+    be asked. [full]: also opening, phone and rating, as long as today's share of that lasts. The texts are to be shown
+    ("Google Maps" must be named with them) and not stored: only the place id may be kept."""
+    key = server_key()
+    way = "near" if types else "text"
+    if not key or not (types or words):
+        return None
+    full = full and await _allowed(f"{way}_full")
+    if not full and not await _allowed(way):
+        return None
+    circle = {"circle": {"center": {"latitude": lat, "longitude": lng}, "radius": float(min(max(radius_m, 1), 50_000))}}
+    body = {"languageCode": language, "regionCode": "IN"}
+    if types:
+        body |= {"includedTypes": list(types), "maxResultCount": 20, "locationRestriction": circle,
+                 "rankPreference": "DISTANCE" if by_distance else "POPULARITY"}
+    else:
+        body |= {"textQuery": words, "pageSize": 20, "locationBias": circle,
+                 "rankPreference": "DISTANCE" if by_distance else "RELEVANCE"}
+    mask = ",".join(f"places.{f}" for f in _PLAIN + (_FULL if full else ()))
+    try:
+        resp = await client().post(f"{PLACES_URL}:{'searchNearby' if types else 'searchText'}", json=body, timeout=8,
+                                   headers={"X-Goog-Api-Key": key, "X-Goog-FieldMask": mask})
+        if resp.status_code != 200:
+            logger.warning("places near: %s %s", resp.status_code, resp.text[:200])
+            return None
+        found = resp.json().get("places") or []
+    except Exception as exc:  # noqa: BLE001
+        logger.info("places near failed: %s", exc)
+        return None
+    out = []
+    for p in found:
+        at_ = p.get("location") or {}
+        if (p.get("businessStatus") or "OPERATIONAL") != "OPERATIONAL" or at_.get("latitude") is None:
+            continue
+        hours = p.get("currentOpeningHours") or {}
+        out.append({"gid": p.get("id"), "name": (p.get("displayName") or {}).get("text") or "", "lat": at_["latitude"],
+                    "lng": at_["longitude"], "types": p.get("types") or [], "type": p.get("primaryType"),
+                    "address": p.get("shortFormattedAddress"), "open_now": hours.get("openNow"),
+                    "opens": hours.get("nextOpenTime"), "closes": hours.get("nextCloseTime"),
+                    "phone": p.get("nationalPhoneNumber"), "rating": p.get("rating"), "ratings": p.get("userRatingCount")})
+    return [p for p in out if p["name"]]
+
+
+async def walks(start: tuple[float, float], ends: list[tuple[float, float]]) -> list[Optional[tuple[int, int]]]:
+    """(metres, seconds) on foot to each of [ends]; None where no way is known or Google could not be asked."""
+    none: list[Optional[tuple[int, int]]] = [None] * len(ends)
+    key = server_key()
+    if not key or not ends or not await _allowed("walk", len(ends)):
+        return none
+    point = lambda p: {"waypoint": {"location": {"latLng": {"latitude": p[0], "longitude": p[1]}}}}
+    try:
+        resp = await client().post(MATRIX_URL, timeout=6, headers={
+            "X-Goog-Api-Key": key, "X-Goog-FieldMask": "destinationIndex,status,condition,distanceMeters,duration"},
+            json={"origins": [point(start)], "destinations": [point(e) for e in ends], "travelMode": "WALK"})
+        rows = resp.json() if resp.status_code == 200 else []
+    except Exception as exc:  # noqa: BLE001
+        logger.info("walking times failed: %s", exc)
+        return none
+    for r in rows if isinstance(rows, list) else []:
+        secs, i = _seconds(r.get("duration")), r.get("destinationIndex", 0)
+        if r.get("condition") == "ROUTE_EXISTS" and secs is not None and 0 <= i < len(ends):
+            none[i] = (int(r.get("distanceMeters") or 0), int(secs))
+    return none
