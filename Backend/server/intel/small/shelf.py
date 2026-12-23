@@ -173,7 +173,7 @@ def own_pack(job: str, memory_mb: int) -> Path:
 
 
 def _own_state(job: str) -> dict:
-    out = {"name": f"saarthi-{job}", "does": {"reader": "What a message asks for, and what it says", "checker":
+    out = {"name": f"saarthi-{job}", "loaded": job in _loaded(), "does": {"reader": "What a message asks for, and what it says", "checker":
            "Finds words of an answer that its facts do not support"}[job], "licence": "ours", "ready": has_own(job), "mb": 0}
     if out["ready"]:
         try:
@@ -250,7 +250,11 @@ async def prefetch(delay_s: float = 45) -> None:
     warm()
 
 
+def _loaded() -> set[str]:
+    return {m.name for m, _ in _all if m.loaded}
+
+
 def state() -> list[dict]:
-    """For the developer section and the logs."""
-    return [{"name": w.name, "does": w.does, "licence": w.licence, "ready": w.ready(),
+    """For the developer section: ready, when its files are here; loaded, when it is in the memory of this process."""
+    return [{"name": w.name, "does": w.does, "licence": w.licence, "ready": w.ready(), "loaded": w.name in _loaded(),
              "mb": sum(s for _, s, _ in w.files) // 1_000_000} for w in ALL] + [_own_state(job) for job in OWN]

@@ -93,6 +93,8 @@ from .routers import trip_v2  # trips v2: legs, stays, visits, import
 from .routers import decisions_v2  # Saarthi asks before it changes the traveller's plan
 from .routers import tour_v2  # Saarthi as a guide at museums and heritage places
 from .routers import checkin_v2  # check-in timer (Walk me home)
+from .routers import dev_v2  # the developer section; nothing there for anybody else
+from . import pulse
 import subprocess
 import atexit
 from server.redis_client import check_redis_connection
@@ -173,6 +175,7 @@ def stop_ganache():
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Handle application startup and shutdown"""
+    pulse.listen("server", "uvicorn")
     logger.info("Starting DTID Server...")
     
     # Validate environment variables
@@ -449,6 +452,8 @@ app.include_router(trip_v2.router)  # /v2/trip
 app.include_router(decisions_v2.router)  # /v2/decisions
 app.include_router(tour_v2.router)  # /v2/guide
 app.include_router(checkin_v2.router)  # /v2/checkin
+app.include_router(dev_v2.me)  # /v2/me/flags
+app.include_router(dev_v2.router)  # /v2/dev
 # Health check endpoints
 @app.get("/")
 async def root():
@@ -721,11 +726,12 @@ async def global_exception_handler(request: Request, exc: Exception):
 # Custom 404 handler
 @app.exception_handler(404)
 async def not_found_handler(request: Request, exc):
+    own = getattr(exc, "detail", None)  # what the route itself said ("No check-in is running")
     return JSONResponse(
         status_code=404,
         content={
             "error": "Not Found",
-            "detail": f"The requested endpoint {request.url.path} was not found."
+            "detail": own if own and own != "Not Found" else f"The requested endpoint {request.url.path} was not found."
         }
     )
 

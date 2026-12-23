@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional, Union
@@ -1245,8 +1246,10 @@ OF_THE_WORLD = {"search_guide", "place_info", "nearby", "safety_check", "weather
 
 
 async def call(ctx: Ctx, name: str, args: dict[str, Any]) -> dict:
+    began = time.monotonic()
     result = await _run(ctx, name, args)
-    trace.step("tool", {"name": name, "args": args, "result": result}, private=[args, None if name in OF_THE_WORLD else result])
+    trace.step("tool", {"name": name, "args": args, "took": round(time.monotonic() - began, 2), "result": result},
+               private=[args, None if name in OF_THE_WORLD else result])
     return result
 
 

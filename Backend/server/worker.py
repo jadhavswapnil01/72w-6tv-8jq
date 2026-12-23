@@ -175,7 +175,7 @@ def get_task_status(task_id: str) -> dict:
 # Celery Signals (Event Hooks)
 # ============================================
 
-from celery.signals import task_success, task_failure, task_prerun, task_postrun, worker_ready
+from celery.signals import after_setup_logger, task_success, task_failure, task_prerun, task_postrun, worker_ready
 
 # Until 3.1 these jobs were scheduled into queues that no worker read, so they piled up in Redis (one every five
 # minutes). Exactly they are taken out; anything else in those queues is left alone.
@@ -199,6 +199,13 @@ def drop_never_read(client) -> int:
                 pipe.lrem(queue, 1, raw)
             dropped += sum(pipe.execute())
     return dropped
+
+
+@after_setup_logger.connect
+def keep_errors(**extra):
+    """What goes wrong here shows in the developer section."""
+    from server import pulse
+    pulse.listen("worker")
 
 
 @worker_ready.connect
@@ -235,8 +242,8 @@ def task_success_handler(sender=None, result=None, **kwargs):
 
 @task_failure.connect
 def task_failure_handler(sender=None, task_id=None, exception=None, traceback=None, **kwargs):
-    """Handle task failure"""
-    logger.error(f"❌ Task failed: {sender.name} [{task_id}] - {exception}")
+    """Handle task failure (Celery logs the error itself, with the place in the code)"""
+    logger.warning(f"❌ Task failed: {sender.name} [{task_id}] - {exception}")
 
 
 # ============================================

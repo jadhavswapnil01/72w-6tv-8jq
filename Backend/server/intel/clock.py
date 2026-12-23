@@ -396,6 +396,8 @@ def _watch() -> None:
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="[%(asctime)s: %(levelname)s/clock] %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
+    from server import pulse
+    pulse.listen("clock")
 
     async def go() -> None:
         stop = asyncio.Event()

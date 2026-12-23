@@ -21,6 +21,7 @@ import logging
 from typing import AsyncGenerator
 from contextlib import asynccontextmanager
 
+from starlette.exceptions import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
 from sqlalchemy.orm import declarative_base
 from sqlalchemy import text
@@ -120,6 +121,9 @@ async def get_async_db() -> AsyncGenerator[AsyncSession, None]:
         try:
             yield session
             await session.commit()
+        except HTTPException:  # a route said no: nothing is wrong with the database
+            await session.rollback()
+            raise
         except Exception as e:
             await session.rollback()
             logger.error(f"Database error: {e}")
@@ -134,6 +138,9 @@ async def get_async_geofence_db() -> AsyncGenerator[AsyncSession, None]:
         try:
             yield session
             await session.commit()
+        except HTTPException:
+            await session.rollback()
+            raise
         except Exception as e:
             await session.rollback()
             logger.error(f"Geofence DB error: {e}")
@@ -162,6 +169,9 @@ async def get_db_session():
         try:
             yield session
             await session.commit()
+        except HTTPException:
+            await session.rollback()
+            raise
         except Exception as e:
             await session.rollback()
             logger.error(f"Database session error: {e}")
