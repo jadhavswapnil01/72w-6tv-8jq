@@ -20,10 +20,14 @@ import 'rag_guide_index.dart';
 /// The app's city guides: passages and indexes under `<documents>/rag`, guides
 /// from the backend, indexes only once the embedder is installed.
 abstract final class CityGuidesService {
-  static final CityGuides instance = CityGuides(
-    client: http.Client(),
-    baseUrl: () => ApiService().baseUrl,
-    headers: () => ApiService().getHeaders(),
+  static final CityGuides instance = create();
+
+  /// What the app uses; a test gives its own [client] and [baseUrl].
+  @visibleForTesting
+  static CityGuides create({http.Client? client, String Function()? baseUrl}) => CityGuides(
+    client: client ?? http.Client(),
+    baseUrl: baseUrl ?? () => ApiService().baseUrl,
+    headers: () => ApiService().getHeaders(includeAuth: true),
     directory: () async =>
         Directory('${(await getApplicationDocumentsDirectory()).path}/rag'),
     openIndex: _open,
