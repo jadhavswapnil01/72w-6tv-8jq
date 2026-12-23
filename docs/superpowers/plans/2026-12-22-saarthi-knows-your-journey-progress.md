@@ -10,7 +10,7 @@
 |---|---|
 | R1 Repairs (3.1.0) | Merged and live since 23 December 2026, pull request 22 |
 | R2 Answers you can trust (3.2.0) | Merged and live since 23 December 2026, pull request 23; our own taught models (2.14) follow without a deploy |
-| R3 Foundations (3.3) | 3.3.0 to 3.3.3 merged and live since 23 December 2026 (pull requests 24, 25, 26): flows, thumbs and what the owner asked for on the way. 3.3.4 (27) writes the whole answer first and its cards after it. Jobs come next |
+| R3 Foundations (3.3) | 3.3.0 to 3.3.3 merged and live since 23 December 2026 (pull requests 24, 25, 26): flows, thumbs and what the owner asked for on the way. 3.3.4 (27) writes the whole answer first and its cards after it. The clock (28) is live since 24 December. 3.3.6 (29) is the developer section |
 | R4 to R10 | Not started; each task is read again against the code before it begins |
 
 R2, task by task:
@@ -39,7 +39,8 @@ R3, task by task:
 | 3.1 Flows | Done for chat, places nearby and plan import | `4701efa` |
 | 3.2 Thumbs everywhere | Done under answers, places nearby, zones, the score, "right now", guide parts, ways on the map and read trips | `f898780` |
 | 3.3 Jobs with history and controls | Done on the server: a clock of our own in place of Celery's beat. The developer's page for it comes with 3.4 | the commit "A clock that remembers" |
-| 3.4 to 3.7 | Open: developer section, guides in it, safer storage, switches | |
+| 3.4 Developer section | Done: Settings > Developer shows answers with a timeline, what people said, jobs, models and errors, only to the accounts the server names | `b69002e`, `e160e87`, the commit "Settings > Developer" |
+| 3.5 to 3.7 | Open: guides in the section, safer storage, switches | |
 | Quick also when Google is busy | A silent model gets a resting one beside it at once, nobody is waited for longer than 8 s, and the models stand in the order of how often they answer. To be measured after the next free allowance | `56d3250` |
 | Alerts from the worker | They never left the server: the worker had no key for pushes. Done | `b2f359a` |
 | Reported: an answer that never ended | Done: the last words of an answer that came in one piece were lost, a mistake of `4701efa` | `3e1e7d0` |

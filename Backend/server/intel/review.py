@@ -157,7 +157,7 @@ async def speed(s: AsyncSession, since: datetime, limit: int = 1000) -> dict:
     """How long the answers of the chat took: by part, by what was asked, by lookup and by model."""
     rows = (await s.execute(select(
         Trace.took_s, Trace.models, _picked('$[*] ? (@.name == "look")').label("look"),
-        _picked('$[*] ? (@.name == "words").data').label("words"), _picked('$[*] ? (@.name == "tool").at').label("tools_at"),
+        _picked('$[*] ? (@.name == "words" && @.data != null).data').label("words"), _picked('$[*] ? (@.name == "tool").at').label("tools_at"),
         _picked('$[*] ? (@.name == "tool").data.name').label("tools"), _picked('$[*] ? (@.name == "tool").data.took').label("took"))
         .where(Trace.feature == "chat", Trace.at > since).order_by(Trace.at.desc()).limit(limit))).all()
     whole = [t.words[0]["all"] if t.words else t.took_s for t in rows]

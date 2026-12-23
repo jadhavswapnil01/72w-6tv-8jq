@@ -37,6 +37,18 @@ abstract final class Routes {
   static const settings = '/settings';
   static const settingsStorage = '/settings/storage';
   static const settingsDeveloper = '/settings/developer';
+
+  /// The developer section: only for the accounts the server names, and never opened by a link.
+  static const dev = '/settings/dev';
+  static const devAnswers = '$dev/answers';
+  static const devSaid = '$dev/said';
+  static const devJobs = '$dev/jobs';
+  static const devModels = '$dev/models';
+  static const devErrors = '$dev/errors';
+  static String devAnswer(String id) => '$devAnswers/${_seg(id)}';
+  static String devCase(String key) => '$devSaid/${_seg(key)}';
+  static String devJob(String name) => '$devJobs/${_seg(name)}';
+
   static const settingsSafety = '/settings/safety';
   static const settingsPermissions = '/settings/permissions';
   static const settingsPrivacy = '/settings/privacy';
