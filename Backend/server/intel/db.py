@@ -73,6 +73,8 @@ async def init_db() -> dict:
         logger.error("PostGIS is missing: the intelligence tables need the saarthi-postgres image (db/postgres)")
         return dict(FEATURES)
     async with eng.begin() as conn:
+        # The server, the clock and the worker start together: one creates, the others wait and find everything there.
+        await conn.execute(text("SELECT pg_advisory_xact_lock(7206)"))
         await conn.run_sync(models.IntelBase.metadata.create_all, checkfirst=True)
         await conn.execute(text("CREATE SEQUENCE IF NOT EXISTS intel_zone_seq"))
         for stmt in models.POST_CREATE_SQL:

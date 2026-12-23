@@ -431,6 +431,35 @@ class Feedback(IntelBase):
     kept_until = Column(DateTime(timezone=True), nullable=False, index=True)
 
 
+class Job(IntelBase):
+    """A scheduled job: when it is due next, and what the developer changed. What it does and its usual times stand in the
+    code (clock.py)."""
+    __tablename__ = "jobs"
+
+    name = Column(String(40), primary_key=True)
+    enabled = Column(Boolean, nullable=False, default=True)
+    every_s = Column(Integer)                                        # own times instead of the code's: every so many seconds,
+    at = Column(String(160))                                         # or at these hours in India
+    next_at = Column(DateTime(timezone=True), nullable=False)
+    changed_at = Column(DateTime(timezone=True))
+
+
+class JobRun(IntelBase):
+    """How one run of a job went (clock.py); it goes after 14 days."""
+    __tablename__ = "job_runs"
+    __table_args__ = (Index("ix_job_runs_job", "job", "at"),)
+
+    id = Column(String(36), primary_key=True)                        # the number of its task in Celery
+    job = Column(String(40), nullable=False)
+    why = Column(String(8), nullable=False)                          # time | asked
+    state = Column(String(8), nullable=False, index=True)            # asked | waiting | running | done | failed | dropped | lost
+    at = Column(DateTime(timezone=True), nullable=False)
+    started_at = Column(DateTime(timezone=True))
+    ended_at = Column(DateTime(timezone=True))
+    took_s = Column(Float)
+    note = Column(Text)
+
+
 # Statements create_all cannot express; all idempotent.
 POST_CREATE_SQL = [
     "CREATE INDEX IF NOT EXISTS ix_kb_chunks_embedding ON kb_chunks USING hnsw (embedding vector_cosine_ops)",

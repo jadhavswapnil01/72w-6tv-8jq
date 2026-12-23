@@ -225,7 +225,7 @@ async def lifespan(app: FastAPI):
         logger.info("✅ Geofencing database initialized")
         
         # The old hourly news scraper is off: it never ran (an async function called from a thread) and placed
-        # zones at a city centre plus a random shift. Signals now come from server.intel (Celery beat, intel queue).
+        # zones at a city centre plus a random shift. Signals now come from server.intel (its clock, intel/clock.py).
         scheduler = BackgroundScheduler()
         scheduler.add_job(
             redis_cache.clear_expired,

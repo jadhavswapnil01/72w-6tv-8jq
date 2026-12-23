@@ -513,16 +513,17 @@ place, up, reason, text, flow?}`.
 
 ### Task 3.3: Jobs with history and controls
 
-**Files:** `Job`, `JobRun` models, `intel/jobs.py`; modify `worker.py`, `tasks/intel_tasks.py`; test
-`Backend/test/test_job_clock.py`.
-**Interfaces:** `@job(name, title, every=None, cron=None, queue="intel", timeout_s=600)`; `def next_run(job, after:
-datetime) -> datetime`; `async def due(now) -> list[Job]`; `def set_job(name, enabled=None, every=None, cron=None)`; one
-beat entry `intel.jobs.tick` every 20 s.
+**Files:** `Job`, `JobRun` models, `intel/clock.py`; modify `worker.py`, `tasks/intel_tasks.py`, the compose files; test
+`Backend/test/test_clock.py`.
+**Interfaces:** `@job(name, title, about, every=None, at=None, lane="intel", timeout_s=600, always=False, off="")`; `def
+next_run(every, at, after: datetime) -> datetime`; `async def due(now, fresh) -> list[(Spec, run id, seconds it may wait)]`;
+`async def start(name) -> run id`; `async def set_job(name, enabled=None, every=None, at=None, usual=False)`; `async def
+overview() -> list[dict]`, `history(name)`; its own process, `python -m server.intel.clock`, looks every 20 s.
 
-- [ ] Tests: `every 15 min from the last start`; `cron 02:17 India time`; `a job switched off is never due`; `running twice
-  at once is prevented`; `a missed night job runs once, not seven times`; `a job new in the code appears by itself`; `its
-  own time set by the developer survives a restart`.
-- [ ] All 17 present entries move over with the same times. Commit.
+- [x] Tests: `when a job is due next`; `what somebody in trouble waits for goes on without table and worker`; `a job that
+  hangs is ended and says so`; `a round is handed out once and the developer decides` (switched off, by hand, own times, a
+  missed night once).
+- [x] All 15 jobs move over with the same times; the count of cache entries goes, the server does it already. Commit.
 
 ### Task 3.4: Developer section
 
