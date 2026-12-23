@@ -1,5 +1,6 @@
 import '../../../core/ui/route_cover.dart';
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
@@ -24,7 +25,6 @@ import '../../../main_screen.dart';
 import '../../../utils/app_colors.dart';
 import '../engine/active_model.dart';
 import '../models/model_download_manager.dart';
-import '../models/model_entry.dart' show ModelCap;
 import '../rag/city_guides_service.dart';
 import '../ui/offline_setup_sheet.dart';
 import 'assistant_export.dart';
@@ -89,6 +89,9 @@ class AssistantScreen extends StatefulWidget {
   State<AssistantScreen> createState() => _AssistantScreenState();
 }
 
+/// The answer being asked for again, and how.
+typedef _Again = ({AnswerWant want, AssistantMessage old});
+
 class _AssistantScreenState extends State<AssistantScreen>
     with WidgetsBindingObserver {
   final _input = TextEditingController();
@@ -101,12 +104,10 @@ class _AssistantScreenState extends State<AssistantScreen>
   late final _router = AssistantRouter(
     online: _online,
     local: _local,
-    // A photo is read by the phone's own model, so a question with one stays on the phone.
-    isOnline: () =>
-        !ConnectivityService.instance.current.offline && _local.images.isEmpty,
+    isOnline: () => !ConnectivityService.instance.current.offline,
   );
 
-  /// Photos attached to the question being written (only with a model that can see).
+  /// Photos attached to the question being written.
   final _images = <Uint8List>[];
   VoidCallback? _stepsListener;
 
@@ -114,9 +115,12 @@ class _AssistantScreenState extends State<AssistantScreen>
   RichTurn? _turn;
   VoidCallback? _turnListener;
 
+  /// The answer that "Shorter" or "More" is asking again; it comes back when nothing better does.
+  _Again? _again;
+
+  /// A photo can be looked at: by the server, or without internet by a model on this phone that sees.
   bool get _canSee =>
-      ActiveModel.instance.state.value.entry?.caps.contains(ModelCap.vision) ??
-      false;
+      !ConnectivityService.instance.current.offline || localModelSees;
 
   String? _conversationId;
   StreamSubscription<AssistantChunk>? _answer;
@@ -275,7 +279,7 @@ class _AssistantScreenState extends State<AssistantScreen>
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            'Photos need the online assistant. Connect and try again.',
+            'Photos need the internet, or an offline model that can see.',
           ),
         ),
       );
@@ -475,7 +479,8 @@ class _AssistantScreenState extends State<AssistantScreen>
   }
 
   Future<void> _send([String? preset]) async {
-    final text = (preset ?? _input.text).trim();
+    var text = (preset ?? _input.text).trim();
+    if (text.isEmpty && _images.isNotEmpty) text = 'What is this?';
     if (text.isEmpty || _busy) return;
     HapticFeedback.selectionClick();
     setState(() => _preparing = true);
@@ -502,24 +507,32 @@ class _AssistantScreenState extends State<AssistantScreen>
     _start(text, userIndex: _messages.length - 1, share: share);
   }
 
-  /// Adds an empty answer after the user message at [userIndex] and starts writing it.
+  /// Adds an empty answer after the user message at [userIndex] and starts writing it. [again]: the answer it takes the
+  /// place of; a shorter one keeps its cards.
   void _start(
     String question, {
     required int userIndex,
     required ShareDecision share,
+    _Again? again,
   }) {
     final cid = _conversationId!;
+    final old = again?.want == AnswerWant.shorter ? again!.old : null;
     final answer = AssistantMessage(
-      id: AssistantStore.newId(),
+      id: again?.old.id ?? AssistantStore.newId(),
       conversationId: cid,
       role: AssistantRole.assistant,
       streaming: true,
-      createdAt: _messages[userIndex].createdAt + 1,
+      cards: old?.cards ?? const [],
+      actions: old?.actions ?? const [],
+      steps: old?.steps ?? const [],
+      createdAt: again?.old.createdAt ?? _messages[userIndex].createdAt + 1,
     );
+    _again = again;
     final history = historyFor(_messages, upTo: userIndex);
+    final photos = _messages[userIndex].images;
     // This answer's settings, photos and tool steps.
     _local
-      ..images = List.of(_images)
+      ..images = photos
       ..style = AssistantPrefs.instance.style.value
       ..tools = AssistantPrefs.instance.tools.value
           ? const AssistantTools()
@@ -529,8 +542,25 @@ class _AssistantScreenState extends State<AssistantScreen>
     _stepsListener = () =>
         answer.update(steps: List.of(ToolActivity.instance.steps.value));
     ToolActivity.instance.steps.addListener(_stepsListener!);
-    final turn = _turn = RichTurn(conversationId: cid);
-    _online.turn = turn;
+    final turn = _turn = RichTurn(conversationId: cid)
+      ..cards.addAll(answer.cards)
+      ..actions.addAll(answer.actions);
+    _online
+      ..turn = turn
+      ..extra = {
+        if (photos.isNotEmpty)
+          'images': [
+            for (final p in photos)
+              {'mime': imageMime(p), 'data': base64Encode(p)},
+          ],
+        if (again != null) ...{
+          'want': again.want.name,
+          'previous': again.old.text.length > 8000
+              ? again.old.text.substring(0, 8000)
+              : again.old.text,
+          'depth': ?again.old.depth,
+        },
+      };
     _turnListener = () {
       answer.update(cards: List.of(turn.cards), actions: List.of(turn.actions));
       _toBottom();
@@ -545,19 +575,37 @@ class _AssistantScreenState extends State<AssistantScreen>
       },
     );
     _running = answer;
-    _answer = _router
-        .ask(
-          question,
-          history: history,
-          share: share,
-          replyLanguage: AssistantLanguage.detect(question),
-        )
+    final language = AssistantLanguage.detect(question);
+    _answer =
+        // Only the server can change the answer it gave: the phone's own model does not step in here.
+        (again == null
+                ? _router.ask(
+                    question,
+                    history: history,
+                    share: share,
+                    replyLanguage: language,
+                  )
+                : _online
+                      .ask(
+                        question,
+                        history: history,
+                        share: share,
+                        replyLanguage: language,
+                      )
+                      .map((t) => AssistantChunk(t, AnswerSource.online)))
         .listen(
           (chunk) {
             if (chunk.source != answer.source)
               answer.update(source: chunk.source);
             if (chunk.source == AnswerSource.online && answer.shared.isEmpty)
-              answer.update(shared: share.summary);
+              answer.update(
+                shared: old?.shared ??
+                    [
+                      ...share.summary,
+                      if (photos.isNotEmpty)
+                        photos.length == 1 ? 'photo' : 'photos',
+                    ],
+              );
             pump.add(chunk.text);
           },
           onError: (Object e) {
@@ -589,7 +637,15 @@ class _AssistantScreenState extends State<AssistantScreen>
       _turnListener = null;
     }
     _turn = null;
-    _online.turn = null;
+    _online
+      ..turn = null
+      ..extra = const {};
+    final again = _again;
+    _again = null;
+    if (again != null && (answer.failed || answer.text.trim().isEmpty)) {
+      _putBack(answer, again);
+      return;
+    }
     // Cards from an answer that fell back to the phone's own model would not match its text.
     if (answer.source != AnswerSource.online &&
         (answer.cards.isNotEmpty || answer.actions.isNotEmpty))
@@ -600,11 +656,15 @@ class _AssistantScreenState extends State<AssistantScreen>
       _pump = null;
       _running = null;
     }
+    // Asked again once: the buttons for it are used up.
+    if (again == null && answer.source == AnswerSource.online && !answer.failed)
+      answer.depth = turn?.depth;
     answer.update(streaming: false);
     if (mounted) setState(() => _answer = null);
     unawaited(_store.save(answer));
     // Asked, then went elsewhere: the answer was written all the same; say so, with a tap back.
     if (!mounted || !_inFront) _announce(answer);
+    if (again?.want == AnswerWant.shorter) return; // the follow-ups still fit
     final next = turn?.suggestions ?? const <String>[];
     if (next.isNotEmpty &&
         answer.source == AnswerSource.online &&
@@ -615,6 +675,29 @@ class _AssistantScreenState extends State<AssistantScreen>
     } else {
       _refreshSuggestions();
     }
+  }
+
+  /// Nothing better came: the answer they had returns, and the phone says so.
+  void _putBack(AssistantMessage answer, _Again again) {
+    _local.images = const [];
+    _pump?.dispose();
+    _pump = null;
+    _running = null;
+    final i = _messages.indexOf(answer);
+    if (!mounted) return;
+    setState(() {
+      _answer = null;
+      if (i >= 0) _messages[i] = again.old;
+    });
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(
+        content: Text(
+          again.want == AnswerWant.shorter
+              ? 'Saarthi could not shorten it just now. Try again in a moment.'
+              : 'Saarthi could not add more just now. Try again in a moment.',
+        ),
+      ),
+    );
   }
 
   void _announce(AssistantMessage answer) {
@@ -670,9 +753,22 @@ class _AssistantScreenState extends State<AssistantScreen>
       _turn!.removeListener(_turnListener!);
     _turn = null;
     _turnListener = null;
-    _online.turn = null;
-    if (mounted) setState(() => _answer = null);
-    if (answer != null) {
+    _online
+      ..turn = null
+      ..extra = const {};
+    if (_stepsListener != null) {
+      ToolActivity.instance.steps.removeListener(_stepsListener!);
+      _stepsListener = null;
+    }
+    final again = _again;
+    _again = null;
+    final kept = again == null || answer == null ? -1 : _messages.indexOf(answer);
+    if (mounted)
+      setState(() {
+        _answer = null;
+        if (kept >= 0) _messages[kept] = again!.old;
+      });
+    if (answer != null && kept < 0) {
       answer.update(
         streaming: false,
         text: answer.text.trim().isEmpty ? stoppedText : null,
@@ -702,6 +798,41 @@ class _AssistantScreenState extends State<AssistantScreen>
     }
     if (!mounted) return;
     _start(asked.text, userIndex: _messages.length - 1, share: share);
+  }
+
+  /// "Shorter" and "More" under the last answer: the same question with the answer they stand under. The old answer is
+  /// back at once when nothing better comes.
+  Future<void> _askAgain(AnswerWant want) async {
+    if (_busy || _messages.length < 2) return;
+    final old = _messages.last;
+    final asked = _messages[_messages.length - 2];
+    if (old.fromUser || !asked.fromUser) return;
+    HapticFeedback.selectionClick();
+    if (ConnectivityService.instance.current.offline) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('This needs the internet.')),
+      );
+      return;
+    }
+    unawaited(
+      AssistantPrefs.instance.tapped(longer: want == AnswerWant.more),
+    );
+    setState(() => _preparing = true);
+    ShareDecision share = ShareDecision.none;
+    try {
+      // Saying the same in fewer words needs nothing more of theirs.
+      if (want == AnswerWant.more) share = await _resolveShare(asked.text);
+    } finally {
+      if (mounted) setState(() => _preparing = false);
+    }
+    if (!mounted || _messages.lastOrNull != old) return;
+    setState(() => _messages.removeLast());
+    _start(
+      asked.text,
+      userIndex: _messages.length - 1,
+      share: share,
+      again: (want: want, old: old),
+    );
   }
 
   /// Puts a question back in the input to change it; it and everything after it is dropped.
@@ -947,6 +1078,9 @@ class _AssistantScreenState extends State<AssistantScreen>
                               onCopy: () => _copy(m.text),
                               onEdit: m.fromUser ? () => _edit(m) : null,
                               onRegenerate: _regenerate,
+                              onAgain: _askAgain,
+                              onReply: (t) =>
+                                  AssistantScreen.pending.value = t,
                               onCardChanged: (card, {summary}) =>
                                   _cardChanged(m, card, summary: summary),
                             );
@@ -1108,6 +1242,8 @@ class _Bubble extends StatelessWidget {
     required this.busy,
     required this.onCopy,
     required this.onRegenerate,
+    required this.onAgain,
+    required this.onReply,
     required this.onCardChanged,
     this.onEdit,
   });
@@ -1117,6 +1253,8 @@ class _Bubble extends StatelessWidget {
   final bool busy;
   final VoidCallback onCopy;
   final VoidCallback onRegenerate;
+  final ValueChanged<AnswerWant> onAgain;
+  final ValueChanged<String> onReply;
   final CardChanged onCardChanged;
   final VoidCallback? onEdit;
 
@@ -1211,6 +1349,7 @@ class _Bubble extends StatelessWidget {
               cards: message.cards,
               actions: message.actions,
               onChanged: onCardChanged,
+              onReply: onReply,
               showSources: false,
             ),
           if (!user && !message.streaming)
@@ -1220,6 +1359,7 @@ class _Bubble extends StatelessWidget {
               busy: busy,
               onCopy: onCopy,
               onRegenerate: onRegenerate,
+              onAgain: onAgain,
             ),
         ],
       ),
@@ -1374,6 +1514,7 @@ class _Footer extends StatelessWidget {
     required this.busy,
     required this.onCopy,
     required this.onRegenerate,
+    required this.onAgain,
   });
 
   final AssistantMessage message;
@@ -1381,6 +1522,7 @@ class _Footer extends StatelessWidget {
   final bool busy;
   final VoidCallback onCopy;
   final VoidCallback onRegenerate;
+  final ValueChanged<AnswerWant> onAgain;
 
   @override
   Widget build(BuildContext context) {
@@ -1409,7 +1551,14 @@ class _Footer extends StatelessWidget {
             color: AppColors.textSecondary,
           ),
           const SizedBox(width: AppSpacing.xxs),
-          Text('Sent to server: ${message.shared.join(', ')}', style: style),
+          Flexible(
+            child: Text(
+              'Sent to server: ${message.shared.join(', ')}',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: style,
+            ),
+          ),
         ],
       ),
       AnswerSource.online => null,
@@ -1422,38 +1571,80 @@ class _Footer extends StatelessWidget {
       color: AppColors.textSecondary,
       icon: Icon(icon),
     );
+    final said = message.text.isNotEmpty && message.text != stoppedText;
+    final last = isLast && !busy;
+    final actions = [
+      if (said) ...[
+        action(Icons.copy, 'Copy', onCopy),
+        ValueListenableBuilder<bool>(
+          valueListenable: voice.speaking,
+          builder: (context, speaking, _) => action(
+            speaking ? Icons.stop_circle_outlined : Icons.volume_up_outlined,
+            speaking ? 'Stop reading' : 'Read aloud',
+            () => speaking ? voice.stopSpeaking() : voice.speak(plainForSpeech(message.text)),
+          ),
+        ),
+      ],
+      if (last) ...[
+        action(Icons.refresh, message.failed ? 'Try again' : 'Write again', onRegenerate),
+        if (canShorten(message.depth)) _LengthChip('Shorter', () => onAgain(AnswerWant.shorter)),
+        if (canSayMore(message.depth)) _LengthChip('More', () => onAgain(AnswerWant.more)),
+      ],
+    ];
+    // Under the newest answer the buttons have their own line; under older ones everything fits on one.
     return Padding(
-      padding: const EdgeInsets.only(top: AppSpacing.xxs, left: AppSpacing.xs),
-      child: Wrap(
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: AppSpacing.xxs,
-        children: [
-          ?note,
-          if (message.text.isNotEmpty && message.text != stoppedText) ...[
-            action(Icons.copy, 'Copy', onCopy),
-            ValueListenableBuilder<bool>(
-              valueListenable: voice.speaking,
-              builder: (context, speaking, _) => action(
-                speaking
-                    ? Icons.stop_circle_outlined
-                    : Icons.volume_up_outlined,
-                speaking ? 'Stop reading' : 'Read aloud',
-                () => speaking
-                    ? voice.stopSpeaking()
-                    : voice.speak(plainForSpeech(message.text)),
-              ),
+      padding: const EdgeInsets.only(left: AppSpacing.xs),
+      child: last && note != null
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (actions.isNotEmpty)
+                  Transform.translate(
+                    offset: const Offset(-AppSpacing.sm, 0),
+                    child: Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: actions),
+                  ),
+                note,
+              ],
+            )
+          : Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: AppSpacing.xxs,
+              children: [?note, ...actions],
             ),
-          ],
-          if (isLast && !busy)
-            action(
-              Icons.refresh,
-              message.failed ? 'Try again' : 'Write again',
-              onRegenerate,
-            ),
-        ],
-      ),
     );
   }
+}
+
+/// "Shorter" or "More" under the last answer.
+class _LengthChip extends StatelessWidget {
+  const _LengthChip(this.label, this.onTap);
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(left: AppSpacing.xs),
+    child: Material(
+      color: AppColors.primary.withValues(alpha: 0.1),
+      shape: const StadiumBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: AppColors.primary,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 class _Typing extends StatefulWidget {
@@ -1529,7 +1720,7 @@ class _InputBar extends StatelessWidget {
   final VoidCallback onMicLong;
   final List<Uint8List> images;
 
-  /// Shown only when the chosen model can see.
+  /// Null when nothing could look at a photo (offline without such a model).
   final VoidCallback? onAttach;
   final ValueChanged<int>? onRemoveImage;
 
@@ -1664,7 +1855,9 @@ class _InputBar extends StatelessWidget {
                       valueListenable: controller,
                       builder: (context, value, _) => IconButton.filled(
                         tooltip: 'Send',
-                        onPressed: value.text.trim().isEmpty ? null : onSend,
+                        onPressed: value.text.trim().isEmpty && images.isEmpty
+                            ? null
+                            : onSend,
                         icon: const Icon(Iconsax.send_1, size: 20),
                       ),
                     ),

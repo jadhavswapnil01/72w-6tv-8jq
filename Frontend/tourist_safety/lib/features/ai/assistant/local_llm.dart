@@ -20,6 +20,7 @@ import 'assistant_router.dart';
 import 'city_context.dart';
 import 'assistant_prefs.dart';
 import 'assistant_tools.dart';
+import 'photo_picker.dart' show localModelSees;
 import 'think_filter.dart';
 import 'user_context.dart';
 
@@ -267,8 +268,11 @@ class LocalAssistant implements LocalBackend {
   /// Photos for the next answer (a model that can see reads them).
   List<Uint8List> images = const [];
 
+  /// A photo needs a model that sees: another one would answer without having looked at it.
   @override
-  Future<bool> available() async {
+  Future<bool> available() async => await _ready() && (images.isEmpty || localModelSees);
+
+  Future<bool> _ready() async {
     await ActiveModel.instance.restore();
     // The list of installed models is read on first use; without this, a question asked before the model
     // hub was ever opened in this run found no model and got the "download a model" reply.

@@ -13,6 +13,15 @@ import '../models/model_download_manager.dart';
 /// At most this many photos go with one question (the model is opened for three).
 const maxSaarthiPhotos = 3;
 
+/// The type of a photo by its first bytes (a picture with transparent parts stays a PNG when it is picked).
+String imageMime(Uint8List b) {
+  bool at(int i, List<int> want) => b.length >= i + want.length && [for (var k = 0; k < want.length; k++) b[i + k] == want[k]].every((ok) => ok);
+  if (at(0, const [0x89, 0x50, 0x4E, 0x47])) return 'image/png';
+  if (at(0, const [0x52, 0x49, 0x46, 0x46]) && at(8, const [0x57, 0x45, 0x42, 0x50])) return 'image/webp';
+  if (at(4, const [0x66, 0x74, 0x79, 0x70])) return 'image/heic';
+  return 'image/jpeg';
+}
+
 /// The model on this phone can look at photos (and is downloaded).
 bool get localModelSees {
   final entry = ActiveModel.instance.state.value.entry;

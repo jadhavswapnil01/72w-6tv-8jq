@@ -31,7 +31,7 @@ void main() {
       ),
       now: now,
     );
-    expect(point['location'], {'lat': 12.972, 'lng': 77.595, 'accuracy_m': 50, 'age_s': 240});
+    expect(point['location'], {'lat': 12.9716, 'lng': 77.5946, 'accuracy_m': 15, 'age_s': 240});
   });
 
   test('a position goes with every question about here, now, there or how to get somewhere', () {

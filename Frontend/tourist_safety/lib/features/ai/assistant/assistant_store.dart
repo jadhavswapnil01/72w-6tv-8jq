@@ -148,20 +148,26 @@ class AssistantStore {
             for (final a in _extras(r['extras'], 'actions').whereType<Map>())
               ChatAction.fromJson(a.cast<String, Object?>()),
           ],
+          depth: _extra(r['extras'], 'depth') as String?,
           createdAt: r['created_at']! as int,
         ),
     ];
   }
 
-  static List<Object?> _extras(Object? raw, String key) {
-    if (raw is! String || raw.isEmpty) return const [];
+  static Object? _extra(Object? raw, String key) {
+    if (raw is! String || raw.isEmpty) return null;
     try {
       final j = jsonDecode(raw);
-      return j is Map && j[key] is List ? j[key] as List : const [];
+      return j is Map ? j[key] : null;
     } on FormatException {
-      return const [];
+      return null;
     }
   }
+
+  static List<Object?> _extras(Object? raw, String key) => switch (_extra(raw, key)) {
+    final List<Object?> l => l,
+    _ => const [],
+  };
 
   /// Saves [m] (insert or update) and bumps its conversation. The title is the first question.
   Future<void> save(AssistantMessage m) async {
@@ -175,11 +181,12 @@ class AssistantStore {
         'source': m.source.name,
         'failed': m.failed ? 1 : 0,
         'shared': m.shared.join('|'),
-        'extras': m.cards.isEmpty && m.actions.isEmpty
+        'extras': m.cards.isEmpty && m.actions.isEmpty && m.depth == null
             ? ''
             : jsonEncode({
                 'cards': m.cards,
                 'actions': [for (final a in m.actions) a.toJson()],
+                'depth': ?m.depth,
               }),
         'created_at': m.createdAt,
       }, conflictAlgorithm: ConflictAlgorithm.replace);

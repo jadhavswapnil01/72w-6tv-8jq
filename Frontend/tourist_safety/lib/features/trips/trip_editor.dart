@@ -16,6 +16,42 @@ import 'trip_api.dart';
 import 'trip_plan.dart';
 import 'trip_widgets.dart';
 
+/// Opens the editor filled with [seed] and keeps what comes back in the trip; null when nothing was added.
+Future<TripItem?> addToTripByHand(BuildContext context, {TripItem? seed, ItemKind? kind}) async {
+  final api = TripApi.instance;
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  void tell(String text) => messenger?.showSnackBar(SnackBar(content: Text(text)));
+  final TripView view;
+  try {
+    view = await api.get();
+  } catch (e) {
+    debugPrint('[trips] add by hand: $e');
+    tell('Your trip could not be loaded. Check the internet and try again.');
+    return null;
+  }
+  if (!context.mounted) return null;
+  final item = await Navigator.of(context).push<TripItem>(
+    MaterialPageRoute(builder: (_) => TripItemEditor(kind: kind, seed: seed, plan: view.plan), fullscreenDialog: true),
+  );
+  if (item == null) return null;
+  Future<TripView> keep(TripPlan plan) => api.save(plan.withItems([...plan.items, item]), rev: plan.rev);
+  try {
+    TripView saved;
+    try {
+      saved = await keep(view.plan);
+    } on TripConflict {
+      // It changed while the editor was open: the new item goes onto the trip as it is now.
+      saved = await keep((await api.get()).plan);
+    }
+    tell(saved.missing.isEmpty ? 'Added to your trip' : 'Added. Not on the map yet: ${saved.missing.join(', ')}');
+    return item;
+  } catch (e) {
+    debugPrint('[trips] add by hand: $e');
+    tell('Could not save. Check the internet and try again.');
+    return null;
+  }
+}
+
 /// Adds or changes one leg, stay or visit by hand. Returns the item (with its id kept), or null.
 class TripItemEditor extends StatefulWidget {
   const TripItemEditor({super.key, this.item, this.kind, this.seed, required this.plan});
