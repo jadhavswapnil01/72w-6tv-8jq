@@ -40,6 +40,7 @@ class StopCard extends StatefulWidget {
     required this.onDelete,
     required this.onRefreshScores,
     this.refreshing = false,
+    this.back = false,
   });
 
   final int index;
@@ -55,6 +56,9 @@ class StopCard extends StatefulWidget {
   final VoidCallback onDelete;
   final VoidCallback onRefreshScores;
   final bool refreshing;
+
+  /// Closing goes back to the list it was opened from.
+  final bool back;
 
   @override
   State<StopCard> createState() => _StopCardState();
@@ -164,14 +168,14 @@ class _StopCardState extends State<StopCard> {
                   ),
                 ),
                 IconButton.filledTonal(
-                  tooltip: 'Close',
+                  tooltip: widget.back ? 'Back to your days' : 'Close',
                   onPressed: widget.onClose,
-                  icon: const Icon(Icons.close_rounded, size: 19),
+                  icon: Icon(widget.back ? Icons.arrow_back_rounded : Icons.close_rounded, size: 19),
                 ),
               ],
             ),
             const SizedBox(height: AppSpacing.md),
-            _WayRow(way: widget.way, mode: widget.mode, onMode: widget.onMode),
+            WayRow(way: widget.way, mode: widget.mode, onMode: widget.onMode),
             const SizedBox(height: AppSpacing.md),
             Row(
               children: [
@@ -302,7 +306,7 @@ class _Strip extends StatelessWidget {
           Icon(icon, size: 16, color: color),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+            child: Text(text, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
           ),
         ],
       ),
@@ -338,8 +342,8 @@ class _ScoreChip extends StatelessWidget {
 }
 
 /// Time and distance from here, with the mode that is drawn on the map. Tap a tile to draw that way.
-class _WayRow extends StatelessWidget {
-  const _WayRow({required this.way, required this.mode, required this.onMode});
+class WayRow extends StatelessWidget {
+  const WayRow({super.key, required this.way, required this.mode, required this.onMode});
 
   final StopWay way;
   final String mode;
@@ -374,7 +378,7 @@ class _WayRow extends StatelessWidget {
                     const SizedBox(width: AppSpacing.sm),
                     Expanded(
                       child: _WayTile(
-                        icon: Iconsax.activity,
+                        icon: Icons.directions_walk_rounded,
                         title: way.walk?.timeText ?? 'Too far',
                         sub: way.walk?.distanceText ?? 'on foot',
                         selected: mode == 'WALK',
@@ -388,7 +392,7 @@ class _WayRow extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.only(top: 6, left: 2),
                     child: Text(
-                      'From where you are now, along the road shown on the map',
+                      'From where you are now',
                       style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
                     ),
                   ),

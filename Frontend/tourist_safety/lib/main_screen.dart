@@ -43,6 +43,9 @@ class MainShell extends ConsumerStatefulWidget {
     ShellTabs.home,
   );
 
+  /// What the phone's back button closes before it leaves a tab (a card over the map). True when it closed something.
+  static bool Function()? back;
+
   @override
   ConsumerState<MainShell> createState() => MainShellState();
 }
@@ -221,7 +224,8 @@ class MainShellState extends ConsumerState<MainShell>
       // Back on a tab other than Home goes to Home first.
       canPop: _bottomNavIndex == ShellTabs.home,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _selectTab(ShellTabs.home);
+        if (didPop || (MainShell.back?.call() ?? false)) return;
+        _selectTab(ShellTabs.home);
       },
       child: AnimatedBuilder(
         animation: ThemeManager(),
