@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import delete, select
 
 from server.intel import db
-from server.intel.cities import active_cities, ahead, in_use, using
+from server.intel.cities import active_cities, ahead, in_use, upsert, using
 from server.intel.kb.build import RULES, guide_row, stages_due
 from server.intel.kb.facts import PlaceIndex
 from server.intel.models import City
@@ -61,10 +61,12 @@ async def test_the_database_finds_the_same_towns_in_use():
     towns = {"on a trip": (2, None), "somebody is there": (0, now - timedelta(hours=5)), "they left": (0, now - timedelta(hours=70)),
              "never": (0, None)}
     async with db.session() as s:
-        s.add_all([City(key=f"{mark}:{i}", name=name, lat=11.4, lng=76.9, meta={}, trip_count=n, last_seen=seen, pilot=name == "never",
-                        next_trip_start=(now - timedelta(days=30)).date()) for i, (name, (n, seen)) in enumerate(towns.items())])
-        await s.commit()
         try:
+            for i, (name, (trips, seen)) in enumerate(towns.items()):      # entered like the first towns: nobody was there yet
+                town = await upsert(s, {"key": f"{mark}:{i}", "name": name, "lat": 11.4, "lng": 76.9}, now.date() - timedelta(days=30), pilot=True)
+                assert not in_use(town, now)
+                town.trip_count, town.last_seen = trips, seen or town.last_seen
+            await s.commit()
             mine = (await s.execute(select(City).where(City.key.startswith(mark)))).scalars().all()
             found = (await s.execute(select(City.name).where(City.key.startswith(mark), using()))).scalars().all()
             assert sorted(found) == sorted(c.name for c in mine if in_use(c, now)) == ["on a trip", "somebody is there"]
