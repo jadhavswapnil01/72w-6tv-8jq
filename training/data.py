@@ -53,7 +53,7 @@ def from_examples() -> list[dict]:
     out = []
     for text, known in write.examples() + write.risks():
         row = {"text": text, "src": "examples", "asks": known["asks"], "length": known["length"], "needs": known["needs"],
-               "hard": int("hard" in known["flags"]), "danger": int("danger" in known["flags"]), "leans": int(known["asks"] == "follow")}
+               "hard": int("hard" in known["flags"]), "danger": int("danger" in known["flags"]), "group": f"risk:{text}", "leans": int(known["asks"] == "follow")}
         if known["kind"]:
             row["kind"] = known["kind"]
         out.append(row)
@@ -151,6 +151,12 @@ def taught(made: dict, read: dict) -> dict | None:
            "job": made["job"], "leans": int("leans" in (known.get("flags") or []) or known.get("asks") == "follow")}
     if made.get("before"):
         row["before"] = made["before"]
+    if row["src"] in ("risk", "after"):              # the same thought in every language: on one side only, see split
+        row["group"] = f"risk:{made['says']}" if row["src"] == "risk" else f"after:{row['job'].split('|')[1]}"
+    if row["src"] == "after":
+        row["leans"] = int((read.get("alone") or {}).get("no", 1) >= 0.5)
+    elif row["src"] == "talk":                       # many of these can well stand alone
+        del row["leans"]
     if not in_its_script(row["text"], row["lang"]):
         return None
     risk, yes = row["src"] == "risk", read.get("danger", {}).get("yes", 0)
@@ -200,6 +206,10 @@ def from_written() -> list[dict]:
                 asked += 1
                 if (row := taught(made, reads[made["id"]])) is not None:
                     out.append(row)
+                    if row["src"] == "after" and (reads[made["id"]].get("alone") or {}).get("no", 0) >= 0.9:
+                        # And the same words when nothing was said before: they point to something that is not here.
+                        out.append({k: row[k] for k in ("text", "src", "lang", "job", "group")} | {
+                            "asks": "follow", "length": "line", "needs": [], "kind": "none", "hard": 0, "danger": 0, "leans": 1})
     print(f"written here: {len(out)} of {asked} kept; the rest was read otherwise or is in another script")
     return out
 
@@ -283,14 +293,22 @@ def fit_to_teach(rows: list[dict], tests: list[str]) -> list[dict]:
 
 
 def split(rows: list[dict]) -> tuple[list[dict], list[dict]]:
-    """(to teach, to check with): the sentences of one call are alike, so a call goes to one side as a whole. Our examples in
-    other languages are all taught: the same example would otherwise stand on both sides."""
-    jobs = sorted({r["job"] for r in rows if "job" in r and r["src"] != "say"})
-    random.Random(11).shuffle(jobs)
-    kept = set(jobs[:-(-len(jobs) // CHECKED)])
-    train = [r for r in rows if r.get("job") not in kept]
+    """(to teach, to check with): the sentences of one call are alike, so a call goes to one side as a whole, and so does
+    every message about danger and every conversation, with all its languages. Our examples in other languages are all
+    taught: the same example would otherwise stand on both sides."""
+    def group(r: dict) -> str:
+        return r["group"] if r.get("group", "").startswith(("risk:", "after:")) and r["group"] in several else (
+            r["job"] if "job" in r and r["src"] != "say" else "")
+
+    several = {r["group"] for r in rows if r["src"] in ("risk", "after")}
+    kept = set()
+    for one in (several, {r["job"] for r in rows if "job" in r and r["src"] not in ("say", "risk", "after")}):
+        some = sorted(one)
+        random.Random(11).shuffle(some)
+        kept |= set(some[:-(-len(some) // CHECKED)])
+    train = [r for r in rows if group(r) not in kept]
     random.Random(12).shuffle(train)
-    return train, [r for r in rows if r.get("job") in kept]
+    return train, [r for r in rows if group(r) in kept]
 
 
 def main() -> None:

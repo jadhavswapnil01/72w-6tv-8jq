@@ -1,0 +1,315 @@
+# What people say next. ">" is what the traveller said, "<" what Saarthi answered, and then the next messages, each line
+# with what they ask for (heading as in Backend/server/intel/small/examples/first_look.txt: what, how long, what to look up,
+# hard). For teaching the Reader: write.py after says all of it in every language. Never copy anything from training/tests.
+
+> what is Chittorgarh fort like
+< It is India's largest fort, on a hill above the town: palaces, towers and Rani Padmini's lake. Two to three hours.
+fact line guide | what do they charge at the gate | till when do they let people in | which day is it shut | can we take the drone in | how many steps are there
+fact normal guide | what should I wear there | what is it famous for | do they have guides who speak Tamil
+way short guide | how do we go up without a car | is it far from the railway station | what would an auto take
+near line near | is there a toilet up there | any parking next to it
+trip short trip | keep it for Saturday morning | put it before lunch tomorrow
+safety short safety | is it ok to be there after dark
+
+> can you suggest something for this evening in Mysuru
+< The palace is lit up at 7 pm on Sundays, and Devaraja Market is lively until 8.
+fact line guide | how long does the light last | do we have to buy tickets for that
+idea normal guide | something indoors would be better | we did both already, what else | anything where the kids can run around
+way short guide | how do we get from one to the other
+trip short trip | take the market into my plan | remove the zoo and take that instead
+do line - | wake me up in time for it
+chat line - | sounds lovely | perfect, you are the best
+
+> when does my flight leave
+< Your flight to Bagdogra leaves at 14:35 from terminal 2.
+trip line trip | and when do we land | which seats did we get | from which gate | is it the same booking for the four of us
+trip short trip | will I make it if I leave at noon | is that enough time after the museum
+trip detailed trip hard | can I still move it to the next day | what do they give back if I don't fly
+way short guide | how do I get there from the hotel by metro | how much is a cab to it at that hour
+do line - | tell my brother that time | set something two hours before
+fact line guide | how many kilos can I take in the cabin
+trouble normal trip,near hard | they say it is overbooked and we can't get on
+
+> where is my hotel
+< Hotel Sea Breeze, Beach Road, 3 km from the station. Check-in is from 13:00.
+trip line trip | till when is breakfast | did I pay for it already | what's the phone number of the reception
+trip short trip | can we go there earlier and leave the bags | add one more night
+way short guide | what's the best way there from here | does any bus stop close to it
+near line near | is there a laundry close to it | a chemist around there
+near normal near,guide | where can we have dinner around it
+safety short safety | is that part of town fine for a woman alone
+trouble normal trip,near hard | they don't know my name at the desk | the room is dirty and they won't change it
+
+> good breakfast in Indore
+< Poha and jalebi in Chappan Dukan or Sarafa, from 7 in the morning.
+fact line guide | what does a plate cost | is that sweet or spicy | does it have peanuts in it
+idea normal guide | and for the evening | I can't eat fried things, what else | what do people drink with that
+way short guide | which of the two is nearer to Rajwada | can I walk there
+near line near | which one is closest to me right now
+chat line - | yum | that was delicious, thank you
+do line - | show me that street on the map
+
+> give me a plan for one day in Bhuj
+< Morning: Aina Mahal and Prag Mahal. Midday: lunch in the bazaar. Afternoon: Bhujodi for weaving. Evening: Hamirsar lake.
+plan plan guide,trip,weather hard | that's too much for my parents, make it lighter | we only get up at 10, shift everything | turn it into two days with the white desert | the same with a rented scooter
+trip short trip | save this | drop the lake | swap the morning and the afternoon
+fact line guide | how much will all the entries cost | is the first one open on Thursdays
+fact normal guide | what can we buy at the weavers
+way short guide | how do we get to the village and back
+idea normal guide | anything better for the evening | where exactly should we eat there
+idea normal guide,weather | what if it gets too hot at noon
+
+> is the ghat road open
+< Yes, but it was closed for two hours yesterday after a small landslide. It closes again from 8 pm to 6 am.
+safety short safety,news | and right now | is it still raining up there | did they open both sides
+safety short safety | can we do it on a scooter | is it fine with a baby in the car
+way short guide | is there another way around | how long does it take then
+do line - | tell me when that changes
+trip short trip | shall we leave earlier then | move the drive to the day after
+
+> I lost my wallet
+< Block your cards first, then file a report at the nearest police station. It is 600 m away.
+trouble normal trip,near hard | my Aadhaar was in there too | they refuse to write it down | I have no cash at all now | it was in the bus I think
+way short guide | how do I get there
+fact line guide | what's the number of the bank | do they want money for the report
+do line - | call them for me | tell my wife about it
+chat line - | found it, it was under the seat, thanks | ok I will do that
+near line near | where can I draw money without a card
+
+> how do I share where I am with my family
+< Open the menu, choose Live location, pick the people and for how long.
+app short - | I can't find that menu | how do I stop it again | do they need this app as well | does that eat much battery | will it go on when the screen is off
+do line - | do it for me, one hour | send it to my dad
+chat line - | got it | cool, works
+
+> wake me at 5
+< Done, your alarm rings at 5:00 tomorrow.
+do line - | half an hour later please | no, delete it | the day after as well | and one for my friend's phone | call it airport
+app short - | will it ring when the phone is silent | where do I see all of them
+trip line trip | what is my first thing after that
+idea normal guide | what can I do at that hour before the bus comes
+chat line - | thanks, good night
+
+> will it rain in Munnar this weekend
+< Showers are likely on Saturday afternoon. Sunday looks dry, 14 to 22 degrees.
+fact line weather | and how cold are the nights | what about Monday | when does it start
+idea normal guide,weather | what do we do on the wet day then | which waterfall is best after that
+trip short trip | should I turn the two days around | move the trek to the dry one
+safety short safety | are there leeches then | is the road up slippery in that case
+fact normal guide | do we need warm clothes | which shoes should I take for it
+
+> what do I pay for an auto from the bus stand to the fort
+< About 60 to 80 rupees by day. After 11 pm half as much more.
+trouble normal trip,near hard | he wants 300 | he drove off with my change | he says his meter is broken and won't let it go
+way short guide | and with a shared one | is there a bus for that | how long will it take | and back to the hotel
+fact line guide | is that for two people or for each | do they take UPI
+chat line - | ok, fair enough
+do line - | book me one
+
+> tell me about theyyam
+< A ritual dance of north Kerala, from November to May, often at night: the dancer becomes the god.
+fact line guide | when is the next one | how long does one last | is it free
+fact normal guide | can we take pictures there | what do the colours mean | how should visitors behave
+fact detailed guide | where does it come from
+way short guide | how do I reach one from Kannur
+idea normal guide | which one should a first-timer see | is there something like that in Karnataka
+trip short trip | I want that in my plan
+
+> is there a petrol pump near me
+< Yes: Indian Oil, 1.2 km, open now. The next one after it is 18 km away.
+near line near | and one with air for the tyres | is there one on the other side | is there a dhaba next to it
+way short guide | which way do I go | how long to the second one
+fact line guide | do they have CNG | till when are they there
+trouble normal trip,near hard | it's closed and I'm almost empty
+do line - | open that in Maps
+idea normal guide | where do we stop for tea after that
+
+> cheap place to stay in Pushkar
+< Hostels near the lake start at 400 rupees, guest houses with breakfast at 900.
+idea normal guide | and with a pool | something quieter, away from the music | which has the best view | what about one night in the desert
+near normal near,guide | is any of these close to where I am and rated well
+fact line guide | is that per person | do they allow couples | do they ask for a deposit
+safety short safety | is it ok for girls in a dorm
+do line - | book the cheapest one for tonight
+trip short trip | save the guest house for the 12th
+
+> my train is late by three hours
+< Then you reach Jhansi at about 1:40 at night. The waiting room is on platform 1, the hotel desk stays open.
+trouble normal trip,near hard | the next one won't wait for us, what now | the hotel says it gave the room away
+safety short safety | can I wait there alone at that hour
+near line near | is there anything to eat at that hour | where is the ladies' waiting room
+way short guide | will there be autos then | is it far to the hotel on foot
+do line - | let my husband know | wake me before we get there
+trip line trip | what's the number of the next one | which platform does it come in on
+trip detailed trip hard | can I get my money back for that | what if we get off one stop earlier and take a bus
+chat line - | I'm so fed up with this
+
+> how do you say thank you in Kannada
+< Dhanyavadagalu. People smile at a simple "thanks" too.
+fact line guide | and good morning | how would I write that | say it slowly | and to an older man | what do I say when it's too expensive
+chat line - | haha, that's a long word | you speak it well
+
+> is it safe to swim at Gokarna
+< Kudle and Om beach are calm in winter, stay out where red flags stand. There is no lifeguard after 6 pm.
+safety short safety | and for a six-year-old | what about the smaller one behind the hill | are there jellyfish | and in the evening
+fact line guide | what does a surf lesson cost | when is low tide
+way short guide | how do we walk from one to the next
+idea normal guide | which of them has fewer people | and if we don't want to get wet
+near line near | where can we change and shower there
+trouble normal trip,near hard | my friend stepped on something and it hurts
+
+> which sweets should I bring home from Mathura
+< Pedas from the old bazaar. They keep a week without a fridge.
+fact line guide | what do they cost a kilo | do they contain egg | how long do they stay good in summer
+near line near | where do I get them close to the station
+idea normal guide | and something that isn't sweet | what else do people take home from there
+fact normal guide | can I carry them on a flight
+trip short trip | remind me of that on the last day in my plan
+chat line - | mum will be happy
+
+> we want to see tigers
+< Tadoba has good chances from March to May; a morning safari must be booked online.
+fact line guide | how much is one jeep | how many people fit in | is it shut on some day
+fact detailed guide hard | which gate gives the best chance and what do I need for the booking
+way short guide | what is the nearest airport | how do we get there from Nagpur
+plan plan guide,trip,weather hard | make three days out of it with my mother along
+safety short safety | is an open jeep ok with small children
+idea normal guide | and if that's full, where else | what's there besides safaris
+do line - | book the early one for four
+
+> hi
+< Hello! You are in Mandu today. Shall we look at the afternoon?
+idea normal guide | yes, what is there | surprise me | I only have two hours
+trip line trip | what did I plan for it
+chat line - | no, I just wanted to talk | how are you | who made you
+plan plan guide,trip,weather hard | yes, fill it up to the evening
+fact line guide | what is this town known for
+near normal near,guide | first food, I'm starving
+
+> the driver is asking for more than we agreed
+< Stay calm, show him the message with the price and offer to call the company. You need not pay more.
+trouble normal trip,near hard | he won't give us the bags | he says that was without toll | there is no message, we only spoke
+fact line guide | is there a number for complaints | how much is the toll here
+do line - | call the company
+chat line - | ok he took it, all fine
+safety short safety | should we stay in the car with him
+
+> which metro do I take to the airport
+< The Blue Line from Rajiv Chowk to Dwarka Sector 21, then two stops on the Airport Express.
+way short guide | how long is that with luggage | when does the last one go | is a cab quicker now | where do I change
+fact line guide | what's the fare | does my card work on both
+safety short safety | is it fine late at night
+near line near | is there a lift at that station
+do line - | tell me when I have to get off
+trip line trip | will I be there in time for my flight
+
+> show me what I have planned for tomorrow
+< 9:00 Bara Imambara, 12:30 lunch in Chowk, 16:00 Residency.
+trip short trip | the second one an hour later | kick out the last one | put a break after lunch | bring my cousin's place in between
+trip line trip | who booked the first one | is anything in the evening
+plan plan guide,trip,weather hard | rearrange it so that we walk less
+fact line guide | what's the entry for the first | is the last one free
+way short guide | how do we get from one to the next
+idea normal guide | what's good to eat there | what could we do after that
+idea normal guide,weather | does that work if it's foggy
+do line - | send that to my sister
+
+> is this shop genuine for pashmina
+< Real pashmina has a GI label and costs from 6,000 rupees. At 800 it is mixed with something else.
+fact line guide | how do I check it myself | what's a normal price for a scarf
+near line near | where is a government shop for that
+trouble normal trip,near hard | I already paid 9,000 and it's fake
+fact normal guide | how do I wash it
+chat line - | oh no | good to know
+idea normal guide | what else is worth buying here
+
+> what does the SOS button do
+< It sends your place to your emergency contacts and to people nearby with Saarthi, and calls 112 if you want.
+app short - | whom exactly does it tell | how do I change those | does it work with no signal | what if I touch it by mistake
+do line - | add my mother there | try it without a real alarm
+chat line - | ok good that it's there
+
+> any festival in Bikaner now
+< The Camel Festival is on 9 and 10 January, at the Karni Singh stadium.
+fact line guide | when do the races start | does it cost anything | who is allowed to take part
+idea normal guide | what else is on in those days | which day is better with kids
+trip short trip | shift my stay so that we see it | that goes on my list
+way short guide | how do people get out there
+fact normal guide | what is this about | is there something one must not do there
+
+> can I drink the tap water here
+< Better not. Sealed bottles cost 20 rupees, many stations have filter machines for 5.
+fact line guide | and for brushing teeth | is the ice in juice ok | what about the water in the hotel jug
+near line near | where is the nearest machine | which shop is still open for that
+trouble normal trip,near hard | too late, I drank it and my stomach hurts
+chat line - | thanks doctor
+
+> I'm so tired today
+< You walked 14 km! Shall we keep the evening light?
+idea normal guide | yes, something without walking | a massage would be great, where | just good food then
+trip short trip | yes, cancel the evening part | push everything to tomorrow
+chat line - | my feet hurt | no, I'll manage | yes please, you're kind
+near line near | where can I sit down for a coffee
+do line - | order me a cab to the room
+
+> how far is Kedarnath from here
+< 16 km on foot from Gaurikund, six to eight hours up. Ponies and helicopters go as well.
+fact line guide | what does the pony cost | is it open in January | do I have to register
+fact detailed guide hard | how do I book the last one and what if the weather is bad
+safety short safety | can my 65-year-old father do that | is it dangerous now
+way short guide | and to the start of the walk | can one do it in a single day
+plan plan guide,trip,weather hard | then plan it with two nights in between
+fact normal guide | what do we pack
+idea normal guide | and if we can't make it, what else is up there
+
+> we reached Rameswaram
+< Welcome! The temple is 2 km from the station and closes from 1 to 3 pm.
+way short guide | how do we get there with bags | is it walkable
+fact line guide | when does it open again | where do we leave our phones there | do they let everyone in
+near normal near,guide | first lunch, where is it good
+trip line trip | where are we staying tonight
+idea normal guide | what else can we do until then | which beach is nice here
+chat line - | finally!
+trip short trip | tick that off
+
+> compare Lonavala and Matheran for a weekend
+< Matheran has no cars and quiet walks; Lonavala is easier to reach and has more to eat.
+idea normal guide | which one with a toddler | and in the rains | a third one that's less crowded
+way short guide | how do I get to the one without cars | what is quicker from Pune
+fact line guide | what does the small train cost there
+plan plan guide,trip,weather hard | ok the first, two days, not expensive
+fact detailed guide | what are hotels like in both, and the prices
+trip short trip | take the second one for next weekend
+
+> my phone has no network here
+< Your guide for Spiti is saved on the phone, and Saarthi's map works without a signal.
+app short - | how do I open that | which things don't work then | how big is it for the next town
+near line near | where is the closest place with wifi
+do line - | send my message as soon as there is some
+trouble normal trip,near hard | I can't reach my driver and he was to be here at 4
+chat line - | wow, nice
+
+> what is the dress code in the Golden Temple
+< Head, shoulders and legs covered, no shoes. Scarves are lent at the entrance for free.
+fact line guide | and for small kids | are jeans ok | where do the shoes go | is a cap enough
+fact normal guide | what else must we know before we go in
+near line near | where can I buy one of those nearby
+chat line - | understood
+
+> cancel my cab
+< I can't cancel it myself, but the Uber button below opens your ride.
+do line - | open it then | tell the driver I'm not coming
+fact line guide | will they charge me for that | how long is it free
+way short guide | is there a bus instead
+app short - | why can't you do it | where is that button
+trouble normal trip,near hard | it says I have to pay 100 now
+
+> where can we see the sunset in Kanyakumari
+< From the point behind the Gandhi memorial, at about 18:10. In winter both sun and moon can be seen on full moon days.
+fact line guide | and when does it come up in the morning | do we have to be early for a seat | is there an entry
+way short guide | how do we get there from the ferry
+near normal near,guide | something to eat there with a view
+do line - | tell me half an hour before
+trip short trip | that for the 14th please
+idea normal guide | and if there are clouds, what then
+safety short safety | is it ok to climb on the rocks there

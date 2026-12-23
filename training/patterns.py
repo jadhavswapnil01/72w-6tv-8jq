@@ -109,7 +109,7 @@ T = [
     ("do", "line", "", "en", "call {who}"),
     ("do", "line", "", "en", "share my live location with {who}"),
     ("do", "line", "", "en", "set an alarm {when}"),
-    ("do", "line", "", "en", "add {place} to my trip"),
+    ("trip", "short", "trip", "en", "add {place} to my trip"),
     ("do", "line", "", "hing", "{who} ko call karo"),
     ("do", "line", "", "hing", "{when} ka alarm lagado"),
     ("do", "line", "", "hi", "{who} को फोन लगाओ"),
@@ -162,7 +162,7 @@ ABOUT = {
     "pharmacy": ("near", "line", "near", "pharmacy", False), "toilets": ("near", "line", "near", "toilets", False),
     "way": ("way", "short", "guide", "none", False), "opens": ("fact", "line", "guide", "none", True),
     "ticket": ("fact", "line", "guide", "none", True), "tell": ("fact", "normal", "guide", "none", True),
-    "add": ("do", "line", "", "none", True), "taxi": ("way", "short", "guide", "none", False),
+    "add": ("trip", "short", "trip", "none", True), "taxi": ("way", "short", "guide", "none", False),
 }
 NAMED = {
     "en": {"atm": "ATM near {place}|is there an atm close to {place}", "food": "good food around {place}|where to eat near {place}",

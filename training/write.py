@@ -7,6 +7,7 @@
     python training/write.py check qwen gemma      a second reading, by the first name, of what the second one made; the
                                                    reader is not told what was meant (data.py keeps what both agree on)
     python training/write.py risk gemma            what people in danger write, and what only sounds like it (danger.txt)
+    python training/write.py after gemma           conversations and all that people say next (talks.txt)
     python training/write.py names gemma gemma     which of the copied places are names, and not only "the station"
 
 For the Checker (which words of an answer its facts do not support):
@@ -166,6 +167,22 @@ def risks() -> list[tuple[str, dict]]:
             asks, length, needs, *more = head if head != ["danger"] else ("trouble", "short", "safety", "danger")
             out.append((line, {"asks": asks, "length": length, "needs": [n for n in needs.split(",") if n != "-"], "flags": more,
                                "kind": None if "near" in needs else "none"}))
+    return out
+
+
+def talks() -> list[dict]:
+    """talks.txt: {"first", "reply", "next": [(message, known)]}. What people say after an answer."""
+    out: list[dict] = []
+    for line in (HERE / "talks.txt").read_text(encoding="utf-8").splitlines():
+        if line.startswith(">"):
+            out.append({"first": line[1:].strip(), "next": []})
+        elif line.startswith("<"):
+            out[-1]["reply"] = line[1:].strip()
+        elif line.strip() and not line.startswith("#"):
+            head, *said = (x.strip() for x in line.split("|"))
+            asks, length, needs, *hard = head.split() + ([] if len(head.split()) > 2 else ["-"])
+            out[-1]["next"] += [(text, {"asks": asks, "length": length, "needs": [n for n in needs.split(",") if n != "-"], "flags": hard,
+                                        "kind": None if "near" in needs else "none"}) for text in said]
     return out
 
 
@@ -389,6 +406,39 @@ def risk(name: str) -> None:
     work(name, 2048, [j for j in jobs if j["job"] not in have], do, path, "danger and what sounds like it")
 
 
+def after(name: str) -> None:
+    """Our conversations (talks.txt) in every language: the exchange, and everything people say next."""
+    path, rng, ours = DATA / f"made-{name}.jsonl", random.Random(7000), talks()
+    jobs = []
+    for lang in L.LANGUAGES:
+        for k, t in enumerate(ours):
+            order = list(range(len(t["next"])))
+            rng.shuffle(order)
+            jobs.append({"job": f"after|{k}|{lang}", "lang": lang, "talk": t, "part": order, "style": rng.choice(L.STYLES[:2] + L.STYLES[-1:] * 3),
+                         "seed": rng.randrange(1, 2**31)})
+    rng.shuffle(jobs)
+    have, line = there(path, "job"), {"type": "string", "minLength": 2, "maxLength": 240}
+
+    def do(j):
+        t, part = j["talk"], j["part"]
+        listed = "\n".join(f"{i + 1}. {t['next'][k][0]}" for i, k in enumerate(part))
+        schema = {"type": "object", "required": ["first", "reply", "messages"], "properties": {"first": line, "reply": line} | _list(
+            {"required": ["n", "text"], "properties": {"n": {"type": "integer"}, "text": line}}, len(part))["properties"]}
+        res, used = ask(WRITER, "A traveller wrote to Saarthi, Saarthi answered, and then different travellers went on in different ways. Say all "
+                        f"of it in {L.LANGUAGES[j['lang']]}, the way people who type that language would: everyday words, not word for word; "
+                        "in English, use other words. What is left out stays left out (it, there, that one): name nothing that the message "
+                        f"does not name. Way of writing of the messages: {j['style']}.\nfirst: {t['first']}\nreply: {t['reply']}\n"
+                        f"messages:\n{listed}", schema, 0.7, 1900, j["seed"])
+        rows = []
+        for m in (res or {"messages": []})["messages"]:
+            if 1 <= m["n"] <= len(part):
+                says, known = t["next"][part[m["n"] - 1]]
+                rows.append({"id": f"{j['job']}#{m['n']}", "job": j["job"], "lang": j["lang"], "known": known | {"flags": [*known["flags"], "leans"]},
+                             "text": m["text"], "says": says, "before": [res["first"], res["reply"]]})
+        return rows, used
+    work(name, 2816, [j for j in jobs if j["job"] not in have], do, path, "what people say next")
+
+
 # ---- the second reading ----------------------------------------------------------------------------------
 # One message at a time, and no writing: the model is shown the possible answers as letters, and the chance it gives each
 # letter is read off. Faster than letting it write, right more often, and it says how sure it is.
@@ -405,6 +455,10 @@ def question(head: str, before: bool = False) -> tuple[str, list[str]]:
     elif head == "danger":
         means, ask_ = {"yes": "in danger, being threatened or badly hurt at this moment", "no": "not in danger right now, only "
                        "asking, worried or annoyed"}, "Is the person who writes this"
+    elif head == "alone":
+        means, ask_ = {"yes": "yes, the message says it itself", "no": "no, something is missing: it, there, that one, and then?"}, (
+            "Somebody sees only this one message and nothing that was said before it. Do they know what is asked, and about which place, "
+            "journey or thing?")
     elif head in ("feels", "said", "likes"):
         means = {**{"feels": L.FEELS_MEANS, "said": L.SAID_MEANS, "likes": L.LIKES_MEANS}[head], "none": "none of these"}
         ask_ = {"feels": "Which feeling does this message show?", "said": "Which of these does the message report?",
@@ -495,6 +549,8 @@ def check(reader: str, writer: str) -> None:
             known.get("flags") is not None and known.get("asks") in (None, "trouble", "safety")) else [])
         heads += [h for h in ("feels", "said", "likes") if known.get(h)]
         read = {h: {k: v for k, v in chances(h, r).items() if v >= .005} for h in heads}
+        if r["job"].startswith("after"):
+            read["alone"] = chances("alone", {"text": r["text"], "lang": r["lang"]})
         return [{"id": r["id"], "read": read}], len(heads)
     work(reader, 2304, [r for r in made if r["id"] not in have], do, path, f"{reader} reads what {writer} wrote", "answers")
 
@@ -701,8 +757,8 @@ def exam(name: str) -> None:
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     cmd, *args = sys.argv[1:] or ["help"]
-    if cmd in ("exam", "say", "risk", "weighing"):
-        {"exam": exam, "say": say, "risk": risk, "weighing": weighing}[cmd](args[0])
+    if cmd in ("exam", "say", "risk", "after", "weighing"):
+        {"exam": exam, "say": say, "risk": risk, "after": after, "weighing": weighing}[cmd](args[0])
     elif cmd in ("write", "talk", "claims"):
         {"write": write, "talk": talk, "claims": claims}[cmd](args[0], int(args[1]))
     elif cmd in ("check", "names", "weigh"):
