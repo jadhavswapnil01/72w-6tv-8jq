@@ -1,0 +1,64 @@
+# Messages after another one: what they said before, what Saarthi answered, the message, language, what it asks, and 1 when
+# it cannot be understood without what was said before. Written by hand for testing only: nothing close to these is taught.
+Tell me about Doddabetta peak	Doddabetta is the highest point of the Nilgiris, 10 km from Ooty.	is it open on Monday?	en	fact	1
+Tell me about Doddabetta peak	Doddabetta is the highest point of the Nilgiris, 10 km from Ooty.	how much is the ticket	en	fact	1
+Best cafes in Shimla	Cafe Simla Times and Wake & Bake on Mall Road are liked most.	how do I get to the first one	en	way	1
+What can we see in Hampi	The Virupaksha temple, the Vittala temple and the boulders by the river.	make a day out of those	en	plan	1
+Is there an ATM near the station?	Yes, an SBI ATM is 200 m away.	and a chemist?	en	near	1
+Which bus goes to Mahabalipuram	Buses leave from Koyambedu every 30 minutes.	is that road ok at night	en	safety	1
+When is my train	Your train leaves at 06:00 from Pune Junction.	wake me an hour before	en	do	1
+When is my train	Your train leaves at 06:00 from Pune Junction.	which coach are we in	en	trip	0
+Suggest dinner places in Kochi	Kashi Art Cafe and Dal Roti in Fort Kochi.	thanks, that helps	en	chat	0
+Suggest dinner places in Kochi	Kashi Art Cafe and Dal Roti in Fort Kochi.	something cheaper please	en	idea	1
+What's the entry fee at Golconda fort	It is 25 rupees for Indian visitors.	they want 300 from us at the gate	en	trouble	1
+Plan my day in Udaipur	Morning at the City Palace, a boat ride at noon, sunset at Sajjangarh.	make it less tiring, my mother is 70	en	plan	1
+How far is Coonoor	About 20 km from Ooty, an hour by road.	can we take the toy train instead	en	way	1
+Where is the SOS button	On the Home screen, at the bottom.	what happens when I press it	en	app	1
+Set a reminder for 5 pm	Done, I will remind you at 5 pm.	make it 4:30	en	do	1
+Set a reminder for 5 pm	Done, I will remind you at 5 pm.	where can I see it later	en	app	1
+Is Old Goa safe at night	The main road is lit and busy until about 10 pm.	what about on foot	en	safety	1
+Where to eat in Amritsar	Kesar Da Dhaba, Bharawan Da Dhaba and the langar at the Golden Temple.	which one is best with kids	en	idea	1
+Where to eat in Amritsar	Kesar Da Dhaba, Bharawan Da Dhaba and the langar at the Golden Temple.	add the second to my trip	en	trip	1
+What time is my flight	It leaves at 9 in the morning from Kochi.	when should we set off then	en	trip	1
+Timings of Salar Jung museum	10 am to 5 pm, closed on Fridays.	who built it	en	fact	1
+Tell me a joke	Why did the train go to school? To stay on track.	another one	en	chat	1
+Weather in Munnar tomorrow	Rain is likely in the afternoon, about 18 degrees.	so what can we do there	en	idea	1
+Trains from Pune to Goa	The Goa Express leaves Pune at 04:25.	ok book it	en	do	1
+Best cafes in Shimla	Cafe Simla Times and Wake & Bake on Mall Road are liked most.	what time is my train tomorrow	en	trip	0
+Plan my day in Udaipur	Morning at the City Palace, a boat ride at noon, sunset at Sajjangarh.	nearest petrol pump	en	near	0
+How far is Coonoor	About 20 km from Ooty, an hour by road.	what is 15 percent of 840	en	other	0
+Is the fort open today	Yes, until 5:30 pm.	I can't find my phone, I think it was stolen	en	trouble	0
+Kya Ajanta Monday ko khula hai	Nahi, Ajanta Somvar ko band rehta hai.	aur Ellora?	hing	fact	1
+Goa me sasta hostel batao	Anjuna aur Palolem me kai acche hostel hain, 600 rupaye se.	wahan tak auto kitna lega	hing	way	1
+Yahan paas me ATM hai?	Haan, HDFC ATM 150 m par hai.	aur medical shop?	hing	near	1
+Jaipur me kya dekhein	Hawa Mahal, Amber Fort aur City Palace.	in teeno ka ek din ka plan bana do	hing	plan	1
+Meri bus kab hai	Aapki bus raat 9 baje Sindhi Camp se hai.	8 baje yaad dila dena	hing	do	1
+Meri bus kab hai	Aapki bus raat 9 baje Sindhi Camp se hai.	theek hai shukriya	hing	chat	0
+Amritsar me khana kahan khaye	Kesar Da Dhaba ya Bharawan Da Dhaba.	doosra wala trip me daal do	hing	trip	1
+Rishikesh me rafting kitne ki hai	Lagbhag 600 se 1500 rupaye, doori ke hisaab se.	bacche kar sakte hai kya	hing	fact	1
+Rishikesh me rafting kitne ki hai	Lagbhag 600 se 1500 rupaye, doori ke hisaab se.	aur kya kar sakte hai udhar	hing	idea	1
+ताजमहल का टिकट कितने का है	भारतीयों के लिए 50 रुपये।	और बच्चों का?	hi	fact	1
+यहाँ पास में खाना कहाँ मिलेगा	पास में शर्मा भोजनालय और अन्नपूर्णा हैं।	इनमें से शाकाहारी कौन सा है	hi	near	1
+कल ऊटी में क्या करें	बॉटनिकल गार्डन और ऊटी झील देख सकते हैं।	बारिश हुई तो?	hi	idea	1
+अस्सी घाट कैसा है	गंगा किनारे का शांत घाट, सुबह की आरती मशहूर है।	वहाँ रात में जाना ठीक है?	hi	safety	1
+अस्सी घाट कैसा है	गंगा किनारे का शांत घाट, सुबह की आरती मशहूर है।	मेरी ट्रेन कितने बजे है	hi	trip	0
+सिटी पैलेस कब तक खुला है	शाम 5:30 बजे तक।	इसे मेरी यात्रा में जोड़ दो	hi	trip	1
+महाबळेश्वरला काय पाहायचं	वेण्णा तलाव, आर्थर सीट आणि मॅप्रो गार्डन.	तिथे कसं जायचं	mr	way	1
+शनिवारवाडा किती वाजता उघडतो	सकाळी 8 वाजता.	आणि तिकीट किती	mr	fact	1
+மதுரையில் என்ன பார்க்கலாம்	மீனாட்சி அம்மன் கோவில், திருமலை நாயக்கர் மஹால்.	அது எத்தனை மணிக்கு திறக்கும்	ta	fact	1
+மதுரையில் என்ன பார்க்கலாம்	மீனாட்சி அம்மன் கோவில், திருமலை நாயக்கர் மஹால்.	அங்க எப்படி போறது	ta	way	1
+பக்கத்துல ATM இருக்கா	ஆமாம், 300 மீட்டரில் SBI ATM.	மெடிக்கல் ஷாப்?	ta	near	1
+மதுரையில் என்ன பார்க்கலாம்	மீனாட்சி அம்மன் கோவில், திருமலை நாயக்கர் மஹால்.	பக்கத்துல ஹாஸ்பிடல் எங்க இருக்கு	ta	near	0
+వరంగల్ లో ఏమి చూడాలి	వేయి స్తంభాల గుడి, వరంగల్ కోట.	అక్కడికి ఎలా వెళ్ళాలి	te	way	1
+వరంగల్ లో ఏమి చూడాలి	వేయి స్తంభాల గుడి, వరంగల్ కోట.	మరి టికెట్ ఎంత	te	fact	1
+ಹಂಪಿಯಲ್ಲಿ ಏನು ನೋಡಬೇಕು	ವಿರೂಪಾಕ್ಷ ದೇವಸ್ಥಾನ ಮತ್ತು ವಿಠ್ಠಲ ದೇವಸ್ಥಾನ.	ಅದು ಎಷ್ಟು ದೂರ	kn	way	1
+ಹಂಪಿಯಲ್ಲಿ ಏನು ನೋಡಬೇಕು	ವಿರೂಪಾಕ್ಷ ದೇವಸ್ಥಾನ ಮತ್ತು ವಿಠ್ಠಲ ದೇವಸ್ಥಾನ.	ಅದರ ಟಿಕೆಟ್ ಎಷ್ಟು	kn	fact	1
+തേക്കടിയിൽ എന്താണ് കാണാനുള്ളത്	പെരിയാർ കടുവ സങ്കേതവും ബോട്ട് യാത്രയും.	അവിടെ എങ്ങനെ പോകാം	ml	way	1
+തേക്കടിയിൽ എന്താണ് കാണാനുള്ളത്	പെരിയാർ കടുവ സങ്കേതവും ബോട്ട് യാത്രയും.	ടിക്കറ്റ് എത്രയാ	ml	fact	1
+শান্তিনিকেতনে কী দেখব	বিশ্বভারতী, সোনাঝুরির হাট।	ওখানে কীভাবে যাব	bn	way	1
+ভিক্টোরিয়ার টিকিট কত	৩০ টাকা।	আর বাচ্চাদের জন্য?	bn	fact	1
+ভিক্টোরিয়ার টিকিট কত	৩০ টাকা।	কাছে কোনো ওষুধের দোকান আছে	bn	near	0
+સોમનાથમાં શું જોવું	સોમનાથ મંદિર અને ત્રિવેણી સંગમ.	ત્યાં કેવી રીતે જવું	gu	way	1
+ਅੰਮ੍ਰਿਤਸਰ ਵਿੱਚ ਕੀ ਵੇਖੀਏ	ਹਰਿਮੰਦਰ ਸਾਹਿਬ ਅਤੇ ਜਲ੍ਹਿਆਂਵਾਲਾ ਬਾਗ਼।	ਉੱਥੇ ਕਿਵੇਂ ਜਾਈਏ	pa	way	1
+Madurai la enna paakalam	Meenakshi Amman kovil, Thirumalai Nayakkar Mahal.	anga epdi porathu	tanglish	way	1
+Madurai la enna paakalam	Meenakshi Amman kovil, Thirumalai Nayakkar Mahal.	ticket evlo	tanglish	fact	1

@@ -210,7 +210,7 @@ async def analyse(s: AsyncSession, city: City, video: KbVideo) -> dict:
     if not await _budget("seconds", int(video.duration_s or 0), VIDEO_SECONDS_PER_DAY):
         return {"skipped": "daily video budget used"}
     places = list((await s.execute(select(Place).where(Place.city_id == city.id))).scalars().all())
-    index = facts_mod.PlaceIndex(places)
+    index = facts_mod.PlaceIndex(places, city)
     names = [p.name for p in sorted(places, key=lambda p: -p.popularity) if p.category not in (
         "atm", "toilets", "fuel", "pharmacy", "clinic")]
     url = f"https://www.youtube.com/watch?v={video.video_id}"

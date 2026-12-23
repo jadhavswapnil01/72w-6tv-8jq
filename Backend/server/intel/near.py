@@ -1,0 +1,269 @@
+"""What is really nearest (design section 9): one service for the chat, the map, Home and Help.
+
+Google knows the shops of India best. Our own table (OpenStreetMap and the city guides) knows toilets and what Google
+misses, and still answers when Google does not. Both are asked from the exact position and joined by name and distance,
+then the first few get their real walk. Google's texts are passed on, never stored.
+"""
+from __future__ import annotations
+
+import logging
+import math
+import re
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timedelta, timezone
+from typing import Optional
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from .cities import km
+from .geo import google
+from .kb.guide import SERVICE
+from .kb.skeleton import _similar_name
+from .models import Place
+from .small import heads
+
+logger = logging.getLogger(__name__)
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
+@dataclass(frozen=True)
+class Kind:
+    label: str                       # over the list: "Medical shops"
+    icon: str                        # a name the app draws (cardIcon)
+    says: str                        # what people call it (regex)
+    google: tuple[str, ...] = ()     # Google's place types; without any it is searched by [ask]
+    own: tuple[str, ...] = ()        # categories of our own table
+    ask: str = ""
+    full: bool = False               # whether it is open, its phone or its rating decides
+    good: bool = False               # a good one close by is wanted, not simply the closest
+    far_m: int = 5000
+
+
+_FOOD = r"(?: (?:food|restaurants?|meals?|thalis?|hotels?|places?|eatery|lunch|dinner|breakfast))*"
+KINDS: dict[str, Kind] = {
+    "pharmacy": Kind("Medical shops", "local_pharmacy", r"medical(?:s| shops?| stores?)?|medicines?|pharmac(?:y|ies)|chemists?|drug ?stores?",
+                     ("pharmacy", "drugstore"), ("pharmacy",), full=True),
+    "hospital": Kind("Hospitals", "local_hospital", r"(?:emergency |govt |government )?hospitals?(?: with emergency)?|emergency (?:ward|room|care)|casualty",
+                     ("hospital", "general_hospital"), ("hospital",), full=True, far_m=15000),
+    "clinic": Kind("Doctors and clinics", "medical_services", r"(?:medical |health )?(?:clinics?|centres?|centers?)|doctors?|physicians?",
+                   ("medical_clinic", "medical_center", "doctor"), ("clinic",), full=True, far_m=8000),
+    "police": Kind("Police", "local_police", r"police(?: stations?| chowkis?| posts?| booths?)?|cops?", ("police",), ("police",), full=True, far_m=15000),
+    "atm": Kind("ATMs", "local_atm", r"atms?|cash ?(?:machines?|points?)|cash", ("atm",), ("atm",)),
+    "exchange": Kind("Money exchange", "currency_rupee", r"(?:currency|money|foreign|forex) ?(?:exchange|changers?)?|forex", ask="currency exchange", full=True, far_m=10000),
+    "toilets": Kind("Toilets", "wc", r"(?:public |clean )?(?:toilets?|washrooms?|bathrooms?|rest ?rooms?|loos?|wc|urinals?)", ("public_bathroom",), ("toilets",)),
+    "shop": Kind("Shops for water and snacks", "storefront", r"(?:drinking )?water(?: bottles?)?|grocer(?:y|ies)|super ?markets?|kirana|general|provisions?|marts?|snacks?|convenience",
+                 ("convenience_store", "grocery_store", "supermarket", "general_store"), full=True),
+    "fuel": Kind("Petrol pumps", "local_gas_station", r"petrol|diesel|cng|fuel|gas(?: stations?)?|pumps?|filling stations?", ("gas_station",), ("fuel",), full=True, far_m=15000),
+    "ev": Kind("EV charging", "local_gas_station", r"ev|electric (?:vehicle|car|scooter)|charging(?: stations?| points?)?|chargers?", ("electric_vehicle_charging_station",), far_m=15000),
+    "repair": Kind("Vehicle repair", "speed", r"(?:car|bike|scooter|vehicle|tyre|tire|puncture)? ?(?:repairs?|mechanics?|garages?|punctures?)|service (?:centre|center)", ("car_repair",), full=True, far_m=10000),
+    "veg": Kind("Vegetarian food", "restaurant", rf"(?<!non )(?<!non-)(?:pure |jain |satvik |only )?(?:veg|vegetarian|vegan|veggie|jain)\b{_FOOD}",
+                ("vegetarian_restaurant", "vegan_restaurant"), full=True, good=True),
+    "food": Kind("Places to eat", "restaurant", r"restaurants?|food(?: places?| courts?)?|eat(?:ing)?|eater(?:y|ies)|lunch|dinner|breakfast|meals?|dhabas?|thalis?", ("restaurant",), full=True, good=True),
+    "tea": Kind("Tea and coffee", "restaurant", r"tea|chai|coffee|caf[eé]s?|stalls?", ("tea_house", "cafe", "coffee_shop"), full=True, good=True),
+    "bakery": Kind("Bakeries and sweets", "restaurant", r"baker(?:y|ies)|cakes?|sweets?|desserts?|ice ?creams?|mithai", ("bakery", "dessert_shop", "ice_cream_shop"), full=True, good=True),
+    "phone": Kind("Mobile shops", "phone_android", r"(?:mobile|cell|phone|sim)(?: cards?| phones?| recharge| repairs?| chargers?)?|recharge|power ?banks?", ("cell_phone_store",), full=True),
+    "hotel": Kind("Places to stay", "hotel", r"hotels?|lodges?|lodging|guest ?houses?|rooms?|resorts?|home ?stays?|(?:place to )?stay", ("lodging",), ("accommodation",), full=True, good=True),
+    "hostel": Kind("Hostels", "hotel", r"hostels?|dorm(?:s|itor(?:y|ies))?|backpackers?", ("hostel",), full=True, good=True, far_m=8000),
+    "luggage": Kind("Luggage storage", "shopping_bag", r"(?:left )?luggage(?: storage| lockers?| rooms?)?|cloak ?rooms?|lockers?|bags?(?: storage)?", ask="luggage storage cloak room", full=True, far_m=10000),
+    "laundry": Kind("Laundry", "storefront", r"laundr(?:y|ies)|laundromats?|dry ?clean(?:ers?|ing)?|dhobis?|wash(?:ing)? clothes", ("laundry",), full=True),
+    "bus": Kind("Bus stops", "directions_bus", r"bus(?:es)?(?: stands?| stops?| stations?| depots?)?", ("bus_station", "bus_stop"), ("transport",)),
+    "taxi": Kind("Auto and taxi stands", "directions_bus", r"(?:auto|taxi|cab|rickshaw)s?(?: rickshaws?| stands?)?", ("taxi_stand",)),
+    "station": Kind("Stations", "directions_bus", r"(?:railway |train |metro )?stations?|trains?|railways?|metro", ("train_station", "subway_station"), ("transport",), far_m=30000),
+    "parking": Kind("Parking", "straighten", r"(?:car |bike )?parking(?: lots?)?", ("parking",)),
+    "information": Kind("Tourist information", "info", r"tourist (?:offices?|info(?:rmation)?(?: cent(?:re|er)s?)?|help ?desks?)|information(?: cent(?:re|er)s?| desks?)?",
+                        ("tourist_information_center", "visitor_center"), ("information",), full=True, far_m=10000),
+    "sight": Kind("Places to see", "place", r"sights?|sight ?seeing|attractions?|monuments?|tourist (?:spots?|attractions?)|(?:things|places) to (?:see|visit|do)|visit",
+                  ("tourist_attraction", "museum", "historical_landmark", "monument"), full=True, good=True, far_m=6000),
+}
+_OLD = {"transport": "station"}                     # the names used before 3.2
+_WORDS = {k: re.compile(rf"\b(?:{v.says})(?!\w)", re.I) for k, v in KINDS.items()}
+_FILLER = re.compile(r"\b(?:the|a|an|any|some|near(?:est|by)?|closest|close|around|here|me|my|us|to|in|of|for|and|or|with|open|now|late|night|"
+                     r"24|hours?|hrs?|good|best|nice|decent|cheap\w*|clean|local|shops?|stores?|places?|stands?|stops?|where|is|are|there|"
+                     r"find|get|need|buy|i|can|small|big)\b|[^\w\s]", re.I)
+
+
+def kind_of(what: str) -> tuple[Optional[str], str]:
+    """(one of our kinds, the words to search with when the kind alone does not say it): "medical shop" is
+    ("pharmacy", ""), "masala dosa" (None, "masala dosa"), "biryani restaurant" ("food", "biryani restaurant")."""
+    w = " ".join((what or "").split())
+    low = w.lower()
+    if _OLD.get(low, low) in KINDS:
+        return _OLD.get(low, low), ""
+    best: Optional[str] = None
+    left_over = 99
+    for k, rx in _WORDS.items():
+        if rx.search(low):
+            n = len(_FILLER.sub(" ", rx.sub(" ", low)).split())
+            if n < left_over:
+                best, left_over = k, n
+    return best, "" if best and left_over == 0 else w
+
+
+SURE_KIND = 0.55
+
+
+async def kind_in_any_language(what: str) -> tuple[Optional[str], str]:
+    """kind_of for "दवा की दुकान", "chai ki tapri" or "ಎಟಿಎಂ" too: the small model knows what is meant."""
+    kind, words = kind_of(what)
+    if kind or not words:
+        return kind, words
+    chances = await heads.read("near_kind", words)
+    if chances and chances[0][1] >= SURE_KIND and chances[0][0] in KINDS:
+        return chances[0][0], ""
+    return None, words
+
+
+@dataclass
+class Near:
+    name: str
+    lat: float
+    lng: float
+    distance_m: int                        # on foot when the walk is known, else as the crow flies
+    walk_min: Optional[int] = None
+    open_now: Optional[bool] = None
+    opens: Optional[str] = None            # ISO, local time
+    closes: Optional[str] = None
+    hours: Optional[str] = None            # as our own table has them
+    phone: Optional[str] = None
+    rating: Optional[float] = None
+    ratings: Optional[int] = None
+    address: Optional[str] = None
+    gid: Optional[str] = None              # Google's id
+    place_id: Optional[int] = None         # ours: a card with the guide's facts
+    category: Optional[str] = None
+    emergency: bool = False
+    source: str = "google"                 # google | own
+
+    def json(self) -> dict:
+        return {k: v for k, v in asdict(self).items() if v not in (None, False, "") or k == "open_now" and v is False}
+
+
+@dataclass
+class Found:
+    kind: Optional[str]
+    label: str
+    icon: str
+    places: list[Near] = field(default_factory=list)
+    within_m: int = 0
+    google: bool = False                   # Google answered; else these are only the places of our own map
+    closest: bool = True                   # sorted by the way there, not by how good they are
+
+
+def distance_text(metres: int, walk_min: Optional[int] = None) -> str:
+    """180 m, 3 min walk · 1.4 km, 18 min walk · 13 km"""
+    if metres < 995:
+        d = f"{max(10, round(metres, -1))} m"
+    else:
+        d = f"{metres / 1000:.1f}".removesuffix(".0") + " km" if metres < 10_000 else f"{round(metres / 1000)} km"
+    return f"{d}, {walk_min} min walk" if walk_min and walk_min <= 45 else d
+
+
+def open_text(p: Near, now: datetime) -> str:
+    """open until 22:30 · closed, opens Fri 09:00 · open 24 hours"""
+    def clock(v: Optional[str]) -> str:
+        t = datetime.fromisoformat(v) if v else None
+        if t is None:
+            return ""
+        return f"{t:%H:%M}" if t.date() == now.date() else f"{t:%a %H:%M}"
+    if p.open_now is None:
+        return "open 24 hours" if p.hours == "24/7" else f"hours: {p.hours}" if p.hours else ""
+    if p.open_now:
+        return f"open until {clock(p.closes)}" if p.closes else "open now"
+    return f"closed, opens {clock(p.opens)}" if p.opens else "closed now"
+
+
+def _local(v: Optional[str]) -> Optional[str]:
+    """Google writes UTC; a traveller in India reads local time."""
+    try:
+        return datetime.fromisoformat(v.replace("Z", "+00:00")).astimezone(IST).replace(tzinfo=None).isoformat(timespec="minutes") if v else None
+    except ValueError:
+        return None
+
+
+def _walk(metres: float) -> int:
+    """Minutes for a way as the crow flies: streets add about a third, at 4.5 km an hour."""
+    return max(1, math.ceil(metres * 1.3 / 75))
+
+
+async def _own(s: AsyncSession, kind: Optional[Kind], key: Optional[str], words: str, lat: float, lng: float, far_m: int) -> list[Near]:
+    me = func.ST_SetSRID(func.ST_MakePoint(lng, lat), 4326)
+    dist = func.ST_Distance(func.Geography(Place.geom), func.Geography(me))
+    q = select(Place, dist.label("d")).where(Place.status == "active", Place.geom.isnot(None),
+                                             func.ST_DWithin(func.Geography(Place.geom), func.Geography(me), far_m))
+    if key == "sight":
+        q = q.where(Place.category.notin_((*SERVICE, "accommodation", "food", "shopping", "market")))
+    elif kind and kind.own:
+        q = q.where(Place.category.in_(kind.own))
+        if key in ("bus", "station"):
+            q = q.where(Place.name.ilike("%bus%") if key == "bus" else Place.name.notilike("%bus%"))
+    else:
+        longest = max((w for w in _FILLER.sub(" ", words).split()), key=len, default="")
+        if len(longest) < 4:
+            return []
+        q = q.where(Place.name.ilike(f"%{longest}%"))
+    order = Place.popularity.desc() if key == "sight" else dist
+    out = []
+    for p, d in (await s.execute(q.order_by(order).limit(20))).all():
+        dd = p.details or {}
+        out.append(Near(p.name, p.lat, p.lng, int(d), hours=dd.get("opening_hours"), phone=dd.get("phone"), place_id=p.id,
+                        open_now=True if dd.get("opening_hours") == "24/7" else None, category=p.category,
+                        emergency=dd.get("emergency") in (True, "yes"), source="own"))
+    return out
+
+
+def join(theirs: list[Near], ours: list[Near]) -> list[Near]:
+    """One entry for one place: Google's name and hours, our phone, emergency ward and guide card."""
+    out = list(theirs)
+    for o in ours:
+        twin = next((t for t in theirs if (d := km(t.lat, t.lng, o.lat, o.lng) * 1000) <= 35
+                     or (d <= 150 and _similar_name(t.name, o.name))), None)
+        if twin is None:
+            out.append(o)
+            continue
+        twin.place_id = twin.place_id or o.place_id
+        twin.phone, twin.hours = twin.phone or o.phone, twin.hours or o.hours
+        twin.emergency = twin.emergency or o.emergency
+    return out
+
+
+def _worth(p: Near) -> float:
+    """How good a choice it is for someone on foot: its rating (few ratings count little), less for every metre."""
+    n = p.ratings or 0
+    rating = ((p.rating or 4.0) * n + 4.0 * 40) / (n + 40)
+    return rating - 0.6 * p.distance_m / 1000
+
+
+async def find(s: AsyncSession, lat: float, lng: float, what: str, *, limit: int = 8, closest: Optional[bool] = None,
+               far_m: Optional[int] = None, language: str = "en") -> Found:
+    """[closest]: sorted by the way there; left out, food, stays and sights are sorted by how good they are as well."""
+    key, words = await kind_in_any_language(what)
+    kind = KINDS.get(key) if key else None
+    closest = not (kind and kind.good) if closest is None else closest
+    reach = min(max(far_m or (kind.far_m if kind else 5000), 300), 50_000)
+    theirs: Optional[list[dict]] = None
+    for r in dict.fromkeys((reach if closest else min(reach, 1500), reach)):
+        got = await google.places_near(lat, lng, r, types=() if words or not kind else kind.google,
+                                       words=words or (kind.ask if kind else ""), full=kind.full if kind else True,
+                                       by_distance=closest, language=language)
+        if got is None:
+            break
+        theirs = got
+        if len(got) >= 5:
+            break
+    rows = [Near(p["name"], p["lat"], p["lng"], int(km(lat, lng, p["lat"], p["lng"]) * 1000), open_now=p["open_now"],
+                 opens=_local(p["opens"]), closes=_local(p["closes"]), phone=p["phone"], rating=p["rating"], ratings=p["ratings"],
+                 address=p["address"], gid=p["gid"], category=key) for p in theirs or []]
+    rows = join([p for p in rows if p.distance_m <= reach * 1.5], await _own(s, kind, key, words, lat, lng, reach))
+    rows.sort(key=lambda p: (p.open_now is False, p.distance_m if closest else -_worth(p)))
+    rows = rows[:limit]
+    first = [p for p in rows[:6] if p.distance_m <= 3500]
+    for p, way in zip(first, await google.walks((lat, lng), [(p.lat, p.lng) for p in first]) if first else []):
+        if way and way[0] >= p.distance_m * 0.8:
+            p.distance_m, p.walk_min = way[0], max(1, math.ceil(way[1] / 60))
+    for p in rows:
+        p.walk_min = p.walk_min or (_walk(p.distance_m) if p.distance_m <= 3500 else None)
+    if closest:
+        rows.sort(key=lambda p: (p.open_now is False, p.distance_m))
+    label = kind.label if kind and not words else words[:1].upper() + words[1:]
+    return Found(key, label, kind.icon if kind else "place", rows, reach, theirs is not None, closest)

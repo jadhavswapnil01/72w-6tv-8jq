@@ -16,6 +16,7 @@ import '../../ai/assistant/chat_v2.dart';
 import '../../ai/assistant/online_assistant.dart';
 import '../../ai/assistant/photo_picker.dart';
 import '../../../core/photos/photo_editor.dart';
+import '../../ai/assistant/think_filter.dart' show withPiece;
 import '../../ai/assistant/voice_io.dart';
 import 'tour.dart';
 
@@ -63,7 +64,7 @@ class _GuideAsk extends StatefulWidget {
 }
 
 class _GuideAskState extends State<_GuideAsk> {
-  final _online = OnlineAssistant();
+  final _online = OnlineAssistant()..live = true;
   final _text = TextEditingController();
   final _scroll = ScrollController();
   final _turns = <_Turn>[];
@@ -134,7 +135,7 @@ class _GuideAskState extends State<_GuideAsk> {
       ..turn = answer.rich
       ..extra = {
         'guide': {'place_id': widget.place.id, 'stop': ?widget.stop},
-        if (photo != null) 'image': {'mime': 'image/jpeg', 'data': base64Encode(photo)},
+        if (photo != null) 'image': {'mime': imageMime(photo), 'data': base64Encode(photo)},
       };
     final spoken = _voice;
     _voice = false;
@@ -143,7 +144,7 @@ class _GuideAskState extends State<_GuideAsk> {
         .listen(
           (delta) {
             if (!mounted) return;
-            setState(() => answer.text += delta);
+            setState(() => answer.text = withPiece(answer.text, delta));
             _toEnd();
           },
           onError: (Object e) {
@@ -272,6 +273,7 @@ class _GuideAskState extends State<_GuideAsk> {
                                 turn: t,
                                 speaking: _speakingTurn == i,
                                 onListen: () => unawaited(_speak(i)),
+                                onReply: _send,
                               );
                       },
                     ),
@@ -478,11 +480,12 @@ class _Asked extends StatelessWidget {
 }
 
 class _Answered extends StatelessWidget {
-  const _Answered({required this.turn, required this.speaking, required this.onListen});
+  const _Answered({required this.turn, required this.speaking, required this.onListen, required this.onReply});
 
   final _Turn turn;
   final bool speaking;
   final VoidCallback onListen;
+  final ValueChanged<String> onReply;
 
   @override
   Widget build(BuildContext context) {
@@ -519,7 +522,7 @@ class _Answered extends StatelessWidget {
                       : Text(turn.text, style: TextStyle(fontSize: 14, height: 1.45, color: AppColors.textPrimary)),
                 ),
                 if (rich != null && rich.cards.isNotEmpty)
-                  ChatCards(cards: rich.cards, actions: rich.actions, onChanged: (_, {summary}) {}),
+                  ChatCards(cards: rich.cards, actions: rich.actions, onChanged: (_, {summary}) {}, onReply: onReply),
                 if (turn.done && !turn.failed && turn.text.isNotEmpty)
                   TextButton.icon(
                     style: TextButton.styleFrom(

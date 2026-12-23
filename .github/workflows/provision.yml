@@ -8,10 +8,10 @@ on:
   workflow_dispatch:
     inputs:
       what:
-        description: "env (settings and keys), weights (geofence models), database (restore an old dump into an empty database)"
+        description: "env (settings and keys), weights (geofence models), models (our own small language models, no deploy needed), database (restore an old dump into an empty database)"
         required: true
         type: choice
-        options: [env, weights, database, env + weights]
+        options: [env, weights, models, database, env + weights]
 
 permissions:
   contents: read
@@ -43,6 +43,7 @@ jobs:
           case "$WHAT" in
             env)             patterns=(env.enc);;
             weights)         patterns=(weights.tar);;
+            models)          patterns=(own-models.tar);;
             database)        patterns=(db_dump.sql.gz.enc);;
             "env + weights") patterns=(env.enc weights.tar);;
           esac
@@ -65,6 +66,14 @@ jobs:
           config: ${{ vars.GCP_CONFIG }}
           upload: ${{ github.workspace }}/bundle/weights.tar
           command: sudo /opt/saarthi/repo/ops/deploy/provision.sh weights
+
+      - name: Our own small models
+        if: inputs.what == 'models'
+        uses: ./.github/actions/vm-run
+        with:
+          config: ${{ vars.GCP_CONFIG }}
+          upload: ${{ github.workspace }}/bundle/own-models.tar
+          command: sudo /opt/saarthi/repo/ops/deploy/provision.sh models
 
       - name: Database
         if: inputs.what == 'database'

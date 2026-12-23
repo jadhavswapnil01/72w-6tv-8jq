@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
+import '../../../app/tour/spots.dart';
+import '../../../app/tour/tour.dart';
 import '../../../app/theme/tokens.dart';
 
 /// The Chat tab holds Saarthi (the assistant) and Messages (groups and direct chats).
@@ -30,25 +32,15 @@ abstract final class ChatSections {
   static final assistantUnread = ValueNotifier<bool>(false);
 }
 
-/// Targets of the Chat tab's tour: each section has its own switch (both stay alive).
-abstract final class ChatTourKeys {
-  static final saarthiSwitch = GlobalKey(debugLabel: 'tour-chat-saarthi-switch');
-  static final messagesSwitch = GlobalKey(debugLabel: 'tour-chat-messages-switch');
-  static final models = GlobalKey(debugLabel: 'tour-chat-models');
-
-  /// The Messages side of the switch on the Messages section (the tour points at the word, not the pill).
-  static final messagesSegment = GlobalKey(debugLabel: 'tour-chat-messages-segment');
-}
-
 /// "Saarthi | Messages" switch.
 class ChatSectionSwitch extends StatelessWidget {
-  const ChatSectionSwitch({super.key, this.messagesKey, this.expand = false});
+  const ChatSectionSwitch({super.key, this.inTour = false, this.expand = false});
 
   /// Its height when [expand] is on.
   static const double wideHeight = 40;
 
-  /// On the Messages side, for a tour step to point at.
-  final GlobalKey? messagesKey;
+  /// The tour points at the Messages side of this one (each section has its own switch).
+  final bool inTour;
 
   /// Two equal halves across the whole width it is given (the header), instead of hugging the words.
   final bool expand;
@@ -82,13 +74,15 @@ class ChatSectionSwitch extends StatelessWidget {
             _half(
               ValueListenableBuilder<int>(
                 valueListenable: ChatSections.unread,
-                builder: (context, unread, _) => _Segment(
-                  key: messagesKey,
-                  label: 'Messages',
-                  selected: section == ChatSection.messages,
-                  section: ChatSection.messages,
-                  badge: unread,
-                ),
+                builder: (context, unread, _) {
+                  final side = _Segment(
+                    label: 'Messages',
+                    selected: section == ChatSection.messages,
+                    section: ChatSection.messages,
+                    badge: unread,
+                  );
+                  return inTour ? TourSpot(Spots.messages, child: side) : side;
+                },
               ),
             ),
           ],
@@ -104,7 +98,6 @@ extension on ChatSectionSwitch {
 
 class _Segment extends StatelessWidget {
   const _Segment({
-    super.key,
     required this.label,
     required this.selected,
     required this.section,

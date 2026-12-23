@@ -37,6 +37,7 @@ from shapely.ops import unary_union
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
+from ..cities import active_cities, in_use
 from ..common import cache
 from ..common.http import client
 from ..geo import shapes
@@ -409,12 +410,12 @@ async def _last() -> dict:
 
 
 async def due_cities(s, now: datetime) -> list[City]:
-    """Cities that matter (pilots, trip cities) whose history is missing or older than REFRESH."""
+    """Towns in use whose history is missing or older than REFRESH."""
     rows = (await s.execute(select(City).where(City.country == "IN").order_by(
         City.pilot.desc(), City.trip_count.desc(), City.id))).scalars().all()
     out = []
     for c in rows:
-        if not (c.pilot or c.trip_count > 0 or c.next_trip_start):
+        if not in_use(c, now):
             continue
         at = ((c.meta or {}).get("history") or {}).get("at")
         if at is None or now - datetime.fromisoformat(at) > REFRESH:
@@ -440,8 +441,7 @@ async def refresh(force: bool = False) -> dict:
             if not due:
                 return {"skipped": "nothing due"}
             # Every city that matters rides along: the scan costs the same for one city or eighty.
-            everyone = due + [c for c in (await s.execute(select(City).where(
-                City.country == "IN", City.pilot.is_(True)))).scalars().all() if c not in due]
+            everyone = due + [c for c in await active_cities(s, limit=MAX_CITIES) if c.country == "IN" and c not in due]
             cities = everyone[:MAX_CITIES]
             text = sql(cities)
         size = (await query(text, dry_run=True))["bytes"]

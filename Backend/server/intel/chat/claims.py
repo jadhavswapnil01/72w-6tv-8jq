@@ -8,12 +8,15 @@ the traveller asked for (`wants`) is noticed in every language Saarthi answers i
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import Optional
+
+from ..helplines import NUMBERS as HELPLINES
 
 REMINDERS = frozenset({"place_reminder", "reminder"})
 # The tool that can make a claim true after the answer was written.
 TOOL = {"place_reminder": "app_action", "reminder": "app_action", "add_to_trip": "trip_change",
-        "profile": "profile_change"}
+        "profile": "profile_change", "remembered": "remember"}
 
 _EXTRA = r"(?: (?:now|just|already|also|then|gladly|happily|certainly|definitely|successfully|go ahead and|" \
          r"gone ahead and|make sure to|be sure to))*"
@@ -79,6 +82,12 @@ _CLAIMS: dict[str, str] = {
     "profile": _says("add|save|update|remove|put", "added|saved|updated|removed|changed|put",
                      r"[^.]{0,60}\b(?:emergency (?:contacts?|profile|list)|sos contacts?|health notes?|"
                      r"medical (?:profile|notes?))\b"),
+    "remembered": "|".join([
+        _says("remember|note (?:that|this|it|your)|keep (?:that|this|it|your [a-z ]{2,30}) in mind",
+              "noted|made a note|saved (?:that|this|your (?:preference|taste|diet|choice)s?)"),
+        r"\b(?:yaad rakh(?:unga|oonga|ungi|oongi|enge)|note kar (?:liya|diya|lunga|loonga))\b",
+        r"याद रख(?:ूंगा|ूँगा|ूंगी|ूँगी|ेंगे)|नोट कर (?:लिया|दिया|लूंगा|लूँगा)|लक्षात ठेव(?:ेन|ेल|तो|ते|लं|ले)|नोंद (?:केली|घेतली)",
+    ]),
     "booked": "|".join([
         _says("book|reserve|order|buy|purchase|pay|cancel", "booked|booking|reserved|reserving|ordered(?! .{0,30}\\bby\\b)|ordering|"
               "bought|purchased|paid|cancelled|canceled"),
@@ -191,26 +200,46 @@ _NOT_YET = {
            "share_location": "Nobody has been told yet: share your location from the SOS screen.",
            "call": "I can't make calls myself. If you are in danger, call 112.",
            "profile": "It is not saved yet: tell me what to add.",
+           "remembered": "That counts for this chat.",
            "booked": "I can't make bookings or payments myself."},
     "hi": {"reminder": "रिमाइंडर अभी नहीं लगा है: समय या जगह बताएं।",
            "add_to_trip": "यह अभी आपकी यात्रा में नहीं है: जगह और दिन बताएं।",
            "share_location": "अभी किसी को नहीं बताया गया है: SOS स्क्रीन से लोकेशन भेजें।",
            "call": "यहाँ से कॉल अपने आप नहीं लगती। खतरे में 112 पर कॉल करें।",
            "profile": "यह अभी सेव नहीं है: बताएं क्या जोड़ना है।",
+           "remembered": "इस चैट में इसका ध्यान रहेगा।",
            "booked": "यहाँ से बुकिंग या भुगतान नहीं होता।"},
     "hinglish": {"reminder": "Reminder abhi nahi laga hai: time ya jagah bataiye.",
                  "add_to_trip": "Yeh abhi aapki trip mein nahi hai: jagah aur din bataiye.",
                  "share_location": "Abhi kisi ko nahi bataya gaya hai: SOS screen se location bhejiye.",
                  "call": "Yahan se call apne aap nahi lagti. Khatre mein 112 par call kijiye.",
                  "profile": "Yeh abhi save nahi hai: bataiye kya jodna hai.",
+                 "remembered": "Is chat mein iska dhyan rahega.",
                  "booked": "Yahan se booking ya payment nahi hota."},
     "mr": {"reminder": "रिमाइंडर अजून लावलेला नाही: वेळ किंवा ठिकाण सांगा.",
            "add_to_trip": "हे अजून तुमच्या सहलीत नाही: ठिकाण आणि दिवस सांगा.",
            "share_location": "अजून कोणालाही कळवलेले नाही: SOS स्क्रीनवरून लोकेशन पाठवा.",
            "call": "इथून कॉल आपोआप लागत नाही. धोक्यात असाल तर 112 वर कॉल करा.",
            "profile": "हे अजून जतन केलेले नाही: काय जोडायचे ते सांगा.",
+           "remembered": "या चॅटमध्ये हे लक्षात राहील.",
            "booked": "इथून बुकिंग किंवा पैसे भरता येत नाहीत."},
 }
+
+
+# "Tap Add ticket below", "the button below", "neeche ka button".
+_POINTS = re.compile(r"\b(?:tap|press|click|use|choose|pick)\b[^.!?\n]{0,70}\b(?:below|button)\b|\b(?:buttons?|cards?|options?|preview)\b"
+                     r"[^.!?\n]{0,25}\bbelow\b|\bneeche (?:ka|ke|ki|diye)\b[^.!?\n]{0,25}\b(?:button|card)\b|नीचे (?:का|के|दिए|दिया)[^।\n]{0,25}(?:बटन|कार्ड)", re.I)
+
+
+def points_down(text: str) -> bool:
+    """Whether the answer speaks of a button or card under it."""
+    return bool(_POINTS.search(_plain(text or "")))
+
+
+def without_pointing(text: str) -> str:
+    """The answer without the sentences that send them to a button that is not there; when that is all of it, as it was."""
+    kept = "".join(s + g for s, g in _sentences(text) if not _POINTS.search(_plain(s))).strip()
+    return kept or text
 
 
 def _tongue(sentence: str, language: str) -> str:
@@ -251,3 +280,92 @@ def settle(text: str, done: set[str], offered: set[str], language: Optional[str]
         elif out and not out[-1][1]:
             out[-1] = (out[-1][0], gap)
     return "".join(s + g for s, g in out if not _BARE.match(s or "x")).strip()
+
+
+# ---------------------------------------------------------------------------- numbers that must come from somewhere
+
+_PLATFORM = re.compile(r"\bplatform(?: (?:no\.?|number|is|will be|:|#))*\s*\**(\d{1,2}[A-Z]?)\b|\b(?:pf|प्लेटफ[़ॉ]?ॉ?र्म)\W*(?:no\.?|नंबर)?\s*(\d{1,2})\b", re.I)
+_SEAT = re.compile(r"\b(?:coach|berth|seat)(?: (?:no\.?|number|is|:))*\s*\**([A-Z]{0,2}\d{1,3})\b", re.I)
+_PHONE = re.compile(r"(?<![\w.,:/-])(\+?\d[\d\s()-]{6,16}\d)(?![\w:/-]|[.,]\d)")
+
+_DATES = re.compile(r"(?:19|20)\d{2}\D+(?:19|20)\d{2}|(?:19|20)\d{2}-\d{2}-\d{2}|\d{1,2}[- ]\d{1,2}[- ](?:19|20)\d{2}")
+
+
+def _digits(t: str) -> str:
+    return re.sub(r"\D", "", t)
+
+
+def invented(text: str, known: str) -> list[str]:
+    """Platforms, seats and phone numbers in the answer that neither the facts, the tools nor the traveller gave: a wrong
+    one costs a train or reaches a stranger. As they stand in the text."""
+    low, out = known.lower(), []
+    for m in _PLATFORM.finditer(text or ""):
+        n = (m.group(1) or m.group(2)).lower()
+        if not re.search(rf"(?:platform|pf|प्लेटफ)\D{{0,20}}{re.escape(n)}\b", low):
+            out.append(m.group().strip("* "))
+    for m in _SEAT.finditer(text or ""):
+        if not re.search(rf"\b{re.escape(m.group(1).lower())}\b", low):
+            out.append(m.group().strip("* "))
+    have = _digits(known)
+    for m in _PHONE.finditer(text or ""):
+        n = _digits(m.group())
+        if 8 <= len(n) <= 13 and n not in HELPLINES and n[-8:] not in have and not _DATES.fullmatch(m.group()):
+            out.append(m.group())
+    return list(dict.fromkeys(out))
+
+
+_BOLD = re.compile(r"\*\*([^*\n]{3,60})\*\*(\s*:)?")
+_JOINS = {"of", "the", "and", "on", "by", "at", "in", "de", "des", "du", "di", "da", "la", "le", "el"}
+# Words in a name that say what a place is, or that are no name at all: they tell nobody which one is meant.
+_ANY_PLACE = set("""restaurant cafe coffee hotel hostel house guest dining hall mess dhaba kitchen bakery sweets shop store stores mart
+    medical medicals pharmacy chemist hospital clinic police station stand stop bank market food court point place centre center public
+    toilet toilets open closed today tonight tomorrow monday tuesday wednesday thursday friday saturday sunday walk vegetarian veg thali
+    cash only free""".split())
+
+
+def _letters(text: str) -> str:
+    """Lower case without accents: "Café" and "cafe" are one word."""
+    return "".join(c for c in unicodedata.normalize("NFKD", text.lower()) if not unicodedata.combining(c))
+
+
+def strangers(text: str, known: str) -> list[str]:
+    """Places in bold that nobody named: not in the facts, the lookups or the question. Only Latin letters can be compared."""
+    have, out = _letters(known), []
+    for m in _BOLD.finditer(text or ""):
+        name = m.group(1).strip()
+        words = name.split()
+        if m.group(2) or name.endswith(":") or any(c.isdigit() or ord(c) > 0x24F and c not in "’‘" for c in name) \
+                or not all(w[0].isupper() or w.lower() in _JOINS or not w[0].isalpha() for w in words):
+            continue
+        telling = [w for w in re.findall(r"[a-z]{4,}", _letters(name)) if w not in _ANY_PLACE]
+        if telling and not any(w in have for w in telling):
+            out.append(name)
+    return list(dict.fromkeys(out))
+
+
+_STEP = re.compile(r"^[\s\-•*\d.)]*?\**(\d{1,2}:\d{2})", re.M)
+_TIME = re.compile(r"\b(\d{1,2}):(\d{2})\b")
+
+
+def off_plan(text: str, plan: list[str], known: str) -> list[str]:
+    """Steps of the answer at a time that neither the planner gave nor anybody else: they do not fit between the others."""
+    have = {(int(h), m) for h, m in _TIME.findall("\n".join(plan) + "\n" + known)}
+    return [t for t in dict.fromkeys(_STEP.findall(text or "")) if plan and (int(t.split(":")[0]), t.split(":")[1]) not in have]
+
+
+def without_steps(text: str, times: list[str]) -> str:
+    """The plan without the lines that begin at one of [times]."""
+    return "\n".join(x for x in text.split("\n") if not ((m := _STEP.match(x)) and m.group(1) in times)).strip()
+
+
+def without(text: str, made_up: list[str]) -> str:
+    """The answer without the sentences that hold them; in brackets, without the brackets only; when nothing else is left,
+    without the numbers only."""
+    for x in made_up:
+        text = re.sub(rf"\s?\([^()\n]*{re.escape(x)}[^()\n]*\)", "", text)
+    kept = "".join(s + g for s, g in _sentences(text) if not any(x in s for x in made_up)).strip()
+    if kept:
+        return kept
+    for x in made_up:
+        text = text.replace(x, "").replace("****", "")
+    return re.sub(r" {2,}", " ", text).strip()

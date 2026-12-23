@@ -1,7 +1,7 @@
 name: tourist_safety
 description: "Saarthi - your travel companion: explore, plan and stay safe."
 publish_to: 'none'
-version: 3.1.0+31
+version: 3.2.0+32
 
 environment:
   sdk: ^3.12.0
@@ -92,7 +92,6 @@ dependencies:
 
 # Native build-hook settings (pub reads them only from the app's pubspec).
   cross_file: any
-  tutorial_coach_mark: ^1.3.4
   pretty_qr_code: ^3.6.0
   pro_image_editor: ^14.35.1
 hooks:

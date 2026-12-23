@@ -8,6 +8,8 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../app/routes.dart';
 import '../../app/shell/saarthi_top_bar.dart';
 import '../../app/theme/tokens.dart';
+import '../../app/tour/spots.dart';
+import '../../app/tour/tour.dart';
 import '../../core/ui/glance.dart';
 import '../../core/ui/presentation.dart';
 import '../../utils/app_colors.dart';
@@ -239,7 +241,7 @@ class _TripScreenState extends State<TripScreen> {
 
   Future<void> _open(TripItem item) async {
     final sugg = _view?.forItem(item.id) ?? const <TripSuggestion>[];
-    final act = await showQuickCard<String>(context, builder: (ctx) => _ItemSheet(item: item, suggestions: sugg));
+    final act = await showQuickCard<String>(context, builder: (ctx) => TripItemSheet(item: item, suggestions: sugg));
     if (!mounted || act == null) return;
     if (act == 'edit') await _edit(item: item);
     if (act == 'remove') await _remove(item);
@@ -288,10 +290,13 @@ class _TripScreenState extends State<TripScreen> {
                 actions: [
                   if (_saving)
                     const Padding(padding: EdgeInsets.all(14), child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))),
-                  IconButton(
-                    tooltip: 'Import tickets and plans',
-                    onPressed: () => context.push(Routes.tripImport),
-                    icon: const Icon(Iconsax.document_upload),
+                  TourSpot(
+                    Spots.tickets,
+                    child: IconButton(
+                      tooltip: 'Import tickets and plans',
+                      onPressed: () => context.push(Routes.tripImport),
+                      icon: const Icon(Iconsax.document_upload),
+                    ),
                   ),
                   if (v != null && !v.plan.isEmpty)
                     IconButton(tooltip: 'Add to the trip', onPressed: _addMenu, icon: const Icon(Iconsax.add_circle)),
@@ -447,7 +452,7 @@ class _TripScreenState extends State<TripScreen> {
             padding: const EdgeInsets.only(bottom: AppSpacing.sm),
             child: PointLine(icon: Iconsax.cloud_cross, text: 'Offline: as it was ${whenText(wireTime(v.keptAt!))}'),
           ),
-        if (widget.tab) TripNowSection(plan: v.plan, today: today) else ...today,
+        if (widget.tab) TourSpot(Spots.today, child: TripNowSection(plan: v.plan, today: today)) else ...today,
         if (days.underWay) ...[
           if (days.coming.isNotEmpty || warnLater.isNotEmpty) const _PartTitle('Coming up'),
           ..._look(warnLater),
@@ -745,8 +750,8 @@ class _Message extends StatelessWidget {
 }
 
 /// An item's details, its suggestions and what can be done with it.
-class _ItemSheet extends StatelessWidget {
-  const _ItemSheet({required this.item, required this.suggestions});
+class TripItemSheet extends StatelessWidget {
+  const TripItemSheet({super.key, required this.item, required this.suggestions});
 
   final TripItem item;
   final List<TripSuggestion> suggestions;

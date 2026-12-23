@@ -138,28 +138,3 @@ class PromptCoordinator {
     }
   }
 }
-
-/// Lets a showcase tour take part in the queue: the task completes when the tour ends.
-///
-///   final _tour = TourRunner();
-///   ShowCaseWidget(onFinish: _tour.finished, builder: ...)
-///   run: () => _tour.run(() async { ... ShowCaseWidget.of(ctx).startShowCase(keys); })
-class TourRunner {
-  Completer<void>? _done;
-
-  void finished() {
-    final d = _done;
-    if (d != null && !d.isCompleted) d.complete();
-  }
-
-  /// [start] must call `startShowCase` (or call [finished] when there is nothing to show).
-  /// The failsafe releases the queue if the user dismisses the tour in a way that skips onFinish.
-  Future<void> run(
-    Future<void> Function() start, {
-    Duration failsafe = const Duration(seconds: 90),
-  }) async {
-    _done = Completer<void>();
-    await start();
-    await _done!.future.timeout(failsafe, onTimeout: () {});
-  }
-}

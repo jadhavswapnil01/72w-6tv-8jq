@@ -1,0 +1,187 @@
+# Saarthi knows your journey: where the work stands
+
+> Read this first when the work goes on in a new session or on another computer. The plan is
+> `2026-12-22-saarthi-knows-your-journey.md`, the design is `../specs/2026-12-22-saarthi-knows-your-journey-design.md`.
+> Personal details, keys and anything about open doors never go into this file: the repository is public.
+
+## Where it stands
+
+| Release | State |
+|---|---|
+| R1 Repairs (3.1.0) | Merged and live since 23 December 2026, pull request 22 |
+| R2 Answers you can trust (3.2.0) | Under way on `saarthi-3.2`, see below |
+| R3 to R10 | Not started; each task is read again against the code before it begins |
+
+R2, task by task:
+
+| Task | State | Commit |
+|---|---|---|
+| 2.1 Sixty situations | Done. Answers of 3.1: 85 of 100 | `94eb0a1` |
+| 2.2 to 2.6 First look, lanes, instructions, cards, asking with buttons | Done, last fixes in 2.15 | `65971c4`, `fffb9a2`, `176f8ab` |
+| 2.7 Near me | Done, also around a landmark that was named | `f90dbca`, `21c1eca`, `e96e805`, `1671aa8` |
+| 2.8 Claims | Done | `1671aa8` |
+| 2.9 Itinerary on the map, long press, Clear trip | Done | `866e42f` |
+| 2.10 Home buttons | Done | `21c1eca` |
+| 2.11 City guides | Done: downloads, filling, one list, only towns in use get work | `2162078`, `a4bed7f`, and the two after it |
+| 2.12 New tour | Done: one run through Home, Chat, Trip and Map | the commit "A new tour" |
+| 2.13 Small models on the server | Done, the measuring pipeline uses them too | `ba9567a` |
+| 2.14 Teach our own models | The server is ready for both (`small/reader.py`, `small/grounded.py`) and uses the ready-made ones until a pack is there. The sentences are written on the laptop; teaching comes next | `e96e805`, `ddee922` |
+| 2.15 Fixes from the second measurement | Done | `4b1d78e` to `8cac788` |
+| 2.16 Words as they are written | Done | the commit "Answers appear while they are written" |
+| 2.17 The right passage first | Measured, not needed (design 23.5) | |
+| Release 3.2.0 | Draft pull request 23; version and notes are in | `a240fe1` |
+
+Answers measured: 85 of 100 (3.1), 93 (first run of R2), 95 (second, all situations), 96 on the twenty plans and places nearby.
+
+Our own models need no deploy: `python training/pack.py bundle` makes `own-models.tar`, it goes to the release `bundle` of
+the private storage repository, then Actions > provision > "models". The next message uses them; Actions > diagnose says
+which are there.
+
+## Decisions taken on the way
+
+Each line: what was decided, why, and what it costs if it was wrong.
+
+### Everywhere
+
+- Tests only for risky logic: the owner asked for it. A small visual slip can reach the phone check.
+- No subagents: the owner did not ask for them; the review of a release is a second look by the same author.
+- Jobs moved to queues the worker already reads instead of new queues in the production file: a changed file would
+  restart every container.
+
+### R1
+
+- Invites stay for one person; the card makes a new code after someone joined. A link sent to a group works once.
+- Closing a map card no longer zooms out to the whole trip; "Show everything" does.
+- "Use GPS": a rough first reading does not end the search early; a kept fix is confirmed with grown doubt. The limits may
+  need tuning. An SOS never waits for a better position.
+- The phone sends ages in seconds, not clock times: phones have wrong clocks.
+- A position counts as "here" for up to 1 hour, a town for up to 3 hours, then the stop of the day is used.
+- Promises are read in English, Hindi, Hinglish and Marathi only; a wrong "shared" in Tamil is not caught.
+- A reminder is set at once only when it was asked for; an unsure place stays a button.
+- Guides: waiting times of 1, 6, 24 and 72 hours after a step that brought nothing; a town without places rests a week; a
+  town is looked at in a box of at least 9 km.
+- An event known only by its town makes no zone, except a confirmed strike, weather or health notice for the whole town,
+  which is kept as an alert and never drawn. Named areas above 8 square km count as a town.
+- Jobs that could not run in time are dropped after twice their rhythm.
+- Days more than two empty days apart are different trips.
+
+### R2, server
+
+- The first look names what to look up; those lookups run before the answer is written: one model call instead of three.
+- Near me: one Google call with the widest circle, sorted by distance; own places always joined; food, stays and sights
+  sorted by rating less distance unless "closest" was asked; real walking times for the first six within 3.5 km. Daily
+  limits stay inside the free amounts. Google's texts are never stored.
+- "Help me plan a day" is no emergency; the emergency words are strict.
+- Asking the same question again replaces the last exchange. A shared answer is stored only when no trip was in the facts.
+- Platform, seat and phone numbers nobody gave are cut from answers. A sentence about a button that is not there gets the
+  button or is dropped.
+- At most three rounds of lookups, none after 30 seconds, never an empty answer.
+- "Exact" sharing sends about 11 m, and only when the traveller chose it.
+
+- Towns in use (the owner's rule): on an itinerary and not over, or a phone there in the last 36 hours. A stop without dates
+  counts as over only when all dated stops of that trip are. When more itineraries cannot be read than can, the counts
+  stay as they are, so a fault does not put every town on hold.
+
+### R2, app
+
+- After "Add it directly" the app writes "I added it to my trip" as the traveller's own message.
+- Shorter and More work once per answer and are not shown for small talk or emergencies; the wanted length is learned
+  slowly (nine tenths old, one tenth new).
+- Photos go to the server when there is internet and say so; offline a photo needs a model that sees.
+- Places from the map join the trip through the plan itself, so one Undo brings everything back.
+- Removing or clearing asks nothing and offers Undo for 8 seconds; a cleared trip is kept on the phone for a day.
+- Everything personal on the phone is wiped at sign-out, the trip copy included.
+- The camera fits the way from here only within 40 km. Back closes an open card before it leaves the map.
+
+- The tour: spots register themselves (`TourSpot`) instead of static global keys, so two copies of a screen cannot clash. Nine
+  to eleven stops, not everything: what explains itself is left out. A dialog, page or SOS on top ends it at once and it is
+  offered again half a minute later. During the swipe stop taps on the page are held back, only the swipe goes through.
+- Under the bottom bar a light page fades into its own colour; over the map and in the dark theme it stays a shade.
+
+### R2, small models
+
+- One meaning model for server and phone: EmbeddingGemma 2, text part, 4 bit (207 MB).
+- Deciding parts are learned on the server from sentences in the repository (about 40 seconds at the first start), so no
+  weights are in git. Our own look counts from 0.8 certainty, the kind of place from 0.55; else Google's free model.
+- A message that points back ("and is it open?") goes to the Google model.
+- Doubts of the checker count only for prices, times, distances, long numbers and open, closed, free, allowed. Estimates,
+  durations and helplines never count. A doubted shop name is not acted on yet.
+- Two processor threads per model, not loaded when memory is short, freed after an idle hour (a worker: a minute).
+- Ready-made free deciders (d3-edge, GLiNER Decide) are not used: 59 and 55 % right on our messages, our own 94 %.
+- The Reader gets the last question and answer with the message. It is asked first; when it is under 0.8, names a town that
+  is not in the table, or cannot tell whether a named place is looked for or looked around, Google's free model reads the
+  message. When that is full, the unsure reading is used and nothing is ruled out.
+- Times, limits and rests of the three lanes are in design 23.4. They were set on a day when the better models were full; if
+  they are too short, an answer comes from a simpler model than needed.
+- A step of a plan at a time the planner did not give is taken out, and so is a place close by that nobody named. If a
+  model proposes something good at a time of its own, it is lost.
+- Our own Checker is asked about each number, day and "open" by itself, also when the number stands in the facts.
+- Alike questions share an answer only when towns, their order, days, numbers and people are the same.
+
+## Small things left for later
+
+- "I will keep an eye on the weather" is not caught as a promise.
+- The offline assistant's own claims are not checked.
+- One crash told in two very different ways can stay two events until R7.
+- Travel-style picks not yet sent stay on a shared phone after sign-out until R8.
+- "@saarthi" in groups still uses the old router.
+- For R7: Google News can carry a wrong article date; many headlines do not concern travellers.
+
+## Teaching our own models: how it is meant (Task 2.14)
+
+`training/measure.py` already gives today's numbers; nothing that is worse goes in. On 23 December: what a message asks
+94.4 % of 179 (99.3 % where it is sure, 82 % of messages), kind of place 90 %, guide search 84 % first and 89 % among
+three, checker 9 of 10 planted mistakes without a false alarm. Weak: ideas asked in few words, "we missed it" said in
+Hindi and Tamil, loneliness taken for trouble.
+
+**Computer:** Windows laptop, RTX 4050 with 6 GB, 16 GB memory, 50 GB free. Own environment in `training/out/env` (git
+ignores `training/out`). Versions on 23 December: torch 2.16 with CUDA 13.2 or 13.4 (`download.pytorch.org/whl/cu132`),
+transformers 5.27, tokenizers 1.0, onnx 1.24, onnxscript 0.7, onnxruntime 1.32, pyarrow 27. Everything in Python, no
+shell scripts, so it runs on Windows as well.
+
+**One teacher for Reader, Checker and news judge** (`teach.py`): an encoder with several small outputs. An example may
+know only some of them; what it does not know is left out of the loss, so public sets help where they can.
+
+| Reader output | Labels |
+|---|---|
+| asks (one) | fact, idea, near, way, plan, trip, app, do, safety, trouble, chat, other, follow |
+| length (one) | line, short, normal, detailed, plan |
+| looks up (any) | guide, near, trip, weather, news, safety |
+| kind (one) | the 26 kinds of `near.py`, other, none |
+| flags (any) | hard, danger (a second net behind the emergency words) |
+| feels (any) | tired, hungry, bored, afraid, ill, lonely, lost, angry, happy |
+| said (any) | arrived, left, missed, late, finished, booked, cancelled, changed (for R4) |
+| likes (any) | likes, dislikes, rule such as "I am vegetarian" (for R8) |
+| marks in the text | town, place, when, vehicle, who, amount |
+
+- **Base models to compare:** `jhu-clsp/mmBERT-small` (MIT, 140M, first choice: small enough for the phone), `mmBERT-base`,
+  `google/muril-base-cased` (Apache-2.0, knows Indian languages in Latin letters), the text part of EmbeddingGemma 2.
+- **Teaching data:** the sentences in `Backend/server/intel/small/examples`; sentences from patterns with the 1,500 towns
+  (marks come for free); `mteb/amazon_massive_intent` (CC BY 4.0: en, hi, bn, kn, ml, ta, te, ur) and `clinc/clinc_oos` (CC
+  BY 3.0), only labels that mean the same as ours; sentences written on the laptop by Gemma 4 E4B (Apache-2.0,
+  `unsloth/gemma-4-E4B-it-GGUF`, Q4_K_M) through llama.cpp's server with a JSON schema and thinking off, for every heading,
+  13 languages, different people and ways of writing (short, with typos, spoken, angry). A second pass reads each
+  sentence without its label; only those where both agree stay. The writer first sits our own test: a language in which
+  it reads fewer than nine in ten right is left out.
+- **Never taught:** the hand-labelled messages, and every sentence too close to one of them (shared letter groups above
+  0.6).
+- **Tests:** the hand-labelled messages, to grow to 500; MASSIVE and CLINC test parts; written sentences judged by a second
+  model. Reported per language and per label, with how true the certainty is.
+- **Checker:** starts from `Tamarillo/groundedness-guard-small` (Apache-2.0, mmBERT-small inside); taught with RAGTruth
+  (MIT), PsiloQA (CC BY 4.0, 14 languages) and our own facts with planted mistakes in 13 languages: another place's
+  price, an hour off, am for pm, another weekday, platform, coach, shop name, open for closed. Tests:
+  `training/tests/planted.json`, to grow to 300, and the 59 real answers in `training/tests/answers.jsonl` for false alarms.
+- **Small for the phone:** keep only the word pieces of Indian languages and English (the vocabulary is most of the size),
+  then 8 bit.
+- **News judge** (R7) and **Eyes** (R4, R10) use the same steps; their data is built when the first two are good.
+
+## Working on another computer
+
+The scratch files of the cloud session do not move. What was worth keeping is here: `training/measure.py` and its tests,
+`training/towns` (how the table of towns was made), `Frontend/tourist_safety/tool/shots` (pictures without a phone).
+
+1. Check out `saarthi-3.2`.
+2. App: `cd Frontend/tourist_safety && flutter pub get && flutter analyze lib test && flutter test`. Pictures of any screen
+   without a phone: `python tool/shots/run.py tool/shots/example_chat.dart`, results in `build/shots`.
+3. Server: `cd Backend`, `docker compose up -d --build db redis postgres ganache backend`, then the tests as in `CLAUDE.md`.
+4. Teaching our own models: the section above; `python training/measure.py` for today's numbers.

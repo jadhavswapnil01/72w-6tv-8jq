@@ -1,65 +1,46 @@
-// lib/services/tour_service.dart
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../app/prompt_coordinator.dart';
 
+/// Whether the guided tour is due: once, after signing up or in, and again when asked for in Settings.
 class TourService {
-  static final TourService _instance = TourService._internal();
+  static final TourService _instance = TourService._();
   factory TourService() => _instance;
-  TourService._internal();
+  TourService._();
 
-  static const String homeTour      = 'tour_v1_home';
-  static const String mapTour       = 'tour_v1_map';
-  static const String groupsTour    = 'tour_v1_groups';
-  static const String itineraryTour = 'tour_v1_itinerary';
-  static const String chatTour      = 'tour_v2_chat';
-  static const String messagesTour  = 'tour_v1_messages';
+  static const _seen = 'tour_v3_app';
 
-  /// Set to true ONLY from login/register screen before pushing to dashboard.
-  /// Auto-login via saved token must NOT set this.
+  /// Set by the sign-in and sign-up screens only; opening the app with a saved session does not start a tour.
   static bool _freshLogin = false;
-  static bool get isFreshLogin => _freshLogin;
-  static void markFreshLogin()  => _freshLogin = true;
-  static void clearFreshLogin() => _freshLogin = false;
+  static void markFreshLogin() => _freshLogin = true;
 
-  /// Returns true only when the user just logged in/registered AND
-  /// this specific tour has never been completed.
-  Future<bool> shouldShow(String tourKey) async {
+  /// Bumped by [replay]: the app offers its tour again.
+  static final ValueNotifier<int> replays = ValueNotifier(0);
+
+  Future<bool> shouldShow() async {
     if (!_freshLogin) return false;
     try {
-      final prefs = await SharedPreferences.getInstance();
-      return !(prefs.getBool(tourKey) ?? false);
+      return !((await SharedPreferences.getInstance()).getBool(_seen) ?? false);
     } catch (_) {
       return false;
     }
   }
 
-  Future<void> markSeen(String tourKey) async {
+  Future<void> markSeen() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool(tourKey, true);
+      await (await SharedPreferences.getInstance()).setBool(_seen, true);
     } catch (_) {}
   }
 
-  /// Bumped by [replay]: Home, Chat, Map and Groups listen and show their tours again.
-  static final ValueNotifier<int> replays = ValueNotifier(0);
-
-  /// Settings > "Replay the tour": every screen's tour shows once more, starting now.
+  /// Settings > "Replay the tour".
   Future<void> replay() async {
-    await resetAll();
+    try {
+      await (await SharedPreferences.getInstance()).remove(_seen);
+    } catch (_) {}
     markFreshLogin();
-    // The prompt queue remembers what it showed this session and would drop the tours silently.
+    // The prompt queue remembers what it showed this session and would drop the tour silently.
     PromptCoordinator.instance.forget((id) => id.startsWith('tour:'));
     replays.value++;
-  }
-
-  Future<void> resetAll() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      for (final k in [homeTour, mapTour, groupsTour, itineraryTour, chatTour, messagesTour]) {
-        await prefs.remove(k);
-      }
-    } catch (_) {}
   }
 }

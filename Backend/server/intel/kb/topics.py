@@ -57,6 +57,10 @@ FREE_PREFIXES = ("tip.", "warning.", "scam.", "safety.", "food.", "festival.", "
 SOURCE_QUALITY = {"official": 0.92, "wikivoyage": 0.7, "wikipedia": 0.75, "wikidata": 0.8, "osm": 0.75,
                   "youtube": 0.62, "youtube_comment": 0.45, "web": 0.55, "user": 0.5}
 
+# What is said about these concerns the town, whatever place it names ("the airport is 12 km from the centre").
+TOWN_TOPICS = frozenset({"how_to_reach", "getting_around", "weather", "festivals", "etiquette", "money", "connectivity", "health",
+                         "emergency", "safety", "scams"})
+
 GUIDE_SECTIONS = [
     # slug, title, icon, topics it is written from
     ("overview", "Overview", "info", ["overview", "history", "weather"]),

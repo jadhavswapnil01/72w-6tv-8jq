@@ -1,3 +1,5 @@
-# Options for the pipeline `answers` (see .github/workflows/answers.yml). Changing this file on a claude/ branch runs it.
-# Baseline: the answers of 3.1, before release 3.2.
---show 60
+# Options for the pipeline `answers` (see .github/workflows/answers.yml). Changing this file on a saarthi- branch runs it.
+# 3.1: 85 of 100. First run of 3.2: 93, second: 95. The eight weakest on a day when Google's better models were overloaded:
+# 79 with the first words after 14 s (longest 77), then 86 after 3.4 s (longest 20) with full models left alone. This run:
+# every plan and everything nearby, with places and times that nobody gave taken out.
+--only plan,near --at-once 3 --show 10

@@ -102,9 +102,6 @@ async def plan(s: AsyncSession, lat: Optional[float], lng: Optional[float], trip
                 add(other, "near", "now", km(lat, lng, other.lat, other.lng))
         if here and not small(here):
             add(here, "here", "now", 0.0)
-            if here.last_seen is None or datetime.now(timezone.utc) - here.last_seen > timedelta(hours=1):
-                here.last_seen = datetime.now(timezone.utc)
-                await s.commit()
 
     # Itinerary stops still ahead (or under way), in date order; stops without dates keep their order.
     stops = []
@@ -134,6 +131,14 @@ async def plan(s: AsyncSession, lat: Optional[float], lng: Optional[float], trip
         else:
             add(c, "trip", "now" if soon and near else ("wifi" if days is None or days <= WIFI_DAYS else "later"),
                 dist, start)
+
+    # A traveller is there or goes there: these towns are in use (cities.in_use).
+    now = datetime.now(timezone.utc)
+    stale = [e["city"] for e in out.values() if not e["city"].last_seen or now - e["city"].last_seen > timedelta(hours=1)]
+    for c in stale:
+        c.last_seen = now
+    if stale:
+        await s.commit()
 
     items = []
     building = False

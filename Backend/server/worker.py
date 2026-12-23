@@ -26,6 +26,7 @@ from celery import Celery
 from celery.schedules import crontab
 
 logger = logging.getLogger(__name__)
+os.environ.setdefault("SMALL_MODELS_IDLE_S", "60")      # a worker needs them for one task, not all day
 
 # ============================================
 # Celery Configuration
@@ -269,6 +270,8 @@ def task_prerun_handler(sender=None, task_id=None, task=None, args=None, kwargs=
 def task_postrun_handler(sender=None, task_id=None, task=None, args=None, kwargs=None, retval=None, state=None, **extra):
     """Log when task completes"""
     logger.info(f"✅ Task completed: {task.name} [{task_id}] - State: {state}")
+    from server.lazy_model import release_idle_models
+    release_idle_models()
 
 
 @task_success.connect

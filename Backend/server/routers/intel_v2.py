@@ -207,6 +207,14 @@ async def kb_prefetch(body: PrefetchIn, _: Tourist = Depends(get_current_user),
     return await prefetch.plan(s, body.lat, body.lng, [t.model_dump() for t in body.trip], body.have)
 
 
+@router.get("/kb/guides")
+async def kb_guides(_: Tourist = Depends(get_current_user), s: AsyncSession = Depends(intel_db.get_session)):
+    """The towns with a guide, as the app lists them: how full it is (`ready`, `part`, `writing`), places, size, version."""
+    _ready()
+    from ..intel.kb import build
+    return {"guides": await build.guides(s)}
+
+
 @router.get("/cities/{city_id}/kb")
 async def kb_status(city_id: int, _: Tourist = Depends(get_current_user),
                     s: AsyncSession = Depends(intel_db.get_session)):
@@ -328,6 +336,24 @@ def _uid(user: Tourist) -> str:
     return hashlib.sha256(f"saarthi-chat:{user.id}".encode()).hexdigest()[:40]
 
 
+@router.get("/near")
+async def near_places(lat: float = Query(..., ge=-90, le=90), lng: float = Query(..., ge=-180, le=180),
+                      kind: str = Query(..., min_length=2, max_length=60, description="one of the kinds or any words"),
+                      limit: int = Query(8, ge=1, le=20), closest: Optional[bool] = None,
+                      user: Tourist = Depends(get_current_user), s: AsyncSession = Depends(intel_db.get_session)):
+    """The places of one kind that are really nearest to a point, with the walk, opening and phone. The point is used as
+    given and not kept."""
+    _ready()
+    from ..intel import near
+    from ..intel.common import cache
+    if await cache.incr_window(f"intel:near:rl:{_uid(user)}:{datetime.now(timezone.utc):%Y%m%d%H}", 3700) > 60:
+        raise HTTPException(429, "Too many searches for now; try again later.")
+    got = await near.find(s, lat, lng, kind, limit=limit, closest=closest)
+    return {"kind": got.kind, "label": got.label, "icon": got.icon, "within_m": got.within_m, "closest": got.closest,
+            "places": [p.json() for p in got.places], "online": got.google,
+            "credit": "Google Maps" if any(p.source == "google" for p in got.places) else None}
+
+
 class ChatPoint(BaseModel):
     lat: float = Field(..., ge=-90, le=90)
     lng: float = Field(..., ge=-180, le=180)
@@ -372,12 +398,19 @@ class ChatIn(BaseModel):
     health: list[str] = Field(default_factory=list, max_length=10)
     history: list[dict] = Field(default_factory=list, max_length=12, description="used when the server has none")
     language: Optional[str] = Field(None, max_length=10)
-    image: Optional[ChatImage] = None
+    image: Optional[ChatImage] = Field(None, description="one photo, from the guide sheet and app versions before 3.2")
+    images: list[ChatImage] = Field(default_factory=list, max_length=3)
     can_render: Optional[list[str]] = Field(None, max_length=40, description="card types the app draws")
     can_do: list[str] = Field(default_factory=list, max_length=20, description="what the app carries out by itself when "
                               "the traveller asks for it, shown with Undo (place_reminder, reminder)")
     phone: Optional[ChatPhone] = None
     guide: Optional[ChatGuide] = Field(None, description="the place Saarthi is guiding the traveller around")
+    want: Optional[Literal["shorter", "more"]] = Field(None, description="the same question asked again from the buttons "
+                                                       "under an answer")
+    previous: Optional[str] = Field(None, max_length=8000, description="with want: the answer they tapped it under")
+    depth: Optional[Literal["line", "short", "normal", "detailed", "plan"]] = Field(None, description="with want: how long "
+                                                                                    "that answer was, from its done event")
+    length: float = Field(0.0, ge=-1, le=1, description="how long this person likes answers, learned on the phone")
 
 
 def _sse(ev: dict) -> str:
@@ -403,13 +436,13 @@ async def chat_stream(body: ChatIn, user: Tourist = Depends(get_current_user)):
     if await cache.incr_window(f"intel:chat:rl:{uid}:{minute}", 120) > 12 or \
             await cache.incr_window(f"intel:chat:rd:{uid}:{minute[:8]}", 26 * 3600) > 300:
         raise HTTPException(429, "Too many messages for now; try again in a minute.")
-    image = None
-    if body.image:
+    images = []
+    for p in body.images or ([body.image] if body.image else []):
         try:
-            image = (base64.b64decode(body.image.data, validate=True), body.image.mime)
+            images.append((base64.b64decode(p.data, validate=True), p.mime))
         except ValueError:
             raise HTTPException(422, "image is not base64")
-        if len(image[0]) > 5_000_000:
+        if len(images[-1][0]) > 5_000_000:
             raise HTTPException(413, "image is larger than 5 MB")
 
     async def produce(out: asyncio.Queue):
@@ -422,6 +455,7 @@ async def chat_stream(body: ChatIn, user: Tourist = Depends(get_current_user)):
                                 health=[h.strip()[:80] for h in body.health if h.strip()],
                                 language=body.language or "en",
                                 can_do=set(body.can_do) if "did" in (body.can_render or []) else set(),
+                                can_ask="ask" in (body.can_render or []),
                                 phone={"guides": [g.strip()[:60] for g in body.phone.guides if g.strip()],
                                        "offline_model": body.phone.offline_model, "contacts": body.phone.contacts,
                                        "screen": (body.phone.screen or "").strip()[:40] or None}
@@ -442,7 +476,8 @@ async def chat_stream(body: ChatIn, user: Tourist = Depends(get_current_user)):
                 async for ev in agent.respond(
                         s, uid, message=body.message, conversation_id=body.conversation_id, ctx=ctx,
                         city_hint=body.city, language=body.language or "en", client_history=body.history,
-                        image=image, can_render=set(body.can_render) if body.can_render is not None else None):
+                        images=images, can_render=set(body.can_render) if body.can_render is not None else None,
+                        want=body.want, previous=body.previous, depth=body.depth, length=body.length):
                     await out.put(_sse(ev))
         except Exception as exc:  # noqa: BLE001 - the phone falls back to its own model
             logger.exception("chat v2 failed: %s", exc)

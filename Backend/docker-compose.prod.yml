@@ -166,6 +166,8 @@ services:
     restart: unless-stopped
     # "intel": city registry, signals, zones and knowledge base work (mostly waiting on the network).
     command: celery -A server.worker.celery_app worker --loglevel=info --concurrency=3 -Q celery,face_tasks,intel
+    # A quarter of the weight of the others (1024): when the processor is full, the app and its answers go first.
+    cpu_shares: 256
     <<: *app-env
     volumes:
       - ${DATA_DIR:-/opt/saarthi/data}/storage:/app/storage

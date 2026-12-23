@@ -25,7 +25,7 @@ from ..cities import _box_around, active_cities, norm
 from ..common import cache
 from ..geo import shapes
 from ..geo.resolve import Resolved, city_area, resolve
-from ..models import City, Event, RawItem, Signal
+from ..models import City, Event, RawItem, Signal, Zone
 from . import events as ev_mod
 from . import extract, sources, zones
 from .taxonomy import CATEGORIES, LASTING, TOWNWIDE, looks_like_incident
@@ -350,7 +350,10 @@ async def rebuild_all_zones() -> dict:
     """Decay and schedules move with time even when no news arrives."""
     out = {}
     async with db.session() as s:
-        for c in await active_cities(s, limit=200):
+        # Towns on hold as well while they still have zones: an old warning must fade there too.
+        zoned = (await s.execute(select(City).where(City.id.in_(
+            select(Zone.city_id).where(Zone.deleted.is_(False)).distinct())))).scalars().all()
+        for c in {c.id: c for c in [*await active_cities(s, limit=200), *zoned]}.values():
             out[c.name] = await zones.rebuild_city(s, c)
             await s.commit()
         out["regional"] = await zones.rebuild_city(s, None)

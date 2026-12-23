@@ -164,6 +164,7 @@ pillow==12.0.0
 pytesseract==0.3.13
 # Speech to text on the CPU (voice notes, when no model can hear them); weights download to the storage volume.
 faster-whisper==1.2.1
+onnxruntime==1.32.0     # runs the small models (intel/small); the version they are tested with
 # faster-whisper 1.2.1 decodes with an option PyAV removed in 18; 17.1 is the newest that has it.
 av==17.1.0
 PyPDF2==3.0.1

@@ -25,6 +25,30 @@ def test_done_is_fine():
     assert claims.unsupported("I've set a reminder for the station.", {"place_reminder"}) == set()
 
 
+def test_only_the_amount_in_brackets_goes_when_the_rest_stands():
+    text = "**13:00** Lunch at a French café (₹400).\n**15:00** The museum (₹10, closed on Mondays). Go early."
+    assert claims.without(text, ["₹400"]) == text.replace(" (₹400)", "")
+    assert claims.without("Go by bus. It costs 40 rupees.", ["40 rupees"]) == "Go by bus."
+
+
+@pytest.mark.parametrize("text,found", [
+    ("**Natraj Dining Hall** is **300 m** away. Another choice is **Ambrai**, further and more formal.", ["Ambrai"]),
+    ("**Natraj** is **Open Now**, a **5 min walk**. **Tip**: go before 3. **Vegetarian Thali** for lunch.", []),
+    ("**Cafe Natraj** or **Ambrai Restaurant**", ["Ambrai Restaurant"]), ("**नटराज डाइनिंग हॉल** पास में है", [])])
+def test_a_place_nobody_named_is_found(text, found):
+    assert claims.strangers(text, '{"places": [{"name": "Natraj Dining Hall", "note": "vegetarian"}]} a restaurant near me') == found
+
+
+def test_the_times_of_a_plan_are_the_planners():
+    """The planner said 16:00; the answer put a boat ride at 15:30 before it."""
+    plan = ["10:30-13:00 City Palace", "13:15-14:15 Lunch", "16:00-18:00 Sajjangarh (30 min drive before)"]
+    text = ("**10:30** City Palace.\n**13:15** Lunch at 13:30 if you are late.\n**15:30** Boat ride. From Rameshwar Ghat.\n"
+            "- **16:00** Sajjangarh.\n**19:40** Your train.")
+    assert claims.off_plan(text, plan, "train at 19:40") == ["15:30"]
+    assert claims.off_plan(text, [], "") == [], "without a planner the times are proposals"
+    assert "Rameshwar" not in (kept := claims.without_steps(text, ["15:30"])) and kept.count("\n") == 3
+
+
 def test_never_claims_a_booking():
     assert "booked" in claims.unsupported("I have booked the cab for you.", set())
 
@@ -104,13 +128,50 @@ async def test_a_promise_without_a_tool_call_is_kept(monkeypatch):
     monkeypatch.setattr(tools, "_reminder_point", point)
     said = "Sure. I'll remind you to show the ticket when you reach the station."
     ctx = tools.Ctx(s=None, user_id="u", can_do={"place_reminder"}, wants={"place_reminder"})
-    assert await agent._keep_word(ctx, "chat_agent", said, [], "", [], 60) == said
+    assert await agent._keep_word(ctx, said, [], "", [], 60) == said
     assert ctx.blocks[0]["place"] == "Coimbatore Junction"
     assert asked == [{"mode": "ANY", "allowedFunctionNames": ["app_action"]}]
     # An app that cannot set it by itself gets the button, and words that match it.
     old = tools.Ctx(s=None, user_id="u", wants={"place_reminder"})
-    assert await agent._keep_word(old, "chat_agent", said, [], "", [], 60) == "Sure. Tap the button below to set the reminder."
+    assert await agent._keep_word(old, said, [], "", [], 60) == "Sure. Tap the button below to set the reminder."
     assert [a["kind"] for a in old.actions] == ["place_reminder"]
+
+
+@pytest.mark.parametrize("text", [
+    "Got it. I'll remember that you are vegetarian.", "I've noted that you don't like crowds.", "I will keep that in mind for later.",
+    "Theek hai, main yaad rakhunga ki aap veg hain.", "Note kar liya, aapko bheed pasand nahi.", "मैं याद रखूँगा कि आप शाकाहारी हैं।",
+    "मी हे लक्षात ठेवेन."])
+def test_remembering_is_a_promise_too(text):
+    """"I'll remember that" and nothing in what Saarthi remembers: the next plan had a steak house in it."""
+    assert claims.unsupported(text, set()) == {"remembered"}
+    assert claims.unsupported(text, {"remembered"}) == set()
+
+
+@pytest.mark.parametrize("text", [
+    "Remember to carry water.", "I remember you like slow mornings, so we begin at ten.", "Keep in mind that the fort closes at 5 pm.",
+    "Yaad rakhiye, fort Monday ko band hai.", "Your note is saved in the trip.", "Say it and I'll keep it in mind."])
+def test_advice_to_remember_is_not_one(text):
+    assert "remembered" not in claims.unsupported(text, set())
+
+
+@pytest.mark.asyncio
+async def test_what_it_says_it_remembers_is_saved(monkeypatch):
+    kept = []
+
+    async def generate(task, contents, **kw):
+        assert kw["tool_config"]["functionCallingConfig"]["allowedFunctionNames"] == ["remember"]
+        return SimpleNamespace(data=[{"name": "remember", "args": {"key": "diet", "value": "vegetarian"}}])
+
+    async def put(s, user_id, key, value, source="chat"):
+        kept.append((key, value))
+        return {"key": key} if user_id != "full" else None
+    monkeypatch.setattr(agent, "generate", generate)
+    monkeypatch.setattr(tools.memory, "put", put)
+    said = "I'll remember that you are vegetarian. Natraj is close by."
+    assert await agent._keep_word(tools.Ctx(s=None, user_id="u"), said, [], "", [], 60) == said
+    assert kept == [("diet", "vegetarian")]
+    assert await agent._keep_word(tools.Ctx(s=None, user_id="full"), said, [], "", [], 60) == \
+        "That counts for this chat. Natraj is close by."
 
 
 def test_the_place_found_is_the_place_named():

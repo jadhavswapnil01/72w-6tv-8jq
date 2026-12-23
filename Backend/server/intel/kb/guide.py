@@ -1,11 +1,12 @@
 """Readable guide pages and place cards written only from facts (plan section 12.2 steps 6 and 7).
 
 The model sees numbered facts and must cite the ids each paragraph uses, so it cannot invent; a section is
-rewritten only when its set of facts changed. Paragraphs and cards are then indexed for search (full text with
-a GIN index and trigram on titles; embeddings stay empty until a server embedder matches the phone's).
+rewritten only when its set of facts changed. Paragraphs and cards are then indexed for search: by meaning (the small model
+the phone uses too, so a question in Hindi finds an English passage), by words and by names in titles.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from datetime import datetime, timezone
@@ -18,9 +19,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..cities import km
 from ..llm import LLMError, run_json
 from ..models import City, Fact, GuideSection, KbChunk, Place
+from ..small import meaning
+from ..small.shelf import NotNow
 from .topics import GUIDE_SECTIONS, TOPICS
 
 logger = logging.getLogger(__name__)
+ALIKE = 0.61                   # how close a passage must be in meaning to count (nothing to do with the question: under 0.6)
 SERVICE = ("atm", "toilets", "fuel", "pharmacy", "clinic", "hospital", "police", "information", "transport")
 
 
@@ -114,12 +118,13 @@ async def write_sections(s: AsyncSession, city: City, force: bool = False) -> di
     top = {p.id for p in sorted([p for p in places if p.category not in SERVICE], key=lambda p: -p.popularity)[:15]}
     existing = {g.slug: g for g in (await s.execute(select(GuideSection).where(
         GuideSection.city_id == city.id))).scalars().all()}
-    stats = {"written": 0, "kept": 0, "empty": 0}
+    stations = {p.id for p in places if p.category in SERVICE}      # the airport, the hospital: part of "getting there", "health"
+    stats = {"written": 0, "kept": 0, "empty": 0, "failed": 0}
     pools: dict[str, list[int]] = dict((city.meta or {}).get("kb_pools") or {})
     for order, (slug, title, icon, topics) in enumerate(GUIDE_SECTIONS):
         # City-wide facts, plus place facts for the sections that are about places.
         pool = [f for f in facts if f.topic in topics and
-                (f.place_id is None or slug in ("food", "day_plans", "safety", "shopping"))]
+                (f.place_id is None or f.place_id in stations or slug in ("food", "day_plans", "safety", "shopping"))]
         if slug == "top_sights":
             pool = [f for f in facts if f.place_id in top and f.topic in ("overview", "tickets", "hours",
                                                                        "duration", "best_time", "tips")]
@@ -146,6 +151,7 @@ async def write_sections(s: AsyncSession, city: City, force: bool = False) -> di
                 city=city.name, state=city.state or "India", icons=", ".join(POINT_ICONS)))
         except LLMError as exc:
             logger.info("guide %s/%s failed: %s", city.name, slug, exc)
+            stats["failed"] += 1
             continue
         valid = set(ids)
         paras = [p for p in res.data.paragraphs if p.text.strip()]
@@ -215,6 +221,28 @@ def card_text(p: Place) -> str:
     return "\n".join(b for b in bits if b)
 
 
+async def fill_meanings(s: AsyncSession, city_id: Optional[int] = None, most: int = 400) -> int:
+    """Gives search chunks without them their numbers (small/meaning.py), so a question in any language finds them."""
+    if not meaning.ready():
+        return 0
+    rows = (await s.execute(select(KbChunk).where(KbChunk.embedding.is_(None),
+                                                  *([KbChunk.city_id == city_id] if city_id else []))
+                            .order_by(KbChunk.id).limit(most))).scalars().all()
+    done = 0
+    for i in range(0, len(rows), 16):
+        part = rows[i:i + 16]
+        try:
+            vecs = await asyncio.to_thread(meaning.numbers, [c.text or "" for c in part], "passage", [c.title or "" for c in part])
+        except NotNow as exc:
+            logger.info("guide search: %s", exc)
+            break
+        for c, v in zip(part, vecs):
+            c.embedding = v.tolist()
+        await s.commit()
+        done += len(part)
+    return done
+
+
 async def index(s: AsyncSession, city: City) -> int:
     """Rebuilds the city's search chunks from its guide sections and place cards."""
     await s.execute(delete(KbChunk).where(KbChunk.city_id == city.id))
@@ -233,12 +261,25 @@ async def index(s: AsyncSession, city: City) -> int:
     await s.execute(text("UPDATE kb_chunks SET tsv = to_tsvector('simple', coalesce(title,'') || ' ' || text) "
                          "WHERE city_id = :c"), {"c": city.id})
     await s.commit()
+    await fill_meanings(s, city.id)
     return n
 
 
+async def _by_meaning(s: AsyncSession, city_id: Optional[int], q: str) -> list[tuple[int, float]]:
+    """(chunk, how alike) for the passages that mean what the question asks, whatever the language of either."""
+    vec = await meaning.of(q, "ask")
+    if vec is None:
+        return []
+    far = KbChunk.embedding.cosine_distance(vec)
+    rows = (await s.execute(select(KbChunk.id, far.label("d")).where(
+        KbChunk.embedding.isnot(None), *([KbChunk.city_id == city_id] if city_id else [])).order_by(far).limit(20))).all()
+    return [(cid, 1 - d) for cid, d in rows if 1 - d >= ALIKE]
+
+
 async def search(s: AsyncSession, city_id: Optional[int], q: str, k: int = 6) -> list[dict]:
-    """Full text and title trigram, fused by reciprocal rank."""
+    """By meaning, by words and by names in titles, fused by reciprocal rank."""
     where = "city_id = :c AND " if city_id else ""
+    alike = await _by_meaning(s, city_id, q)
     fts = (await s.execute(text(
         f"SELECT id, ts_rank(tsv, websearch_to_tsquery('simple', :q)) r FROM kb_chunks WHERE {where}"
         "tsv @@ websearch_to_tsquery('simple', :q) ORDER BY r DESC LIMIT 30"), {"q": q, **({"c": city_id} if city_id else {})})).all()
@@ -253,7 +294,7 @@ async def search(s: AsyncSession, city_id: Optional[int], q: str, k: int = 6) ->
         "similarity(lower(coalesce(title,'')), lower(:q)) > 0.2 ORDER BY r DESC LIMIT 20"),
         {"q": q, **({"c": city_id} if city_id else {})})).all()
     fused: dict[int, float] = {}
-    for lst, w in ((fts, 1.0), (loose, 0.6), (tri, 0.8)):
+    for lst, w in ((alike, 1.4), (fts, 1.0), (loose, 0.6), (tri, 0.8)):
         for rank, (cid, _) in enumerate(lst):
             fused[cid] = fused.get(cid, 0) + w / (60 + rank)
     ids = [i for i, _ in sorted(fused.items(), key=lambda kv: -kv[1])[:k]]

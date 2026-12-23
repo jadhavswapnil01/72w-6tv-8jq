@@ -1,7 +1,10 @@
 """provision.sh with real openssl and tar, and a fake docker."""
+import hashlib
 import io
+import json
 import os
 import subprocess
+import sys
 import tarfile
 import gzip
 from pathlib import Path
@@ -57,6 +60,8 @@ class Vm:
             '*"count(*)"*) cat "$FAKE_DIR/tables" 2>/dev/null || echo 0;;\n  *"exec"*"dtid_mysql"*) [ -f "$FAKE_DIR/backup_fail" ] && exit 1; cat > "$FAKE_DIR/restored.sql" 2>/dev/null; echo "-- mysql dump";;'),
             newline="\n")
         (self.fake / "docker").chmod(0o755)
+        (self.fake / "python3").write_text(f'#!/bin/sh\nexec "{Path(sys.executable).as_posix()}" "$@"\n', newline="\n")
+        (self.fake / "python3").chmod(0o755)              # Git Bash on Windows has none
         self.log.write_text("")
 
     def run(self, what, stdin="", env=None):
@@ -75,6 +80,30 @@ def vm(tmp_path):
     if OPENSSL is None:
         pytest.skip("needs openssl")
     return Vm(tmp_path)
+
+
+def _own_models(vm, model: bytes, packed: bytes) -> None:
+    files = {"model.onnx": packed, "tokenizer.json": b"{}", "labels.json": b"{}"}
+    card = {"version": "v2", "files": {n: hashlib.sha256(b).hexdigest() for n, b in files.items()}}
+    with tarfile.open(vm.up / "own-models.tar", "w") as t:
+        for name, raw in {**files, "model.onnx": model, "card.json": json.dumps(card).encode()}.items():
+            info = tarfile.TarInfo(f"reader/{name}")
+            info.size = len(raw)
+            t.addfile(info, io.BytesIO(raw))
+
+
+def test_our_own_models_replace_the_old_ones_only_when_they_are_whole(vm):
+    own = vm.data / "storage" / "models" / "small" / "own"
+    (own / "reader").mkdir(parents=True)
+    (own / "reader" / "model.onnx").write_bytes(b"old")
+    _own_models(vm, b"cut off", b"new")
+    r = vm.run("models")
+    assert r.returncode == 1 and (own / "reader" / "model.onnx").read_bytes() == b"old", r.stdout + r.stderr
+    _own_models(vm, b"new", b"new")
+    r = vm.run("models")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (own / "reader" / "model.onnx").read_bytes() == b"new" and "version v2" in r.stdout
+    assert [p.name for p in own.iterdir()] == ["reader"], "nothing is left lying around"
 
 
 def test_env_bundle_installs_settings_keys_and_merges_the_ngrok_details(vm):

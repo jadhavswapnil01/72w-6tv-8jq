@@ -155,6 +155,7 @@ class PackProblem {
   static const wifi = 'Waiting for Wi-Fi';
   static const later = 'Comes 10 days before you go';
   static const noAnswer = 'Saarthi did not answer';
+  static const signIn = 'Sign in again';
 
   /// Trying again now can help.
   bool get canRetry => reason != notMade;
@@ -162,6 +163,7 @@ class PackProblem {
   static String of(Object error) => switch (error) {
     FormatException() => unreadable,
     SocketException() || TimeoutException() => offline,
+    http.ClientException(:final message) when message.endsWith(': 401') => signIn,
     http.ClientException() => noAnswer,
     _ => unreadable,
   };
@@ -200,6 +202,9 @@ class GuideSync {
 
   /// The towns the server last named, so a run without internet can still say what is missing.
   List<PlannedGuide> _planned = const [];
+
+  /// The towns this traveller needs guides for, the most urgent first, as of the last run.
+  List<PlannedGuide> get planned => _planned;
 
   static const _lastRunKey = 'ai_guide_sync_at';
   static const _minGap = Duration(minutes: 5);

@@ -7,7 +7,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:saarthi_core/saarthi_core.dart';
 
 import 'location_capabilities.dart';
-import 'location_service.dart' show LocationService;
+import 'location_service.dart' show LocationFix, LocationService;
 
 /// What a feature needs from the position. Only [exact] may turn the GPS on.
 enum LocationNeed {
@@ -132,6 +132,22 @@ abstract final class AppLocation {
     await Permission.locationWhenInUse.request();
     caps = await LocationCaps.read();
     return caps.fine;
+  }
+
+  /// Where they are, sharp enough to say what is nearest: what the phone knows when it is at most [withinM] out by now,
+  /// else the best reading of the next few seconds, else whatever is known. Never asks for permission.
+  static Future<AppPosition?> here({double withinM = 60, Duration wait = const Duration(seconds: 7)}) async {
+    final svc = LocationService.instance;
+    await svc.init();
+    LocationFix? known = svc.lastFix.value;
+    if (await _guardian() case final g?) {
+      known = LocationFix.best(LocationFix(lat: g.lat, lon: g.lon, accuracyM: g.accuracyM ?? 1500, at: g.at), known);
+    }
+    if (known == null || known.uncertaintyM() > withinM) {
+      final found = await svc.precise(timeout: wait, goodM: 30, ask: false).timeout(wait + const Duration(seconds: 1), onTimeout: () => null);
+      known = found == null ? known : LocationFix.best(found, known);
+    }
+    return known == null ? null : AppPosition(lat: known.lat, lon: known.lon, accuracyM: known.accuracyM, at: known.at);
   }
 
   /// The exact position the user asked for: the best GPS reading of the next seconds

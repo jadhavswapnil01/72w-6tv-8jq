@@ -65,6 +65,58 @@ class MarkerIconCache {
     });
   }
 
+  /// The pin of a point somebody holds or taps: a drop with a white eye, larger than the trip's own pins.
+  Future<BitmapDescriptor> drop(Color color, double dpr) => _once('d|${color.toARGB32()}|$dpr', () async {
+    const w = 38.0, h = 50.0, r = 16.0;
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder)..scale(dpr, dpr);
+    const c = Offset(w / 2, r + 2);
+    final shape = Path()
+      ..moveTo(w / 2, h - 2)
+      ..cubicTo(w / 2 - 4, h - 14, w / 2 - r, r + 14, w / 2 - r, r + 2)
+      ..arcToPoint(const Offset(w / 2 + r, r + 2), radius: const Radius.circular(r))
+      ..cubicTo(w / 2 + r, r + 14, w / 2 + 4, h - 14, w / 2, h - 2)
+      ..close();
+    canvas
+      ..drawPath(shape, Paint()..color = color)
+      ..drawPath(
+        shape,
+        Paint()
+          ..color = Colors.white
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2,
+      )
+      ..drawCircle(c, 6.5, Paint()..color = Colors.white);
+    return _done(recorder, w, h, dpr);
+  });
+
+  /// A place found near the traveller: the sign of its kind in a coloured disc.
+  Future<BitmapDescriptor> disc(IconData icon, Color color, double dpr) =>
+      _once('k|${icon.codePoint}|${color.toARGB32()}|$dpr', () async {
+        const d = 34.0;
+        final recorder = ui.PictureRecorder();
+        final canvas = Canvas(recorder)..scale(dpr, dpr);
+        const c = Offset(d / 2, d / 2);
+        canvas
+          ..drawCircle(c, d / 2 - 1, Paint()..color = Colors.white)
+          ..drawCircle(c, d / 2 - 3, Paint()..color = color);
+        final sign = TextPainter(
+          text: TextSpan(
+            text: String.fromCharCode(icon.codePoint),
+            style: TextStyle(fontSize: 17, fontFamily: icon.fontFamily, package: icon.fontPackage, color: Colors.white),
+          ),
+          textDirection: ui.TextDirection.ltr,
+        )..layout();
+        sign.paint(canvas, c - Offset(sign.width / 2, sign.height / 2));
+        return _done(recorder, d, d, dpr);
+      });
+
+  Future<BitmapDescriptor> _done(ui.PictureRecorder recorder, double w, double h, double dpr) async {
+    final img = await recorder.endRecording().toImage((w * dpr).ceil(), (h * dpr).ceil());
+    final data = await img.toByteData(format: ui.ImageByteFormat.png);
+    return BitmapDescriptor.bytes(data!.buffer.asUint8List(), imagePixelRatio: dpr);
+  }
+
   /// A round pin with initials, for people on the live map.
   Future<BitmapDescriptor> initials(String text, Color color, double dpr) {
     final label = text.trim().isEmpty ? '?' : text.trim().substring(0, text.trim().length >= 2 ? 2 : 1).toUpperCase();

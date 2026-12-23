@@ -1,5 +1,5 @@
 // Help: one place for when something goes wrong on a trip. The number to call first, the helplines as tiles,
-// the nearest hospital, police station and pharmacy from the city guide kept on the phone (works offline),
+// the nearest hospital, police station and medical shop (from the city guide on the phone without internet),
 // and what to do when a passport, a phone or a wallet is lost, after a scam, an injury, harassment or an accident:
 // a few illustrated steps each, with the buttons that do them.
 //
@@ -21,10 +21,9 @@ import '../../app/theme/tokens.dart';
 import '../../core/ui/glance.dart';
 import '../../utils/app_colors.dart';
 import '../../widgets/app_page.dart';
-import '../ai/assistant/assistant_tool_data.dart' show HelpPlace, helpNear;
-import '../ai/assistant/city_context.dart';
-import '../guide/city_pack.dart';
 import '../medical/medical_id_screen.dart';
+import '../near/near.dart';
+import '../near/near_list.dart';
 import 'emergency_numbers.dart';
 
 /// A helpline as a tile: what it is for, the number, an icon.
@@ -296,12 +295,14 @@ const helpGuides = [
   ),
 ];
 
-/// Kinds the nearest list can show, with their chips.
+/// What the nearest list can show, with a chip each.
 const _nearKinds = [
-  ('hospital', 'Hospital', Iconsax.hospital),
-  ('police', 'Police', Iconsax.shield_security),
-  ('pharmacy', 'Pharmacy', Iconsax.health),
-  ('atm', 'ATM', Iconsax.money),
+  NearKind.hospital,
+  NearKind.police,
+  NearKind.pharmacy,
+  NearKind.toilets,
+  NearKind.atm,
+  NearKind.fuel,
 ];
 
 Future<void> _open(BuildContext context, HelpAction a) async {
@@ -317,11 +318,6 @@ Future<void> _open(BuildContext context, HelpAction a) async {
   }
 }
 
-Future<void> _directions(double lat, double lng) => launchUrl(
-  Uri.parse('https://www.google.com/maps/dir/?api=1&destination=$lat,$lng'),
-  mode: LaunchMode.externalApplication,
-);
-
 /// The Help screen (route [Routes.help]).
 class HelpHubScreen extends StatefulWidget {
   const HelpHubScreen({super.key, this.focus});
@@ -335,11 +331,7 @@ class HelpHubScreen extends StatefulWidget {
 
 class _HelpHubScreenState extends State<HelpHubScreen> {
   EmergencyNumbers? _numbers;
-  List<CityPack> _packs = const [];
-  ({double lat, double lng})? _at;
-  String? _city;
-  bool _loaded = false;
-  String _kind = 'hospital';
+  NearKind _kind = NearKind.hospital;
   final _nearKey = GlobalKey();
 
   @override
@@ -363,25 +355,7 @@ class _HelpHubScreenState extends State<HelpHubScreen> {
       iso = await SaarthiCore.getNetworkCountryIso();
     } catch (_) {}
     final numbers = await EmergencyNumbers.resolve(networkIso: iso);
-    List<CityPack> packs = const [];
-    ({double lat, double lng})? at;
-    String? city;
-    try {
-      packs = await CityPacks.instance.onPhone();
-      final ctx = await CityContext.instance.current();
-      if (ctx.at case final a?) at = (lat: a.lat, lng: a.lon);
-      city = ctx.city;
-    } catch (e) {
-      debugPrint('[help] nearby not read: $e');
-    }
-    if (!mounted) return;
-    setState(() {
-      _numbers = numbers;
-      _packs = packs;
-      _at = at;
-      _city = city;
-      _loaded = true;
-    });
+    if (mounted) setState(() => _numbers = numbers);
   }
 
   Future<void> _showGuide(HelpGuide g) async {
@@ -393,7 +367,7 @@ class _HelpHubScreenState extends State<HelpHubScreen> {
       builder: (_) => _GuideSheet(guide: g),
     );
     if (near != null && mounted) {
-      setState(() => _kind = near);
+      setState(() => _kind = NearKind.of(near) ?? _kind);
       final ctx = _nearKey.currentContext;
       if (ctx != null && ctx.mounted) {
         await Scrollable.ensureVisible(ctx, duration: AppMotion.medium, curve: AppMotion.enter);
@@ -427,29 +401,18 @@ class _HelpHubScreenState extends State<HelpHubScreen> {
             spacing: AppSpacing.sm,
             runSpacing: AppSpacing.sm,
             children: [
-              for (final (k, label, icon) in _nearKinds)
+              for (final k in _nearKinds)
                 ChoiceChip(
                   showCheckmark: false,
-                  avatar: Icon(icon, size: 16),
-                  label: Text(label),
+                  avatar: Icon(k.icon, size: 16, color: k.color),
+                  label: Text(k.label),
                   selected: _kind == k,
                   onSelected: (_) => setState(() => _kind = k),
                 ),
             ],
           ),
-          const SizedBox(height: AppSpacing.sm),
-          if (!_loaded)
-            const Padding(
-              padding: EdgeInsets.all(AppSpacing.lg),
-              child: Center(child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))),
-            )
-          else
-            _Nearest(
-              places: helpNear(_packs, _kind, at: _at, city: _city, n: 3),
-              kind: _kind,
-              at: _at,
-              hasGuide: _packs.isNotEmpty,
-            ),
+          const SizedBox(height: AppSpacing.md),
+          NearList(kind: _kind, limit: 4),
           const SizedBox(height: AppSpacing.xl),
           const _Section(icon: Iconsax.info_circle, text: 'If something went wrong'),
           const SizedBox(height: AppSpacing.sm),
@@ -624,134 +587,6 @@ class _LineGrid extends StatelessWidget {
           ],
         );
       },
-    );
-  }
-}
-
-class _Nearest extends StatelessWidget {
-  const _Nearest({required this.places, required this.kind, required this.at, required this.hasGuide});
-
-  final List<HelpPlace> places;
-  final String kind;
-  final ({double lat, double lng})? at;
-  final bool hasGuide;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    if (places.isEmpty) {
-      final what = _nearKinds.firstWhere((k) => k.$1 == kind).$2.toLowerCase();
-      final a = at;
-      return Container(
-        padding: const EdgeInsets.all(AppSpacing.md),
-        decoration: BoxDecoration(color: scheme.surfaceContainer, borderRadius: AppRadii.lgAll),
-        child: Row(
-          children: [
-            IconDisc(Iconsax.map, color: scheme.onSurfaceVariant, size: 36),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Text(
-                hasGuide
-                    ? 'No $what in the city guide near you.'
-                    : 'The city guide is not on this phone yet. The map can search with internet.',
-                style: TextStyle(fontSize: 13, height: 1.35, color: scheme.onSurface),
-              ),
-            ),
-            TextButton(
-              onPressed: () => unawaited(
-                launchUrl(
-                  Uri.parse(
-                    'https://www.google.com/maps/search/?api=1&query=${Uri.encodeComponent(a == null ? what : '$what near ${a.lat},${a.lng}')}',
-                  ),
-                  mode: LaunchMode.externalApplication,
-                ),
-              ),
-              child: const Text('Search map'),
-            ),
-          ],
-        ),
-      );
-    }
-    return Container(
-      decoration: BoxDecoration(color: scheme.surfaceContainer, borderRadius: AppRadii.lgAll),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        children: [
-          for (final (i, h) in places.indexed) ...[
-            if (i > 0) Divider(height: 1, indent: AppSpacing.lg, color: scheme.outlineVariant.withValues(alpha: 0.4)),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.md, AppSpacing.sm, AppSpacing.md),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          h.s.name,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: scheme.onSurface),
-                        ),
-                        const SizedBox(height: AppSpacing.xs),
-                        Wrap(
-                          spacing: AppSpacing.xs,
-                          runSpacing: AppSpacing.xs,
-                          children: [
-                            if (h.km != null) _Tag(Iconsax.routing, formatKm(h.km!)),
-                            if (h.s.emergency == 'yes') const _Tag(Iconsax.hospital, 'Emergency ward', red: true),
-                            if (h.s.open24h) const _Tag(Iconsax.clock, 'Open 24 hours'),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (h.s.dial case final d?)
-                    IconButton.outlined(
-                      tooltip: 'Call',
-                      onPressed: () => unawaited(dialEmergency(d)),
-                      icon: const Icon(Iconsax.call, size: 18),
-                    ),
-                  IconButton.filledTonal(
-                    tooltip: 'Directions',
-                    onPressed: () => unawaited(_directions(h.s.lat, h.s.lng)),
-                    icon: const Icon(Iconsax.direct_right, size: 18),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _Tag extends StatelessWidget {
-  const _Tag(this.icon, this.text, {this.red = false});
-
-  final IconData icon;
-  final String text;
-  final bool red;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final color = red ? AppColors.error : scheme.onSurfaceVariant;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(color: color.withValues(alpha: 0.1), borderRadius: AppRadii.smAll),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 12, color: color),
-          const SizedBox(width: 3),
-          Text(
-            text,
-            style: TextStyle(fontSize: 11.5, color: color, fontWeight: FontWeight.w600),
-          ),
-        ],
-      ),
     );
   }
 }

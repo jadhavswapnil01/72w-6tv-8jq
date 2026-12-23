@@ -10,8 +10,11 @@ A step walks the stages in order and does only what is due:
 Model calls are cached and quotas are shared with the rest of the server, so a step that runs out of quota
 stops where it is and the next one carries on.
 
+Only towns in use (cities.in_use): on somebody's itinerary and not over, or a traveller is there. A guide of any other town
+stays as it is, on hold, until somebody needs it again.
+
 Which city (`rank`): towns without a guide before refreshes; among them the ones people need soonest (a phone asks for
-it, a trip within 3 days, a pilot or a town on somebody's trip). No town gets more than three steps in a row while
+it, a trip within 3 days, a town on somebody's trip). No town gets more than three steps in a row while
 others wait, a step that brought nothing makes the next one wait longer, and a town the map knows no places of is set
 aside for a week: its travellers get the nearest bigger town's guide instead (prefetch.plan).
 """
@@ -24,18 +27,20 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
-from sqlalchemy import case, func, select
+from sqlalchemy import case, func, or_, select
 
 from .. import db
-from ..cities import active_cities
+from ..cities import active_cities, in_use
 from ..common import cache
 from ..llm.run import quota_hit
 from ..models import City, Fact, GuideSection, KbVideo, Place
 from . import arrival, essentials, export, facts, guide, skeleton, tour, youtube
+from .topics import GUIDE_SECTIONS
 
 logger = logging.getLogger(__name__)
 
 SKELETON_DAYS = 30
+RULES = 2                             # raised when towns must be read again; 2: facts about the town belong to the town
 DISCOVER_DAYS = 14
 VIDEOS_PER_STEP = int(os.getenv("KB_VIDEOS_PER_STEP", "6"))
 STEP_SECONDS = int(os.getenv("KB_STEP_SECONDS", "1200"))
@@ -44,6 +49,7 @@ WANT_HOURS = 48
 LAST = "intel:kb:last"                # the towns of the last steps, newest first
 IN_ROW = 3                            # steps in a row one town may have while others wait
 READY_SECTIONS = 3
+FULL_SECTIONS = 8                     # of the twelve; from here a guide counts as complete in the list
 ASIDE_DAYS = 7
 _WAIT_H = (0, 1, 6, 24, 72)           # hours to wait after 0, 1, 2, 3, 4 steps that brought nothing
 
@@ -52,7 +58,7 @@ _WAIT_H = (0, 1, 6, 24, 72)           # hours to wait after 0, 1, 2, 3, 4 steps 
 class CityNeed:
     """What the queue knows of a town."""
     id: int
-    people_soon: int = 0                       # 3 a phone asks for it, 2 a trip within 3 days, 1 pilot or on a trip
+    people_soon: int = 0                       # 3 a phone asks for it, 2 a trip within 3 days, 1 on a trip
     sections: int = 0
     places: int = 0
     tries_without_gain: int = 0
@@ -114,7 +120,7 @@ async def wanted_ids() -> dict[int, float]:
 def stages_due(city: City, queued_videos: int = 0) -> list[str]:
     m = city.meta or {}
     due = []
-    if _older(m.get("kb_skeleton_at"), SKELETON_DAYS):
+    if _older(m.get("kb_skeleton_at"), SKELETON_DAYS) or int(m.get("kb_rules") or 1) < RULES:
         due.append("skeleton")
     sk, tf = _ts(m.get("kb_skeleton_at")), _ts(m.get("kb_text_facts_at"))
     if "skeleton" in due or tf is None or (sk and tf < sk):
@@ -124,7 +130,7 @@ def stages_due(city: City, queued_videos: int = 0) -> list[str]:
     pause = _ts(m.get("kb_video_pause"))
     if youtube.key() and queued_videos and (pause is None or datetime.now(timezone.utc) > pause):
         due.append("videos")
-    if city.kb_status != "ready" or "kb_essentials" not in m:
+    if city.kb_status != "ready" or "kb_essentials" not in m or m.get("kb_unwritten"):
         due.append("guide")
     return due
 
@@ -169,7 +175,7 @@ async def next_city() -> Optional[tuple[int, str, list[str]]]:
         for cid in wanted:
             if cid not in cities:
                 c = await s.get(City, cid)
-                if c:
+                if c and in_use(c):
                     cities[cid] = c
         queued = await _queued(s, list(cities))
         counts = await _counts(s, list(cities))
@@ -181,7 +187,7 @@ async def next_city() -> Optional[tuple[int, str, list[str]]]:
             continue
         people, why[c.id] = (3, "a phone asks for it") if c.id in wanted else \
             (2, "trip starting soon") if c.next_trip_start and c.next_trip_start <= soon else \
-            (1, "pilot or on a trip") if c.pilot or c.trip_count else (0, "seen lately")
+            (1, "on a trip") if c.trip_count else (0, "a traveller is there")
         m, n = c.meta or {}, counts[c.id]
         row = next((i for i, x in enumerate(last) if x != c.id), len(last))
         needs.append(CityNeed(c.id, people, n["sections"], n["places"], int(m.get("kb_tries") or 0),
@@ -220,6 +226,9 @@ async def step(city_id: int, budget_s: int = STEP_SECONDS, force: Optional[list[
                 await s.commit()
             m = city.meta or {}
             if "text" in due or "skeleton" in due:
+                if int(m.get("kb_rules") or 1) < RULES:
+                    out["put_right"] = await facts.put_right(s, city)
+                    city.meta = {**(city.meta or {}), "kb_rules": RULES}
                 st = await facts.from_skeleton(s, city)
                 out["text"] = st
                 tries = int(m.get("kb_text_tries") or 0) + 1
@@ -253,6 +262,8 @@ async def step(city_id: int, budget_s: int = STEP_SECONDS, force: Optional[list[
                     out["videos"] = watched
 
             out["sections"] = await guide.write_sections(s, city)
+            # Sections that had the facts but no model: another step soon, not at the next refresh in weeks.
+            city.meta = {**(city.meta or {}), "kb_unwritten": out["sections"].get("failed", 0)}
             out["cards"] = await guide.write_cards(s, city)
             if left() > 120:
                 out["arrival"] = await arrival.write(s, city)
@@ -291,6 +302,10 @@ async def tick() -> dict:
     if not await r.set("intel:kb:tick", "1", nx=True, ex=STEP_SECONDS + 900):
         return {"skipped": "a step is running"}
     try:
+        async with db.session() as s:                     # passages written before the small model was here
+            filled = await guide.fill_meanings(s, most=200)
+        if filled:
+            logger.info("kb: %d passages can now be found by meaning", filled)
         pick = await next_city()
         if not pick:
             return {"idle": True}
@@ -301,6 +316,27 @@ async def tick() -> dict:
         return {"why": why, **(await step(cid))}
     finally:
         await r.delete("intel:kb:tick")
+
+
+def guide_row(city: City, sections: int, places: int) -> dict:
+    """One town in the app's list of guides. A guide with nothing in it yet is "writing": nobody is offered an empty one."""
+    m = city.meta or {}
+    there = (city.kb_version or 0) > 0 and sections + places > 0
+    return {"city_id": city.id, "name": city.name, "state": city.state, "lat": city.lat, "lng": city.lng,
+            "status": "writing" if not there else "part" if sections < FULL_SECTIONS else "ready",
+            "sections": sections, "of": len(GUIDE_SECTIONS), "places": places, "bytes": m.get("kb_pack_bytes"),
+            "version": city.kb_version or 0, "legacy": m.get("kb_legacy"),
+            "refreshed_at": city.kb_refreshed_at.isoformat() if city.kb_refreshed_at else None}
+
+
+async def guides(s) -> list[dict]:
+    """Every town that has a guide or gets one now, by name. Not: hamlets that were set aside, and towns on hold of which
+    nothing was written."""
+    rows = [c for c in (await s.execute(select(City).where(City.kind != "destination_area", or_(
+        City.kb_version > 0, City.kb_status.in_(("skeleton", "building")))).order_by(City.name).limit(300))).scalars()
+            if not set_aside(c) and ((c.kb_version or 0) > 0 or in_use(c))]
+    n = await _counts(s, [c.id for c in rows])
+    return [guide_row(c, n[c.id]["sections"], n[c.id]["cards"]) for c in rows]
 
 
 async def status(city: City) -> dict:

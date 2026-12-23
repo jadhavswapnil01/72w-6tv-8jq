@@ -1,0 +1,126 @@
+# A second set of hand-labelled messages (asks, language, message), harder than Backend/test/small/first_look.tsv.
+# Written by hand for testing only: nothing close to these is ever taught.
+idea	en	Ooty sights
+idea	en	anything nice around here this evening?
+idea	en	bored in Madurai, ideas
+idea	hing	Jaipur me kuch mast jagah
+idea	hing	yahan shaam ko kya kar sakte hai
+idea	hi	कूर्ग में क्या देखें
+idea	ta	கொடைக்கானல் ஸ்பாட்ஸ்
+idea	te	వైజాగ్ లో ఏమి చేయవచ్చు
+idea	kn	ಮೈಸೂರಿನಲ್ಲಿ ಏನು ನೋಡಬಹುದು
+idea	ml	വയനാട്ടിൽ എന്തുണ്ട് കാണാൻ
+idea	bn	দার্জিলিং-এ ঘোরার জায়গা
+idea	mr	लोणावळ्यात काय करू शकतो
+idea	gu	કચ્છમાં ફરવા જેવું શું છે
+idea	pa	ਅੰਮ੍ਰਿਤਸਰ ਵਿੱਚ ਕੀ ਵੇਖੀਏ
+idea	tanglish	Pondicherry la enna paakalam
+trouble	hi	हमारी ट्रेन निकल गई, अब क्या करें
+trouble	hing	bus miss ho gayi yaar ab kya
+trouble	ta	ட்ரெயின் போயிடுச்சு, என்ன பண்றது
+trouble	tanglish	train miss aayiduchu
+trouble	te	మా బస్సు వెళ్ళిపోయింది
+trouble	kn	ನಮ್ಮ ಬಸ್ ಹೊರಟುಹೋಯಿತು
+trouble	ml	ഞാൻ ബാഗ് ട്രെയിനിൽ മറന്നു
+trouble	bn	আমাদের ট্রেন চলে গেছে
+trouble	mr	आमची गाडी सुटली
+trouble	gu	અમારી બસ છૂટી ગઈ
+trouble	pa	ਸਾਡੀ ਬੱਸ ਨਿਕਲ ਗਈ
+trouble	en	lost my wallet somewhere near the temple
+trouble	en	the hotel says they have no booking for us
+trouble	hing	mera phone auto me reh gaya
+trouble	hi	पेट बहुत खराब है और हम रास्ते में हैं
+trouble	en	stuck on the ghat road, car won't start
+trouble	en	someone charged me 900 for a 2 km ride and took my money
+chat	en	I feel a bit lonely tonight
+chat	en	travelling alone is harder than I thought
+chat	hing	akela bore ho raha hu yaar, baat karo
+chat	hi	आज मन नहीं लग रहा
+chat	ta	தனியா இருக்கேன், கொஞ்சம் பேசு
+chat	en	haha that was a good one
+chat	hing	arre wah mast
+chat	en	do you ever sleep lol
+chat	bn	তুমি খুব ভালো
+near	en	chemist
+near	en	I really need to pee
+near	en	my phone is at 2 percent, where can I charge
+near	en	somewhere to keep our bags till evening
+near	hing	cash khatam ho gaya, atm kahan hai
+near	hing	sar dard hai, dawai kahan milegi
+near	hi	पास में शौचालय कहाँ है
+near	ta	பக்கத்துல பெட்ரோல் பங்க் எங்க
+near	te	దగ్గరలో ఆసుపత్రి ఎక్కడ
+near	kn	ಹತ್ತಿರ ಒಳ್ಳೆ ಊಟ ಎಲ್ಲಿ ಸಿಗುತ್ತದೆ
+near	ml	അടുത്ത് ഒരു ചായക്കട
+near	bn	কাছে কোথায় জল পাওয়া যাবে
+near	mr	जवळ पोलीस स्टेशन कुठे आहे
+near	gu	નજીકમાં એટીએમ ક્યાં છે
+near	pa	ਨੇੜੇ ਕੋਈ ਹੋਟਲ ਹੈ
+near	tanglish	pakkathula saapadu kada iruka
+fact	en	do they allow shorts at the gurudwara
+fact	en	is monday a holiday for the museum
+way	en	how much is prepaid taxi to the city
+fact	hing	Taj mahal raat ko khulta hai kya
+fact	hi	केदारनाथ का रास्ता किस महीने खुलता है
+fact	ta	இங்க கேமரா எடுத்து போகலாமா
+fact	te	ఈ ఆలయం ఎంత పాతది
+fact	ml	ഓണം എന്നാണ്
+fact	bn	এখানে কি মোবাইল রাখতে দেয়
+fact	mr	या किल्ल्याचा इतिहास सांगा
+way	en	station to fort, auto or walk?
+way	en	how long by road from Manali to Spiti
+way	hing	airport se city kaise jau sasta
+way	hi	यहाँ से बस स्टैंड कितनी दूर है
+way	ta	ஸ்டேஷன்ல இருந்து கோவிலுக்கு எப்படி போறது
+way	kn	ಹಂಪಿಗೆ ಬೆಂಗಳೂರಿನಿಂದ ಹೇಗೆ ಹೋಗುವುದು
+way	ml	മൂന്നാറിൽ നിന്ന് തേക്കടിക്ക് എത്ര ദൂരം
+way	mr	पुण्याहून महाबळेश्वरला कसं जायचं
+plan	en	sort out tomorrow for us, we have till 6
+trip	en	move the fort to day 2 and keep mornings light
+plan	hing	do din Udaipur ka plan banao, bacche saath hai
+plan	hi	कल का पूरा कार्यक्रम बना दो
+plan	ta	ரெண்டு நாள் ட்ரிப் பிளான் பண்ணு
+trip	te	రేపటి ప్లాన్ మార్చండి
+plan	bn	তিন দিনের প্ল্যান করে দাও
+trip	en	when do I need to leave for my flight
+trip	en	is my waiting list ticket confirmed yet
+trip	hing	mera checkout kitne baje hai
+trip	hi	हमारा होटल कौन सा है
+trip	ta	என் சீட் நம்பர் என்ன
+trip	te	మా హోటల్ చెక్ ఇన్ ఎప్పుడు
+trip	kn	ನಮ್ಮ ರೈಲು ಎಷ್ಟು ಗಂಟೆಗೆ
+app	en	how do I send my live location to my sister in this
+app	en	where did my reminders go
+app	en	can Saarthi work without network
+app	hing	SOS button kaha milega
+app	hi	ऑफलाइन मॉडल कैसे डाउनलोड करें
+app	ta	இந்த ஆப்ல ட்ரிப் எப்படி சேர்ப்பது
+do	en	wake me at 4 tomorrow
+do	en	tell my dad we reached safely
+trip	en	put the botanical garden on Friday
+do	hing	raat 9 baje yaad dilana dawai leni hai
+do	hi	भैया को मेरी लोकेशन भेज दो
+do	ta	காலை 5 மணிக்கு அலாரம் வை
+do	te	నాన్నకి కాల్ చేయి
+do	bn	বাবাকে একটা মেসেজ পাঠাও যে পৌঁছে গেছি
+safety	en	is the beach ok for swimming today
+safety	en	can a woman take the night bus to Goa alone
+safety	en	any strike in the city tomorrow
+safety	hing	old city me raat ko akele jana theek rahega kya
+safety	hi	क्या यहाँ ठग बहुत हैं
+safety	ta	இந்த ஏரியால திருட்டு அதிகமா
+safety	ml	രാത്രി ഈ വഴി സുരക്ഷിതമാണോ
+safety	bn	বর্ষায় ট্রেকিং করা কি ঠিক হবে
+safety	mr	हा घाट रात्री धोक्याचा आहे का
+other	en	what is 18 percent of 2450
+other	en	write a python script to rename files
+other	en	who will win the match tonight
+other	hing	mera maths ka homework kar do
+other	hi	शेयर बाजार आज कैसा रहा
+follow	en	and for kids?
+follow	en	what about the other one
+follow	en	ok and after that?
+follow	hing	aur uska time?
+follow	hi	और वहाँ कैसे जाएँ
+follow	ta	அதுக்கு டிக்கெட் எவ்வளவு
+follow	te	దాని ధర ఎంత

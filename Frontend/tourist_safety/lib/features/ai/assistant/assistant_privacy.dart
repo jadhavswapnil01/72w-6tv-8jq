@@ -10,7 +10,7 @@ enum ShareCategory { location, health, itinerary }
 
 enum ShareMode { never, ask, always }
 
-/// How exact a position leaves the phone: none, the city name only, rounded to ~1 km, or ~100 m.
+/// How exact a position leaves the phone: none, the city name only, rounded to ~1 km, or as the phone knows it (~10 m).
 enum LocationDetail { none, city, approximate, precise }
 
 extension ShareCategoryLabel on ShareCategory {
@@ -219,6 +219,16 @@ final _needsLocation = RegExp(
   caseSensitive: false,
 );
 
+/// Asks for the nearest of something: only right from an exact, fresh position.
+final _needsNearest = RegExp(
+  r"\b(near(by|est| me| here)|closest|around (here|me)|close ?by|walking distance|where (is|are|can i (find|get|buy))|"
+  r"(medical|chemist|pharmacy|atm|toilets?|washroom|hospital|clinic|petrol|bus stop|auto stand|taxi stand)|paas|nazdeek|aas ?paas)\b|"
+  r"नज़दीक|नजदीक|पास में|आसपास|जवळ",
+  caseSensitive: false,
+);
+
+bool asksForNearest(String question) => _needsNearest.hasMatch(question);
+
 /// Words that only talk about their own body.
 final _needsHealth = RegExp(
   r"\b(allerg\w*|asthma\w*|diabet\w*|medication|pregnan\w*|blood pressure|hypertension|heart|altitude|vaccin\w*|"
@@ -281,7 +291,7 @@ String redact(String text) {
   return out;
 }
 
-/// A position rounded for [detail]: 2 decimals is ~1.1 km, 3 is ~110 m.
+/// A position rounded for [detail]: 2 decimals is ~1.1 km, 4 is ~11 m (finer than any phone knows it).
 ({double lat, double lon})? roundedPosition(
   double lat,
   double lon,
@@ -298,6 +308,6 @@ String redact(String text) {
   return switch (detail) {
     LocationDetail.none || LocationDetail.city => null,
     LocationDetail.approximate => (lat: r(lat, 2), lon: r(lon, 2)),
-    LocationDetail.precise => (lat: r(lat, 3), lon: r(lon, 3)),
+    LocationDetail.precise => (lat: r(lat, 4), lon: r(lon, 4)),
   };
 }

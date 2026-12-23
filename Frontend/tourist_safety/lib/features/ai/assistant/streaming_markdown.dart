@@ -32,11 +32,14 @@ class ChunkPump {
     onFlush(text);
   }
 
-  void dispose() {
+  /// Forgets what is waiting.
+  void clear() {
     _timer?.cancel();
     _timer = null;
     _buffer.clear();
   }
+
+  void dispose() => clear();
 }
 
 /// An answer rendered as Markdown without re-parsing all of it for every new token.

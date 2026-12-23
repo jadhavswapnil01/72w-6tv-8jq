@@ -98,7 +98,7 @@ class _QuickActionsState extends State<QuickActions> {
         HomeActionKind.groupChat => Iconsax.people,
         HomeActionKind.remindAtPlace => Iconsax.location_tick,
         HomeActionKind.walkHome => Iconsax.routing_2,
-        HomeActionKind.eatNearby => Iconsax.cake,
+        HomeActionKind.eatNearby => Icons.restaurant_outlined,
         HomeActionKind.tripToday => Iconsax.calendar_1,
       };
 

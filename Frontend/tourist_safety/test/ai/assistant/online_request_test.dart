@@ -46,6 +46,11 @@ void main() {
       {'name': 'Ooty', 'lat': 11.41, 'lng': 76.69, 'start': '2026-12-20T00:00:00', 'end': '2026-12-22'},
     ];
 
+    test('asks for words as they are written only when they can be taken back', () {
+      expect(chatV2Request(message: 'hi', now: now)['can_render'], chatCardTypes.toList());
+      expect(chatV2Request(message: 'hi', live: true, now: now)['can_render'], [...chatCardTypes, 'replace']);
+    });
+
     test('sends nothing personal unless shared', () {
       final r = chatV2Request(
         message: 'call me on 9876543210',

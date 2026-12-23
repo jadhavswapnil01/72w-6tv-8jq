@@ -312,20 +312,26 @@ class LocationService {
 
   /// The exact position the traveller asked for: listens to the GPS for up to [timeout], shows the progress in
   /// [finding], keeps the best reading and hands it to the guardian ([refreshScore]: which judges the score again).
-  Future<LocationFix?> precise({Duration timeout = const Duration(seconds: 20), bool refreshScore = false}) =>
-      _preciseInflight ??= _listen(timeout, refreshScore).whenComplete(() {
+  /// [goodM]: a reading this sharp ends the search early. [ask]: may show Android's permission question.
+  Future<LocationFix?> precise({
+    Duration timeout = const Duration(seconds: 20),
+    bool refreshScore = false,
+    double goodM = 15,
+    bool ask = true,
+  }) =>
+      _preciseInflight ??= _listen(timeout, refreshScore, goodM, ask).whenComplete(() {
         _preciseInflight = null;
         finding.value = null;
       });
 
-  Future<LocationFix?> _listen(Duration timeout, bool refreshScore) async {
-    final g = await grant(request: true);
+  Future<LocationFix?> _listen(Duration timeout, bool refreshScore, double goodM, bool ask) async {
+    final g = await grant(request: ask);
     if (g != LocationGrant.approximate && g != LocationGrant.precise) return null;
     finding.value = const ExactSearch(null);
     LocationFix? best;
     // With an approximate position only, Android never gets sharper than a kilometre or two: no point in waiting.
     final limit = g == LocationGrant.approximate ? const Duration(seconds: 6) : timeout;
-    await for (final p in exactFix(gpsReadings, limit: limit)) {
+    await for (final p in exactFix(gpsReadings, limit: limit, goodM: goodM)) {
       best = p.best;
       finding.value = ExactSearch(best);
     }

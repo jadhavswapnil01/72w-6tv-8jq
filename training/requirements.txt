@@ -1,0 +1,16 @@
+# For a Windows or Linux computer with an NVIDIA card (6 GB is enough). Python 3.11, the server's version.
+#   py -3.11 -m venv training/out/env
+#   training/out/env/Scripts/python -m pip install torch==2.16.* --index-url https://download.pytorch.org/whl/cu132
+#   training/out/env/Scripts/python -m pip install -r training/requirements.txt
+transformers==5.27.*
+huggingface_hub
+safetensors
+sentencepiece
+protobuf
+numpy
+pyarrow
+onnx==1.24.*
+onnxscript==0.7.*
+onnxruntime==1.32.*
+pydantic
+httpx

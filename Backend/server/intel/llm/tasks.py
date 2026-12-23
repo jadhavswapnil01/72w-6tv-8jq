@@ -10,7 +10,8 @@ from typing import Optional
 
 SMALL = ["gemma-4-26b-a4b-it", "gemma-4-31b-it"]
 LITE = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite"]
-FLASH = ["gemini-3.8-flash", "gemini-4-hydrogen", "gemini-3.6-flash", "gemini-3-flash-preview"]
+# 3.8 last: it hung on a train question in the second measurement (docs/superpowers/plans, task 2.15).
+FLASH = ["gemini-4-hydrogen", "gemini-3.6-flash", "gemini-3-flash-preview", "gemini-3.8-flash"]
 
 
 @dataclass(frozen=True)
@@ -19,11 +20,17 @@ class TaskSpec:
     max_tokens: int = 1024
     temperature: float = 0.2
     priority: str = "batch"             # batch | interactive (interactive may use the whole free window)
-    thinking: str = "off"               # off | low | high
+    thinking: str = "off"               # off | low | medium | high
+    day_share: float = 1.0              # of a scarce model's day (Flash: 20 calls a key); the rest is left to others
     cache_ttl: int = 0                  # seconds; exact-input cache
     escalate_below: Optional[float] = None   # confidence under which the next model checks once
     daily_limit: int = 0                # calls a day for this task (0 = only the model quotas)
     timeout_s: float = 45.0
+    # Interactive: a model that shows no sign of life for [hedge_s] gets the next one beside it; when nobody has written a
+    # word after [words_s], one of the [sure] models, quick and seldom full, is asked too.
+    hedge_s: float = 0
+    words_s: float = 0
+    sure: tuple[str, ...] = tuple(LITE[:2])
     media_resolution: Optional[str] = None
     safety_off: bool = False            # news about crime and violence must not be blocked as "harmful"
     version: str = "1"
@@ -77,10 +84,17 @@ TASKS: dict[str, TaskSpec] = {
                           cache_ttl=6 * 3600, timeout_s=40),
 
     # ---- chat ----------------------------------------------------------------------------------------------
-    "chat_agent": TaskSpec(SMALL + LITE, max_tokens=2048, temperature=0.5, priority="interactive",
-                           thinking="off", timeout_s=40),
-    "chat_planner": TaskSpec(LITE + SMALL + FLASH[:1], max_tokens=4000, temperature=0.4, priority="interactive",
-                             thinking="low", timeout_s=60),
+    # Three lanes, chosen by a first look at the message (chat/route.py). Free models only: Flash writes the answers that
+    # need thought while its day lasts (20 calls a key and model), Flash-Lite (500) the rest, Gemma when both are busy.
+    "chat_look": TaskSpec(["gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemma-4-26b-a4b-it"], max_tokens=300,
+                          temperature=0.0, priority="interactive", timeout_s=6, hedge_s=2.5),
+    "chat_quick": TaskSpec(LITE[:2] + ["gemma-4-31b-it", "gemma-4-26b-a4b-it"], max_tokens=1500, temperature=0.5,
+                           priority="interactive", timeout_s=25, hedge_s=3, words_s=6),
+    "chat_smart": TaskSpec(FLASH + LITE[:2] + ["gemma-4-31b-it", "gemma-4-26b-a4b-it"], max_tokens=2500,
+                           temperature=0.5, priority="interactive", thinking="low", day_share=0.7, timeout_s=40, hedge_s=4,
+                           words_s=11),
+    "chat_best": TaskSpec(FLASH + LITE[:2] + ["gemma-4-31b-it"], max_tokens=4500, temperature=0.5,
+                          priority="interactive", thinking="medium", timeout_s=60, hedge_s=5, words_s=20),
     "chat_vision": TaskSpec(LITE + SMALL, max_tokens=1200, priority="interactive", timeout_s=40,
                             media_resolution="MEDIA_RESOLUTION_MEDIUM"),
     # A number plate in a photo (ride check): a few short fields, the cheapest model that sees.

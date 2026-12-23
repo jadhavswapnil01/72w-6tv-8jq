@@ -30,3 +30,6 @@ Frontend/tourist_safety/secrets.json
 
 # Downloaded OpenCelliD files
 Backend/data/
+
+# What the training of our own models makes (weights, data, reports)
+training/out/

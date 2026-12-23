@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:geocoding/geocoding.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:material_ui/material_ui.dart';
@@ -8,6 +7,7 @@ import 'package:saarthi_core/saarthi_core.dart';
 
 import '../../app/theme/tokens.dart';
 import '../../core/places/places_client.dart' as gp;
+import '../../core/places/point_name.dart';
 import '../../core/ui/glance.dart';
 import '../../utils/app_colors.dart';
 import '../ai/assistant/chat_cards.dart' show cardIcon;
@@ -15,6 +15,42 @@ import '../guide/city_pack.dart';
 import 'trip_api.dart';
 import 'trip_plan.dart';
 import 'trip_widgets.dart';
+
+/// Opens the editor filled with [seed] and keeps what comes back in the trip; null when nothing was added.
+Future<TripItem?> addToTripByHand(BuildContext context, {TripItem? seed, ItemKind? kind}) async {
+  final api = TripApi.instance;
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  void tell(String text) => messenger?.showSnackBar(SnackBar(content: Text(text)));
+  final TripView view;
+  try {
+    view = await api.get();
+  } catch (e) {
+    debugPrint('[trips] add by hand: $e');
+    tell('Your trip could not be loaded. Check the internet and try again.');
+    return null;
+  }
+  if (!context.mounted) return null;
+  final item = await Navigator.of(context).push<TripItem>(
+    MaterialPageRoute(builder: (_) => TripItemEditor(kind: kind, seed: seed, plan: view.plan), fullscreenDialog: true),
+  );
+  if (item == null) return null;
+  Future<TripView> keep(TripPlan plan) => api.save(plan.withItems([...plan.items, item]), rev: plan.rev);
+  try {
+    TripView saved;
+    try {
+      saved = await keep(view.plan);
+    } on TripConflict {
+      // It changed while the editor was open: the new item goes onto the trip as it is now.
+      saved = await keep((await api.get()).plan);
+    }
+    tell(saved.missing.isEmpty ? 'Added to your trip' : 'Added. Not on the map yet: ${saved.missing.join(', ')}');
+    return item;
+  } catch (e) {
+    debugPrint('[trips] add by hand: $e');
+    tell('Could not save. Check the internet and try again.');
+    return null;
+  }
+}
 
 /// Adds or changes one leg, stay or visit by hand. Returns the item (with its id kept), or null.
 class TripItemEditor extends StatefulWidget {
@@ -116,6 +152,8 @@ class _TripItemEditorState extends State<TripItemEditor> {
     final item = TripItem(
       id: old?.id ?? '',
       kind: _kind,
+      // Its own name stays while it is still the same place.
+      title: old != null && old.kind == _kind && identical(_kind == ItemKind.travel ? _to : _place, old.spot) ? old.title : null,
       mode: _kind == ItemKind.travel ? _mode : null,
       from: _kind == ItemKind.travel ? _from : null,
       to: _kind == ItemKind.travel ? _to : null,
@@ -725,15 +763,8 @@ class _Heading extends StatelessWidget {
 
 /// (name, city) of a point from the phone's geocoder; nulls offline.
 Future<(String?, String?)> nameOf(double lat, double lng) async {
-  try {
-    final marks = await Geocoding().placemarkFromCoordinates(lat, lng).timeout(const Duration(seconds: 6));
-    final m = marks.firstOrNull;
-    if (m == null) return (null, null);
-    final name = [m.name, m.subLocality].whereType<String>().where((s) => s.isNotEmpty && !RegExp(r'^[0-9+ ]+$').hasMatch(s)).firstOrNull;
-    return (name, m.locality?.isNotEmpty == true ? m.locality : m.subAdministrativeArea);
-  } catch (_) {
-    return (null, null);
-  }
+  final n = await pointName(lat, lng);
+  return (n.name, n.city);
 }
 
 /// Picks a point by moving the map under a pin; the place's name comes from the phone's geocoder.

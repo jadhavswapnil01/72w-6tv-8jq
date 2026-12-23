@@ -17,8 +17,7 @@ class ChatHeader extends ConsumerWidget {
     required this.title,
     required this.icon,
     this.actions = const [],
-    this.switchKey,
-    this.messagesKey,
+    this.inTour = false,
   });
 
   static const Key blockKey = Key('chat-header');
@@ -36,9 +35,8 @@ class ChatHeader extends ConsumerWidget {
   /// The page's buttons, shown as one small group.
   final List<Widget> actions;
 
-  /// The switch and its Messages side, for the tour to point at.
-  final Key? switchKey;
-  final GlobalKey? messagesKey;
+  /// The tour points at this header's switch.
+  final bool inTour;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -88,7 +86,7 @@ class ChatHeader extends ConsumerWidget {
                 ],
               ),
             ),
-            ChatSectionSwitch(key: switchKey, messagesKey: messagesKey, expand: true),
+            ChatSectionSwitch(inTour: inTour, expand: true),
           ],
         ),
       ),

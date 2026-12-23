@@ -3,6 +3,7 @@
 # Files arrive in $SAARTHI_UPLOAD (default /tmp/saarthi-upload); the passphrase for encrypted ones arrives on stdin.
 #   provision.sh env       env.enc       -> $DATA/env, $DATA/secrets   (settings, Firebase / search keys, ngrok details)
 #   provision.sh weights   weights.tar   -> $REPO/Backend              (the geofence models; baked in by the next deploy)
+#   provision.sh models    own-models.tar -> $DATA/storage/models/small/own (our own Reader and Checker; used from the next message on)
 #   provision.sh database  db_dump.sql.gz.enc -> MySQL                (refuses when the database already has tables)
 #   provision.sh settings  settings.tar.gz -> $DATA/env, $DATA/secrets (changed keys only; MASTER_KEY and MOBILE_HASH_PEPPER can never change)
 # env.enc / db_dump.sql.gz.enc: `openssl enc -aes-256-cbc -pbkdf2 -iter 600000` of a .tar.gz / .sql.gz (see make_storage_bundle.py).
@@ -60,6 +61,36 @@ case "$what" in
     rm -f "$UP/weights.tar"
     say "Model weights placed in $REPO/Backend. Deploy again (force) to bake them into the image."
     ;;
+  models)
+    # training/pack.py made them: <job>/{card.json, model.onnx, tokenizer.json, labels.json}, the card names every file's sum.
+    [ -f "$UP/own-models.tar" ] || die "$UP/own-models.tar is missing."
+    own="$DATA/storage/models/small/own"
+    mkdir -p "$own"
+    work="$(mktemp -d "$own/.new.XXXXXX")"
+    trap 'rm -rf "$work"' EXIT
+    tar --force-local --no-same-owner -xf "$UP/own-models.tar" -C "$work" || die "own-models.tar is not readable."
+    jobs=""
+    for job in reader checker; do
+      [ -d "$work/$job" ] || continue
+      python3 - "$work/$job" <<'PY' || die "$job: its files are not the ones that were packed; nothing was changed."
+import hashlib, json, pathlib, sys
+folder = pathlib.Path(sys.argv[1])
+card = json.loads((folder / "card.json").read_text(encoding="utf-8"))
+sums = {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in folder.iterdir() if f.is_file() and f.name != "card.json"}
+sys.exit(sums != card["files"] or "model.onnx" not in sums)
+PY
+      jobs="$jobs $job"
+    done
+    [ -n "$jobs" ] || die "own-models.tar holds neither reader nor checker."
+    for job in $jobs; do
+      chmod -R a+rX "$work/$job"
+      if [ -d "$own/$job" ]; then mv "$own/$job" "$work/old-$job"; fi
+      mv "$work/$job" "$own/$job"
+      say "$job: version $(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["version"])' "$own/$job/card.json") is in place."
+    done
+    chmod a+rx "$own"
+    rm -f "$UP/own-models.tar"
+    ;;
   database)
     [ -f "$UP/db_dump.sql.gz.enc" ] || die "$UP/db_dump.sql.gz.enc is missing."
     read_pass
@@ -108,6 +139,6 @@ case "$what" in
     say "Settings updated (values not shown). Reload them with deploy.sh --reload-settings."
     ;;
   *)
-    die "usage: provision.sh env|weights|database|settings"
+    die "usage: provision.sh env|weights|models|database|settings"
     ;;
 esac

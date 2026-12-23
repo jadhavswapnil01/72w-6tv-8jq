@@ -12,7 +12,7 @@ import logging
 import math
 import re
 import unicodedata
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Iterable, Optional
 
 from sqlalchemy import case, func, select, text
@@ -190,7 +190,7 @@ async def upsert(s: AsyncSession, r: dict, trip_start: Optional[date] = None, pi
             aliases=r.get("aliases") or [r["name"]], kind=r.get("kind") or "city", lat=r["lat"], lng=r["lng"],
             bbox=r.get("bbox"), languages=r.get("languages") or languages_for(r.get("state")),
             google_place_id=r.get("google_place_id"), osm_id=r.get("osm_id"), pilot=pilot,
-            next_trip_start=trip_start, meta={},
+            next_trip_start=trip_start, meta={}, last_seen=None if pilot else now,
         ).on_conflict_do_nothing(index_elements=["key"]).returning(City.id)
         new_id = (await s.execute(stmt)).scalar_one_or_none()
         await s.commit()
@@ -200,7 +200,8 @@ async def upsert(s: AsyncSession, r: dict, trip_start: Optional[date] = None, pi
         return city
     merged = list(dict.fromkeys([*(city.aliases or []), *(r.get("aliases") or []), r["name"]]))
     city.aliases = merged
-    city.last_seen = now
+    if not pilot:                                  # the list of first towns is no traveller
+        city.last_seen = now
     city.pilot = city.pilot or pilot
     city.google_place_id = city.google_place_id or r.get("google_place_id")
     city.osm_id = city.osm_id or r.get("osm_id")
@@ -246,7 +247,8 @@ _pending: set[asyncio.Task] = set()
 
 
 def register_in_background(destinations: list[dict]) -> None:
-    """Fire-and-forget from a request handler (the response does not wait for geocoding)."""
+    """Fire-and-forget from a request handler (the response does not wait for geocoding). Stops that are over wake no town."""
+    destinations = ahead(destinations, date.today())
     if not destinations:
         return
     try:
@@ -322,9 +324,14 @@ async def _wikidata_local_names(qid: str, languages: list[str]) -> dict:
 
 
 async def seed_pilots() -> list[int]:
+    """The first towns with their languages and names, once. They get no work of their own: like every town they wait until
+    somebody travels there."""
     ids = []
     async with db.session() as s:
+        there = {norm(n) for n in (await s.execute(select(City.name).where(City.pilot.is_(True)))).scalars()}
         for p in PILOTS:
+            if norm(p["name"]) in there:
+                continue
             r = await resolve_point(p["lat"], p["lng"], p["name"], p["name"]) or {}
             r.update({"name": p["name"], "state": p["state"], "languages": p["languages"],
                       "aliases": aliases_for(p["name"], r.get("name"))})
@@ -349,6 +356,13 @@ async def seed_pilots() -> list[int]:
     return ids
 
 
+def ahead(destinations: list[dict], today: date) -> list[dict]:
+    """The stops of an itinerary that are not over. One without dates belongs to its trip: it is over when all the others are."""
+    last = [parse_day(d.get("date_range_end")) or parse_day(d.get("date_range_start")) for d in destinations]
+    over = any(last) and all(x < today for x in last if x)
+    return [d for d, x in zip(destinations, last) if (x >= today if x else not over)]
+
+
 async def recount_trips() -> dict:
     """Nightly: decrypt every itinerary once, count trips per city (current and upcoming), store only counts."""
     from sqlalchemy import select as sselect
@@ -359,6 +373,7 @@ async def recount_trips() -> dict:
 
     counts: dict[int, int] = {}
     next_start: dict[int, date] = {}
+    read = unread = 0
     today = date.today()
     async with AsyncSessionLocal() as mysql:
         tourists = (await mysql.execute(sselect(Tourist))).scalars().all()
@@ -366,9 +381,11 @@ async def recount_trips() -> dict:
         try:
             profile, _, _ = await get_and_decrypt_profile(t)
         except Exception:  # noqa: BLE001
+            unread += 1
             continue
+        read += 1
         dests = ((profile or {}).get("itinerary") or {}).get("destinations") or []
-        live = [d for d in dests if (parse_day(d.get("date_range_end")) or today) >= today]
+        live = ahead(dests, today)
         seen: set[int] = set()
         for cid in await register_destinations(live):
             if cid in seen:
@@ -381,6 +398,9 @@ async def recount_trips() -> dict:
                 for cid in seen:
                     if cid not in next_start or day < next_start[cid]:
                         next_start[cid] = day
+    if unread > read:                              # the profiles could not be reached: no town goes on hold for that
+        logger.warning("City registry: %d of %d itineraries not readable; the counts stay as they are", unread, unread + read)
+        return {"unread": unread, "read": read}
     async with db.session() as s:
         await s.execute(text("UPDATE cities SET trip_count = 0"))
         for cid, n in counts.items():
@@ -390,13 +410,27 @@ async def recount_trips() -> dict:
     return {"cities_with_trips": len(counts), "trips": sum(counts.values())}
 
 
+HERE_HOURS = 36             # a phone that was in a town (or a trip that named it) this recently: somebody needs it now
+
+
+def in_use(c: City, now: Optional[datetime] = None) -> bool:
+    """On somebody's itinerary and not over yet, or a traveller is there. Every other town is on hold: what is known of it
+    stays, but nothing is fetched, written or refreshed for it until somebody adds it or arrives."""
+    now = now or datetime.now(timezone.utc)
+    return (c.trip_count or 0) > 0 or (c.last_seen is not None and now - c.last_seen < timedelta(hours=HERE_HOURS))
+
+
+def using():
+    """The same as [in_use], as a condition for a query."""
+    return (City.trip_count > 0) | (City.last_seen > datetime.now(timezone.utc) - timedelta(hours=HERE_HOURS))
+
+
 async def active_cities(s: AsyncSession, limit: int = 100) -> list[City]:
-    """Research order: pilots, trips starting within 3 days, then by travellers, then by staleness."""
+    """The towns in use ([in_use]): trips starting within 3 days first, then by travellers, then by staleness."""
     soon = case((City.next_trip_start <= func.current_date() + 3, 1), else_=0)
     rows = await s.execute(
-        select(City).where((City.pilot.is_(True)) | (City.trip_count > 0) |
-                           (City.last_seen > func.now() - text("interval '60 days'")))
-        .order_by(City.pilot.desc(), soon.desc(), City.trip_count.desc(),
+        select(City).where(using())
+        .order_by(soon.desc(), City.trip_count.desc(),
                   City.signals_refreshed_at.asc().nullsfirst())
         .limit(limit))
     return list(rows.scalars().all())

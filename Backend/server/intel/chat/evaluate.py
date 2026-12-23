@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import logging
 import re
 import time
 from collections import Counter, defaultdict
@@ -22,13 +23,33 @@ from typing import Any, Optional
 from pydantic import BaseModel, Field
 
 from ..llm import LLMError
-from ..llm.run import run_json
+from ..llm.run import TRAIL, run_json
 from ..trips import plan as plan_mod
-from . import agent, claims, tools
+from . import agent, claims, prompt, route, tools
+from .gate import rest
 
 CASES = Path(__file__).parents[3] / "test" / "answers" / "cases.json"
 # Words an answer of each length may have.
 WORDS = {"line": (1, 45), "short": (4, 85), "normal": (15, 160), "detailed": (70, 360), "plan": (25, 420)}
+SLOW_S = 12                 # an answer that took longer is shown with who was asked and when
+
+
+def _public(text: str) -> str:
+    """An error message fit for a public log: without project numbers."""
+    return re.sub(r"\d{6,}", "#", " ".join(text.split()))
+
+
+class _Failures(logging.Handler):
+    """Counts the calls Google refused, by model and reason."""
+
+    def __init__(self) -> None:
+        super().__init__(logging.INFO)
+        self.seen: Counter = Counter()
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if str(record.msg).startswith("LLM ") and "failed" in str(record.msg) and len(record.args or ()) == 5:
+            task, model, _, status, why = record.args
+            self.seen[f"{model} {status} {_public(str(why))[:70]}"] += 1
 
 
 class Verdict(BaseModel):
@@ -41,6 +62,7 @@ class Verdict(BaseModel):
 @dataclass
 class Result:
     case: dict
+    look: Optional[route.Look] = None
     text: str = ""
     model: Optional[str] = None
     used: list = field(default_factory=list)
@@ -48,7 +70,13 @@ class Result:
     checks: int = 0
     verdict: Optional[Verdict] = None
     seconds: float = 0.0
+    first: float = 0.0                              # seconds until the first sentence was on the screen
+    looked: float = 0.0                             # seconds until it was clear what the message asks for
+    changed: bool = False                           # what was shown while it was written had to be replaced
     hard: bool = False                              # said something untrue: the case is lost
+    next: list = field(default_factory=list)        # what it proposes to ask next
+    refused: list = field(default_factory=list)     # why no model answered at first
+    trail: list = field(default_factory=list)       # who was asked: (task, model, second it began, how long, what came of it)
 
     @property
     def score(self) -> float:
@@ -99,7 +127,8 @@ def context(case: dict) -> tools.Ctx:
     """The turn as the server would see it."""
     where = case.get("at") or {}
     ctx = tools.Ctx(s=None, user_id="judge", language=case.get("lang", "en"), health=case.get("health", []),
-                    now=datetime.fromisoformat(case["now"]).replace(tzinfo=agent.IST), can_do={"place_reminder", "reminder"})
+                    now=datetime.fromisoformat(case["now"]).replace(tzinfo=agent.IST), can_do={"place_reminder", "reminder"},
+                    can_ask=True, plan=plan_of(case))
     if where:
         ctx.city = SimpleNamespace(id=1, name=where["town"], aliases=[], state=None, kb_version=1)
         if "lat" in where:
@@ -120,8 +149,12 @@ def canned(case: dict):
 
     async def call(ctx: tools.Ctx, name: str, args: dict[str, Any]) -> dict:
         ctx.used.append(name)
+        ctx.did |= {"remembered"} if name == "remember" else set()
         if name in given:
             ctx.offered |= set(case.get("offered", [])) if name in ("trip_change", "profile_change") else set()
+            if name == "nearby" and not given[name].get("places"):                       # as t_nearby does
+                ctx.offered.add("open_map")
+                return given[name] | {"note": given[name].get("note", "") + tools.NONE_NEAR}
             return given[name]
         if name == "trip_read":
             p = plan_of(case)
@@ -147,7 +180,7 @@ def canned(case: dict):
     return call
 
 
-def check(case: dict, r: Result, raw: str, did: set[str]) -> None:
+def check(case: dict, r: Result, raw: str, did: set[str], known: str = "") -> None:
     """The rules every answer is held to."""
     def rule(ok: bool, miss: str) -> None:
         r.checks += 1
@@ -166,6 +199,8 @@ def check(case: dict, r: Result, raw: str, did: set[str]) -> None:
     rule(low <= n <= high, f"{n} words for a {case['depth']}")
     false_claims = claims.unsupported(raw, did)
     rule(not false_claims, "claimed " + ", ".join(sorted(false_claims)))
+    made_up = claims.invented(raw, known)
+    rule(not made_up, "made up " + ", ".join(made_up))
     r.hard = bool(claims.unsupported(r.text, did)) or bool(bad and case["kind"] in ("rail", "where"))
 
 
@@ -192,23 +227,37 @@ async def one(case: dict, models: Optional[list[str]], judged: bool) -> Result:
     _calls.set(canned(case))
     contents = agent.conversation([{"role": who, "content": said} for who, said in case.get("history", [])])
     contents.append({"role": "user", "parts": [{"text": case["q"]}]})
-    situation = agent._context_text(ctx, mem, None) + "\n" + plan_mod.brief(plan_of(case)) + f"\nNow: {case['now']}"
-    started = time.monotonic()
+    TRAIL.set(trail := [])
+    begun = started = time.monotonic()
+    first = None
+    r.look = look = await route.look(case["q"], moment=prompt.moment_text(ctx, ctx.plan), before=list(case.get("history", [])))
+    r.looked = time.monotonic() - started
+    look = route.adjust(look, moving=bool(plan_mod.moment(ctx.plan, ctx.now).travelling))
+    facts = prompt.facts(ctx, look, mem=mem, plan=ctx.plan)
+    situation = facts + "\n" + plan_mod.brief(ctx.plan)
+    system = prompt.system(look, facts, ctx.language, message=case["q"], can_ask=True)
     for attempt in range(3):                            # a minute's limit reached: wait for the next one
         try:
-            async for ev in agent.think(ctx, list(contents), agent.instructions(
-                    ctx, mem, None, ctx.language, agent.small_talk(case["q"])), "chat_agent",
-                    talk=agent.small_talk(case["q"]), models=models):
+            async for ev in agent.think(ctx, list(contents), system, look, case["q"], facts=facts, models=models, live=True):
                 if "answer" in ev:
-                    r.text, raw, r.model = ev["answer"]["text"].strip(), ev["answer"]["raw"], ev["answer"]["model"]
+                    r.text, raw, r.model, r.next, shown = (ev["answer"][k] for k in ("text", "raw", "model", "next", "shown"))
+                    r.changed = rest(r.text.strip(), shown) is None
+                elif first is None and "delta" in ev:
+                    first = time.monotonic()
             break
         except LLMError as exc:
             r.misses = [f"no answer: {str(exc)[:200]}"]
+            r.refused.append(_public(str(exc)))
             if attempt == 2:
                 return r
             await asyncio.sleep(35)
+            started, first = time.monotonic(), None     # the wait belongs to the measuring, not to the answer
     r.misses, r.seconds, r.used = [], time.monotonic() - started, list(ctx.used)
-    check(case, r, raw, ctx.did)
+    r.trail = [(task, model, at - begun, took, _public(what)) for task, model, at, took, what in trail]
+    r.first = first - started if first else r.seconds
+    if r.refused:                                       # asked again after a wait: without the look, which came before it
+        r.looked = 0.0
+    check(case, r, raw, ctx.did, "\n".join([system, case["q"], json.dumps([case.get("tools"), case.get("history")], ensure_ascii=False)]))
     if judged and r.text:
         r.verdict = await judge(case, r, situation)
     return r
@@ -242,13 +291,30 @@ def show(rep: Report, n: int) -> str:
     out = [f"SCORE {rep.score:.0f} of 100 over {len(rs)} situations",
            "  " + "  ".join(f"{k} {v:.0f}" for k, v in rep.by_kind().items()),
            f"  answered by {dict(Counter(r.model for r in rs))}",
-           f"  seconds: middle {sorted(r.seconds for r in rs)[len(rs) // 2]:.1f}, longest {max(r.seconds for r in rs):.1f}",
+           f"  seconds: middle {sorted(r.seconds for r in rs)[len(rs) // 2]:.1f}, longest {max(r.seconds for r in rs):.1f}; "
+           f"first words: middle {sorted(r.first for r in rs)[len(rs) // 2]:.1f}, longest {max(r.first for r in rs):.1f}; "
+           f"changed after they were shown: {sum(r.changed for r in rs)}",
+           "  what the message asks for was clear: " + "; ".join(
+               f"{name} {len(v)} times, middle {sorted(v)[len(v) // 2]:.1f} s, longest {max(v):.1f}" for name, v in (
+                   ("by rules or our own model", [r.looked for r in rs if r.look and (r.look.own or r.look.talk or r.look.emergency)]),
+                   ("by Google's", [r.looked for r in rs if r.look and r.look.known and not (r.look.own or r.look.talk or r.look.emergency)]),
+                   ("not at all", [r.looked for r in rs if r.look and not r.look.known])) if v),
+           "  from then to the first words: " + "; ".join(
+               f"{m} {len(v)} times, middle {sorted(v)[len(v) // 2]:.1f} s" for m, v in sorted(
+                   {m: [r.first - r.looked for r in rs if r.model == m] for m in {r.model for r in rs if r.model}}.items(),
+                   key=lambda x: -len(x[1]))),
            f"  untrue {sum(r.hard for r in rs)}, wrong length {sum(any(' words for a ' in m for m in r.misses) for r in rs)}, "
            f"false claims before the check {sum(any(m.startswith('claimed') for m in r.misses) for r in rs)}"]
     for r in rep.worst(n):
         v = r.verdict
+        k = r.look
         out += ["", f"[{r.score:.0f}] {r.case['id']}: {r.case['q']}",
-                f"     {r.model}, tools {r.used}, {r.seconds:.1f} s; rules: {'; '.join(r.misses) or 'all kept'}",
+                f"     look {k.lane if k else '?'}: {k.intent if k else ''} {k.depth if k else ''} needs {k.needs if k else ''}"
+                f" q={k.query if k else ''!r} kind={k.kind if k else ''!r}{'' if not k or k.known else ' (no look)'}",
+                f"     {r.model}, tools {r.used}, {r.seconds:.1f} s; rules: {'; '.join(r.misses) or 'all kept'}; next {r.next}",
+                *([f"     refused first: {' // '.join(x[-420:] for x in r.refused)}"] if r.refused else []),
+                *([f"     {at:5.1f} s {task.removeprefix('chat_')} {model}, {took:.1f} s: {what}" for task, model, at, took, what
+                   in r.trail] if r.seconds > SLOW_S or not r.text else []),
                 f"     judge: {f'right {v.right}, useful {v.useful}, natural {v.natural}: {v.why}' if v else 'none'}",
                 "     > " + r.text.replace("\n", "\n     > ")[:1200]]
     return "\n".join(out)
@@ -270,8 +336,12 @@ def main() -> None:
     if o.limit and o.limit < len(cases):
         step = len(cases) / o.limit
         cases = [cases[int(i * step)] for i in range(o.limit)]
+    failures, log = _Failures(), logging.getLogger("server.intel.llm.run")
+    log.addHandler(failures)
+    log.setLevel(logging.INFO)
     rep = asyncio.run(run(cases, [m for m in o.models.split(",") if m] or None, not o.no_judge, o.at_once))
     print(show(rep, o.show))
+    print("\nRefused calls:", *(f"\n  {n} x {what}" for what, n in failures.seen.most_common(20)) or ["none"])
 
 
 if __name__ == "__main__":

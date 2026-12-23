@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..cities import norm
 from ..llm import LLMError, run_json
 from ..models import City, Fact, KbSource, Place
-from .topics import FREE_PREFIXES, KEYS, SOURCE_QUALITY, TOPICS, topic_of
+from .topics import FREE_PREFIXES, KEYS, SOURCE_QUALITY, TOPICS, TOWN_TOPICS, topic_of
 
 logger = logging.getLogger(__name__)
 
@@ -157,29 +157,55 @@ def _new(city, place, item, topic, conf, source, citation, observed) -> Fact:
                 source_ids=[source.id], citations=[citation], status="active")
 
 
-class PlaceIndex:
-    """Finds the place a fact names (exact, alias, or close spelling)."""
+_SMALL_WORDS = {"the", "and", "city", "town", "district", "area", "india", "near", "old", "new"}
 
-    def __init__(self, places: list[Place]):
+
+class PlaceIndex:
+    """Finds the place a fact names (exact, alias, or close spelling). A fact about the town itself has no place: "Ooty" is
+    not "Ooty Lake", however much the names have in common."""
+
+    def __init__(self, places: list[Place], city: Optional[City] = None):
         self.places = places
         self.by = {}
         for p in places:
             for n in [p.name, *(p.aliases or [])]:
                 if n:
                     self.by.setdefault(norm(n), p)
+        names = [city.name, *(city.aliases or [])] if city else []
+        self.town = {norm(n) for n in names}
+        self.town_names = {w for n in names for w in self._split(n)} - _SMALL_WORDS
+        self.town_words = {w for n in [*names, (city.state if city else None) or ""] for w in self._split(n)} | _SMALL_WORDS
+        self.own = [(self.words(n), p) for p in places for n in [p.name, *(p.aliases or [])] if n]
+
+    @staticmethod
+    def _split(text: str) -> set[str]:
+        return {norm(w) for w in re.split(r"[^\w']+", text or "") if len(norm(w)) >= 3}
+
+    def words(self, text: str) -> set[str]:
+        """The words of a name that are its own, without those of the town."""
+        return self._split(text) - self.town_words
+
+    def is_town(self, name: str) -> bool:
+        return norm(name) in self.town or not self.words(name)
 
     def find(self, name: Optional[str]) -> Optional[Place]:
         if not name:
             return None
-        n = norm(name)
-        if n in self.by:
-            return self.by[n]
-        best = None
-        for k, p in self.by.items():
-            if len(k) >= 6 and (k in n or n in k):
-                if best is None or p.popularity > best.popularity:
-                    best = p
+        if norm(name) in self.by:
+            return self.by[norm(name)]
+        said, best, how = self.words(name), None, (0.0, 0.0)
+        for own, p in self.own:
+            if own and said and (own <= said or said <= own):
+                alike = (min(len(own), len(said)) / max(len(own), len(said)), p.popularity or 0.0)
+                if alike[0] >= 0.5 and alike > how:
+                    best, how = p, alike
         return best
+
+    def misplaced(self, fact: Fact, place: Place) -> bool:
+        """The statement speaks of the town and never of this place: it was hung there because the names are alike. ("Entry
+        is 50 rupees", without any name, stays where it is.)"""
+        said = self._split(fact.text)
+        return bool(said & self.town_names) and not any(self.words(n) & said for n in [place.name, *(place.aliases or [])] if n)
 
 
 async def extract_text(s: AsyncSession, city: City, source: KbSource, text: str, label: str,
@@ -201,8 +227,8 @@ async def extract_text(s: AsyncSession, city: City, source: KbSource, text: str,
             continue
         observed = source.published_at or source.fetched_at
         for item in res.data.facts:
-            place = places.find(item.place)
-            if item.place and place is None:
+            place = None if places.is_town(item.place or "") else places.find(item.place)
+            if item.place and place is None and not places.is_town(item.place) and topic_of(item.key) not in TOWN_TOPICS:
                 stats["unplaced"] += 1
                 continue
             r = await upsert(s, city, place, item, source,
@@ -233,10 +259,20 @@ def osm_facts(place: Place) -> list[FactItem]:
     return out
 
 
+async def put_right(s: AsyncSession, city: City) -> int:
+    """Facts about the town that were hung on a place of a similar name become facts of the town again."""
+    places = {p.id: p for p in (await s.execute(select(Place).where(Place.city_id == city.id))).scalars()}
+    index, n = PlaceIndex(list(places.values()), city), 0
+    for f in (await s.execute(select(Fact).where(Fact.city_id == city.id, Fact.place_id.is_not(None)))).scalars():
+        if f.place_id in places and index.misplaced(f, places[f.place_id]):
+            f.place_id, n = None, n + 1
+    return n
+
+
 async def from_skeleton(s: AsyncSession, city: City) -> dict:
     """Facts from Wikivoyage (sections and listings) and map tags. Idempotent through upsert merging."""
     places = list((await s.execute(select(Place).where(Place.city_id == city.id))).scalars().all())
-    index = PlaceIndex(places)
+    index = PlaceIndex(places, city)
     sources = {k.kind: k for k in (await s.execute(select(KbSource).where(KbSource.city_id == city.id))).scalars()}
     total = {"facts": 0}
     osm = sources.get("osm")

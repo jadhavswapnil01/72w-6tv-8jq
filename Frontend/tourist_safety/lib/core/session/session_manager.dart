@@ -135,7 +135,19 @@ class SessionManager {
   /// Per-user keys only. Device-level settings (theme, protection-setup flag, model downloads)
   /// stay. In debug the keys left behind are printed so new per-user keys get classified.
   Future<void> _clearPrefs(SharedPreferences prefs) async {
-    const exact = {'fcm.uploaded', 'guardian_auto_started_for', 'time_reminders', 'did_cards'};
+    const exact = {
+      'fcm.uploaded',
+      'guardian_auto_started_for',
+      'time_reminders',
+      'did_cards',
+      'ai_answer_length',
+      'trip_view_v2', // the kept trip, with its bookings
+      'trip_cleared_v1',
+      'trip_roads_v1',
+      'now_card_v1',
+      'profile_cache_v1',
+      'ride.live',
+    };
     const prefixes = ['ai_last_city', 'assistant.', 'chat', 'sos', 'mesh', 'groups', 'people', 'person_photos', 'group_photos', 'user.', 'profile.'];
     for (final key in prefs.getKeys().toList()) {
       if (exact.contains(key) || prefixes.any(key.startsWith)) await prefs.remove(key);
