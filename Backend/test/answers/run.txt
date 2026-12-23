@@ -1,4 +1,3 @@
 # Options for the pipeline `answers` (see .github/workflows/answers.yml). Changing this file on a saarthi- branch runs it.
-# 3.1: 85 of 100. First run of 3.2: 93. This run: everything, with the second model beside a slow one, words as they are
-# written, and the small models of the server.
---at-once 3 --show 20
+# 3.1: 85 of 100. First run of 3.2: 93, second: 95. This run: only the eight that were weakest, after their fixes.
+--only chat-bored,chat-thanks,act-add-ticket,rail-board-later,plan-slower,plan-budget,near-veg,act-call-mom --at-once 3 --show 8
