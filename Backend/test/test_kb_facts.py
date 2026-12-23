@@ -3,10 +3,13 @@ from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace as N
 
 import pytest
+from sqlalchemy import delete, select
 
-from server.intel.cities import ahead, in_use
+from server.intel import db
+from server.intel.cities import active_cities, ahead, in_use, using
 from server.intel.kb.build import RULES, guide_row, stages_due
 from server.intel.kb.facts import PlaceIndex
+from server.intel.models import City
 
 OOTY = N(name="Ooty", aliases=["Udhagamandalam", "Ootacamund"], state="Tamil Nadu")
 PLACES = [N(id=i, name=n, aliases=a, popularity=p) for i, (n, a, p) in enumerate([
@@ -49,6 +52,26 @@ def test_only_towns_somebody_travels_to_get_work():
     assert in_use(town(trips=2), now) and in_use(town(hours=5), now)          # on an itinerary; a traveller is there
     assert not in_use(town(hours=70), now)                                    # they left, or took it off their trip
     assert not in_use(town(pilot=True, next_trip_start=date(2026, 11, 2)), now)
+
+
+@pytest.mark.asyncio
+async def test_the_database_finds_the_same_towns_in_use():
+    now = datetime.now(timezone.utc)
+    mark = f"test:use-{now.timestamp():.0f}"
+    towns = {"on a trip": (2, None), "somebody is there": (0, now - timedelta(hours=5)), "they left": (0, now - timedelta(hours=70)),
+             "never": (0, None)}
+    async with db.session() as s:
+        s.add_all([City(key=f"{mark}:{i}", name=name, lat=11.4, lng=76.9, meta={}, trip_count=n, last_seen=seen, pilot=name == "never",
+                        next_trip_start=(now - timedelta(days=30)).date()) for i, (name, (n, seen)) in enumerate(towns.items())])
+        await s.commit()
+        try:
+            mine = (await s.execute(select(City).where(City.key.startswith(mark)))).scalars().all()
+            found = (await s.execute(select(City.name).where(City.key.startswith(mark), using()))).scalars().all()
+            assert sorted(found) == sorted(c.name for c in mine if in_use(c, now)) == ["on a trip", "somebody is there"]
+            assert {c.name for c in await active_cities(s, 5000) if c.key.startswith(mark)} == set(found)
+        finally:
+            await s.execute(delete(City).where(City.key.startswith(mark)))
+            await s.commit()
 
 
 def test_a_stop_that_is_over_wakes_no_town():
