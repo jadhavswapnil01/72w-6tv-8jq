@@ -775,7 +775,9 @@ were tried on 179 messages in nine languages that were labelled by hand:
 | Laya multilingual, ready made | 44 % | 0.34 s |
 | Reranker small, ready made | 47 % | 0.18 s |
 | Granite embeddings 97M, ready made | 41 % | short |
-| **EmbeddingGemma 2 and our own small deciding part, taught with 584 sentences** | **94 %** (99 % when it is sure, which is 82 % of the time) | **0.05 s** |
+| d3-edge 0.6B (vLLM project, made for decisions), ready made | 59 % (29 % on 124 harder ones) | 1.3 s |
+| GLiNER2.5 multi Decide 0.3B, ready made, with telling label names | 55 % (37 % on the harder ones) | 0.26 s |
+| **EmbeddingGemma 2 and our own small deciding part, taught with 584 sentences** | **94 %** (99 % when it is sure, which is 82 % of the time) | **0.05 s** (86 % on the harder ones) |
 
 So the way of Jev is used (fixed answers with chances), taught with Saarthi's own sentences. Larger open decision models
 (27B) need a graphics card we do not have.
@@ -839,8 +841,20 @@ or safety. Where both can be had, both: a small model trained for one job is fas
 | Behind the scenes: news, zones, guides, learning | minutes | Free models in batches, small models | Nobody waits, so the better model and a second check |
 | Money, tickets, trains, safety | as above | Never from the cache | Always checked; says what it does not know |
 
-Measured on 23 December: the small first look takes 0.05 s; an answer is written whole and only then sent, so its first
-word comes after all of it is done and checked. That is the largest wait left, and task 2.16 removes it.
+Measured on 23 December, twenty situations of plans and places nearby, on a day when Google's better models were often
+full: 96 of 100, nothing made up, first words after 4.9 s in the middle; quick answers begin 1.2 s after the message is
+understood, careful ones after about 11 s, most of which is the model thinking. Our own first look takes 0.05 s, the
+Reader 0.01 s, Google's 1 to 3 s.
+
+What keeps the waiting short when free models are full:
+
+- An answer is shown sentence by sentence while it is written; each sentence passes the same checks as the whole.
+- A model that says it is overloaded rests 40 seconds, each further time within a quarter of an hour twice as long.
+- After a silence the next model is asked beside the first. One that is seen thinking is waited for, up to a limit for the
+  first words (6, 11 and 20 seconds in the three lanes); then a sure, quick model is asked too, even one that rests:
+  a full model may answer, one that hangs does not.
+- Each lane has an end: 40, 55 and 70 seconds for all of it, 9, 16 and 28 for looking things up.
+- When nobody could read the message for sure, our own best guess is used and no tool is ruled out.
 
 ### 23.5 What the second look at new models found (23 December)
 
@@ -851,13 +865,15 @@ Read from the model pages on Hugging Face; nothing here is taken on a maker's wo
 | Hearing speech | Cohere Transcribe 2.0 and its nano, Parakeet (new ones) | No Indian language but English: not for us |
 | | SraVaani 1.5 (IISc, MIT, 23 Indian languages, 0.9 GB) | Compare with Whisper on Indian voices; its terms must be accepted with a Hugging Face account |
 | | Nemotron 3.5 Hindi fine-tune | One language only |
-| Finding a passage | Horizon multilingual reranker small (Apache-2.0, 141M, 48 languages) | To be measured: task 2.17 |
+| Finding a passage | Horizon multilingual reranker small (Apache-2.0, 141M, 48 languages) | Measured: no better than the search by meaning and words together (the right passage first in 84 %, among three in 89 %, among six in 98 %), and slower. Not used |
 | Offline answers on the phone | Nemotron 3.5 Bolt E2B (OpenMDW, 4 GB, English and Hindi), Gemma 4 E2B (offered today), MiniCPM5 2B (English) | Compare on the phone before adding |
 | | LiquidAI LFM3 | Its own licence: left out |
 | Translation for offline guides | Hy-MT3 1.8B (Apache-2.0), IndicTrans2 (MIT) | For a later release |
 | Hiding names in records | GLiNER2 PII (no Hindi listed), OpenAI privacy filter (Apache-2.0, 1.4B) | Measured when flows are built (3.3) |
 | Reading tickets and signs | Nemotron 3.5 Parse, GLM-OCR, Granite Docling, MiniCPM OCR | Mostly English; tickets stay with Gemini, Tesseract behind it |
-| Deciding | d3, pplx-decider, jina-decision (new) | Not tested; the ready-made ones tried before (23.1) got 41 to 47 % on our messages |
+| Deciding | d3-edge, GLiNER2.5 multi Decide | Measured: 59 and 55 % on our messages, see 23.1. Not used |
+| | pplx-decider-flash (5 GB), jina-decision (26B), Nemotron 3.5 Decision (8B) | Too large for a server without a graphics card |
+| Hiding names in records | Kavach v1 (Apache-2.0: Aadhaar, PAN, UPI, names in 22 Indian languages) | First choice to measure for 3.3 |
 | Photos | MiniCPM-V 4.7 1B (Apache-2.0), SigLIP 2 | For 3.4 and 4.0 |
 
 ---

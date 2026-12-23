@@ -36,6 +36,21 @@ def test_kinds_are_the_servers():
     assert set(write.KIND_SAYS) == set(L.KINDS) - {"none"}
 
 
+def test_marks_come_from_the_text_and_not_from_what_the_writer_was_offered():
+    def marked(text, **copied):
+        found, all_ = data.marks_of({"text": text, **copied}, text)
+        return [(text[s:e], m) for s, e, m in found], all_
+    assert marked("Bus from Madurai to Rameswaram at 6?", town="Madurai", vehicle="Bus", when="") == (
+        [("Bus", "vehicle"), ("Madurai", "town"), ("Rameswaram", "town")], True), "the second town counts too"
+    assert marked("Any shop still open?", town="Valsad", vehicle="unknown", place="shop") == ([("shop", "place")], True), "offered, not said"
+    assert marked("अगली बस कब है?", vehicle="bus") == ([], False), "said in other letters: nothing is known about the rest"
+    assert marked("மதுரைக்கு எப்படி போறது?", town="மதுரை") == ([("மதுரை", "town")], True)
+    listed = {"text": "Parli situation? Anything shutting down? Parli, market, morning, bus", "town": "Parli", "place": "market",
+              "when": "morning", "vehicle": "bus"}
+    assert data.without_list(listed) == "Parli situation? Anything shutting down?"
+    assert data.without_list({"text": "We are in Goa. Beach, food, bikes?", "town": "Goa"}) == "We are in Goa. Beach, food, bikes?"
+
+
 def test_marks_stand_on_whole_words():
     for r in patterns.rows():
         for start, end, mark in r["marks"]:
@@ -62,7 +77,7 @@ def test_only_what_both_say_is_taught(text, known, read, want):
     if want is None:
         assert got is None
     else:
-        assert {k: v for k, v in got.items() if k not in ("text", "src", "lang", "job", "chances")} == {"leans": 0} | want
+        assert {k: v for k, v in got.items() if k not in ("text", "src", "lang", "job", "chances")} == {"leans": 0, "marks": []} | want
 
 
 def test_our_examples_said_in_another_language_are_kept_unless_the_meaning_is_lost():

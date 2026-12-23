@@ -18,9 +18,10 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
+sys.path[:0] = [str(HERE), str(HERE.parent / "Backend")]
 import labels as L  # noqa: E402
 import write  # noqa: E402
+from server.intel.small.reader import _spans  # noqa: E402
 
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
@@ -67,7 +68,7 @@ def encode(tok, r: dict, before=None) -> dict:
         for i, (s, t) in enumerate(e["offset_mapping"]):
             if part[i] != 0 or s == t:
                 continue
-            marks[i] = 0
+            marks[i] = -100 if r.get("marks_open") else 0
             for a, b, m in r["marks"]:
                 if s < b and t > a:
                     inside = i > 0 and marks[i - 1] in (L.BIO.index(f"B-{m}"), L.BIO.index(f"I-{m}"))
@@ -225,6 +226,45 @@ def hand_report(asks: np.ndarray, rows: list[dict], show: bool = True) -> dict:
     return out
 
 
+def marks_report(model, tok, device, others: list[tuple[dict, np.ndarray]], show: bool = True) -> dict:
+    """Towns, named places and danger on tests/marks.tsv. others: the other hand-labelled messages with their flags, which
+    tell how often danger is seen where there is none."""
+    rows = write.hand_marks()
+    items = [encode(tok, r | {"marks": []}) for r in rows]
+    got = answers_of(model, items, tok.pad_token_id, device)
+    out, faults = {}, []
+    for kind in ("town", "place"):
+        found = want = false = 0
+        for r, item, z in zip(rows, items, got["marks"]):
+            e = tok(r["text"], truncation=True, max_length=MAX_TOKENS, return_offsets_mapping=True)
+            mine = [i for i, m in enumerate(item["message"]) if m]
+            spans = _spans(r["text"], [L.BIO[int(z[i].argmax())] for i in mine], [e["offset_mapping"][i] for i in mine]).get(kind, [])
+            hit = [w for w in r[kind] if any(w in s or s in w for s in spans)]
+            extra = [s for s in spans if not any(w in s or s in w for w in r[kind])]
+            want, found, false = want + len(r[kind]), found + len(hit), false + len(extra)
+            if len(hit) < len(r[kind]) or extra:
+                faults.append(f"{kind} {r['lang']}: {r['text']}: {spans}")
+        out[kind] = {"named": want, "found": found, "false": false}
+    p = 1 / (1 + np.exp(-np.stack(got["flags"])[:, L.FLAGS.index("danger")]))
+    real = np.array([r["danger"] for r in rows]) == 1
+    calm = [(float(1 / (1 + np.exp(-z[L.FLAGS.index("danger")]))), r) for r, z in others]
+    for t in (.5, .8, .95):
+        out[f"danger_{t}"] = {"of": int(real.sum()), "seen": int((p[real] >= t).sum()), "false": int((p[~real] >= t).sum()),
+                              "calm": int((~real).sum()), "elsewhere": sum(c >= t for c, _ in calm)}
+    if show:
+        for k, v in out.items():
+            print(f"  {k}: {v}")
+        for f in faults:
+            print("    " + f)
+        for r, x in zip(rows, p):
+            if (x >= .8) != bool(r["danger"]):
+                print(f"    danger {x:.2f} {r['lang']}: {r['text']}")
+        for x, r in sorted(calm, key=lambda c: -c[0]):
+            if x >= .8:
+                print(f"    danger {x:.2f} elsewhere, {r['asks']} {r['lang']}: {r['text']}")
+    return out
+
+
 def main(base: str, epochs: int, name: str, rows: int, size: int, rate: float, seed: int = 13) -> None:
     random.seed(seed)
     torch.manual_seed(seed)
@@ -288,6 +328,7 @@ def main(base: str, epochs: int, name: str, rows: int, size: int, rate: float, s
               "leans": score(hand_out, [h | {"flags": [0, 0, float(r.get("leans", r["asks"] == "follow"))], "flags_known": [0, 0, 1.0]}
                                         for h, r in zip(hand, hand_rows)]).get("leans")}
     print(f"  cannot be understood alone: found with F1 {scores['leans']:.1%}")
+    scores["marks"] = marks_report(model, tok, device, list(zip(hand_rows, hand_out["flags"])))
     out = OUT / "reader" / name
     out.mkdir(parents=True, exist_ok=True)
     torch.save(model.state_dict(), out / "model.pt")

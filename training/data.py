@@ -18,10 +18,11 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
+sys.path[:0] = [str(HERE), str(HERE.parent / "Backend")]
 import labels as L  # noqa: E402
 import patterns  # noqa: E402
 import write  # noqa: E402
+from server.intel.geo import towns  # noqa: E402
 
 DATA = HERE / "out" / "data"
 CAP_PUBLIC = 120                                  # per label and language, so travel stays the bulk
@@ -58,26 +59,58 @@ def from_examples() -> list[dict]:
     return out
 
 
-def marks_of(message: dict) -> list | None:
-    """Where the copied words stand in the text; None when one of them is not there word for word."""
-    text, found = message["text"], []
+def town_spans(text: str) -> list[tuple[int, int]]:
+    """Every town of the table in the text; in an Indian script with the ending that is glued to it."""
+    latin, _, _ = towns._table()
+    out = []
+    for at, town in towns.named(text):
+        words = list(re.finditer(r"[^\s,.;:!?।()\"“”]+", text[at:]))
+        n = 1
+        if text[at].isascii():
+            n = next((k for k in (4, 3, 2) if len(words) >= k and " ".join(w.group() for w in words[:k]).lower() in latin), 1)
+        if words:
+            out.append((at, at + words[n - 1].end()))
+    return out
+
+
+def without_list(message: dict) -> str:
+    """The text without the list of the copied words that the writer now and then sets behind it: "... any blockades? Parli,
+    market, afternoon, bus"."""
+    text = message["text"].strip()
+    copied = {(message.get(m) or "").strip().lower() for m in L.MARKS} - {""}
+    for end in reversed(list(re.finditer(r"(?<=[.?!।])\s+", text))):
+        items = [x.strip(" .?!।").lower() for x in text[end.end():].split(",")]
+        if len(items) >= 2 and sum(i in copied for i in items) >= max(2, len(items) - 1):
+            return text[:end.start()]
+    return text
+
+
+def marks_of(message: dict, text: str) -> tuple[list, bool]:
+    """(where the copied words and the towns of the table stand in the text, whether that is all there is to mark).
+
+    The writer also copies what its message does not say: a town it was offered, "bus" for बस. In the same letters such a
+    word is simply not there; in others, or when a part of it is there, the message may well say it in its own way, and then
+    nothing is known about its other words."""
+    low, found, all_ = text.lower(), [], True
     for m in L.MARKS:
         word = (message.get(m) or "").strip()
-        if not word:
-            continue
-        at = text.lower().find(word.lower())
-        if at < 0:
-            return None
-        if not any(s < at + len(word) and at < e for s, e, _ in found):
-            found.append([at, at + len(word), m])
-    return sorted(found)
+        at = low.find(word.lower()) if word else -1
+        if at >= 0:
+            if not any(s < at + len(word) and at < e for s, e, _ in found):
+                found.append([at, at + len(word), m])
+        elif word and m != "town":
+            same_letters = word.isascii() == text.isascii()
+            if not same_letters or any(w in low for w in re.findall(r"\w{4,}", word.lower())):
+                all_ = False
+    found += [[s, e, "town"] for s, e in town_spans(text) if not any(a < e and s < b for a, b, _ in found)]
+    return sorted(found), all_
 
 
 def taught(made: dict, read: dict) -> dict | None:
     """What one written sentence teaches, or None when the second reader, who was not told what was meant, disagrees.
     made: what the writer was asked for ("known") and wrote; read: the chances the reader gives (write.check)."""
     known, asks = made["known"], read.get("asks") or {}
-    row = {"text": made["text"].strip(), "src": made["job"].split("|")[0].rstrip("0123456789"), "lang": made["lang"],
+    row = {"text": without_list(made), "src": made["job"].split("|")[0].rstrip("0123456789"), "lang": made["lang"],
            "job": made["job"], "leans": int("leans" in (known.get("flags") or []) or known.get("asks") == "follow")}
     if made.get("before"):
         row["before"] = made["before"]
@@ -105,9 +138,10 @@ def taught(made: dict, read: dict) -> dict | None:
             if read.get(head, {}).get(known[head][0], 0) < AGREES:
                 return None
             row[head] = known[head]
-    marks = marks_of(made)
-    if marks:
-        row["marks"] = marks
+    if row["src"] == "write":
+        row["marks"], all_ = marks_of(made, row["text"])
+        if not all_:
+            row["marks_open"] = 1                       # its other words may be marks too
     return row
 
 
@@ -217,7 +251,7 @@ def split(rows: list[dict]) -> tuple[list[dict], list[dict]]:
 
 def main() -> None:
     rows = from_examples() + patterns.rows() + from_public() + from_written()
-    fit = fit_to_teach(rows, [r["text"] for r in write.hand_labelled()])
+    fit = fit_to_teach(rows, [r["text"] for r in (*write.hand_labelled(), *write.hand_marks())])
     train, val = split(fit)
     folder = DATA / "reader"
     folder.mkdir(parents=True, exist_ok=True)

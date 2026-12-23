@@ -18,19 +18,24 @@ R2, task by task:
 |---|---|---|
 | 2.1 Sixty situations | Done. Answers of 3.1: 85 of 100 | `94eb0a1` |
 | 2.2 to 2.6 First look, lanes, instructions, cards, asking with buttons | Done, last fixes in 2.15 | `65971c4`, `fffb9a2`, `176f8ab` |
-| 2.7 Near me | Done, short tests missing | `f90dbca`, `21c1eca` |
-| 2.8 Claims | Saved preferences missing | |
+| 2.7 Near me | Done, also around a landmark that was named | `f90dbca`, `21c1eca`, `e96e805`, `1671aa8` |
+| 2.8 Claims | Done | `1671aa8` |
 | 2.9 Itinerary on the map, long press, Clear trip | Done | `866e42f` |
 | 2.10 Home buttons | Done | `21c1eca` |
 | 2.11 City guides | Done: downloads, filling, one list, only towns in use get work | `2162078`, `a4bed7f`, and the two after it |
 | 2.12 New tour | Done: one run through Home, Chat, Trip and Map | the commit "A new tour" |
-| 2.13 Small models on the server | Done; the measuring pipeline does not fetch them yet | `ba9567a` |
-| 2.14 Teach our own models | Measuring and test sets in `training/`; data builders and teaching are next, on the laptop | |
-| 2.15 Fixes from the second measurement | Not started | |
-| Release 3.2.0 | Version, notes and pull request missing | |
+| 2.13 Small models on the server | Done, the measuring pipeline uses them too | `ba9567a` |
+| 2.14 Teach our own models | The server is ready for both (`small/reader.py`, `small/grounded.py`) and uses the ready-made ones until a pack is there. The sentences are written on the laptop; teaching comes next | `e96e805`, `ddee922` |
+| 2.15 Fixes from the second measurement | Done | `4b1d78e` to `8cac788` |
+| 2.16 Words as they are written | Done | the commit "Answers appear while they are written" |
+| 2.17 The right passage first | Measured, not needed (design 23.5) | |
+| Release 3.2.0 | Draft pull request 23; version and notes are in | `a240fe1` |
 
-Answers measured: 85 of 100 (3.1), 93 of 100 (first R2 run, 60 situations), 82 on the 16 weakest. Weak ones left: a PNR
-question that hung, code asked for, adding a ticket, thanks, calling a relative.
+Answers measured: 85 of 100 (3.1), 93 (first run of R2), 95 (second, all situations), 96 on the twenty plans and places nearby.
+
+Our own models need no deploy: `python training/pack.py bundle` makes `own-models.tar`, it goes to the release `bundle` of
+the private storage repository, then Actions > provision > "models". The next message uses them; Actions > diagnose says
+which are there.
 
 ## Decisions taken on the way
 
@@ -102,6 +107,15 @@ Each line: what was decided, why, and what it costs if it was wrong.
 - Doubts of the checker count only for prices, times, distances, long numbers and open, closed, free, allowed. Estimates,
   durations and helplines never count. A doubted shop name is not acted on yet.
 - Two processor threads per model, not loaded when memory is short, freed after an idle hour (a worker: a minute).
+- Ready-made free deciders (d3-edge, GLiNER Decide) are not used: 59 and 55 % right on our messages, our own 94 %.
+- The Reader gets the last question and answer with the message. It is asked first; when it is under 0.8, names a town that
+  is not in the table, or cannot tell whether a named place is looked for or looked around, Google's free model reads the
+  message. When that is full, the unsure reading is used and nothing is ruled out.
+- Times, limits and rests of the three lanes are in design 23.4. They were set on a day when the better models were full; if
+  they are too short, an answer comes from a simpler model than needed.
+- A step of a plan at a time the planner did not give is taken out, and so is a place close by that nobody named. If a
+  model proposes something good at a time of its own, it is lost.
+- Our own Checker is asked about each number, day and "open" by itself, also when the number stands in the facts.
 - Alike questions share an answer only when towns, their order, days, numbers and people are the same.
 
 ## Small things left for later

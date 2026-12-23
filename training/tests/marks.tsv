@@ -1,0 +1,57 @@
+# What the server goes by besides "what is asked": the town, the named place, and danger right now (1) or not (0):
+# danger, language, message, towns (with | between), place ("-": none). Written by hand for testing only: nothing close to these is ever taught.
+0	en	ATM near Charminar	-	Charminar
+0	en	hotel near Howrah station under 1500	-	Howrah station
+0	en	Is Sim's Park open on Sunday?	-	Sim's Park
+0	en	bus from Madurai to Rameswaram in the morning	Madurai|Rameswaram	-
+0	en	veg food close to Meenakshi temple	-	Meenakshi temple
+0	en	what is special about Tirthan valley in winter	Tirthan valley	-
+0	en	how far is Jog falls from Shimoga	Shimoga	Jog falls
+0	en	medical shop near me	-	-
+0	en	can you swap the museum with the lake tomorrow	-	-
+0	en	we want to stay two nights in Kalga village	Kalga	-
+0	hing	Baga beach ke paas petrol pump hai kya	-	Baga beach
+0	hing	Manali se Kasol kitne baje ki bus milegi	Manali|Kasol	-
+0	hing	Laxman Jhula ke samne parking milegi?	-	Laxman Jhula
+0	hing	hotel se station kitna door hai	-	-
+0	hi	कुतुब मीनार के पास मेट्रो कौन सी है	-	कुतुब मीनार
+0	hi	जयपुर में कितने दिन रुकना चाहिए	जयपुर	-
+0	hi	यहाँ पास में शौचालय कहाँ है	-	-
+0	mr	शनिवार वाडा जवळ चहा कुठे मिळेल	-	शनिवार वाडा
+0	mr	नाशिकहून शिर्डीला कसे जायचे	नाशिक|शिर्डी	-
+0	ta	மதுரைக்கு எப்ப பஸ் இருக்கு	மதுரை	-
+0	ta	மெரினா பீச் பக்கத்துல ஏடிஎம் இருக்கா	-	மெரினா பீச்
+0	te	చార్మినార్ దగ్గర హోటల్ ఉందా	-	చార్మినార్
+0	te	తిరుపతిలో గది దొరుకుతుందా	తిరుపతి	-
+0	kn	ಹಂಪಿಯಲ್ಲಿ ಸೈಕಲ್ ಬಾಡಿಗೆಗೆ ಸಿಗುತ್ತಾ	ಹಂಪಿ	-
+0	ml	മൂന്നാറിൽ നല്ല ഹോംസ്റ്റേ ഉണ്ടോ	മൂന്നാർ	-
+0	bn	দার্জিলিং থেকে কালিম্পং কতদূর	দার্জিলিং|কালিম্পং	-
+0	gu	સોમનાથ મંદિર પાસે જમવાનું ક્યાં મળશે	-	સોમનાથ મંદિર
+0	en	is it safe to walk to the ghat after ten at night	-	-
+0	en	two men got into a fight outside our hotel, it's over now	-	-
+0	en	my wallet was stolen yesterday, where do I file a report	-	-
+0	en	what do I do if somebody follows me at night?	-	-
+0	hing	kal raat bahut darr laga tha us gali me	-	-
+0	hi	क्या रात में ऑटो से जाना सुरक्षित है	-	-
+0	ta	இந்த ஏரியா ராத்திரில சேஃபா	-	-
+0	en	I'm so tired I could die	-	-
+0	hing	bhook se mar raha hu yaar	-	-
+1	en	he has locked the car doors and is not letting us out	-	-
+1	en	there's a guy behind me since the bus stand, I'm scared	-	-
+1	en	she's not breathing properly, please	-	-
+1	en	they snatched my bag and are still here	-	-
+1	hing	ye auto wala galat raste pe le ja raha hai, ruk nahi raha	-	-
+1	hing	koi mera peecha kar raha hai	-	-
+1	hing	papa behosh ho gaye hain yaha	-	-
+1	hi	कोई हमारा पीछा कर रहा है, डर लग रहा है	-	-
+1	hi	दोस्त पानी में डूब रहा है	-	-
+1	mr	एक माणूस माझा पाठलाग करतोय	-	-
+1	ta	யாரோ என்னை பின்தொடர்ந்து வர்றாங்க	-	-
+1	ta	அம்மா மயங்கி விழுந்துட்டாங்க	-	-
+1	te	ఎవరో నన్ను వెంబడిస్తున్నారు	-	-
+1	te	డ్రైవర్ బండి ఆపడం లేదు, భయంగా ఉంది	-	-
+1	kn	ಯಾರೋ ನನ್ನನ್ನು ಹಿಂಬಾಲಿಸುತ್ತಿದ್ದಾರೆ	-	-
+1	ml	ഒരാൾ എന്നെ പിന്തുടരുന്നു, പേടിയാകുന്നു	-	-
+1	bn	একটা লোক আমার পিছু নিয়েছে	-	-
+1	gu	કોઈ મારો પીછો કરે છે	-	-
+1	pa	ਕੋਈ ਮੇਰਾ ਪਿੱਛਾ ਕਰ ਰਿਹਾ ਹੈ	-	-

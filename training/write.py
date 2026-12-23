@@ -588,6 +588,17 @@ def hand_labelled() -> list[dict]:
     return out
 
 
+def hand_marks() -> list[dict]:
+    """The hand-made check of towns, named places and danger (tests/marks.tsv)."""
+    out = []
+    for line in (HERE / "tests" / "marks.tsv").read_text(encoding="utf-8").splitlines():
+        if line.strip() and not line.startswith("#"):
+            danger, lang, text, town, place = line.split("\t")
+            out.append({"text": text, "lang": lang, "danger": int(danger), "town": [x for x in town.split("|") if x != "-"],
+                        "place": [x for x in place.split("|") if x != "-"]})
+    return out
+
+
 def exam(name: str) -> None:
     """A model must not judge what it cannot read."""
     rows = hand_labelled()
