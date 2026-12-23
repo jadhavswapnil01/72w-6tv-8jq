@@ -103,18 +103,33 @@ def _family(model: str) -> str:
     return "gemini3"
 
 
+# What each level is called, by family (ai.google.dev/gemini-api/docs/thinking, December 2026). "off" is as little as
+# the model allows: 3.8 Flash and the 4 models always think and answer "minimal" with an error.
+_ALWAYS_THINKS = ("gemini-3.8", "gemini-4")
+_BUDGET = {"off": 0, "low": 1024, "medium": 4096, "high": 8192}
+
+
 def _thinking(model: str, level: str) -> Optional[dict]:
-    """level: off | low | high. Thinking tokens count against tokens-per-minute, so batch work turns it off."""
+    """level: off | low | medium | high. Thinking tokens count against tokens-per-minute, so batch work turns it off."""
     fam = _family(model)
     if fam == "gemma4":
         return {"thinkingLevel": "high" if level == "high" else "minimal"}
     if fam == "gemini3":
-        return {"thinkingLevel": {"off": "minimal", "low": "low", "high": "high"}[level]}
+        if level == "off":
+            return {"thinkingLevel": "low" if model.startswith(_ALWAYS_THINKS) else "minimal"}
+        return {"thinkingLevel": level}
     if fam == "gemini2":
-        if "lite" in model:
-            return {"thinkingBudget": 0 if level == "off" else (1024 if level == "low" else 8192)}
-        return {"thinkingBudget": 0 if level == "off" else (1024 if level == "low" else 8192)}
+        return {"thinkingBudget": _BUDGET[level]}
     return None
+
+
+def _room_to_think(model: str, level: str) -> int:
+    """Thoughts are paid from the same output limit as the answer: without room for them the answer is cut off."""
+    if _family(model) not in ("gemini3", "gemini2"):
+        return 0
+    if level == "off":
+        return 1024 if model.startswith(_ALWAYS_THINKS) else 0
+    return _BUDGET[level]
 
 
 # ------------------------------------------------------------------------------------------------ payloads
@@ -141,8 +156,8 @@ def video_url_part(url: str, start_s: Optional[int] = None, end_s: Optional[int]
     return part
 
 
-def _estimate_tokens(contents: list[dict], system: Optional[str]) -> int:
-    n = len(system or "") // 4
+def _estimate_tokens(contents: list[dict], system: Optional[str], tools: Optional[list] = None) -> int:
+    n = (len(system or "") + (len(json.dumps(tools)) if tools else 0)) // 4
     for c in contents:
         for p in c.get("parts", []):
             if "text" in p:
@@ -159,13 +174,16 @@ def _estimate_tokens(contents: list[dict], system: Optional[str]) -> int:
 async def _payload(model: str, contents: list[dict], system: Optional[str], spec: TaskSpec,
                    schema: Optional[dict], tools: Optional[list], tool_config: Optional[dict],
                    max_tokens: Optional[int], thinking: Optional[str], strict: bool = True) -> dict:
-    gen: dict = {"maxOutputTokens": max_tokens or spec.max_tokens, "temperature": spec.temperature}
+    level = thinking or spec.thinking
+    gen: dict = {"maxOutputTokens": (max_tokens or spec.max_tokens) + _room_to_think(model, level)}
+    if _family(model) != "gemini3":                # Gemini 3 and newer: its own settings are the best, others are refused
+        gen["temperature"] = spec.temperature
     if schema is not None and await _cap_on(model, "json"):
         gen["responseMimeType"] = "application/json"
         # strict=False: plain JSON mode (the schema is in the prompt); the answer is still validated here.
         if strict and await _cap_on(model, "schema"):
             gen["responseJsonSchema"] = schema
-    th = _thinking(model, thinking or spec.thinking)
+    th = _thinking(model, level)
     if th and await _cap_on(model, "thinking"):
         gen["thinkingConfig"] = th
     if spec.media_resolution and _family(model) in ("gemini3", "gemini2"):
@@ -308,7 +326,7 @@ async def generate(task: str, contents: list[dict], *, system: Optional[str] = N
         used = await cache.incr_window(f"intel:llm:task:{task}:{quota.pacific_day()}", 26 * 3600)
         if used and used > limit:
             raise LLMError(f"{task}: daily budget of {limit} calls used")
-    est = _estimate_tokens(contents, system) + (max_tokens or spec.max_tokens) // 3
+    est = _estimate_tokens(contents, system, tools) + (max_tokens or spec.max_tokens) // 3
     errors: list[str] = []
     started = time.monotonic()
     for model in models or spec.models:
@@ -322,7 +340,7 @@ async def generate(task: str, contents: list[dict], *, system: Optional[str] = N
             if deadline_s is not None and time.monotonic() - started > deadline_s - 4:
                 errors.append("out of time")
                 raise LLMError(f"{task}: " + "; ".join(errors))
-            if not await quota.acquire(model, est, prio, slot):
+            if not await quota.acquire(model, est, prio, slot, spec.day_share):
                 errors.append(f"{model} (key {n}): busy")
                 continue
             for attempt in range(3):               # feature-rejection retries on the same model

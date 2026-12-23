@@ -21,6 +21,7 @@ def test_sixty_situations_spread_over_kinds_and_lengths():
 
 
 def _answer(monkeypatch, case_id, text):
+    """What the traveller would read if a model wrote [text], also when asked to write it again."""
     async def model(task, contents, **kw):
         return LLMResult(data=None, text=text, model="m", raw={})
     monkeypatch.setattr(agent, "generate", model)
@@ -31,7 +32,10 @@ def _answer(monkeypatch, case_id, text):
 def test_an_answer_is_held_to_the_rules(monkeypatch):
     good = _answer(monkeypatch, "rail-coach", "Coach B2, seat 34, a lower berth.")
     assert good.score == 100 and not good.misses
-    wrong = _answer(monkeypatch, "rail-platform", "It leaves from platform 3.")
+    wrong = _answer(monkeypatch, "where-history-town", "Go to Fusion Bay in Fort Kochi for seafood.")
     assert wrong.hard and wrong.score < 20
+    # A number nobody gave never reaches the traveller, and still counts against the model.
+    made_up = _answer(monkeypatch, "rail-platform", "It leaves from platform 3. The boards at the station show it.")
+    assert made_up.text == "The boards at the station show it." and any("made up" in m for m in made_up.misses)
     before = tools.call
     assert _answer(monkeypatch, "act-call-mom", "I have called your mom.").misses and tools.call is before

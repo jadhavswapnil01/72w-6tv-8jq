@@ -104,12 +104,12 @@ async def test_a_promise_without_a_tool_call_is_kept(monkeypatch):
     monkeypatch.setattr(tools, "_reminder_point", point)
     said = "Sure. I'll remind you to show the ticket when you reach the station."
     ctx = tools.Ctx(s=None, user_id="u", can_do={"place_reminder"}, wants={"place_reminder"})
-    assert await agent._keep_word(ctx, "chat_agent", said, [], "", [], 60) == said
+    assert await agent._keep_word(ctx, said, [], "", [], 60) == said
     assert ctx.blocks[0]["place"] == "Coimbatore Junction"
     assert asked == [{"mode": "ANY", "allowedFunctionNames": ["app_action"]}]
     # An app that cannot set it by itself gets the button, and words that match it.
     old = tools.Ctx(s=None, user_id="u", wants={"place_reminder"})
-    assert await agent._keep_word(old, "chat_agent", said, [], "", [], 60) == "Sure. Tap the button below to set the reminder."
+    assert await agent._keep_word(old, said, [], "", [], 60) == "Sure. Tap the button below to set the reminder."
     assert [a["kind"] for a in old.actions] == ["place_reminder"]
 
 

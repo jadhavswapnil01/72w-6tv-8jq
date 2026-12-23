@@ -135,12 +135,18 @@ async def key_cooling(slot: str) -> bool:
     return bool(slot) and await _exists(f"keycool:{slot}")
 
 
-async def acquire(model: str, est_tokens: int, priority: str = "batch", slot: str = "") -> bool:
-    """Reserves one call and its tokens in this minute and today on one key. False (nothing reserved) if over."""
+SCARCE = 50                # calls a day under which a model is kept for the questions that need it
+
+
+async def acquire(model: str, est_tokens: int, priority: str = "batch", slot: str = "", day_share: float = 1.0) -> bool:
+    """Reserves one call and its tokens in this minute and today on one key. False (nothing reserved) if over.
+    [day_share]: how much of a scarce model's day this task may use, the rest waits for harder questions."""
     q = quotas().get(model)
     if q is None or await cooling(model, slot):
         return False
-    share = BATCH_SHARE if priority == "batch" else {"rpm": 1.0, "tpm": 1.0, "rpd": 1.0}
+    share = dict(BATCH_SHARE) if priority == "batch" else {"rpm": 1.0, "tpm": 1.0, "rpd": 1.0}
+    if q.rpd <= SCARCE:
+        share["rpd"] = min(share["rpd"], day_share)
     if est_tokens > q.tpm * 0.75:
         return False
     minute = int(time.time() // 60)

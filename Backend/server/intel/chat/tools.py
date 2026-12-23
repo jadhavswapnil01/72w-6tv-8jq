@@ -25,12 +25,12 @@ from ..signals import zones as zone_mod
 from ..signals.taxonomy import CATEGORIES
 from ..trips.plan import Plan
 from ..web.search import web_search
+from .. import near
 from . import blocks, live, memory, whereabouts
 
 logger = logging.getLogger(__name__)
 IST = timezone(timedelta(hours=5, minutes=30))
 LEVELS = ["clear", "caution", "avoid", "danger"]
-NEARBY_KINDS = ["hospital", "police", "pharmacy", "atm", "toilets", "fuel", "information", "transport", "sight"]
 ACTIONS = ["call", "open_map", "add_to_trip", "reminder", "place_reminder", "share_location", "show_sos", "open_screen"]
 # How close counts as "there" for a place reminder (the app draws these as choices).
 REACH = ["place", "area", "city"]
@@ -66,6 +66,7 @@ SCREENS = {
     "update": "app update",
 }
 PROFILE_WHAT = ["contact", "health"]
+ASK_DO = ["share_ticket", "add_trip_item", "open_screen", "reply"]
 TRIP_MODES = ["flight", "train", "bus", "cab", "own_car", "own_bike", "rental", "auto", "metro", "ferry", "walk",
               "other"]
 
@@ -96,6 +97,7 @@ class Ctx:
     used: list[str] = field(default_factory=list)
     places: dict[int, Place] = field(default_factory=dict)
     can_do: set[str] = field(default_factory=set)      # what this app carries out by itself (app_action kinds)
+    can_ask: bool = False                              # this app draws questions with buttons (ask_user)
     wants: set[str] = field(default_factory=set)       # the reminder this message asks for (claims.wants)
     did: set[str] = field(default_factory=set)         # what was really done in this turn
     offered: set[str] = field(default_factory=set)     # what waits for a tap: a button or a preview
@@ -123,9 +125,14 @@ DECLARATIONS = [
     {"name": "place_info", "description": "Everything known about one place (a sight, temple, park, station...): "
      "summary, tickets, hours, time needed, best time, tips, warnings, with dates and sources.",
      "parameters": _s("", name_=STR, city=STR)},
-    {"name": "nearby", "description": "Places of one kind near the traveller, nearest first, with distance and phone: "
-     "hospitals, police, pharmacies, ATMs, toilets, fuel, tourist information, stations, or sights.",
-     "parameters": _s("", kind_={**STR, "enum": NEARBY_KINDS}, radius_km=NUM)},
+    {"name": "nearby", "description": "What is really close to the traveller now, with the walk, opening, phone and rating. "
+     "For anything they look for around them: medical shop, hospital, police, ATM, toilets, water, petrol, EV charging, "
+     "vegetarian food, tea, hotel, luggage storage, laundry, bus stop, station, sights, or their own words (masala dosa, "
+     "optician, gurdwara).",
+     "parameters": _s("", kind_={**STR, "description": "what they look for, a few words in English"},
+                      around={**STR, "description": "a place or town to look around; empty means where they are now"},
+                      closest={"type": "boolean", "description": "true: only the way there counts; false: a good one close by"},
+                      radius_km=NUM)},
     {"name": "safety_check", "description": "Safety now around the traveller or a named place: risk zones (caution, "
      "avoid, danger) with reasons and when they matter, and recent incidents in the city.",
      "parameters": _s("", place={**STR, "description": "a place or area; empty means where the traveller is"},
@@ -207,6 +214,18 @@ DECLARATIONS = [
                       number=STR, place=STR, date=STR, time=STR, minutes=NUM, note=STR,
                       screen={**STR, "enum": list(SCREENS)}, city=STR,
                       reach={**STR, "enum": REACH}, alarm={"type": "boolean"}, asked={"type": "boolean"})},
+    {"name": "ask_user", "description": "Show one question with two to four buttons, when their answer decides what happens "
+     "next or something of theirs is missing, such as a journey that is not in the plan. Buttons do things: share_ticket (they "
+     "share the ticket or booking and Saarthi reads it), add_trip_item (opens the trip editor, filled with what you know), "
+     "open_screen, reply (sends its label as their answer). Not for what you can answer or assume yourself.",
+     "parameters": _s("", question_={**STR, "description": "short, in their language"},
+                      options_={"type": "array", "items": {"type": "object", "properties": {
+                          "label": {**STR, "description": "2 to 4 words"}, "do": {**STR, "enum": ASK_DO},
+                          "screen": {**STR, "enum": list(SCREENS)},
+                          "kind": {**STR, "enum": ["travel", "stay", "visit"]}, "mode": {**STR, "enum": TRIP_MODES},
+                          "from": STR, "to": STR, "place": STR, "city": STR,
+                          "start": {**STR, "description": "YYYY-MM-DD or YYYY-MM-DDTHH:MM"}, "end": STR, "number": STR},
+                          "required": ["label", "do"]}})},
     {"name": "start_tour", "description": "Offer Saarthi's guided tour of a museum, fort, temple, church, garden, "
      "viewpoint or other sight: stops in visiting order, what to look for, stories read aloud, and a guide to ask. "
      "Use it when the traveller wants a guide, is at such a place, or asks to be shown around.",
@@ -225,6 +244,31 @@ DECLARATIONS = [
                           "text": {**STR, "description": "health: the note, a few words"}},
                           "required": ["op", "what"]}})},
 ]
+
+
+_ASKS = {k: re.compile(rx, re.I) for k, rx in {
+    "price_check": r"price|cost|₹|\brs\b|rupee|expensive|overcharg|menu|bill|cheat|worth",
+    "profile_change": r"contact|allerg|medic|condition|health|blood|asthma|diabet",
+    "checklist": r"\b(?:lists?|pack\w*|carry|check ?list|bring)\b",
+    "phrase_card": r"\b(?:say|tell (?:him|her|them|the)|translat\w*|language|phrase|speak|word for|write|show (?:him|her|them|the))\b",
+    "forget": r"\b(?:forget|delete|remove|clear)\b|भूल",
+    "fare_check": r"fare|\bautos?\b|\bcabs?\b|taxi|rickshaw|uber|\bola\b|rapido|₹|\brs\b|rupee",
+    "start_tour": r"guide|tour|show (?:me|us) around|story|history",
+}.items()}
+_FOR = {
+    "price_check": ("trouble",), "profile_change": ("do", "app"), "checklist": ("plan", "do", "trip"),
+    "phrase_card": ("way", "trouble", "do"), "forget": (), "fare_check": ("way", "plan", "trouble"), "start_tour": ("idea", "do"),
+    "safe_route": ("way", "near", "safety", "plan", "trouble", "idea"), "plan_day": ("plan", "idea", "trip", "trouble"),
+}
+
+
+def declared(ctx: Ctx, look, message: str, *, image: bool = False) -> list[dict]:
+    """The tools this message can need: a short list is read faster and chosen from better than all of them."""
+    def needed(n: str) -> bool:
+        if n == "ask_user":
+            return ctx.can_ask
+        return not look.known or image or n not in _FOR or look.intent in _FOR[n] or bool(n in _ASKS and _ASKS[n].search(message))
+    return [d for d in DECLARATIONS if needed(d["name"])]
 
 
 # ------------------------------------------------------------------------------------------------ lookups
@@ -329,9 +373,8 @@ async def t_search_guide(ctx: Ctx, query: str, city: Optional[str] = None) -> di
     res = await guide.search(ctx.s, c.id if c else None, query, k=5)
     if not res:
         return {"city": c.name if c else None, "passages": [], "note": "Nothing in the guide; try web_search."}
-    top = res[0]
-    if top["kind"] == "place" and top.get("place_id"):
-        p = await ctx.s.get(Place, top["place_id"])
+    for top in res[:4]:
+        p = await ctx.s.get(Place, top["place_id"]) if top["kind"] == "place" and top.get("place_id") else None
         if p:
             ctx.places[p.id] = p
             ctx.add_block(blocks.place_card(p, await _facts(ctx, place_id=p.id, limit=6)))
@@ -360,43 +403,38 @@ async def t_place_info(ctx: Ctx, name: str, city: Optional[str] = None) -> dict:
     return out
 
 
-async def t_nearby(ctx: Ctx, kind: str, radius_km: Optional[float] = None) -> dict:
-    if ctx.lat is None:
-        return {"error": "The traveller has not shared their location for this question. Ask where they are, or "
-                         "suggest turning on location sharing for Saarthi."}
-    if (ctx.pos_age_s or 0) > whereabouts.HERE_S:
+async def t_nearby(ctx: Ctx, kind: str, radius_km: Optional[float] = None, closest: Optional[bool] = None,
+                   around: Optional[str] = None) -> dict:
+    spot = None
+    if around:
+        town = await find_city(ctx, around)
+        spot = (await _plan_point(ctx, around) or (town and town.lat is not None and (town.lat, town.lng, town.name))
+                or await _spot(ctx, around, ctx.city if whereabouts.town_is_current(ctx) else None))
+        if not spot:
+            return {"error": f"{around} was not found on the map. Ask which place they mean, or use search_guide."}
+    elif ctx.lat is None:
+        return {"error": "Their position is not shared for this question. Ask where they are, or to turn on location for Saarthi."}
+    elif (ctx.pos_age_s or 0) > whereabouts.HERE_S:
         return {"error": f"Their position is {whereabouts.ago(ctx.pos_age_s)} old, too old for what is near them now. Ask "
                          "where they are, or ask them to turn on Location and ask again."}
-    kind = kind if kind in NEARBY_KINDS else "sight"
-    cats = [kind] if kind != "sight" else None
-    if kind == "hospital":
-        cats = ["hospital", "clinic"]
-    radius = min(max(radius_km or (5 if kind in ("hospital", "police") else 3), 0.5), 25) * 1000
-    me = func.ST_SetSRID(func.ST_MakePoint(ctx.lng, ctx.lat), 4326)
-    dist = func.ST_Distance(func.Geography(Place.geom), func.Geography(me))
-    q = select(Place, dist.label("d")).where(Place.status == "active", Place.geom.isnot(None),
-                                             func.ST_DWithin(func.Geography(Place.geom), func.Geography(me), radius))
-    q = q.where(Place.category.in_(cats)) if cats else q.where(Place.category.notin_(SERVICE))
-    rows = (await ctx.s.execute(q.order_by(dist if cats else Place.popularity.desc()).limit(8))).all()
-    if not rows and kind in ("hospital", "police") and radius < 20000:
-        return await t_nearby(ctx, kind, 20)
-    if not rows:
-        return {"places": [], "note": f"No {kind} found within {radius / 1000:.0f} km in our map data."}
-    items = []
-    for p, d in rows:
-        dd = p.details or {}
-        items.append({"place_id": p.id, "name": p.name, "category": p.category, "lat": p.lat, "lng": p.lng,
-                      "distance_m": int(d), "phone": dd.get("phone"), "hours": dd.get("opening_hours"),
-                      "emergency": dd.get("emergency")})
-    label = {"hospital": "Hospitals and clinics", "police": "Police", "pharmacy": "Pharmacies", "atm": "ATMs",
-             "toilets": "Toilets", "fuel": "Fuel", "information": "Tourist information", "transport": "Stations",
-             "sight": "Places to see"}[kind]
-    ctx.add_block(blocks.place_list(f"{label} near you", items))
-    ctx.add_block(blocks.map_preview((ctx.lat, ctx.lng), [
-        {"lat": i["lat"], "lng": i["lng"], "label": i["name"], "icon": blocks.CATEGORY_ICONS.get(i["category"], "place")}
-        for i in items], title=f"{label} near you"))
-    return {"places": [{"name": i["name"], "distance_km": round(i["distance_m"] / 1000, 1), "phone": i["phone"],
-                        "hours": i["hours"]} for i in items]}
+    at = spot[:2] if spot else (ctx.lat, ctx.lng)
+    got = await near.find(ctx.s, *at, kind, limit=8, closest=closest, far_m=int(radius_km * 1000) if radius_km else None)
+    if not got.places:
+        return {"kind": got.label, "places": [], "note": f"None found within {near.distance_text(got.within_m)}."
+                + ("" if got.google else " Only Saarthi's own map could be searched.")}
+    now = ctx.now.replace(tzinfo=None)
+    ctx.add_block(blocks.near_list(got))
+    out = {"kind": got.label, "places": [{k: v for k, v in {
+        "name": p.name, "distance": near.distance_text(p.distance_m, p.walk_min), "open": near.open_text(p, now),
+        "rating": f"{p.rating} from {p.ratings} people" if p.rating and p.ratings else None, "phone": p.phone,
+        "emergency": "has an emergency ward" if p.emergency else None}.items() if v} for p in got.places[:6]]}
+    if not got.google:
+        out["note"] = "From Saarthi's own map only; there may be closer ones it does not know."
+    if spot:
+        out["measured_from"] = spot[2]
+    elif (ctx.pos_age_s or 0) > 600 or (ctx.accuracy_m or 0) > 300:
+        out["position"] = f"{whereabouts.ago(ctx.pos_age_s or 0)} old, exact to {ctx.accuracy_m or '?'} m: distances may be off"
+    return out
 
 
 async def t_safety_check(ctx: Ctx, place: Optional[str] = None, city: Optional[str] = None) -> dict:
@@ -1023,13 +1061,29 @@ async def t_profile_change(ctx: Ctx, summary: str, changes: list) -> dict:
             "note": "Nothing is changed until the traveller taps Keep on the preview."}
 
 
+async def t_ask_user(ctx: Ctx, question: str, options: list) -> dict:
+    kept = []
+    for o in options or []:
+        label, do = str(o.get("label") or "").strip()[:40], o.get("do")
+        if not label or do not in ASK_DO or (do == "open_screen" and o.get("screen") not in SCREENS):
+            continue
+        keep = {"open_screen": ("screen",), "reply": (), "share_ticket": (),
+                "add_trip_item": ("kind", "mode", "from", "to", "place", "city", "start", "end", "number")}[do]
+        kept.append({"label": label, "do": do, "params": {k: str(o[k]).strip()[:80] for k in keep if o.get(k)}})
+    if len(kept) < 2 or not question.strip():
+        return {"error": "Give a question and two to four options, each with a label and what it does."}
+    ctx.add_block(blocks.ask(question.strip()[:160], kept[:4]))
+    ctx.offered.add("ask")
+    return {"question_shown": True, "note": "The question and its buttons are under your answer: do not write them out again."}
+
+
 RUN = {
     "search_guide": t_search_guide, "place_info": t_place_info, "nearby": t_nearby, "safety_check": t_safety_check,
     "weather": t_weather, "web_search": t_web_search, "plan_day": t_plan_day, "checklist": t_checklist,
     "phrase_card": t_phrase_card, "remember": t_remember, "forget": t_forget, "app_action": t_app_action,
     "trip_read": t_trip_read, "trip_change": t_trip_change, "profile_change": t_profile_change,
     "start_tour": t_start_tour, "fare_check": t_fare_check, "safe_route": t_safe_route,
-    "price_check": t_price_check,
+    "price_check": t_price_check, "ask_user": t_ask_user,
 }
 
 LABELS = {
@@ -1040,7 +1094,7 @@ LABELS = {
     "trip_read": "Reading your trip", "trip_change": "Preparing the change",
     "profile_change": "Preparing the change",
     "start_tour": "Preparing your tour", "fare_check": "Checking the fare", "safe_route": "Finding the safest way",
-    "price_check": "Checking the prices",
+    "price_check": "Checking the prices", "ask_user": "Asking you",
 }
 
 

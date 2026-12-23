@@ -14,7 +14,7 @@ CATALOGUE = {
     "place_card": 1, "place_list": 1, "map_preview": 1, "safety_brief": 1, "weather_strip": 1,
     "day_timeline": 1, "checklist": 1, "phrase_card": 1, "source_list": 1, "trip_change": 1,
     "profile_change": 1, "tour_card": 1, "fare_check": 1, "route_compare": 1,
-    "price_check": 1, "did": 1,
+    "price_check": 1, "did": 1, "ask": 1,
 }
 
 CATEGORY_ICONS = {
@@ -59,6 +59,15 @@ def place_list(title: str, items: list[dict]) -> dict:
     lines = "; ".join(f"{i['name']} ({i['distance_m'] / 1000:.1f} km)" if i.get("distance_m") is not None
                       else i["name"] for i in items[:6])
     return _block("place_list", f"{title}: {lines}", title=title, items=items)
+
+
+def near_list(found) -> dict:
+    """What near.find found, nearest or best first. Google's texts are shown with its name (its terms ask for that)."""
+    from ..near import distance_text
+    items = [{**p.json(), "icon": found.icon} for p in found.places]
+    lines = "; ".join(f"{p.name} ({distance_text(p.distance_m)})" for p in found.places[:6])
+    return _block("place_list", f"{found.label}: {lines}", title=found.label, items=items, kind=found.kind,
+                  credit="Google Maps" if any(p.source == "google" for p in found.places) else None)
 
 
 def map_preview(center: tuple[float, float], pins: list[dict], zone_ids: Optional[list[int]] = None,
@@ -134,6 +143,11 @@ def did(kind: str, title: str, note: str, **params) -> dict:
     list). The phone carries it out when the card arrives and shows it with Undo; `uid` tells one from the next, so a
     card that arrives twice is still one reminder."""
     return _block("did", f"{title}: {note}", kind=kind, title=title, note=note, uid=uuid.uuid4().hex, **params)
+
+
+def ask(question: str, options: list[dict]) -> dict:
+    """One question with buttons; options: {label, do: share_ticket | add_trip_item | open_screen | reply, params}."""
+    return _block("ask", f"{question} ({' / '.join(o['label'] for o in options)})", question=question, options=options)
 
 
 def tour_card(p, t: Optional[dict]) -> dict:
