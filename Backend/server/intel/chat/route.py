@@ -1,8 +1,9 @@
 """A quick first look at a message (design section 8): what is asked, how long the answer should be, what to look up
 before writing it, and which models write it.
 
-Rules decide what is certain: an emergency, a greeting, a photo, "shorter". A small model reads the rest with a fixed
-form in well under a second. When it does not answer, the message gets a normal answer from the smart lane.
+Rules decide what is certain: an emergency, a greeting, a photo, "shorter". The small model on our own server reads the
+rest in about a tenth of a second (small/heads.py). When it is not sure, or the message leans on what was said before, a
+free Google model fills in the form. When that does not answer either, the message gets a normal answer from the smart lane.
 """
 from __future__ import annotations
 
@@ -12,11 +13,14 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
+from .. import near
 from ..common import cache
+from ..geo import towns
 from ..llm import LLMError
 from ..llm import quota
 from ..llm.run import run_json
 from ..llm.tasks import FLASH, TASKS
+from ..small import heads
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +82,7 @@ class Form(BaseModel):
 class Look(Form):
     """How to answer one message: the form, and what code decides from it."""
     lane: Lane = "smart"
+    own: bool = False                        # read by our own small model, not by Google's
     emergency: bool = False
     talk: bool = False                       # only a greeting or thanks: no tools, no cards
     known: bool = True                       # False: nothing read the message, so nothing is ruled out
@@ -127,11 +132,56 @@ def said_length(message: str, look: Look) -> Look:
     return look
 
 
+SURE = 0.8                 # our own reading counts from here on: right 99 times in 100 on messages it had not seen
+# Words that point back to what was said before; whoever reads the message needs that too.
+_POINTS_BACK = re.compile(
+    r"^\W*(?:and|or|but|also|then|so|yes|yeah|no|nope|ok|okay|what about|how about|aur|ya|phir|haan|nahi|और|फिर|हाँ|नहीं)\b|"
+    r"\b(?:it|its|that|there|those|them|these|they|he|she|him|her|one|ones|same|another|other|others|else|instead|both|either|"
+    r"first|second|third|last one|wo|woh|wahi|usme|uska|uske|iska|iske|dusra|dusri|वह|वो|वही|उसका|उसके|इसका|दूसरा|दूसरी)\b", re.I)
+_IN_A_TOWN = re.compile(r"\b(?:in|around|near|to|from)\s+(?!the\b|my\b)([A-Z][\w'-]+)")
+
+
+async def own_look(message: str, talked: bool = False) -> Optional[Look]:
+    """The first look by our own small model, or None when it is not sure. [talked]: something was said before."""
+    text = " ".join((message or "").split())
+    if not 3 <= len(text) <= 240 or text.count("?") > 1 or (talked and _POINTS_BACK.search(text)):
+        return None
+    town = towns.about(text)
+    if town is None and (m := _IN_A_TOWN.search(text)) and near.kind_of(m.group(1))[0] is None:
+        return None                                  # a town we do not know the name of: it decides what is looked up
+    chances = await heads.read("first_look", text)
+    if not chances:
+        return None
+    intents: dict[str, float] = {}
+    for heading, p in chances:
+        intent = heading.split()[0]
+        intents[intent] = intents.get(intent, 0) + p
+    intent, p = max(intents.items(), key=lambda v: v[1])
+    if p < SURE or intent == "follow":
+        return None
+    _, depth, needs, *hard = next(h for h, _ in chances if h.split()[0] == intent).split()
+    out = Look(intent=intent, depth=depth, needs=[n for n in needs.split(",") if n != "-"], hard=bool(hard), query=text,
+               town=town.name if town else "", own=True)
+    if "near" in out.needs:
+        out.kind = (await near.kind_in_any_language(text))[0] or ""
+        if not out.kind and intent == "near":
+            return None
+        if not out.kind:
+            out.needs.remove("near")
+    logger.info("chat: own look %s %.2f", intent, p)
+    return out
+
+
 async def look(message: str, *, moment: str = "", before: Optional[list[tuple[str, str]]] = None) -> Look:
     """[moment]: now, where they are and what is on or next, as lines. [before]: the last (who, text) pairs."""
     sure = rules(message)
     if sure is not None:
         return sure
+    own = await own_look(message, talked=bool(before))
+    if own is not None:
+        own = said_length(message, own)
+        own.lane = lane_of(own)
+        return own
     lines = "".join(f"{'They' if who == 'user' else 'Saarthi'} said before: {' '.join(t.split())[:220]}\n"
                     for who, t in (before or [])[-3:])
     try:

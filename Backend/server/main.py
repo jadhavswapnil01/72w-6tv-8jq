@@ -270,6 +270,12 @@ async def lifespan(app: FastAPI):
         app.state.stt_prefetch = asyncio.create_task(stt.prefetch())
     except Exception as e:
         logger.error(f"Speech-to-text prefetch failed to start: {e}")
+    try:
+        # Small models that read messages, search the guides and check answers: fetched once, in the background.
+        from server.intel.small import shelf
+        app.state.small_models = asyncio.create_task(shelf.prefetch())
+    except Exception as e:
+        logger.error(f"Small models failed to start: {e}")
     
     try:
         logger.info("Initializing medical records system...")

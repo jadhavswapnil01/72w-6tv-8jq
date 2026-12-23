@@ -1,0 +1,168 @@
+"""The shelf of small models: exact files, fetched once into the storage volume, loaded when needed, freed when idle."""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import logging
+import os
+import shutil
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Optional
+
+from ...lazy_model import LazyModel
+
+logger = logging.getLogger(__name__)
+
+ROOT = Path(os.getenv("SMALL_MODELS_DIR", "/app/storage/models/small"))
+HUB = "https://huggingface.co"
+THREADS = 2                     # of the server's four: an answer never waits for a model to finish something else
+IDLE_S = int(os.getenv("SMALL_MODELS_IDLE_S", "3600"))
+SPARE_MB = 900                  # memory that stays free for everything else
+
+
+@dataclass(frozen=True)
+class Weights:
+    """One model as it was tested: these files, this version, checked when they arrive."""
+    name: str
+    repo: str
+    version: str                                   # the commit, never "main"
+    files: tuple[tuple[str, int, str], ...]        # path, bytes, sha256
+    memory_mb: int                                 # what it takes when loaded
+    licence: str
+    does: str
+
+    @property
+    def folder(self) -> Path:
+        return ROOT / f"{self.name}-{self.version[:8]}"
+
+    def path(self, file: str) -> str:
+        return str(self.folder / file)
+
+    def ready(self) -> bool:
+        return all((self.folder / f).is_file() and (self.folder / f).stat().st_size == size for f, size, _ in self.files)
+
+
+MEANING = Weights(
+    "embeddinggemma-2", "onnx-community/embeddinggemma-2-ONNX", "daa72c51243991dfcaf9f9137d2c573d8f7790c0",
+    (("onnx/model_q4.onnx", 490742, "f9eeba97acddf139b8ee2ddf04bc30dceafa88de93fadf74d7644e0d61a477a9"),
+     ("onnx/model_q4.onnx_data", 174028800, "c3975f2d1ab7a1878ae31a7d7a9b7804a827aff3800b60dfceafce21cac3df49"),
+     ("tokenizer.json", 32170510, "4d777ef5bdc1aa36227abdfb77c3e49e7b9c892d16e1b6bda41c393504828be4")),
+    520, "Apache-2.0", "What a text means, in 100 languages: reads messages, searches the guides")
+GROUNDED = Weights(
+    "groundedness-guard-small", "Tamarillo/groundedness-guard-small", "ca67a6f24250fd4eb35930d991139ce012978f70",
+    (("onnx/model_quantized.onnx", 268341773, "53a08d434543d79180556b515feb31f0f7c1142c60adf51841253966aeb47422"),
+     ("onnx/tokenizer.json", 34363284, "ba4907b8b4792f0aa5bb4108976e98cafc6b52bbc60128982b28027d5add2e5a")),
+    480, "Apache-2.0", "Finds words of an answer that its facts do not support")
+ALL = (MEANING, GROUNDED)
+
+
+def enabled() -> bool:
+    if os.getenv("SMALL_MODELS", "on").strip().lower() in ("off", "0", "false", "none"):
+        return False
+    import importlib.util
+    return all(importlib.util.find_spec(m) is not None for m in ("onnxruntime", "tokenizers", "numpy"))
+
+
+def free_mb() -> Optional[int]:
+    """Memory the machine can still give, None where that cannot be read."""
+    try:
+        with open("/proc/meminfo") as f:
+            for line in f:
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) // 1024
+    except OSError:
+        pass
+    return None
+
+
+class NotNow(Exception):
+    """The model cannot be used at the moment: its files are not here yet, or memory is short."""
+
+
+def _load(w: Weights, onnx: str, tokenizer: str):
+    if not w.ready():
+        raise NotNow(f"{w.name}: files not here yet")
+    free = free_mb()
+    if free is not None and free < w.memory_mb + SPARE_MB:
+        raise NotNow(f"{w.name}: only {free} MB of memory free")
+    import onnxruntime as ort
+    from tokenizers import Tokenizer
+    options = ort.SessionOptions()
+    options.intra_op_num_threads, options.inter_op_num_threads = THREADS, 1
+    options.add_session_config_entry("session.intra_op.allow_spinning", "0")
+    return (ort.InferenceSession(w.path(onnx), options, providers=["CPUExecutionProvider"]),
+            Tokenizer.from_file(w.path(tokenizer)))
+
+
+def model(w: Weights, onnx: str, tokenizer: str = "tokenizer.json") -> LazyModel:
+    """(session, tokenizer), loaded at the first use and freed after an idle hour."""
+    return LazyModel(lambda: _load(w, onnx, tokenizer), idle_s=IDLE_S, name=w.name)
+
+
+def _fetch_file(w: Weights, file: str, size: int, sha256: str) -> None:
+    import httpx
+    target = w.folder / file
+    if target.is_file() and target.stat().st_size == size:
+        return
+    target.parent.mkdir(parents=True, exist_ok=True)
+    part = target.with_name(f"{target.name}.part{os.getpid()}")
+    digest = hashlib.sha256()
+    try:
+        with httpx.stream("GET", f"{HUB}/{w.repo}/resolve/{w.version}/{file}", follow_redirects=True,
+                          timeout=httpx.Timeout(30, read=120)) as r, open(part, "wb") as out:
+            r.raise_for_status()
+            for block in r.iter_bytes(1 << 20):
+                digest.update(block)
+                out.write(block)
+        if digest.hexdigest() != sha256:
+            raise ValueError(f"{file} is not the file that was tested")
+        os.replace(part, target)
+    finally:
+        part.unlink(missing_ok=True)
+
+
+def fetch(w: Weights) -> bool:
+    """The model's files into the storage volume. True when they are all there."""
+    if w.ready():
+        return True
+    need = sum(size for _, size, _ in w.files)
+    ROOT.mkdir(parents=True, exist_ok=True)
+    if shutil.disk_usage(ROOT).free < need + 2_000_000_000:
+        logger.warning("small models: no room for %s (%d MB)", w.name, need // 1_000_000)
+        return False
+    started = time.monotonic()
+    for file, size, sha256 in w.files:
+        _fetch_file(w, file, size, sha256)
+    logger.info("small models: %s fetched, %d MB in %.0f s", w.name, need // 1_000_000, time.monotonic() - started)
+    for old in ROOT.glob(f"{w.name}-*"):                   # an earlier version of the same model
+        if old != w.folder and old.is_dir():
+            shutil.rmtree(old, ignore_errors=True)
+    return w.ready()
+
+
+def prepare() -> None:
+    """Everything a first question needs: the files, and what is learned from the examples. Slow; not in the event loop."""
+    if not enabled():
+        logger.info("small models: switched off")
+        return
+    from . import heads
+    for w in ALL:
+        try:
+            fetch(w)
+        except Exception as exc:  # noqa: BLE001 - tried again at the next start; the server works without them
+            logger.info("small models: %s not fetched: %s", w.name, str(exc)[:200])
+    if MEANING.ready():
+        heads.learn_all()
+
+
+async def prefetch(delay_s: float = 45) -> None:
+    await asyncio.sleep(delay_s)
+    await asyncio.to_thread(prepare)
+
+
+def state() -> list[dict]:
+    """For the developer section and the logs."""
+    return [{"name": w.name, "does": w.does, "licence": w.licence, "ready": w.ready(),
+             "mb": sum(s for _, s, _ in w.files) // 1_000_000} for w in ALL]

@@ -21,6 +21,7 @@ from .geo import google
 from .kb.guide import SERVICE
 from .kb.skeleton import _similar_name
 from .models import Place
+from .small import heads
 
 logger = logging.getLogger(__name__)
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -97,6 +98,20 @@ def kind_of(what: str) -> tuple[Optional[str], str]:
             if n < left_over:
                 best, left_over = k, n
     return best, "" if best and left_over == 0 else w
+
+
+SURE_KIND = 0.55
+
+
+async def kind_in_any_language(what: str) -> tuple[Optional[str], str]:
+    """kind_of for "दवा की दुकान", "chai ki tapri" or "ಎಟಿಎಂ" too: the small model knows what is meant."""
+    kind, words = kind_of(what)
+    if kind or not words:
+        return kind, words
+    chances = await heads.read("near_kind", words)
+    if chances and chances[0][1] >= SURE_KIND and chances[0][0] in KINDS:
+        return chances[0][0], ""
+    return None, words
 
 
 @dataclass
@@ -222,7 +237,7 @@ def _worth(p: Near) -> float:
 async def find(s: AsyncSession, lat: float, lng: float, what: str, *, limit: int = 8, closest: Optional[bool] = None,
                far_m: Optional[int] = None, language: str = "en") -> Found:
     """[closest]: sorted by the way there; left out, food, stays and sights are sorted by how good they are as well."""
-    key, words = kind_of(what)
+    key, words = await kind_in_any_language(what)
     kind = KINDS.get(key) if key else None
     closest = not (kind and kind.good) if closest is None else closest
     reach = min(max(far_m or (kind.far_m if kind else 5000), 300), 50_000)

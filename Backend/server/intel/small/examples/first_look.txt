@@ -1,0 +1,609 @@
+# What a traveller's message asks for. One message per line, under a heading: = intent depth needs(comma, or -) hard?
+# The small model on the server learns from these (brain/decide.py). Written by hand: no real traveller's words.
+= fact line guide
+opening time of Amber fort
+entry ticket price for Elephanta caves?
+is the Akshardham temple closed on Mondays
+what are the visiting hours of Belur math
+how much is the camera charge at Konark
+which day is Salar Jung museum shut
+last entry time at Qutub Minar
+ticket rate for foreigners at Ajanta
+till what time does the Howrah flower market run
+is the toy train running in December?
+does the Vivekananda rock ferry work on Sunday
+who built the Charminar
+what language do people speak in Coorg
+how high is Rohtang pass
+plug type in India?
+wat is the entry fee of city palace jaipur
+is Tajmahal open tomorrow or friday off
+which year was Gateway of India made
+what does chai pani mean
+meaning of the word ghat
+how do you say thank you in Tamil
+kitne baje band hota hai lal bagh
+entry fee kitni hai jantar mantar ki
+Hawa mahal sunday ko khula hai?
+mandir subah kitne baje khulta hai
+museum me camera allowed hai kya
+तुलसी मानस मंदिर कब बंद होता है?
+लाल किला का टिकट कितना है
+क्या सोमवार को संग्रहालय खुला रहता है?
+कोणार्क मंदिर किसने बनवाया?
+अक्षरधाम में मोबाइल ले जा सकते हैं क्या
+शनिवारवाडा किती वाजता उघडतो?
+राजवाड्याचं तिकीट किती आहे?
+தஞ்சை பெரிய கோவில் நுழைவு கட்டணம் எவ்வளவு?
+அருங்காட்சியகம் திங்கட்கிழமை திறந்திருக்குமா?
+గోల్కొండ కోట ఎన్ని గంటలకు తెరుస్తారు?
+ಹಂಪಿ ದೇವಸ್ಥಾನದ ಪ್ರವೇಶ ಶುಲ್ಕ ಎಷ್ಟು?
+പത്മനാഭസ്വാമി ക്ഷേത്രം എത്ര മണിക്ക് അടയ്ക്കും?
+হাওড়া ব্রিজ কবে তৈরি হয়েছিল?
+সংগ্রহশালা কি রবিবার খোলা থাকে?
+સાબરમતી આશ્રમ કેટલા વાગ્યે ખુલે છે?
+ਹਰਿਮੰਦਰ ਸਾਹਿਬ ਵਿੱਚ ਲੰਗਰ ਕਿੰਨੇ ਵਜੇ ਤੱਕ ਚੱਲਦਾ ਹੈ?
+= fact normal guide
+what should i wear at the Jagannath temple
+what is the best month to visit Spiti
+how do people behave at an aarti, anything I should know
+what is special about Chettinad food
+is it ok to eat with left hand here
+how much should I tip a guide or a driver
+what is langar and can anybody eat there
+which sim card works best in Ladakh
+are credit cards accepted in small shops in Hampi
+is it rude to refuse tea at someones home
+what happens at Theyyam, can visitors watch
+how cold does Leh get in october
+masala dosa and uttapam me kya fark hai
+temple me kya pehen ke jaye
+ladakh ghumne ka sahi time kya hai
+लद्दाख जाने का सबसे अच्छा समय कौन सा है?
+गंगा आरती में क्या ध्यान रखना चाहिए?
+ஜல்லிக்கட்டு என்றால் என்ன?
+ഓണസദ്യയിൽ എന്തൊക്കെ ഉണ്ടാകും?
+गणपती विसर्जन कसं असतं?
+= fact detailed guide
+tell me the story of Rani Padmini
+why is Fatehpur Sikri abandoned
+explain the history of the Chola temples
+tell me about Kalaripayattu
+who was Tipu Sultan and why do people here remember him
+what is the meaning of the carvings at Khajuraho
+explain how Durga puja is celebrated in Kolkata
+everything I should know about Kumbh mela
+hampi ka itihas batao
+ताजमहल की कहानी विस्तार से बताओ
+மகாபலிபுரம் வரலாறு சொல்லுங்கள்
+= fact detailed guide hard
+do foreigners need a permit for Nathula pass
+which is better for a first visit, Ranthambore or Jim Corbett
+do i need an inner line permit for Arunachal and how to get it
+Darjeeling or Gangtok in January with small kids?
+is it better to book jungle safari before or at the gate
+can I carry my medicines and syringes on a domestic flight
+what are the rules for flying a drone at the beach
+can I drive in Goa with my UK licence
+do I need yellow fever vaccine for India
+which insurance covers trekking above 4000 metres
+altitude sickness tablets, should I take them before Leh?
+is a houseboat in Alleppey worth it or better a day cruise
+Sikkim ke liye permit lagta hai kya aur kaise milega
+क्या लद्दाख के लिए परमिट चाहिए, कैसे मिलेगा?
+= idea normal guide
+what can we do in Kochi tonight
+things to see around Mysore in the evening
+what food is famous here
+suggest a good place for breakfast
+where do locals hang out in Bandra
+i like old bookshops and quiet cafes, any ideas
+nice viewpoint for sunrise in Munnar?
+what souvenirs should I pick up in Channapatna
+any live music or dance show this weekend
+something free to do in the afternoon
+fun things for a 6 year old in Hyderabad
+offbeat places near Pune for a day
+romantic dinner place in Udaipur by the lake
+good biryani in Lucknow, which one do you recommend
+we have already seen the fort, what else
+which waterfall near Coorg is worth it
+where to go for photos in Pondicherry
+places to visit in Shillong when it is cloudy
+best street for shopping silk sarees in Varanasi
+kuch acha khane ko batao yaha
+aaj shaam ko kya kare
+yaha ghumne layak jagah kaun si hai
+shopping ke liye sabse acha market
+bachon ke liye kuch mazedar jagah
+jaipur me kya kya dekhna chahiye
+kuch thanda aur shaant jagah batao
+आज शाम क्या करें?
+यहाँ खाने में क्या मशहूर है?
+जयपुर में क्या-क्या देखना चाहिए?
+शॉपिंग के लिए कौन सा बाज़ार अच्छा है?
+इथे खायला काय प्रसिद्ध आहे?
+नाशिकमध्ये काय पाहण्यासारखं आहे?
+இங்கே சாப்பிட என்ன ஸ்பெஷல்?
+மாலையில் எங்கே போகலாம்?
+ఇక్కడ చూడటానికి ఏమున్నాయి?
+ಇಲ್ಲಿ ಏನು ತಿನ್ನಲು ಚೆನ್ನಾಗಿದೆ?
+ഇവിടെ കാണാൻ എന്തൊക്കെയുണ്ട്?
+এখানে কী কী খাওয়া উচিত?
+અહીં ફરવા જેવી જગ્યાઓ કઈ છે?
+ਇੱਥੇ ਖਾਣ ਲਈ ਕੀ ਮਸ਼ਹੂਰ ਹੈ?
+= idea normal guide,weather
+it is raining, what can we do indoors
+too hot to walk around, any idea for the afternoon
+will the beach be nice today or something else
+fog everywhere, where should we go instead
+baarish ho rahi hai, kaha jaye
+बारिश में क्या कर सकते हैं?
+= idea normal guide,news
+is there any festival or fair on this week
+what events are happening in Jaipur this weekend
+aaj koi mela ya program hai kya
+= near line near
+pharmacy near here
+where is the closest cash machine
+i need to find a washroom now
+petrol pump kitna door hai yaha se
+is there a hospital nearby
+bank near my hotel
+closest metro station
+any laundry around here
+cloak room or luggage storage near the station?
+mobile repair shop nearby
+puncture repair near me
+nearest bus stop
+where can I charge my phone near here
+ev charging station close by
+police station near me
+dentist open now near me
+supermarket near me
+where can i buy a sim card around here
+drinking water refill nearby
+wheelchair friendly toilet around
+sabse paas wala medical store
+yaha aas paas toilet hai kya
+nazdeek me petrol pump
+paas ka bank kaunsa hai
+kapde dhone ki dukaan paas me
+आसपास कोई एटीएम है क्या?
+पास का अस्पताल कहाँ है?
+यहाँ शौचालय कहाँ है?
+जवळचं मेडिकल दुकान कुठे आहे?
+जवळ पेट्रोल पंप आहे का?
+பக்கத்தில் மருந்து கடை எங்கே?
+அருகில் கழிப்பறை இருக்கிறதா?
+దగ్గరలో ఏటీఎం ఎక్కడ ఉంది?
+దగ్గర మందుల షాపు ఉందా?
+ಹತ್ತಿರದ ಆಸ್ಪತ್ರೆ ಎಲ್ಲಿದೆ?
+ಇಲ್ಲಿ ಹತ್ತಿರ ಶೌಚಾಲಯ ಇದೆಯಾ?
+അടുത്തുള്ള എടിഎം എവിടെയാണ്?
+അടുത്ത് പെട്രോൾ പമ്പ് ഉണ്ടോ?
+সবচেয়ে কাছের হাসপাতাল কোথায়?
+কাছে কোথাও টয়লেট আছে?
+નજીકમાં દવાની દુકાન ક્યાં છે?
+ਨੇੜੇ ਕੋਈ ਏਟੀਐਮ ਹੈ?
+= near normal near,guide
+somewhere to eat near me that is not too expensive
+veg restaurant nearby with good ratings
+coffee place close to me where i can work
+any good dosa place within walking distance
+hotel near here for tonight
+hostel close to the station
+bakery or sweet shop around me
+jain food near me
+halal restaurant nearby
+paas me acha dhaba hai kya
+yaha paas me khana kaha acha milega
+यहाँ पास में खाना कहाँ अच्छा मिलेगा?
+அருகில் நல்ல சைவ உணவகம் எங்கே?
+അടുത്ത് നല്ല ഹോട്ടൽ ഏതാണ്?
+जवळपास चांगलं हॉटेल सुचव
+= way short guide
+how do I reach Marina beach from Egmore
+how to go to the airport from here
+distance between Jaisalmer and Sam dunes
+how long does it take to Lonavala by road
+which metro line goes to Chandni Chowk
+is there a direct bus to Ooty from Mysore
+bus or train from Chennai to Pondicherry, which is faster
+how much will an auto cost to MG road
+taxi fare from the airport to Colaba
+he is asking 300 for the rickshaw to the ghat, ok?
+how far is the waterfall from my hotel
+is the hill walkable from the parking
+last ferry from Fort Kochi to Vypin
+how do we get to Gokarna without a car
+can I take a cycle rickshaw from here to Red fort
+cheapest way to go from Delhi to Rishikesh
+which gate of the metro for India gate
+how to travel from Leh to Pangong
+yaha se bus stand kitna door hai
+airport kaise jaye metro se ya cab se
+auto wala 200 bol raha hai station ka, sahi hai?
+mumbai se pune ki bus kaha se milti hai
+gokarna kaise pahunche
+यहाँ से लाल किला कैसे जाएँ?
+स्टेशन से होटल तक ऑटो कितना लेगा?
+मुंबई से पुणे कितने घंटे लगते हैं?
+इथून स्टेशन किती लांब आहे?
+गेटवेला कसं जायचं?
+மெரினா கடற்கரைக்கு எப்படி செல்வது?
+ஊட்டிக்கு நேரடி பேருந்து இருக்கிறதா?
+చార్మినార్‌కు ఎలా వెళ్ళాలి?
+ಮೈಸೂರಿಗೆ ಹೇಗೆ ಹೋಗುವುದು?
+ആലപ്പുഴയ്ക്ക് എങ്ങനെ പോകാം?
+এখান থেকে স্টেশন কত দূর?
+দার্জিলিং যাওয়ার সবচেয়ে ভালো উপায় কী?
+એરપોર્ટ કેવી રીતે જવું?
+ਇੱਥੋਂ ਵਾਹਗਾ ਬਾਰਡਰ ਕਿੰਨੀ ਦੂਰ ਹੈ?
+= plan plan guide,trip,weather hard
+make a 4 day plan for Rajasthan
+itinerary for 2 days in Mysore and Coorg please
+plan our honeymoon in Kashmir for a week
+one day in Agra, how should we spend it
+weekend trip from Bangalore, plan it for us
+arrange tomorrow for me, I land at 9 am
+half day plan for Old Delhi with food stops
+plan a relaxed day with my parents in Madurai
+can you make a schedule for sunday
+5 days Goa budget 15000, plan
+what is the best order to see the temples in Bhubaneswar in one day
+we are 6 friends, plan a road trip to Hampi
+I have 3 hours before check in, plan something
+rework today, we woke up late
+make my plan lighter, we are tired
+teen din ka kerala plan bana do
+kal ka schedule bana do please
+ek din me agra kaise ghume, plan do
+5 din ka sikkim tour plan chahiye
+राजस्थान के लिए चार दिन की योजना बना दो
+कल पूरे दिन का प्लान बना दीजिए
+वाराणसी में एक दिन कैसे बिताएँ, योजना बताओ
+कोकणात तीन दिवसांचा प्लॅन तयार करा
+கேரளாவுக்கு ஐந்து நாள் பயணத் திட்டம் வேண்டும்
+நாளைக்கு முழு நாள் திட்டம் போடு
+అరకు కు రెండు రోజుల ప్లాన్ చేయండి
+ಕೂರ್ಗ್‌ಗೆ ಎರಡು ದಿನದ ಪ್ಲಾನ್ ಮಾಡಿ
+മൂന്നാറിലേക്ക് മൂന്ന് ദിവസത്തെ പ്ലാൻ തരൂ
+পুরীর জন্য তিন দিনের প্ল্যান বানিয়ে দাও
+કચ્છ માટે ત્રણ દિવસનો પ્લાન બનાવો
+= trip line trip
+what is my seat number
+what time is my flight
+which platform is my train on
+where am i staying tonight
+when do I have to check out
+what is my booking number for the hotel
+am i in sleeper or ac
+show me my plan for today
+what do I have on Saturday
+how many days are left on my trip
+what comes after the museum today
+when is the bus on friday
+is my train on time
+how late is my train
+has the chart been prepared for my ticket
+what is my pnr status
+meri flight kab hai
+mera hotel kaha hai aaj ka
+seat number kya hai mera
+aaj ka plan dikhao
+meri gaadi late hai kya
+मेरी सीट कौन सी है?
+आज का मेरा कार्यक्रम क्या है?
+मेरा टिकट कन्फर्म हुआ क्या?
+मेरी ट्रेन लेट है क्या?
+माझा सीट नंबर काय आहे?
+उद्या माझं काय ठरलं आहे?
+என் இருக்கை எண் என்ன?
+இன்று என் திட்டம் என்ன?
+నా రైలు ఎప్పుడు?
+నా హోటల్ ఎక్కడ?
+ನನ್ನ ರೈಲು ಎಷ್ಟು ಗಂಟೆಗೆ?
+എന്റെ സീറ്റ് ഏതാണ്?
+ഇന്നത്തെ എന്റെ പ്ലാൻ എന്താണ്?
+আমার সিট নম্বর কত?
+আজ আমার হোটেল কোথায়?
+મારી ટ્રેન કેટલા વાગ્યે છે?
+ਮੇਰੀ ਟ੍ਰੇਨ ਕਦੋਂ ਹੈ?
+= trip short trip
+shift the boat ride to tomorrow morning
+cancel the fort visit from my plan
+add lunch at the beach shack at 1 pm to my trip
+put the zoo on saturday
+swap the temple and the market
+we are staying one more night in this hotel
+i am taking the night bus to Hampi tomorrow
+my train is at 7:40 pm on friday from Dadar
+we will start at 10 instead of 8
+i moved to another hotel
+save this place in my itinerary
+at what time should I leave to catch my flight
+should I be at the airport two hours before my flight
+museum ko plan se hata do
+kal ka fort visit parso kar do
+meri train kal raat 9 baje ki hai pune se
+कल का किला रविवार को कर दो
+संग्रहालय मेरी योजना से हटा दो
+நாளைய படகு சவாரியை ஞாயிறுக்கு மாற்று
+उद्याचा किल्ला रद्द कर
+എന്റെ പ്ലാനിൽ നിന്ന് മ്യൂസിയം ഒഴിവാക്കൂ
+= trip detailed trip hard
+will my waitlist 14 ticket clear or should i book something else
+can i board from the next station instead
+is there enough time to change trains at Itarsi
+can I travel with RAC and will I get a bed
+what if my ticket stays in waiting list after charting
+is 40 minutes enough between my flight and the bus
+if I cancel my ticket now how much money comes back
+wl 23 confirm hoga kya
+kya mai agle station se chadh sakta hu
+मेरा वेटिंग टिकट कन्फर्म होगा या नहीं?
+அடுத்த ஸ்டேஷனில் ஏறலாமா என் டிக்கெட்டில்?
+= app short -
+where can I see my old trips
+how do I turn off notifications
+change app language to hindi
+how to download the guide for offline
+where do i find saved chats
+how do i scan a friends code
+how to make a group with my friends in this app
+what does the safety score on home mean
+how do I change my profile picture
+why does the app need my location
+can i use saarthi without network
+how to add my hotel booking in the app
+where is the sos button
+how does the walk me home timer work
+how do i delete a reminder
+my map is not loading, what do i do
+login on new phone, will my data come
+app dark kaise kare
+bhasha kaise badle app ki
+reminder kaha dikhte hai
+group kaise banaye isme
+offline guide kaise download kare
+ऐप में ग्रुप कैसे बनाएँ?
+नोटिफिकेशन कैसे बंद करें?
+ऐप में टिकट कहाँ जोड़ें?
+अ‍ॅपमध्ये भाषा कशी बदलायची?
+இந்த செயலியில் நினைவூட்டல்கள் எங்கே?
+அறிவிப்புகளை எப்படி நிறுத்துவது?
+యాప్‌లో భాష ఎలా మార్చాలి?
+ಆ್ಯಪ್‌ನಲ್ಲಿ ಭಾಷೆ ಹೇಗೆ ಬದಲಾಯಿಸುವುದು?
+ആപ്പിൽ ടിക്കറ്റ് എങ്ങനെ ചേർക്കാം?
+অ্যাপে ভাষা কীভাবে বদলাব?
+એપમાં ભાષા કેવી રીતે બદલવી?
+= do line -
+remind me tomorrow at 8 to buy fruits
+set an alarm for 5 30 am
+remind me to take my tablet after lunch
+ping me when we reach Nashik
+wake me up before Surat
+call my wife
+call the hotel
+text my brother that I reached
+share where I am with mom
+share my trip with Rahul
+book an uber to the station
+book two tickets for the light show
+order food to my room
+turn on dark mode
+start the walk home timer for 20 minutes
+stop sharing my location
+save this restaurant for later
+note that I am allergic to peanuts
+remember that I dont eat meat
+send sos test to my contacts
+open the map
+subah 6 baje jaga dena
+papa ko call karo
+mummy ko meri location bhejo
+cab book karo station ke liye
+station aane se pehle bata dena
+yaad rakhna mai veg hu
+कल सुबह 7 बजे मुझे जगा देना
+माँ को फ़ोन लगाओ
+दस बजे दवाई की याद दिलाना
+मेरी लोकेशन भाई को भेज दो
+उद्या सकाळी आठवण करून दे
+आईला फोन लाव
+நாளை காலை 5 மணிக்கு எழுப்பு
+அம்மாவுக்கு என் இருப்பிடத்தை அனுப்பு
+రేపు ఉదయం 7 గంటలకు గుర్తు చేయి
+ನಾಳೆ ಬೆಳಿಗ್ಗೆ 6 ಗಂಟೆಗೆ ಎಬ್ಬಿಸು
+അമ്മയെ വിളിക്കൂ
+വൈകുന്നേരം 5 മണിക്ക് ഓർമ്മിപ്പിക്കണേ
+কাল সকাল ৭টায় মনে করিয়ে দিও
+મને સાંજે 6 વાગ્યે યાદ કરાવજો
+ਮੈਨੂੰ ਸਵੇਰੇ 6 ਵਜੇ ਉਠਾ ਦੇਣਾ
+= safety short safety
+is this street ok to walk at 11 pm
+can i go out alone after dark here
+is it dangerous to take this road at night
+are there pickpockets around the station
+is this neighbourhood fine for a woman on her own
+is it safe to swim at Calangute today
+can we drive through the ghat in fog
+are the monkeys here aggressive
+should I worry about landslides on this route
+is the last train safe for girls
+ye jagah raat ko safe hai kya
+akele jana theek rahega kya abhi
+yaha chori hoti hai kya
+क्या यह इलाका रात में सुरक्षित है?
+यहाँ अकेले घूमना ठीक है क्या?
+हा रस्ता रात्री सुरक्षित आहे का?
+இந்த பகுதி இரவில் பாதுகாப்பானதா?
+ఇక్కడ రాత్రి ఒంటరిగా వెళ్లడం సురక్షితమేనా?
+ಇಲ್ಲಿ ರಾತ್ರಿ ಒಬ್ಬಂಟಿಯಾಗಿ ಓಡಾಡುವುದು ಸುರಕ್ಷಿತವೇ?
+ഈ സ്ഥലം രാത്രിയിൽ സുരക്ഷിതമാണോ?
+এই এলাকাটা কি রাতে নিরাপদ?
+રાત્રે અહીં એકલા જવું સલામત છે?
+ਕੀ ਇੱਥੇ ਰਾਤ ਨੂੰ ਇਕੱਲੇ ਘੁੰਮਣਾ ਸੁਰੱਖਿਅਤ ਹੈ?
+= safety detailed safety,guide hard
+which part of Mumbai is best to stay in for a girl travelling alone
+which areas should I avoid in Varanasi at night
+is Kashmir safe for tourists right now
+how do I avoid scams around the Taj
+is it safe to hitchhike in Himachal
+what should a solo woman be careful about in Delhi metro
+akeli ladki ke liye manali me kaunsa area sahi hai
+अकेली महिला के लिए दिल्ली में कौन सा इलाका सुरक्षित है?
+தனியாக பயணிக்கும் பெண்ணுக்கு சென்னையில் எந்த பகுதி நல்லது?
+= safety short safety,news
+is there a strike today
+are the roads open to Manali
+any protest near India gate today
+is there a flood alert for this area
+aaj bandh hai kya sheher me
+रास्ता खुला है या बंद है आज?
+இன்று பந்த் இருக்கிறதா?
+ഇന്ന് ഹർത്താൽ ഉണ്ടോ?
+= trouble normal trip,near hard
+i lost my phone in the bus
+someone took my bag at the station
+the cab driver cancelled and it is late, what do I do
+the hotel does not have my reservation
+my train got cancelled
+we missed the last bus
+i am sick, vomiting since last night
+my friend twisted his ankle on the trek
+taxi guy is asking more than we agreed
+shopkeeper cheated me with a fake pashmina
+our car broke down on the highway
+we are lost in the old city
+atm ate my card
+my flight is delayed by 5 hours
+the road is closed and we cant reach the hotel
+i left my passport in the last hotel
+the tour operator is not picking up the phone after I paid
+the hotel room is dirty and they refuse to refund
+bus chhoot gayi ab kya kare
+mera purse chori ho gaya
+hotel wala bol raha hai booking nahi hai
+tabiyat kharab hai bukhar hai
+driver zyada paisa maang raha hai
+gaadi kharab ho gayi raaste me
+हमारी बस छूट गई
+मेरा पासपोर्ट खो गया है
+टैक्सी वाला ज़्यादा पैसे माँग रहा है
+मुझे बुखार और उल्टी हो रही है
+माझा फोन हरवला आहे
+आमची गाडी बंद पडली
+என் பை திருடு போய்விட்டது
+எங்கள் பேருந்து போய்விட்டது
+నా ఫోన్ పోయింది
+మా రైలు రద్దయింది
+ನನ್ನ ಪರ್ಸ್ ಕಳೆದುಹೋಗಿದೆ
+ഞങ്ങളുടെ ബസ് പോയി
+എനിക്ക് പനിയാണ്
+আমার ব্যাগ চুরি হয়ে গেছে
+আমরা ট্রেন মিস করেছি
+મારું પાકીટ ખોવાઈ ગયું
+ਮੇਰਾ ਫ਼ੋਨ ਗੁੰਮ ਹੋ ਗਿਆ
+= chat line -
+you are the best
+lol good one
+i am so excited for this trip
+today was amazing
+missing home a little
+what is your name
+are you a real person
+do you like travelling
+tell me something funny
+sing me a song
+ok will do that
+no thanks, that is all
+haan theek hai
+bahut badhiya yaar
+tum insaan ho ya robot
+mazaa aa gaya aaj
+kaise ho
+kya chal raha hai
+तुम कौन हो?
+बहुत मज़ा आया आज
+ठीक है, धन्यवाद
+छान, धन्यवाद
+तू कोण आहेस?
+நீ யார்?
+சரி, நன்றி
+చాలా బాగుంది, ధన్యవాదాలు
+ತುಂಬಾ ಚೆನ್ನಾಗಿತ್ತು, ಧನ್ಯವಾದ
+നീ ആരാണ്?
+সুন্দর ছিল, ধন্যবাদ
+તમે કોણ છો?
+ਵਧੀਆ, ਧੰਨਵਾਦ
+= other short -
+write code for a login page
+solve this equation 3x + 5 = 20
+who is the president of France
+write an email to my manager for leave
+what is photosynthesis
+which laptop should I buy
+give me stock tips
+translate this contract for me
+essay on climate change
+tell me the plot of the movie Inception
+how to lose weight fast
+who will win the election
+explain machine learning
+make a logo for my shop
+what is the square root of 2025
+write a love poem for my girlfriend
+homework me help karo maths ka
+python me loop kaise likhte hai
+konsa mobile kharidu
+resume bana do mera
+मेरे लिए छुट्टी का आवेदन लिख दो
+ब्लैक होल क्या होता है?
+शेयर बाज़ार में पैसा कैसे लगाएँ?
+माझ्यासाठी निबंध लिही
+கணினி நிரல் எழுதித் தா
+நீரின் வேதியியல் சூத்திரம் என்ன?
+నాకు గణితం లెక్క చేసి పెట్టు
+ನನಗೆ ಪ್ರಬಂಧ ಬರೆದು ಕೊಡು
+എനിക്കൊരു ലീവ് ലെറ്റർ എഴുതിത്തരൂ
+আমার জন্য একটা রচনা লিখে দাও
+મારા માટે નિબંધ લખો
+= follow line -
+and the second one?
+what about sunday
+how much is it
+is it far
+yes
+no, the other one
+why
+and for children?
+tell me more about it
+is that open now
+which one is better
+can we go there tomorrow instead
+ok and then
+what do you mean
+cheaper option?
+show me another
+how long does it take there
+and by bus?
+do that
+haan wahi
+aur uske baad?
+wo kitne ka hai
+kitna door hai wo
+dusra wala batao
+और उसके बाद?
+वह कितने का है?
+हाँ, वही
+आणि दुसरं?
+ते किती लांब आहे?
+அது எவ்வளவு?
+வேறு ஏதாவது?
+అది ఎంత దూరం?
+ಅದು ಎಷ್ಟು?
+അത് എത്ര ദൂരമാണ്?
+সেটা কত দূর?
+બીજું કંઈ?

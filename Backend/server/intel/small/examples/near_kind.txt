@@ -1,0 +1,327 @@
+# What they look for close by, in any language. = kind (near.py KINDS; "other" is searched by its own words)
+= pharmacy
+medical shop
+where can I get medicine for fever
+chemist open at night
+I need a painkiller tablet
+dawai ki dukaan
+medical store kaha hai
+दवा की दुकान
+दवाई कहाँ मिलेगी?
+औषधाचं दुकान
+மருந்து கடை
+మందుల షాపు
+ಔಷಧಿ ಅಂಗಡಿ
+മെഡിക്കൽ ഷോപ്പ്
+ওষুধের দোকান
+દવાની દુકાન
+ਦਵਾਈਆਂ ਦੀ ਦੁਕਾਨ
+= hospital
+nearest hospital
+emergency room close by
+where can I get stitches, I cut my hand
+aspatal kaha hai
+अस्पताल
+सबसे पास का अस्पताल
+रुग्णालय
+மருத்துவமனை
+ఆసుపత్రి
+ಆಸ್ಪತ್ರೆ
+ആശുപത്രി
+হাসপাতাল
+હોસ્પિટલ
+ਹਸਪਤਾਲ
+= clinic
+a doctor near me
+dentist nearby
+clinic open now
+doctor ko dikhana hai
+डॉक्टर का क्लिनिक
+डॉक्टर कुठे भेटेल?
+மருத்துவர்
+డాక్టర్
+ಡಾಕ್ಟರ್ ಕ್ಲಿನಿಕ್
+ഡോക്ടർ
+ডাক্তার
+ડૉક્ટર
+= police
+police station
+where can I report a theft
+thana kaha hai
+पुलिस थाना
+पोलीस स्टेशन
+காவல் நிலையம்
+పోలీస్ స్టేషన్
+ಪೊಲೀಸ್ ಠಾಣೆ
+പോലീസ് സ്റ്റേഷൻ
+থানা
+પોલીસ સ્ટેશન
+ਪੁਲਿਸ ਥਾਣਾ
+= atm
+atm
+i need cash
+where can I withdraw money
+paise nikalne hai atm
+bank ka atm
+एटीएम
+नकद पैसे कहाँ से निकालूँ?
+ஏடிஎம்
+ఏటీఎం
+ಎಟಿಎಂ
+എടിഎം
+এটিএম
+એટીએમ
+ਏਟੀਐਮ
+= exchange
+currency exchange
+where can I change dollars to rupees
+forex counter
+dollar badalne hai
+विदेशी मुद्रा बदलनी है
+நாணய மாற்று
+വിദേശ കറൻസി മാറ്റാൻ
+= toilets
+clean toilet
+washroom
+my kid needs to pee
+toilet kaha hai
+bathroom jana hai
+शौचालय
+सुलभ शौचालय कहाँ है?
+स्वच्छतागृह
+கழிப்பறை
+టాయిలెట్
+ಶೌಚಾಲಯ
+ശൗചാലയം
+টয়লেট
+શૌચાલય
+ਪਖਾਨਾ
+= shop
+water bottle and snacks
+supermarket
+grocery store
+kirana dukaan
+pani ki bottle kaha milegi
+किराने की दुकान
+पानी की बोतल कहाँ मिलेगी?
+किराणा दुकान
+மளிகை கடை
+కిరాణా షాపు
+ಕಿರಾಣಿ ಅಂಗಡಿ
+പലചരക്ക് കട
+মুদি দোকান
+કરિયાણાની દુકાન
+= fuel
+petrol pump
+we are almost out of diesel
+cng station
+petrol kaha milega
+पेट्रोल पंप
+पेट्रोल पंप कुठे आहे?
+பெட்ரோல் பங்க்
+పెట్రోల్ బంకు
+ಪೆಟ್ರೋಲ್ ಬಂಕ್
+പെട്രോൾ പമ്പ്
+পেট্রোল পাম্প
+પેટ્રોલ પંપ
+= ev
+ev charging station
+charge my electric scooter
+car charging point
+इलेक्ट्रिक गाड़ी चार्जिंग
+மின்சார வாகன சார்ஜிங்
+= repair
+puncture repair
+bike mechanic
+car broke down, garage
+gaadi theek karne wala
+puncture banane wala
+गाड़ी का मैकेनिक
+पंचर की दुकान
+पंक्चर काढायचं आहे
+பஞ்சர் கடை
+మెకానిక్
+പഞ്ചർ ഒട്ടിക്കുന്ന കട
+গাড়ির মেকানিক
+= veg
+pure veg restaurant
+vegan food
+jain food
+shudh shakahari khana
+शाकाहारी भोजन
+शुद्ध शाकाहारी हॉटेल
+சைவ உணவகம்
+శాకాహార హోటల్
+ಸಸ್ಯಾಹಾರಿ ಹೋಟೆಲ್
+വെജിറ്റേറിയൻ ഹോട്ടൽ
+নিরামিষ খাবার
+શાકાહારી ભોજન
+= food
+somewhere to eat
+restaurant for dinner
+i am hungry
+khana kaha milega
+dhaba
+खाने की जगह
+भूख लगी है
+जेवायला कुठे मिळेल?
+சாப்பிட நல்ல இடம்
+భోజనం ఎక్కడ దొరుకుతుంది?
+ಊಟ ಎಲ್ಲಿ ಸಿಗುತ್ತದೆ?
+ഭക്ഷണം എവിടെ കിട്ടും?
+খাবার কোথায় পাব?
+જમવાનું ક્યાં મળશે?
+ਖਾਣਾ ਕਿੱਥੇ ਮਿਲੇਗਾ?
+= tea
+tea stall
+coffee shop
+cafe to sit and work
+chai ki dukaan
+चाय की दुकान
+चहाची टपरी
+டீ கடை
+టీ స్టాల్
+ಚಹಾ ಅಂಗಡಿ
+ചായക്കട
+চায়ের দোকান
+ચાની કીટલી
+= bakery
+bakery
+ice cream
+sweet shop
+mithai ki dukaan
+मिठाई की दुकान
+இனிப்பு கடை
+ബേക്കറി
+মিষ্টির দোকান
+= phone
+mobile repair
+sim card shop
+my charger broke, where can I buy one
+mobile recharge
+मोबाइल की दुकान
+सिम कार्ड कहाँ मिलेगा?
+மொபைல் கடை
+മൊബൈൽ കട
+মোবাইলের দোকান
+= hotel
+hotel for tonight
+a room to stay
+guest house
+rukne ki jagah
+ठहरने की जगह
+राहायला रूम
+தங்க இடம்
+గది కావాలి
+ತಂಗಲು ರೂಮ್
+താമസിക്കാൻ മുറി
+থাকার জায়গা
+રહેવાની જગ્યા
+= hostel
+backpacker hostel
+dormitory bed
+hostel
+हॉस्टल
+= luggage
+where can I leave my bags
+cloak room
+luggage locker
+saman rakhne ki jagah
+सामान रखने की जगह
+सामान कुठे ठेवता येईल?
+பை வைக்க இடம்
+ലഗേജ് സൂക്ഷിക്കാൻ
+ব্যাগ রাখার জায়গা
+= laundry
+laundry
+wash my clothes
+dry cleaner
+kapde dhulwane hai
+कपड़े धुलवाने हैं
+துணி துவைக்க
+= bus
+bus stop
+bus stand
+bus stand kaha hai
+बस अड्डा
+बस स्टॉप
+बस थांबा
+பேருந்து நிலையம்
+బస్ స్టాప్
+ಬಸ್ ನಿಲ್ದಾಣ
+ബസ് സ്റ്റോപ്പ്
+বাস স্ট্যান্ড
+બસ સ્ટેન્ડ
+= taxi
+auto stand
+taxi stand
+where can I get a rickshaw
+auto kaha milega
+ऑटो स्टैंड
+रिक्षा कुठे मिळेल?
+ஆட்டோ ஸ்டாண்ட்
+ഓട്ടോ സ്റ്റാൻഡ്
+ট্যাক্সি স্ট্যান্ড
+= station
+railway station
+metro station
+nearest train station
+station kitna door hai paas wala
+रेलवे स्टेशन
+मेट्रो स्टेशन
+ரயில் நிலையம்
+రైల్వే స్టేషన్
+ರೈಲು ನಿಲ್ದಾಣ
+റെയിൽവേ സ്റ്റേഷൻ
+রেল স্টেশন
+= parking
+car parking
+where can I park my bike
+gaadi kaha park kare
+पार्किंग
+பார்க்கிங் இடம்
+= information
+tourist information office
+tourist help desk
+पर्यटन सूचना केंद्र
+= sight
+something to see close by
+a monument near here
+tourist places around me
+ghumne ki jagah paas me
+घूमने की जगह
+पर्यटन स्थळ
+சுற்றுலா இடங்கள்
+చూడదగిన ప్రదేశాలు
+കാണാനുള്ള സ്ഥലങ്ങൾ
+ঘোরার জায়গা
+= other
+a gym
+swimming pool
+hindu temple
+mosque for prayers
+church
+gurudwara
+book shop
+barber
+cinema hall
+masala dosa
+biryani
+momos
+park for kids
+post office
+photo print shop
+saree shop
+shoe repair
+rent a bike
+optician, my glasses broke
+wifi place
+मंदिर
+नमाज़ की जगह
+नाई की दुकान
+किताबों की दुकान
+பூங்கா
+கோவில்
+സിനിമ തിയേറ്റർ
+ಜಿಮ್
+পোস্ট অফিস

@@ -225,7 +225,7 @@ async def one(case: dict, models: Optional[list[str]], judged: bool) -> Result:
     system = prompt.system(look, facts, ctx.language, message=case["q"], can_ask=True)
     for attempt in range(3):                            # a minute's limit reached: wait for the next one
         try:
-            async for ev in agent.think(ctx, list(contents), system, look, case["q"], models=models):
+            async for ev in agent.think(ctx, list(contents), system, look, case["q"], facts=facts, models=models):
                 if "answer" in ev:
                     r.text, raw, r.model, r.next = (ev["answer"][k] for k in ("text", "raw", "model", "next"))
             break
