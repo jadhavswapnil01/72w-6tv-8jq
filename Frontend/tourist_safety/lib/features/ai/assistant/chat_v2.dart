@@ -165,6 +165,7 @@ Map<String, Object?> chatV2Request({
   AssistantLanguage? replyLanguage,
   Map<String, Object?>? phone,
   double length = 0,
+  bool live = false,
   DateTime? now,
 }) {
   final t = now ?? DateTime.now();
@@ -219,7 +220,8 @@ Map<String, Object?> chatV2Request({
         },
     ],
     'language': replyLanguage?.code ?? 'en',
-    'can_render': chatCardTypes.toList(),
+    // With 'replace' the server sends sentences while they are written, and may take them back (think_filter.dart, `takeBack`).
+    'can_render': [...chatCardTypes, if (live) 'replace'],
     'can_do': chatCanDo,
     // How long this person likes answers, from what they tapped before.
     if (length != 0) 'length': length.clamp(-1, 1),

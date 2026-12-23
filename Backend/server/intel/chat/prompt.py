@@ -299,8 +299,11 @@ _FAKE_LINK = re.compile(r"!?\[([^\]]+)\]\((?!https?://|tel:|geo:)[^)]*\)")
 _TOOL_TALK = re.compile(r"^\W*(?:app_action|trip_change|trip_read|ask_user|open_screen|search_guide|nearby|safe_route|profile_change)\b.*$\n?", re.M)
 
 
-def tidy(text: str) -> str:
+def clean(text: str) -> str:
     """Without what small models sometimes add: links that lead nowhere, tool calls written as text, headings."""
     t = _TOOL_TALK.sub("", _FAKE_LINK.sub(r"\1", text or ""))
-    t = re.sub(r"^#{1,6}\s+(.+)$", r"**\1**", t, flags=re.M)
-    return re.sub(r"\n{3,}", "\n\n", t).strip()
+    return re.sub(r"^#{1,6}[ \t]+(.+)$", r"**\1**", t, flags=re.M)
+
+
+def tidy(text: str) -> str:
+    return re.sub(r"\n{3,}", "\n\n", clean(text)).strip()

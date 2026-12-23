@@ -48,6 +48,7 @@ import 'online_assistant.dart';
 import 'photo_picker.dart';
 import '../../../core/photos/photo_editor.dart';
 import 'streaming_markdown.dart';
+import 'think_filter.dart' show takeBack, withPiece;
 import 'user_context.dart';
 import 'voice_io.dart';
 
@@ -100,7 +101,7 @@ class _AssistantScreenState extends State<AssistantScreen>
   final _messages = <AssistantMessage>[];
   final _store = AssistantStore.instance;
   final _local = LocalAssistant(tools: const AssistantTools());
-  final _online = OnlineAssistant();
+  final _online = OnlineAssistant()..live = true;
   late final _router = AssistantRouter(
     online: _online,
     local: _local,
@@ -606,7 +607,12 @@ class _AssistantScreenState extends State<AssistantScreen>
                         photos.length == 1 ? 'photo' : 'photos',
                     ],
               );
-            pump.add(chunk.text);
+            if (chunk.text.startsWith(takeBack)) {
+              pump.clear();
+              answer.update(text: withPiece('', chunk.text));
+            } else {
+              pump.add(chunk.text);
+            }
           },
           onError: (Object e) {
             debugPrint('[assistant] answer failed: $e');

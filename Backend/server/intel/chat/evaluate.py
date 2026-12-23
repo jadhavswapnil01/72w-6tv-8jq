@@ -26,6 +26,7 @@ from ..llm import LLMError
 from ..llm.run import run_json
 from ..trips import plan as plan_mod
 from . import agent, claims, prompt, route, tools
+from .gate import rest
 
 CASES = Path(__file__).parents[3] / "test" / "answers" / "cases.json"
 # Words an answer of each length may have.
@@ -68,6 +69,8 @@ class Result:
     checks: int = 0
     verdict: Optional[Verdict] = None
     seconds: float = 0.0
+    first: float = 0.0                              # seconds until the first sentence was on the screen
+    changed: bool = False                           # what was shown while it was written had to be replaced
     hard: bool = False                              # said something untrue: the case is lost
     next: list = field(default_factory=list)        # what it proposes to ask next
     refused: list = field(default_factory=list)     # why no model answered at first
@@ -217,7 +220,7 @@ async def one(case: dict, models: Optional[list[str]], judged: bool) -> Result:
     _calls.set(canned(case))
     contents = agent.conversation([{"role": who, "content": said} for who, said in case.get("history", [])])
     contents.append({"role": "user", "parts": [{"text": case["q"]}]})
-    started = time.monotonic()
+    started, first = time.monotonic(), None
     r.look = look = await route.look(case["q"], moment=prompt.moment_text(ctx, ctx.plan), before=list(case.get("history", [])))
     look = route.adjust(look, moving=bool(plan_mod.moment(ctx.plan, ctx.now).travelling))
     facts = prompt.facts(ctx, look, mem=mem, plan=ctx.plan)
@@ -225,9 +228,12 @@ async def one(case: dict, models: Optional[list[str]], judged: bool) -> Result:
     system = prompt.system(look, facts, ctx.language, message=case["q"], can_ask=True)
     for attempt in range(3):                            # a minute's limit reached: wait for the next one
         try:
-            async for ev in agent.think(ctx, list(contents), system, look, case["q"], facts=facts, models=models):
+            async for ev in agent.think(ctx, list(contents), system, look, case["q"], facts=facts, models=models, live=True):
                 if "answer" in ev:
-                    r.text, raw, r.model, r.next = (ev["answer"][k] for k in ("text", "raw", "model", "next"))
+                    r.text, raw, r.model, r.next, shown = (ev["answer"][k] for k in ("text", "raw", "model", "next", "shown"))
+                    r.changed = rest(r.text.strip(), shown) is None
+                elif first is None and "delta" in ev:
+                    first = time.monotonic()
             break
         except LLMError as exc:
             r.misses = [f"no answer: {str(exc)[:200]}"]
@@ -235,8 +241,9 @@ async def one(case: dict, models: Optional[list[str]], judged: bool) -> Result:
             if attempt == 2:
                 return r
             await asyncio.sleep(35)
-            started = time.monotonic()                  # the wait belongs to the measuring, not to the answer
+            started, first = time.monotonic(), None     # the wait belongs to the measuring, not to the answer
     r.misses, r.seconds, r.used = [], time.monotonic() - started, list(ctx.used)
+    r.first = first - started if first else r.seconds
     check(case, r, raw, ctx.did, "\n".join([system, case["q"], json.dumps([case.get("tools"), case.get("history")], ensure_ascii=False)]))
     if judged and r.text:
         r.verdict = await judge(case, r, situation)
@@ -271,7 +278,9 @@ def show(rep: Report, n: int) -> str:
     out = [f"SCORE {rep.score:.0f} of 100 over {len(rs)} situations",
            "  " + "  ".join(f"{k} {v:.0f}" for k, v in rep.by_kind().items()),
            f"  answered by {dict(Counter(r.model for r in rs))}",
-           f"  seconds: middle {sorted(r.seconds for r in rs)[len(rs) // 2]:.1f}, longest {max(r.seconds for r in rs):.1f}",
+           f"  seconds: middle {sorted(r.seconds for r in rs)[len(rs) // 2]:.1f}, longest {max(r.seconds for r in rs):.1f}; "
+           f"first words: middle {sorted(r.first for r in rs)[len(rs) // 2]:.1f}, longest {max(r.first for r in rs):.1f}; "
+           f"changed after they were shown: {sum(r.changed for r in rs)}",
            f"  untrue {sum(r.hard for r in rs)}, wrong length {sum(any(' words for a ' in m for m in r.misses) for r in rs)}, "
            f"false claims before the check {sum(any(m.startswith('claimed') for m in r.misses) for r in rs)}"]
     for r in rep.worst(n):

@@ -151,15 +151,15 @@ async def wrong(facts: str, question: str, answer: str) -> list[str]:
     """Numbers and "open", "closed", "free" of the answer that the checker doubts and the facts do not have. Numbers said
     as an estimate ("about 150 rupees") are not meant as facts."""
     plain = answer.replace("*", "")
+    have = _TOLD | {v for m in _NUMBER.finditer(f"{facts}\n{question}") for v in _values(m)}
+    new = [m for m in _NUMBER.finditer(plain) if _counts(m) and not any(_same(v, have) for v in _values(m))
+           and not _ABOUT.search(plain[max(0, m.start() - 40):m.start()])]
+    if not new and not _OPEN_OR_NOT.search(plain) and not _NOT_THAT.search(plain):
+        return []                                       # nothing in it that would count: the checker need not read it
     found = await doubts(facts, question, plain)
     if not found:
         return []
-    have = _TOLD | {v for m in _NUMBER.finditer(f"{facts}\n{question}") for v in _values(m)}
-    out: list[str] = []
-    for m in _NUMBER.finditer(plain):
-        if _counts(m) and any(d.start < m.end() and d.end > m.start() for d in found) \
-                and not any(_same(v, have) for v in _values(m)) and not _ABOUT.search(plain[max(0, m.start() - 40):m.start()]):
-            out.append(m.group().strip(" ."))
+    out = [m.group().strip(" .") for m in new if any(d.start < m.end() and d.end > m.start() for d in found)]
     for d in found:
         near = plain[max(0, d.start - 4):d.end + 12]
         if not re.search(r"\d", d.words) and (_OPEN_OR_NOT.search(d.words) or d.words.lower() == "not" and _NOT_THAT.search(near)):

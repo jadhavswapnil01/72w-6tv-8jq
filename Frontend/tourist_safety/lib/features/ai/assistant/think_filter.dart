@@ -1,3 +1,12 @@
+/// A piece of an answer that starts with this takes the place of everything written so far. The server shows an answer
+/// while it is being written; when its last check changes something, it sends the whole text again (`replace`). It travels
+/// inside the stream of words, so it can never overtake them.
+const takeBack = '\u0000';
+
+/// The answer so far with its next [piece].
+String withPiece(String text, String piece) =>
+    piece.startsWith(takeBack) ? piece.substring(takeBack.length) : text + piece;
+
 /// Drops `<think>...</think>` blocks from a token stream (Qwen3 and DeepSeek R1
 /// GGUF builds write their reasoning inline), even when a tag is split across
 /// tokens, and trims the blank lines that follow one.
@@ -68,6 +77,14 @@ Stream<String> withoutSpeakerLabel(Stream<String> tokens) async* {
   var head = '';
   var decided = false;
   await for (final token in tokens) {
+    if (token.startsWith(takeBack)) {
+      // The answer from its beginning again, or nothing yet and a new beginning to come.
+      final again = token.substring(takeBack.length).replaceFirst(_speakerLabel, '');
+      head = '';
+      decided = again.isNotEmpty;
+      yield '$takeBack$again';
+      continue;
+    }
     if (decided) {
       yield token;
       continue;

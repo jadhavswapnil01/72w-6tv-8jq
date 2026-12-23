@@ -16,6 +16,7 @@ import '../../ai/assistant/chat_v2.dart';
 import '../../ai/assistant/online_assistant.dart';
 import '../../ai/assistant/photo_picker.dart';
 import '../../../core/photos/photo_editor.dart';
+import '../../ai/assistant/think_filter.dart' show withPiece;
 import '../../ai/assistant/voice_io.dart';
 import 'tour.dart';
 
@@ -63,7 +64,7 @@ class _GuideAsk extends StatefulWidget {
 }
 
 class _GuideAskState extends State<_GuideAsk> {
-  final _online = OnlineAssistant();
+  final _online = OnlineAssistant()..live = true;
   final _text = TextEditingController();
   final _scroll = ScrollController();
   final _turns = <_Turn>[];
@@ -143,7 +144,7 @@ class _GuideAskState extends State<_GuideAsk> {
         .listen(
           (delta) {
             if (!mounted) return;
-            setState(() => answer.text += delta);
+            setState(() => answer.text = withPiece(answer.text, delta));
             _toEnd();
           },
           onError: (Object e) {

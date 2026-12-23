@@ -17,6 +17,7 @@ import 'assistant_router.dart';
 import 'assistant_tools.dart';
 import 'chat_v2.dart';
 import 'city_context.dart';
+import 'think_filter.dart' show takeBack;
 import 'user_context.dart';
 
 /// A position older than this is not sent: "near me" answers would be wrong.
@@ -179,6 +180,9 @@ class OnlineAssistant implements OnlineBackend {
   /// Cards, buttons and suggestions of the answer being written; set by the screen per answer.
   RichTurn? turn;
 
+  /// Whoever shows the answer can put a text in place of what is there ([withPiece]), so it may come while it is written.
+  bool live = false;
+
   /// More fields for chat v2, set by the screen per question: the place being guided (`guide`), photos (`images`),
   /// or the answer to say shorter or go deeper into (`want`). The older assistants do not read them.
   Map<String, Object?> extra = const {};
@@ -295,6 +299,7 @@ class OnlineAssistant implements OnlineBackend {
             replyLanguage: replyLanguage,
             phone: await _phone(userId, share),
             length: await AssistantPrefs.instance.answerLength(),
+            live: live,
           ),
           ...extra,
         });
@@ -491,6 +496,7 @@ class OnlineAssistant implements OnlineBackend {
       try {
         final j = jsonDecode(d);
         if (j is Map) {
+          if (ev == 'replace') return '$takeBack${j['replace'] ?? ''}';
           if (ev.isNotEmpty && ev != 'message') {
             if (ev == 'done') finished = true;
             onEvent?.call(ev, j);

@@ -19,4 +19,18 @@ void main() {
   test('a less-than sign that is not a tag stays', () async {
     expect(await run(['Costs < 50', ' rupees <b>.']), 'Costs < 50 rupees <b>.');
   });
+
+  group('words the server takes back', () {
+    Future<String> shown(List<String> pieces) =>
+        withoutSpeakerLabel(Stream.fromIterable(pieces)).fold('', withPiece);
+
+    test('the whole answer takes the place of what was shown', () async {
+      expect(await shown(['It leaves from ', 'platform 4. ', '${takeBack}See the board.']), 'See the board.');
+      expect(await shown(['Let', '${takeBack}Saarthi: See the board.', ' Go.']), 'See the board. Go.');
+    });
+
+    test('an empty one clears the bubble and the answer begins anew', () async {
+      expect(await shown(['Let me look that up for you. ', takeBack, 'Saarthi: It ', 'leaves at 5.']), 'It leaves at 5.');
+    });
+  });
 }
