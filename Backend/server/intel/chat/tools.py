@@ -130,7 +130,7 @@ DECLARATIONS = [
      "vegetarian food, tea, hotel, luggage storage, laundry, bus stop, station, sights, or their own words (masala dosa, "
      "optician, gurdwara).",
      "parameters": _s("", kind_={**STR, "description": "what they look for, a few words in English"},
-                      around={**STR, "description": "a place or town to look around; empty means where they are now"},
+                      around={**STR, "description": "a place or town to look around, e.g. Charminar, Hyderabad; empty means where they are now"},
                       closest={"type": "boolean", "description": "true: only the way there counts; false: a good one close by"},
                       radius_km=NUM)},
     {"name": "safety_check", "description": "Safety now around the traveller or a named place: risk zones (caution, "
@@ -422,8 +422,11 @@ async def t_nearby(ctx: Ctx, kind: str, radius_km: Optional[float] = None, close
                    around: Optional[str] = None) -> dict:
     spot = None
     if around:
-        town = await find_city(ctx, around)
-        spot = (await _plan_point(ctx, around) or (town and town.lat is not None and (town.lat, town.lng, town.name))
+        place, _, where = (x.strip() for x in around.partition(","))         # "Charminar, Hyderabad"
+        within = await find_city(ctx, where) if where and place else None
+        spot = await _spot(ctx, place, within) if within else None
+        town = None if spot else await find_city(ctx, around)
+        spot = (spot or await _plan_point(ctx, around) or (town and town.lat is not None and (town.lat, town.lng, town.name))
                 or await _spot(ctx, around, ctx.city if whereabouts.town_is_current(ctx) else None))
         if not spot:
             return {"error": f"{around} was not found on the map. Ask which place they mean, or use search_guide."}

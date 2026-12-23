@@ -1,9 +1,10 @@
 """A quick first look at a message (design section 8): what is asked, how long the answer should be, what to look up
 before writing it, and which models write it.
 
-Rules decide what is certain: an emergency, a greeting, a photo, "shorter". The small model on our own server reads the
-rest in about a tenth of a second (small/heads.py). When it is not sure, or the message leans on what was said before, a
-free Google model fills in the form. When that does not answer either, the message gets a normal answer from the smart lane.
+Rules decide what is certain: an emergency, a greeting, a photo, "shorter". A small model on our own server reads the rest:
+the Reader taught for Saarthi (small/reader.py), which also understands a message that leans on the one before; where it is
+not installed, the older one (small/heads.py), which does not. When neither is sure, a free Google model fills in the form.
+When that does not answer either, the message gets a normal answer from the smart lane.
 """
 from __future__ import annotations
 
@@ -20,7 +21,7 @@ from ..llm import LLMError
 from ..llm import quota
 from ..llm.run import run_json
 from ..llm.tasks import FLASH, TASKS
-from ..small import heads
+from ..small import heads, reader
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +76,8 @@ class Form(BaseModel):
     town: str = Field("", description="the town it is about, only if they named one or it is clear from the chat")
     kind: str = Field("", description="for near: what they look for, one or two words in English, e.g. medical shop, ATM, "
                       "vegetarian food, toilets, EV charging")
+    around: str = Field("", description="for near: the landmark, street or station it should be close to, only when they named "
+                        "one; empty when it should be close to them")
     hard: bool = Field(False, description="true when several facts must be weighed, or a wrong answer would cost them money, "
                        "a train or their safety")
 
@@ -85,7 +88,7 @@ class Look(Form):
     own: bool = False                        # read by our own small model, not by Google's
     emergency: bool = False
     talk: bool = False                       # only a greeting or thanks: no tools, no cards
-    known: bool = True                       # False: nothing read the message, so nothing is ruled out
+    known: bool = True                       # False: nothing read it for sure, so nothing is ruled out
 
 
 ASK = """A traveller in India writes to Saarthi, their travel companion. Fill in the form: what kind of answer do they
@@ -141,35 +144,108 @@ _POINTS_BACK = re.compile(
 _IN_A_TOWN = re.compile(r"\b(?:in|around|near|to|from)\s+(?!the\b|my\b)([A-Z][\w'-]+)")
 
 
-async def own_look(message: str, talked: bool = False) -> Optional[Look]:
-    """The first look by our own small model, or None when it is not sure. [talked]: something was said before."""
-    text = " ".join((message or "").split())
-    if not 3 <= len(text) <= 240 or text.count("?") > 1 or (talked and _POINTS_BACK.search(text)):
-        return None
+def _exchange(before: Optional[list[tuple[str, str]]]) -> Optional[tuple[str, str]]:
+    """Their last question and the answer to it."""
+    answer = ""
+    for who, text in reversed(before or []):
+        text = " ".join(text.split())
+        if who == "user" and answer:
+            return text, answer
+        answer = answer or (text if who != "user" else "")
+    return None
+
+
+async def _kind(text: str, read: tuple[str, float]) -> str:
+    """What they look for close by: the words say it, or the Reader knows it, or the older model does. "" when it is
+    something else ("a place to print my ticket"), which then is searched by its words."""
+    kind, left = near.kind_of(text)
+    if kind and not left:
+        return kind
+    if read[1] >= SURE:
+        return read[0] if read[0] in near.KINDS else ""
+    return (await near.kind_in_any_language(text))[0] or ""
+
+
+# What makes a named place the one to look around: "near the fort", "किले के पास", "fort ke samne".
+_CLOSE_TO = re.compile(r"\b(?:near(?:est to)?|around|close to|next to|beside|opposite|behind|outside|at|by|from)\s+(?:the\s+)?\W*$", re.I)
+_CLOSE_BY = re.compile(r"^\W*(?:(?:ke|ka|ki|se)\s+(?:\w+\s+)?(?:paas|pass|samne|saamne|nazdeek|kareeb|karib|bagal|bahar)\b|"
+                       r"(?:के|का|की|से)\s+(?:पास|आसपास|आस-पास|सामने|नज़दीक|नजदीक|करीब|क़रीब|बगल|बाहर)|च्या\s*(?:जवळ|समोर|आसपास)|जवळ)", re.I)
+
+
+async def _by_reader(text: str, before: Optional[list[tuple[str, str]]]) -> tuple[Optional[Look], bool]:
+    said = _exchange(before)
+    r = await reader.read(text, said)
+    if r is None:
+        return None, False
+    sure, leans = r.asked()[1] >= SURE, r.flags.get("leans", 0) >= 0.5
+    if r.asks.pop("follow", 0) >= 0.5 or (leans and not said):
+        sure = False                                 # it points to something that is not here
+    intent, p = r.asked()
+    town = towns.about(text)
+    if town is None and r.marks.get("town"):
+        sure = False                                 # a town we do not know the name of: it decides what is looked up
+    elif town is None and leans and said:
+        town = towns.about(said[0]) or towns.about(said[1])
+    needs = sorted(r.sure(r.needs), key=lambda n: -r.needs[n])
+    out = Look(intent=intent, depth=r.length, needs=needs, hard=r.flags.get("hard", 0) >= 0.5, own=True,
+               query=f"{said[0][:120]} {text}" if leans and said else text, town=town.name if town else "")
+    if "near" in needs or intent == "near":
+        out.kind = await _kind(text, r.kind)
+        for place in r.marks.get("place", []):
+            head, _, tail = text.partition(place)
+            if _CLOSE_TO.search(head) or _CLOSE_BY.search(tail):
+                out.around = place
+            elif near.kind_of(place)[1]:             # a name, and not clear whether to look for it or around it
+                sure = False
+    logger.info("chat: the reader's look %s %.2f%s", intent, p, ", leaning" if leans else "")
+    return out, sure
+
+
+async def _by_heads(text: str, before: Optional[list[tuple[str, str]]]) -> tuple[Optional[Look], bool]:
+    sure = not (before and _POINTS_BACK.search(text))
     town = towns.about(text)
     if town is None and (m := _IN_A_TOWN.search(text)) and near.kind_of(m.group(1))[0] is None:
-        return None                                  # a town we do not know the name of: it decides what is looked up
+        sure = False
     chances = await heads.read("first_look", text)
     if not chances:
-        return None
+        return None, False
     intents: dict[str, float] = {}
     for heading, p in chances:
         intent = heading.split()[0]
         intents[intent] = intents.get(intent, 0) + p
+    if max(intents, key=intents.get) == "follow":
+        sure = False
+    intents.pop("follow", None)
     intent, p = max(intents.items(), key=lambda v: v[1])
-    if p < SURE or intent == "follow":
-        return None
     _, depth, needs, *hard = next(h for h, _ in chances if h.split()[0] == intent).split()
     out = Look(intent=intent, depth=depth, needs=[n for n in needs.split(",") if n != "-"], hard=bool(hard), query=text,
                town=town.name if town else "", own=True)
     if "near" in out.needs:
         out.kind = (await near.kind_in_any_language(text))[0] or ""
-        if not out.kind and intent == "near":
-            return None
-        if not out.kind:
-            out.needs.remove("near")
     logger.info("chat: own look %s %.2f", intent, p)
-    return out
+    return out, sure and p >= SURE
+
+
+async def _own(message: str, before: Optional[list[tuple[str, str]]]) -> tuple[Optional[Look], bool]:
+    """(what our own small models make of the message, whether that is sure enough to go by)."""
+    text = " ".join((message or "").split())
+    if not 3 <= len(text) <= 240:
+        return None, False
+    out, sure = await (_by_reader if reader.ready() else _by_heads)(text, before)
+    if out is None:
+        return None, False
+    if "near" in out.needs and not out.kind:
+        if out.intent == "near":
+            sure = False
+        else:
+            out.needs.remove("near")
+    return out, sure and text.count("?") <= 1
+
+
+async def own_look(message: str, before: Optional[list[tuple[str, str]]] = None) -> Optional[Look]:
+    """The first look by our own small models, or None when they are not sure. [before]: the last (who, text) pairs."""
+    out, sure = await _own(message, before)
+    return out if sure else None
 
 
 async def look(message: str, *, moment: str = "", before: Optional[list[tuple[str, str]]] = None) -> Look:
@@ -177,8 +253,8 @@ async def look(message: str, *, moment: str = "", before: Optional[list[tuple[st
     sure = rules(message)
     if sure is not None:
         return sure
-    own = await own_look(message, talked=bool(before))
-    if own is not None:
+    own, clear = await _own(message, before)
+    if clear:
         own = said_length(message, own)
         own.lane = lane_of(own)
         return own
@@ -190,7 +266,7 @@ async def look(message: str, *, moment: str = "", before: Optional[list[tuple[st
         out = Look(**res.data.model_dump())
     except LLMError as exc:
         logger.info("chat: no first look (%s)", str(exc)[:160])
-        out = Look(known=False)
+        out = Look(known=False) if own is None else own.model_copy(update={"known": False, "own": False})
     out = said_length(message, out)
     out.lane = lane_of(out)
     return out

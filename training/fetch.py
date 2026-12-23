@@ -49,6 +49,11 @@ MODELS = {
         "config.json": "", "special_tokens_map.json": "", "tokenizer_config.json": "",
         "tokenizer.json": "ba4907b8b4792f0aa5bb4108976e98cafc6b52bbc60128982b28027d5add2e5a",
         "model.safetensors": "acfc8f3d332e998f8db4ad3891049eba96e21d9bab06a8a1a74b0af8d4645fab"}),
+    # Ready-made deciders ("which of these?"), to compare with our own Reader.
+    "decider-d3": ("ggml-org/vllm-d3-edge-GGUF", "e59a4bd76e00c243e08f01182f55fd1893142d95", {
+        "vllm-d3-edge-Q8_0.gguf": "bdffd3a44a2535d8672d3ca7cf110c61bf1fe95788a3d249f18b3310cc0f85cd"}),
+    "decider-gliner": ("fastino/GLiNER2.5-multi-Decide", "36e46e4c94b7307e8bd59b23b6dfa36519a23269", {
+        "config.json": "", "encoder_config/config.json": "", "tokenizer_config.json": "", "tokenizer.json": "c62446df87ae18ec98b133f8f84fc449a07cc89bbf8ef192a4cb5f9c53777a7a", "model.safetensors": "9efe0f88c99f2aa794452e9559dc60e98d60d9fa2bf1b60cf2710411b6da5b4e"}),
 }
 
 # Public sentences with what they ask: MASSIVE (Amazon, CC BY 4.0) in eight of our languages, CLINC150 (CC BY 3.0).

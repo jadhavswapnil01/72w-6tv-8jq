@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import logging
 import os
 import shutil
@@ -81,24 +82,71 @@ class NotNow(Exception):
     """The model cannot be used at the moment: its files are not here yet, or memory is short."""
 
 
-def _load(w: Weights, onnx: str, tokenizer: str):
-    if not w.ready():
-        raise NotNow(f"{w.name}: files not here yet")
+def _room_for(name: str, memory_mb: int) -> None:
     free = free_mb()
-    if free is not None and free < w.memory_mb + SPARE_MB:
-        raise NotNow(f"{w.name}: only {free} MB of memory free")
+    if free is not None and free < memory_mb + SPARE_MB:
+        raise NotNow(f"{name}: only {free} MB of memory free")
+
+
+def open_model(onnx: Path | str, tokenizer: Path | str):
+    """(session, tokenizer) on this server's share of the processor."""
     import onnxruntime as ort
     from tokenizers import Tokenizer
     options = ort.SessionOptions()
     options.intra_op_num_threads, options.inter_op_num_threads = THREADS, 1
     options.add_session_config_entry("session.intra_op.allow_spinning", "0")
-    return (ort.InferenceSession(w.path(onnx), options, providers=["CPUExecutionProvider"]),
-            Tokenizer.from_file(w.path(tokenizer)))
+    return (ort.InferenceSession(str(onnx), options, providers=["CPUExecutionProvider"]), Tokenizer.from_file(str(tokenizer)))
+
+
+def _load(w: Weights, onnx: str, tokenizer: str):
+    if not w.ready():
+        raise NotNow(f"{w.name}: files not here yet")
+    _room_for(w.name, w.memory_mb)
+    return open_model(w.path(onnx), w.path(tokenizer))
 
 
 def model(w: Weights, onnx: str, tokenizer: str = "tokenizer.json") -> LazyModel:
     """(session, tokenizer), loaded at the first use and freed after an idle hour."""
     return LazyModel(lambda: _load(w, onnx, tokenizer), idle_s=IDLE_S, name=w.name)
+
+
+# ---- our own: taught on our own computer (training/), brought to the server as a pack --------------------------------
+OWN = ("reader", "checker")
+
+
+def _own(job: str) -> Path:
+    return ROOT / "own" / job
+
+
+def has_own(job: str) -> bool:
+    return (_own(job) / "card.json").is_file()
+
+
+def own_pack(job: str, memory_mb: int) -> Path:
+    """The folder of our own model for [job], once its files are the ones its card names and there is memory for it."""
+    folder = _own(job)
+    try:
+        card = json.loads((folder / "card.json").read_text(encoding="utf-8"))
+        for name, sha256 in card["files"].items():
+            with open(folder / Path(name).name, "rb") as f:
+                if hashlib.file_digest(f, "sha256").hexdigest() != sha256:
+                    raise NotNow(f"{job}: {name} is not the file that was packed")
+    except (OSError, ValueError, KeyError) as exc:
+        raise NotNow(f"{job}: no whole pack here ({str(exc)[:80]})") from exc
+    _room_for(job, memory_mb)
+    return folder
+
+
+def _own_state(job: str) -> dict:
+    out = {"name": f"saarthi-{job}", "does": {"reader": "What a message asks for, and what it says", "checker":
+           "Finds words of an answer that its facts do not support"}[job], "licence": "ours", "ready": has_own(job), "mb": 0}
+    if out["ready"]:
+        try:
+            card = json.loads((_own(job) / "card.json").read_text(encoding="utf-8"))
+            out |= {"mb": card.get("mb", 0), "version": card.get("version"), "licence": card.get("base") or "ours"}
+        except (OSError, ValueError):
+            out["ready"] = False
+    return out
 
 
 def _fetch_file(w: Weights, file: str, size: int, sha256: str) -> None:
@@ -165,4 +213,4 @@ async def prefetch(delay_s: float = 45) -> None:
 def state() -> list[dict]:
     """For the developer section and the logs."""
     return [{"name": w.name, "does": w.does, "licence": w.licence, "ready": w.ready(),
-             "mb": sum(s for _, s, _ in w.files) // 1_000_000} for w in ALL]
+             "mb": sum(s for _, s, _ in w.files) // 1_000_000} for w in ALL] + [_own_state(job) for job in OWN]

@@ -107,6 +107,18 @@ def test_when_the_time_for_first_words_is_up_a_sure_model_is_asked_and_the_think
     assert asked == ["first", "third"] and stopped == ["first"] and rests == []
 
 
+def test_a_resting_model_is_asked_rather_than_waiting_for_a_silent_one(world, monkeypatch):
+    """The only rested model hung for 40 s, and everybody else was left alone after an overload."""
+    plan, asked, stopped, _ = world
+
+    async def room(model, *a, tired_too=False, **k):
+        return model == "first" or tired_too
+    monkeypatch.setattr(quota, "acquire", room)
+    plan |= {"first": (20, [], _good("late")), "second": (0.01, ["Hi"], _good("Hi"))}
+    assert _ask(on_text=lambda w: None, words_s=0.15).model == "second"
+    assert asked == ["first", "second"] and stopped == ["first"]
+
+
 def test_never_more_than_three_at_once(world, monkeypatch):
     plan, asked, stopped, _ = world
     chain = [*CHAIN, "fourth", "fifth"]

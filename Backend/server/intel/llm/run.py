@@ -397,7 +397,7 @@ async def generate(task: str, contents: list[dict], *, system: Optional[str] = N
 
     A task with [hedge_s] does not wait for a silent model: the next one is asked beside it, and the first to answer
     counts. One that is seen thinking is waited for, until [words_s] (else the task's own) are over without a word: then a
-    sure model is asked too. [on_text] gets the answer piece by piece, from one model only; when that model breaks off and
+    sure model is asked too, even one that rests after an overload. [on_text] gets the answer piece by piece, from one model only; when that model breaks off and
     another takes over, [on_restart] is called first. Raises LLMError."""
     spec = TASKS[task]
     prio = priority or spec.priority
@@ -418,13 +418,18 @@ async def generate(task: str, contents: list[dict], *, system: Optional[str] = N
     hedge = spec.hedge_s if prio == "interactive" else 0
     words = (spec.words_s if words_s is None else words_s) if prio == "interactive" else 0
     used: set[tuple[str, str]] = set()      # (model, key slot) asked already in this walk
+    no_room: set[tuple[str, str]] = set()   # those of them that were not asked: resting, or their minute or day is full
     dropped: set[str] = set()               # models another key would not help
     walk, asked = 0, False
 
-    async def pick(busy: set[str], among: tuple[str, ...] = ()):
+    async def pick(busy: set[str], among: tuple[str, ...] = (), tired_too: bool = False):
         """The next model and key to ask: the same model on the next key before a weaker model (quality first, the keys
-        only add room). [busy]: models being waited for now, so one beside them must be another one. [among]: only these."""
+        only add room). [busy]: models being waited for now, so one beside them must be another one. [among]: only these.
+        [tired_too]: also those that were overloaded a moment ago."""
         nonlocal walk
+        if tired_too:
+            used.difference_update(no_room)
+            no_room.clear()
         while True:
             for model in [m for m in chain if not among or m in among]:
                 if model in dropped or model in busy or (tools and not await _cap_on(model, "tools")):
@@ -438,7 +443,8 @@ async def generate(task: str, contents: list[dict], *, system: Optional[str] = N
                         errors.append("out of time")
                         raise LLMError(f"{task}: " + "; ".join(errors))
                     used.add((model, slot))
-                    if not await quota.acquire(model, est, prio, slot, spec.day_share, tired_too=walk > 0):
+                    if not await quota.acquire(model, est, prio, slot, spec.day_share, tired_too=tired_too or walk > 0):
+                        no_room.add((model, slot))
                         errors.append(f"{model} (key {n}): busy" + _FULL)
                         continue
                     return model, n, slot, key
@@ -450,7 +456,7 @@ async def generate(task: str, contents: list[dict], *, system: Optional[str] = N
             used.clear()
             dropped.clear()
             if asked or not [m for m in chain if await quota.tired(m)]:     # else those who rest are asked at once
-                await asyncio.sleep(SECOND_WALK_S)
+                await asyncio.sleep(max(0.0, SECOND_WALK_S - (time.monotonic() - started)))
 
     async def attempt(model: str, n: int, slot: str, key: str, sink, alive) -> tuple[str, Optional[LLMResult]]:
         """("ok", the answer), ("model", None) when this model is done with, or ("key", None): try its next key."""
@@ -592,11 +598,15 @@ async def generate(task: str, contents: list[dict], *, system: Optional[str] = N
                 if writer is not None:
                     continue
                 busy, choice = {r.model for r in running.values()}, None
+                silent = not any(r.alive for r in running.values())
                 if for_words:
                     words = 0
                     if not busy & set(spec.sure):
-                        choice = await pick(busy, spec.sure) or await pick(busy)
-                elif not any(r.alive for r in running.values()):
+                        choice = (await pick(busy, spec.sure) or await pick(busy, spec.sure, tired_too=True)
+                                  or await pick(busy))
+                    if choice is None and silent:           # a full model may answer; one that hangs will not
+                        choice = await pick(busy, tired_too=True)
+                elif silent:
                     if (choice := await pick(busy)) is None:
                         hedge = 0                       # nobody is left to be asked beside them
                 if choice:

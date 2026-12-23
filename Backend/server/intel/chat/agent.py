@@ -307,7 +307,10 @@ def lookups(ctx: tools.Ctx, look: route.Look, message: str) -> list[tuple[str, d
     out: list[tuple[str, dict]] = []
     for need in want:
         if need == "near" and (look.kind or look.query):
-            out.append(("nearby", {"kind": look.kind or look.query, **({"around": town} if elsewhere else {})}))
+            spot = look.around.strip()
+            if elsewhere and town.lower() not in spot.lower():
+                spot = f"{spot}, {town}" if spot else town
+            out.append(("nearby", {"kind": look.kind or look.query, **({"around": spot} if spot else {})}))
         elif need == "guide":
             out.append(("search_guide", {"query": q, **({"city": town} if town else {})}))
         elif need == "weather":

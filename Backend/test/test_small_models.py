@@ -5,9 +5,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from server.intel.chat import answers, route
+from server.intel.chat import agent, answers, route
 from server.intel.geo import towns
-from server.intel.small import grounded, heads, meaning
+from server.intel.llm import LLMError
+from server.intel.small import grounded, heads, meaning, reader, shelf
 
 
 def test_towns_are_found_in_every_script_and_everyday_words_are_not_towns():
@@ -44,7 +45,77 @@ async def test_our_own_look_counts_only_when_it_is_sure(monkeypatch):
     assert await route.own_look("इधर कुछ मिलेगा?") is None                       # not clear what they look for
     says["near_kind"] = [("pharmacy", 0.9)]
     assert (await route.own_look("यहाँ दवा कहाँ मिलेगी?")).kind == "pharmacy"
-    assert await route.own_look("and is it open?", talked=True) is None          # leans on what was said before
+    assert await route.own_look("and is it open?", [("user", "City Palace"), ("assistant", "A palace.")]) is None    # leans
+
+
+@pytest.mark.asyncio
+async def test_the_reader_understands_what_leans_on_the_message_before(monkeypatch):
+    got = {}
+
+    async def read(message, before=None):
+        got["before"] = before
+        return got["reading"]
+    monkeypatch.setattr(reader, "ready", lambda: True)
+    monkeypatch.setattr(reader, "read", read)
+    said = [("user", "How do I get to Hampi from Goa?"), ("assistant", "By the night train to Hosapete."),
+            ("user", "Tell me about\nDoddabetta peak"), ("assistant", "The highest point of the Nilgiris, near Ooty.")]
+
+    def reads(asks, sure=0.95, **kw):
+        got["reading"] = reader.Reading(asks={asks: sure, "other": 1 - sure}, **kw)
+    reads("fact", length="line", needs={"guide": 0.9, "weather": 0.2}, flags={"leans": 0.9, "hard": 0.1})
+    look = await route.own_look("is it open on Monday?", said)
+    assert got["before"] == ("Tell me about Doddabetta peak", "The highest point of the Nilgiris, near Ooty.")
+    assert (look.intent, look.depth, look.needs, look.town, look.hard) == ("fact", "line", ["guide"], "Ooty", False)
+    assert look.query == "Tell me about Doddabetta peak is it open on Monday?"
+    assert await route.own_look("is it open on Monday?") is None, "nothing was said before it"
+    reads("fact", needs={"guide": 0.9}, marks={"town": ["Tirthan"]})
+    assert await route.own_look("is Tirthan open?") is None, "a town that is not known here"
+
+    async def busy(*a, **kw):
+        raise LLMError("busy")
+    monkeypatch.setattr(route, "run_json", busy)
+    reads("plan", 0.6, length="plan", needs={"guide": 0.9})
+    look = await route.look("Two days in Hampi. We like slow mornings.")
+    assert (look.intent, look.depth, look.lane, look.town, look.known) == ("plan", "plan", "best", "Hampi", False), "better than none"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("message,place,args", [
+    ("ATM near Charminar", "Charminar", {"kind": "atm", "around": "Charminar"}),
+    ("चारमीनार के पास एटीएम", "चारमीनार", {"kind": "atm", "around": "चारमीनार"}),
+    ("atm near Baga beach in Goa", "Baga beach", {"kind": "atm", "around": "Baga beach"}),
+    ("ATM near Ram Jhula Rishikesh", "Ram Jhula", {"kind": "atm", "around": "Ram Jhula, Rishikesh"}),
+    ("nearest railway station", "railway station", {"kind": "station"}), ("Natraj Dining Hall kidhar hai", "Natraj Dining Hall", None)])
+async def test_what_is_near_a_landmark_is_looked_for_there(monkeypatch, message, place, args):
+    async def read(m, before=None):
+        return reader.Reading(asks={"near": 0.99}, needs={"near": 0.99}, marks={"place": [place]},
+                              kind=("station" if "station" in m else "atm", 0.95))
+    monkeypatch.setattr(reader, "ready", lambda: True)
+    monkeypatch.setattr(reader, "read", read)
+    look = await route.own_look(message)
+    from server.intel.chat import tools
+    assert (look and agent.lookups(tools.Ctx(s=None, user_id="u"), look, message)[0][1]) == args
+
+
+def test_marked_words_are_joined_and_a_long_message_keeps_its_beginning():
+    text = "ATM near Baga beach, Goa"
+    places = [(0, 3), (4, 8), (9, 13), (13, 19), (19, 20), (21, 24)]
+    best = ["O", "O", "B-place", "I-place", "O", "I-town"]
+    assert reader._spans(text, best, places) == {"place": ["Baga beach"], "town": ["Goa"]}
+    parts = [None] + [0] * 6 + [None] + [1] * 4 + [None]
+    assert reader._keep(parts, 10) == [0, 1, 2, 3, 4, 5, 6, 7, 8, 12]
+    assert reader._keep(parts, 7) == [0, 1, 2, 3, 4, 7, 12]
+
+
+def test_a_pack_with_another_file_in_it_is_not_opened(tmp_path, monkeypatch):
+    monkeypatch.setattr(shelf, "ROOT", tmp_path)
+    folder = tmp_path / "own" / "reader"
+    folder.mkdir(parents=True)
+    (folder / "model.onnx").write_bytes(b"not what was packed")
+    (folder / "card.json").write_text('{"files": {"model.onnx": "00"}}')
+    assert shelf.has_own("reader")
+    with pytest.raises(shelf.NotNow):
+        shelf.own_pack("reader", 1)
 
 
 @pytest.mark.asyncio
