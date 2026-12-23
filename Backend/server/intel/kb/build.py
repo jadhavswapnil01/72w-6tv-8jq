@@ -36,6 +36,7 @@ from . import arrival, essentials, export, facts, guide, skeleton, tour, youtube
 logger = logging.getLogger(__name__)
 
 SKELETON_DAYS = 30
+RULES = 2                             # raised when towns must be read again; 2: facts about the town belong to the town
 DISCOVER_DAYS = 14
 VIDEOS_PER_STEP = int(os.getenv("KB_VIDEOS_PER_STEP", "6"))
 STEP_SECONDS = int(os.getenv("KB_STEP_SECONDS", "1200"))
@@ -114,7 +115,7 @@ async def wanted_ids() -> dict[int, float]:
 def stages_due(city: City, queued_videos: int = 0) -> list[str]:
     m = city.meta or {}
     due = []
-    if _older(m.get("kb_skeleton_at"), SKELETON_DAYS):
+    if _older(m.get("kb_skeleton_at"), SKELETON_DAYS) or int(m.get("kb_rules") or 1) < RULES:
         due.append("skeleton")
     sk, tf = _ts(m.get("kb_skeleton_at")), _ts(m.get("kb_text_facts_at"))
     if "skeleton" in due or tf is None or (sk and tf < sk):
@@ -124,7 +125,7 @@ def stages_due(city: City, queued_videos: int = 0) -> list[str]:
     pause = _ts(m.get("kb_video_pause"))
     if youtube.key() and queued_videos and (pause is None or datetime.now(timezone.utc) > pause):
         due.append("videos")
-    if city.kb_status != "ready" or "kb_essentials" not in m:
+    if city.kb_status != "ready" or "kb_essentials" not in m or m.get("kb_unwritten"):
         due.append("guide")
     return due
 
@@ -220,6 +221,9 @@ async def step(city_id: int, budget_s: int = STEP_SECONDS, force: Optional[list[
                 await s.commit()
             m = city.meta or {}
             if "text" in due or "skeleton" in due:
+                if int(m.get("kb_rules") or 1) < RULES:
+                    out["put_right"] = await facts.put_right(s, city)
+                    city.meta = {**(city.meta or {}), "kb_rules": RULES}
                 st = await facts.from_skeleton(s, city)
                 out["text"] = st
                 tries = int(m.get("kb_text_tries") or 0) + 1
@@ -253,6 +257,8 @@ async def step(city_id: int, budget_s: int = STEP_SECONDS, force: Optional[list[
                     out["videos"] = watched
 
             out["sections"] = await guide.write_sections(s, city)
+            # Sections that had the facts but no model: another step soon, not at the next refresh in weeks.
+            city.meta = {**(city.meta or {}), "kb_unwritten": out["sections"].get("failed", 0)}
             out["cards"] = await guide.write_cards(s, city)
             if left() > 120:
                 out["arrival"] = await arrival.write(s, city)

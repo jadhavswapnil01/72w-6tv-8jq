@@ -118,12 +118,13 @@ async def write_sections(s: AsyncSession, city: City, force: bool = False) -> di
     top = {p.id for p in sorted([p for p in places if p.category not in SERVICE], key=lambda p: -p.popularity)[:15]}
     existing = {g.slug: g for g in (await s.execute(select(GuideSection).where(
         GuideSection.city_id == city.id))).scalars().all()}
-    stats = {"written": 0, "kept": 0, "empty": 0}
+    stations = {p.id for p in places if p.category in SERVICE}      # the airport, the hospital: part of "getting there", "health"
+    stats = {"written": 0, "kept": 0, "empty": 0, "failed": 0}
     pools: dict[str, list[int]] = dict((city.meta or {}).get("kb_pools") or {})
     for order, (slug, title, icon, topics) in enumerate(GUIDE_SECTIONS):
         # City-wide facts, plus place facts for the sections that are about places.
         pool = [f for f in facts if f.topic in topics and
-                (f.place_id is None or slug in ("food", "day_plans", "safety", "shopping"))]
+                (f.place_id is None or f.place_id in stations or slug in ("food", "day_plans", "safety", "shopping"))]
         if slug == "top_sights":
             pool = [f for f in facts if f.place_id in top and f.topic in ("overview", "tickets", "hours",
                                                                        "duration", "best_time", "tips")]
@@ -150,6 +151,7 @@ async def write_sections(s: AsyncSession, city: City, force: bool = False) -> di
                 city=city.name, state=city.state or "India", icons=", ".join(POINT_ICONS)))
         except LLMError as exc:
             logger.info("guide %s/%s failed: %s", city.name, slug, exc)
+            stats["failed"] += 1
             continue
         valid = set(ids)
         paras = [p for p in res.data.paragraphs if p.text.strip()]

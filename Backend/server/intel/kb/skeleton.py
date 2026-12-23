@@ -23,7 +23,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import db
-from ..cities import km, norm
+from ..cities import enrich, km, norm
 from ..common import cache
 from ..common.http import client
 from ..geo import google, osm
@@ -369,6 +369,11 @@ async def build(city_id: int) -> dict:
         city = await s.get(City, city_id)
         if city is None:
             return {"error": "no such city"}
+        nameless = not city.wikivoyage_title
+    if nameless:                      # a new town: without the name of its page the best source would be missed for a month
+        await enrich(city_id)
+    async with db.session() as s:
+        city = await s.get(City, city_id)
         places = await osm_places(city)
         wv_text = await wiki.page_wikitext(city.wikivoyage_title) if city.wikivoyage_title else None
         listings = list(wikitext.listings(wv_text)) if wv_text else []
