@@ -9,6 +9,7 @@ import pytest
 
 from server.intel.chat import agent, tools
 from server.intel.chat import whereabouts as where
+from server.intel.chat.route import Look
 
 
 def city(name):
@@ -40,6 +41,61 @@ def test_an_older_app_that_sends_no_time():
     assert "in Pune" in where.where_text(ctx(lat=18.5, lng=73.8, city=city("Pune")))
     said = where.where_text(ctx(), "Pune")
     assert "Pune" in said and "when is not known" in said and "is in Pune" not in said
+
+
+AT = dict(lat=26.86, lng=75.79, pos_age_s=30, accuracy_m=20)
+
+
+@pytest.mark.parametrize("known,look,how", [
+    ({}, dict(intent="near", needs=["near"]), "exact"), (AT, dict(intent="near", needs=["near"]), None),
+    ({**AT, "accuracy_m": 1800}, dict(intent="near"), "exact"), ({**AT, "pos_age_s": 1500}, dict(intent="idea", needs=["near"]), "exact"),
+    ({}, dict(intent="near", around="Hawa Mahal"), None), ({}, dict(intent="near", town="Hampi"), None),
+    ({}, dict(intent="near", town="Jaipur"), "exact"), ({}, dict(intent="way"), "rough"), ({**AT, "accuracy_m": 1800}, dict(intent="way"), None),
+    ({}, dict(intent="fact", needs=["safety"]), "rough"), ({}, dict(intent="fact", needs=["safety"], town="Jaipur"), None),
+    ({}, dict(intent="near", around="me"), "exact"), ({}, dict(intent="near", around="Jaipur"), "exact"), ({}, dict(intent="fact", needs=["guide"]), None),
+    ({}, dict(intent="near", talk=True), None), ({}, dict(intent="trouble", needs=["near"], emergency=True), None),
+])
+def test_the_phone_is_asked_where_it_is_only_when_the_answer_depends_on_it(known, look, how):
+    assert where.missing(ctx(city=city("Jaipur"), city_age_s=60, **known), Look(**look)) == how
+
+
+@pytest.mark.asyncio
+async def test_an_answer_waits_for_the_position_and_the_message_is_read_once(monkeypatch):
+    """Seen on a phone: "I prefer veg" came without a position, and the answer was about places an hour away."""
+    kept, looks = {}, []
+
+    async def nothing(*_, **__):
+        return []
+
+    async def no_plan(*_):
+        return None
+
+    async def look(message, **_):
+        looks.append(message)
+        return Look(intent="near", depth="line", needs=["near"], kind="vegetarian food")
+
+    async def think(c, *_, **__):
+        yield {"answer": {"text": f"Natraj is close to {c.lat}.", "raw": "", "model": "m", "next": [], "shown": "", "put_right": 0}}
+
+    async def get(k):
+        return kept.get(k)
+
+    async def put(k, v, ttl):
+        kept[k] = v
+    for of, name, fake in [(agent, "_rows", nothing), (agent, "history", nothing), (agent, "_earlier", nothing), (agent, "_save", nothing),
+                           (agent.memory, "items", nothing), (tools, "my_plan", no_plan), (agent.route, "danger", nothing),
+                           (agent.route, "look", look), (agent.route, "models_for", nothing), (agent, "think", think),
+                           (agent.cache, "get_json", get), (agent.cache, "set_json", put)]:
+        monkeypatch.setattr(of, name, fake)
+
+    async def ask(**kw):
+        c = ctx(city=city("Jaipur"), city_age_s=60, **kw)
+        return [e async for e in agent.respond(None, "u", message="I prefer veg", conversation_id="c1", ctx=c)]
+    first = await ask(can_locate=True)
+    assert [next(iter(e)) for e in first] == ["meta", "where"] and first[1]["where"] == {"how": "exact"}
+    again = await ask(**AT)
+    assert any("Natraj is close to 26.86" in e.get("delta", "") for e in again) and looks == ["I prefer veg"]
+    assert "where" not in {k for e in await ask() for k in e}, "an app that cannot say it is not asked"
 
 
 def test_here_means_the_town_only_while_it_is_known():

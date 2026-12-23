@@ -561,9 +561,11 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
                   client_history: Optional[list[dict]] = None, images: Iterable[tuple[bytes, str]] = (),
                   can_render: Optional[set[str]] = None, want: Optional[str] = None, previous: Optional[str] = None,
                   depth: Optional[str] = None, length: float = 0.0) -> AsyncIterator[dict]:
-    """Events: {"meta"}, {"tool"}, {"delta"}, {"block"}, {"action"}, {"suggestions"}, {"error"}, {"done"}. [want]: they
+    """Events: {"meta"}, {"tool"}, {"delta"}, {"block"}, {"action"}, {"suggestions"}, {"error"}, {"done"}; or only {"where"}, when
+    the phone has to say where it is first. [want]: they
     tapped "shorter" or "more" under [previous], an answer of length [depth]. [length]: how long this person likes answers,
-    -1 to 1."""
+    -1 to 1. [can_render]: the cards this app draws; "around" in it: also a list of places all over a town. Older apps call the
+    first of every list close, so they get that one as text only."""
     started = time.monotonic()
     conv = conversation_id or uuid.uuid4().hex
     yield {"meta": {"conversation_id": conv}}
@@ -623,13 +625,22 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
     earlier = await _earlier(s, user_id, conv, message, talk) if conversation_id else ""
     said = [("assistant" if c["role"] == "model" else "user", p["text"]) for c in contents for p in c["parts"] if "text" in p]
     moment = prompt.moment_text(ctx, plan, city_hint)
-    look = sure or await route.look(message, moment=moment, before=said)
+    kept = None if sure or ctx.can_locate else await _kept_look(user_id, conv, message)
+    look = sure or kept or await route.look(message, moment=moment, before=said)
+    ctx.heard = [t for who, text in said if who == "user" and (t := _CARD_NOTE.sub("", text).strip())] + [message]
+    ctx.around, ctx.about = look.around.strip(), look.town.strip()
+    if ctx.around and not tools.named_by_them(ctx, ctx.around, look.kind):       # the first look guesses now and then as well
+        ctx.around, look = "", look.model_copy(update={"around": ""})
     trace.knew(conversation=conv, moment=moment)
     if look.emergency and not emergency:             # only clear with what was said before
         emergency = True
         for a in await _sos(ctx):
             yield {"action": a}
         sent_actions = len(ctx.actions)
+    if ctx.can_locate and (how := whereabouts.missing(ctx, look)):
+        await cache.set_json(_look_key(user_id, conv, message), look.model_dump(), 300)
+        yield {"where": {"how": how}}                # the phone sends the message again with its position, if they let it
+        return
     now = plan_mod.moment(plan, ctx.now) if plan and plan.items else None
     look = route.adjust(look, moving=bool(now and now.travelling), length=length)
     if want == "more":
@@ -675,7 +686,7 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
     old = [b.get("id") for r in rows if r not in again for b in r.blocks or []]
     at = (ctx.lat, ctx.lng) if ctx.lat is not None and (ctx.pos_age_s or 0) <= whereabouts.HERE_S else None
     shown = [b for b in cards.pick(ctx.blocks, look, answer, message=message, shown=old, at=at)
-             if can_render is None or b["type"] in can_render]
+             if can_render is None or (b["type"] in can_render and ("around" in can_render or not (b.get("around") or {}).get("town")))]
     if not answer.strip():
         answer = "Here is what I found." if shown else "This button takes you there." if ctx.actions[sent_actions:] else \
             "I could not find an answer to that. Could you say it another way?"
@@ -710,6 +721,19 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
     yield {"done": {"conversation_id": conv, "model": model, "tools": ctx.used,
                     "depth": None if look.talk or look.emergency else look.depth,
                     "seconds": round(time.monotonic() - started, 1)}}
+
+
+_CARD_NOTE = re.compile(r"^\(The traveller changed a card: .*$", re.M)
+
+
+def _look_key(user_id: str, conv: str, message: str) -> str:
+    return cache.key("chat:look", user_id, conv, message.strip())
+
+
+async def _kept_look(user_id: str, conv: str, message: str) -> Optional[route.Look]:
+    """The first look at this message, when the phone was asked where it is in between."""
+    found = await cache.get_json(_look_key(user_id, conv, message))
+    return route.Look(**found) if found else None
 
 
 async def _sos(ctx: tools.Ctx) -> list[dict]:

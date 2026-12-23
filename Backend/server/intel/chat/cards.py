@@ -7,15 +7,13 @@ import re
 from typing import Iterable, Optional
 
 from ..cities import km, norm
+from ..geo.names import COMMON
 from . import blocks
 from .route import Look
 
 KEEP = ("did", "ask", "trip_change", "profile_change", "checklist", "phrase_card")      # results of what was asked for
 ORDER = ("day_timeline", "route_compare", "fare_check", "price_check", "place_list", "safety_brief", "place_card", "tour_card",
          "weather_strip", "map_preview")
-_COMMON = set("""the and for near temple fort palace museum lake park garden gardens beach market falls waterfall point view
-viewpoint hotel hostel restaurant cafe church mosque station road street city national old new shri sri shree gate hill hills
-dam bridge caves cave tower bazaar chowk ghat government railway junction bus stand""".split())
 _WEATHER = re.compile(r"\b(?:rain\w*|sunny|weather|cloud\w*|temperature|umbrella|degrees|storm\w*|wind\w*|fog\w*|humid|heat|"
                       r"jacket|warm|chilly|cold)\b|°", re.I)
 _SAFETY = re.compile(r"\b(?:safe\w*|unsafe|zones?|avoid|risk\w*|danger\w*|careful)\b", re.I)
@@ -29,8 +27,34 @@ def named(name: Optional[str], text: str) -> bool:
     if len(whole) >= 4 and whole in norm(text):
         return True
     low = text.lower()
-    own = [w for w in re.findall(r"[a-z]{3,}", name.lower()) if w not in _COMMON]
+    own = _own_words(name)
     return bool(own) and all(re.search(rf"\b{w}", low) for w in own[:3])
+
+
+def _own_words(name: str) -> list[str]:
+    return [w for w in re.findall(r"[a-z]{3,}", name.lower()) if w not in COMMON]
+
+
+def _first_word(name: Optional[str], text: str) -> int:
+    """Where [text] begins to speak of this place; behind its end when it does not."""
+    if not named(name, text):
+        return len(text)
+    low = text.lower()
+    return min((m.start() for w in _own_words(name) or name.lower().split() if (m := re.search(rf"\b{re.escape(w)}", low))),
+               default=len(text))
+
+
+def _spoken_of(lists: list[dict], text: str) -> dict:
+    """Of several searches the one the answer was written from (when it cannot be told, the last), the place it names first
+    on top."""
+    best = max(enumerate(lists), key=lambda x: (sum(named(i.get("name"), text) for i in x[1].get("items") or []), x[0]))[1]
+    items = best.get("items") or []
+    top = min(items, key=lambda i: _first_word(i.get("name"), text), default=None)
+    if top is None or not named(top.get("name"), text):
+        return best
+    if top is items[0]:
+        return best
+    return {**best, "items": [top, *(i for i in items if i is not top)], "closest": False}        # the first is not the nearest now
 
 
 def _fits(c: dict, look: Look, text: str, asked: str) -> bool:
@@ -74,5 +98,7 @@ def pick(cards: list[dict], look: Look, text: str, *, message: str = "", shown: 
         fit = [c for c in fit if c["type"] != "place_card"]
         if not any(c["type"] in ("place_list", "day_timeline") for c in fit):
             fit.append(_as_rows(places, at))
+    if lists := [c for c in fit if c["type"] == "place_list"]:
+        fit = [c for c in fit if c["type"] != "place_list"] + [_spoken_of(lists, text)]
     fit.sort(key=lambda c: ORDER.index(c["type"]))
     return kept + fit[:max(0, limit - len(kept))] + [c for c in cards if c["type"] == "source_list"][:1]

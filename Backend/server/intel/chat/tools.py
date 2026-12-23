@@ -11,12 +11,14 @@ import logging
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from typing import Any, Optional
+from typing import Any, Optional, Union
 
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..cities import in_use, km, norm
+from ..geo import names
+from ..geo.names import same_place as _same_place
 from ..kb import build as kb_build
 from ..kb import guide
 from ..kb.guide import SERVICE
@@ -98,6 +100,10 @@ class Ctx:
     places: dict[int, Place] = field(default_factory=dict)
     can_do: set[str] = field(default_factory=set)      # what this app carries out by itself (app_action kinds)
     can_ask: bool = False                              # this app draws questions with buttons (ask_user)
+    can_locate: bool = False                           # this app says where it is when it is asked to (whereabouts.missing)
+    heard: list[str] = field(default_factory=list)     # their own messages of this chat, the new one last
+    around: str = ""                                   # the landmark and the town the first look read in the message
+    about: str = ""
     wants: set[str] = field(default_factory=set)       # the reminder this message asks for (claims.wants)
     did: set[str] = field(default_factory=set)         # what was really done in this turn
     offered: set[str] = field(default_factory=set)     # what waits for a tap: a button or a preview
@@ -130,7 +136,8 @@ DECLARATIONS = [
      "vegetarian food, tea, hotel, luggage storage, laundry, bus stop, station, sights, or their own words (masala dosa, "
      "optician, gurdwara).",
      "parameters": _s("", kind_={**STR, "description": "what they look for, a few words in English"},
-                      around={**STR, "description": "a place or town to look around, e.g. Charminar, Hyderabad; empty means where they are now"},
+                      around={**STR, "description": "only a place, street, station or other town they named themselves, e.g. Charminar, "
+                              "Hyderabad. Leave it out for what is close to them; never the town they are in, never your own guess"},
                       closest={"type": "boolean", "description": "true: only the way there counts; false: a good one close by"},
                       radius_km=NUM)},
     {"name": "safety_check", "description": "Safety now around the traveller or a named place: risk zones (caution, "
@@ -304,15 +311,19 @@ async def find_city(ctx: Ctx, name: Optional[str]) -> Optional[City]:
     return close[0] if close else None
 
 
-async def find_place(ctx: Ctx, name: str, city: Optional[City] = None) -> Optional[Place]:
+async def find_place(ctx: Ctx, name: str, city: Optional[City] = None, *, sure: bool = False) -> Optional[Place]:
+    """The place of our own map that they mean. [sure]: only one that goes by this name, not the most similar one."""
     q = (name or "").strip()
     if len(q) < 3:
         return None
     where = "city_id = :c AND " if city else ""
     row = (await ctx.s.execute(text(
-        f"SELECT id, similarity(lower(name), lower(:q)) AS sim FROM places WHERE {where}status = 'active' AND "
+        f"SELECT id, name, similarity(lower(name), lower(:q)) AS sim FROM places WHERE {where}status = 'active' AND "
         "(similarity(lower(name), lower(:q)) > 0.3 OR lower(name) LIKE '%' || lower(:q) || '%') "
         "ORDER BY sim DESC, popularity DESC LIMIT 5"), {"q": q, **({"c": city.id} if city else {})})).all()
+    if sure:
+        towns = [city.name, *(city.aliases or [])] if city else []
+        row = [r for r in row if _same_place(f"{q}, {city.name}" if city else q, r.name, *towns)]
     if not row:
         return None
     best = [r for r in row if r.sim >= row[0].sim - 0.05]
@@ -422,48 +433,128 @@ NONE_NEAR = (" Say so, that the button under the answer looks further away in Go
              "(who to ask, what does instead). Name no place, price or distance: none is known.")
 
 
+@dataclass
+class Middle:
+    """Where a search starts: where they are ("" as its name), a place they named, or a town as a whole."""
+    lat: float
+    lng: float
+    name: str = ""
+    town: bool = False
+    asked: bool = True                                 # they named it; False: a town, for want of anything closer
+    missed: str = ""                                   # the place they named in this town, which is not on the map
+
+
+def named_by_them(ctx: Ctx, place: str, kind: str = "") -> bool:
+    """Whether they named this place in the chat, or pointed to one. A model also puts one in by itself."""
+    if not ctx.heard or (ctx.about and names.plain(place) == names.plain(ctx.about)):
+        return True
+    now, towns = ctx.heard[-1], [ctx.city.name, *(ctx.city.aliases or [])] if ctx.city else []
+    if names.names_it(now, place, kind, towns):
+        return True
+    if names.near_me(now):
+        return False
+    if any(c.isalpha() and ord(c) > 0x24F for c in now):       # not to be compared in another script: did the first look read one?
+        return not whereabouts.is_here(ctx, ctx.around)
+    before = ctx.heard[-3:-1] if ctx.lat is not None else ctx.heard[:-1]
+    return names.points_back(now) or any(names.names_it(m, place, kind, towns) for m in before)
+
+
+async def _middle(ctx: Ctx, around: str, kind: str) -> Union[Middle, dict]:
+    """Where to look around, or what to ask them. That is where they are, unless they named a place: a list around any other
+    point calls places close that are an hour away."""
+    place, _, where = (x.strip() for x in around.partition(","))           # "Charminar, Hyderabad"
+    if not whereabouts.is_here(ctx, place):
+        if named_by_them(ctx, place, kind):
+            if found := await _named_point(ctx, place, where or None):
+                return Middle(*found)
+            other = await find_city(ctx, where) if where else None
+            if other is not None and other.lat is not None:
+                return Middle(other.lat, other.lng, other.name, town=True, asked=False, missed=place)
+            return {"error": f"{around} was not found on the map. Ask which place they mean, or use search_guide."}
+        trace.step("not a place they named", {"around": around})
+    if ctx.lat is not None and (ctx.pos_age_s or 0) <= whereabouts.HERE_S:
+        return Middle(ctx.lat, ctx.lng)
+    if ctx.guide is not None and ctx.guide.lat is not None:                # on a tour of this place
+        return Middle(ctx.guide.lat, ctx.guide.lng, ctx.guide.name)
+    if whereabouts.town_is_current(ctx) and ctx.city.lat is not None:
+        return Middle(ctx.city.lat, ctx.city.lng, ctx.city.name, town=True, asked=False)
+    return _where_are_they(ctx)
+
+
+def _where_are_they(ctx: Ctx) -> dict:
+    if ctx.lat is None:
+        return {"error": "Their position is not shared for this question. Ask where they are, or to turn on location for Saarthi."}
+    return {"error": f"Their position is {whereabouts.ago(ctx.pos_age_s)} old, too old for what is near them now. Ask "
+                     "where they are, or ask them to turn on Location and ask again."}
+
+
+def _from_them(ctx: Ctx, places: list[near.Near], town: bool) -> None:
+    """Ways measured from a place they named become ways from there (from the middle of a town they say nothing), and how far
+    each is from them is added."""
+    here = ctx.lat is not None and (ctx.pos_age_s or 0) <= whereabouts.HERE_S
+    for p in places:
+        p.from_m, p.from_min = (None, None) if town else (p.distance_m, p.walk_min)
+        straight = km(ctx.lat, ctx.lng, p.lat, p.lng) * 1000 if here else 1e9
+        known = straight <= 60_000
+        p.distance_m, p.walk_min = (int(straight * near.STREETS), near.walk_min(straight)) if known else (None, None)
+
+
 async def t_nearby(ctx: Ctx, kind: str, radius_km: Optional[float] = None, closest: Optional[bool] = None,
                    around: Optional[str] = None) -> dict:
-    spot = None
-    if around:
-        place, _, where = (x.strip() for x in around.partition(","))         # "Charminar, Hyderabad"
-        within = await find_city(ctx, where) if where and place else None
-        spot = await _spot(ctx, place, within) if within else None
-        town = None if spot else await find_city(ctx, around)
-        spot = (spot or await _plan_point(ctx, around) or (town and town.lat is not None and (town.lat, town.lng, town.name))
-                or await _spot(ctx, around, ctx.city if whereabouts.town_is_current(ctx) else None))
-        if not spot:
-            return {"error": f"{around} was not found on the map. Ask which place they mean, or use search_guide."}
-    elif ctx.lat is None:
-        return {"error": "Their position is not shared for this question. Ask where they are, or to turn on location for Saarthi."}
-    elif (ctx.pos_age_s or 0) > whereabouts.HERE_S:
-        return {"error": f"Their position is {whereabouts.ago(ctx.pos_age_s)} old, too old for what is near them now. Ask "
-                         "where they are, or ask them to turn on Location and ask again."}
-    at = spot[:2] if spot else (ctx.lat, ctx.lng)
-    got = await near.find(ctx.s, *at, kind, limit=8, closest=closest, far_m=int(radius_km * 1000) if radius_km else None)
+    mid = await _middle(ctx, (around or "").strip(), kind)
+    if isinstance(mid, dict):
+        return mid
+    if mid.town and not mid.asked:
+        key, _ = await near.kind_in_any_language(kind)
+        if closest or (key and not near.KINDS[key].good):      # it is about the closest one, and only the town is known
+            return {"error": f"{mid.missed} was not found on the map. Ask which place they mean."} if mid.missed else _where_are_they(ctx)
+    reach = int(radius_km * 1000) if radius_km else near.reach_of(mid.town and await find_city(ctx, mid.name))
+    got = await near.find(ctx.s, mid.lat, mid.lng, kind, limit=8, closest=closest, far_m=reach, whole=mid.town)
     if not got.places:
-        where = spot[2] if spot else whereabouts.here_name(ctx, ctx.now.date())
+        where = mid.name or whereabouts.here_name(ctx, ctx.now.date())
         await t_app_action(ctx, "open_map", "Look in Google Maps", place=f"{got.label} near {where or 'me'}")
         return {"kind": got.label, "places": [], "note": f"None found within {near.distance_text(got.within_m)}."
                 + ("" if got.google else " Only Saarthi's own map could be searched.") + NONE_NEAR}
-    now = ctx.now.replace(tzinfo=None)
-    ctx.add_block(blocks.near_list(got))
+    now, notes = ctx.now.replace(tzinfo=None), []
+    rough = (ctx.accuracy_m or 0) > 300
+    if mid.name:
+        _from_them(ctx, got.places, mid.town)
+    for p in got.places if rough else []:
+        p.walk_min = None                                      # minutes would say more than is known
+
+    def way(p: near.Near) -> Optional[str]:
+        there = f"{near.distance_text(p.from_m, p.from_min)} from {mid.name}" if p.from_m is not None else None
+        if p.distance_m is None or not mid.name:
+            return there or (near.distance_text(p.distance_m, p.walk_min) if p.distance_m is not None else None)
+        return "; ".join(x for x in (there, f"about {near.distance_text(p.distance_m)} from them") if x)
+    ctx.add_block(blocks.near_list(got, {"name": mid.name, "town": mid.town} if mid.name else None, rough or bool(mid.name)))
     out = {"kind": got.label, "places": [{k: v for k, v in {
-        "name": p.name, "distance": near.distance_text(p.distance_m, p.walk_min), "open": near.open_text(p, now),
+        "name": p.name, "distance": way(p), "open": near.open_text(p, now),
         "rating": f"{p.rating} from {p.ratings} people" if p.rating and p.ratings else None, "phone": p.phone,
         "emergency": "has an emergency ward" if p.emergency else None}.items() if v} for p in got.places[:6]]}
+    if mid.missed:
+        notes.append(f"{mid.missed} is not on the map: say so.")
+    if mid.town:
+        notes.append(f"These are the ones people like best in {mid.name} as a whole, not the closest ones: say that.")
+        if all(p.distance_m is None for p in got.places):
+            notes.append("How far they are is not known: give no distance and call none of them close. Where they are, or a street "
+                         "they name, gives the closest.")
+    elif mid.name:
+        out["measured_from"] = mid.name
+        notes.append(f"Say that the distance is from {mid.name}.")
+    elif rough or (ctx.pos_age_s or 0) > 600:
+        out["position"] = (f"{whereabouts.ago(ctx.pos_age_s or 0)} old, exact to {ctx.accuracy_m or '?'} m: say that the distances are "
+                           "only about right")
     if not got.google:
-        out["note"] = "From Saarthi's own map only; there may be closer ones it does not know."
-    if spot:
-        out["measured_from"] = spot[2]
-    elif (ctx.pos_age_s or 0) > 600 or (ctx.accuracy_m or 0) > 300:
-        out["position"] = f"{whereabouts.ago(ctx.pos_age_s or 0)} old, exact to {ctx.accuracy_m or '?'} m: distances may be off"
+        notes.append("From Saarthi's own map only; there may be closer ones it does not know.")
+    if notes:
+        out["note"] = " ".join(notes)
     return out
 
 
 async def t_safety_check(ctx: Ctx, place: Optional[str] = None, city: Optional[str] = None) -> dict:
     c = await find_city(ctx, city)
-    p = await find_place(ctx, place, c) if place else None
+    p = await find_place(ctx, place, c, sure=True) if place else None
     if place and not p and not c:
         c = await find_city(ctx, place)
     pt = _point(ctx, p, c)
@@ -656,15 +747,32 @@ async def t_phrase_card(ctx: Ctx, english: str, local_text: str, language: str,
 
 
 async def _spot(ctx: Ctx, name: str, city: Optional[City]) -> Optional[tuple[float, float, str]]:
-    p = await find_place(ctx, name, city)
+    """The place they named: on our own map, else on Google's. None when what is found goes by another name: a way to some
+    other place, or a list around it, is worse than asking which one they mean."""
+    if re.match(r"\s*(?:my|our)\b", name, re.I):          # only their plan knows which one that is
+        return None
+    towns = [city.name, *(city.aliases or [])] if city else []
+    said = f"{name}, {city.name}" if city else name
+
+    def it_is(found: str) -> bool:
+        found = re.sub(r"\bRd\b", "Road", re.sub(r"\bSt\b", "Street", found or ""))
+        return not re.search(r"[A-Za-z]{2}", name) or _same_place(said, found, *towns)       # other scripts: as it is found
+    p = await find_place(ctx, name, city, sure=True)
     if p and p.lat is not None:
         return p.lat, p.lng, p.name
     if city:
+        from ..geo import google
         from ..geo.resolve import point_of
         r = await point_of(name, city)
-        if r:
+        if r and it_is(r.label):                         # an address has the name of a street or an area, seldom of a shop
             c = r.geom.centroid
             return c.y, c.x, name.strip()
+        hits = [g for g in await google.places_near(city.lat, city.lng, 20_000, words=said, by_distance=False) or []
+                if it_is(g["name"]) and km(city.lat, city.lng, g["lat"], g["lng"]) <= 40]
+        if hits:
+            here = (ctx.lat, ctx.lng) if ctx.lat is not None else (hits[0]["lat"], hits[0]["lng"])
+            g = min((g for g in hits if g["name"] == hits[0]["name"]), key=lambda g: km(*here, g["lat"], g["lng"]))   # one of a chain
+            return g["lat"], g["lng"], g["name"]
     return None
 
 
@@ -676,11 +784,11 @@ async def t_fare_check(ctx: Ctx, mode: str, to: str, origin: Optional[str] = Non
     if mode not in fares.MODES:
         return {"error": "mode must be auto, taxi or bike_taxi"}
     c = await find_city(ctx, city)
-    dest = await _spot(ctx, to, c)
+    dest = await _plan_point(ctx, to) or await _spot(ctx, to, c)
     if not dest:
         return {"error": f"Could not find {to}. Ask for a better-known landmark near it."}
     if origin and origin.strip():
-        start = await _spot(ctx, origin, c)
+        start = await _plan_point(ctx, origin) or await _spot(ctx, origin, c)
         if not start:
             return {"error": f"Could not find {origin}."}
     elif ctx.lat is not None:
@@ -747,11 +855,11 @@ async def t_safe_route(ctx: Ctx, to: str, origin: Optional[str] = None, mode: st
     if mode not in routing.GOOGLE_MODE:
         mode = "walk"
     c = await find_city(ctx, city)
-    dest = await _spot(ctx, to, c)
+    dest = await _plan_point(ctx, to) or await _spot(ctx, to, c)
     if not dest:
         return {"error": f"Could not find {to}. Ask for a better-known landmark near it."}
     if origin and origin.strip():
-        start = await _spot(ctx, origin, c)
+        start = await _plan_point(ctx, origin) or await _spot(ctx, origin, c)
         if not start:
             return {"error": f"Could not find {origin}."}
     elif ctx.lat is not None:
@@ -800,7 +908,7 @@ async def t_app_action(ctx: Ctx, kind: str, label: str, **params) -> dict:
     if kind == "place_reminder":
         if not (params.get("place") or params.get("city")):
             return {"error": "Which place or city should it go off at?"}
-        where = await _reminder_point(ctx, params.get("place"), params.get("city"))
+        where = await _named_point(ctx, params.get("place"), params.get("city"))
         if where is not None:
             lat, lng, name, is_city = where
             reach = params.get("reach") if params.get("reach") in REACH else ("city" if is_city else "place")
@@ -887,20 +995,6 @@ _STAY_WORDS = re.compile(r"\b(hotel|hostel|home ?stay|resort|stay|room|lodge|gue
 _HUB_WORDS = {"flight": re.compile(r"\b(airport|terminal)\b", re.I),
               "bus": re.compile(r"\bbus (?:stand|stop|station|depot)\b", re.I),
               "train": re.compile(r"\b(station|railway|junction|platform)\b", re.I)}
-_LOOSE_WORDS = set("the my our your a an at in of near to and for hotel hostel resort stay room station railway junction "
-                   "airport terminal bus stand stop platform place gate".split())
-
-
-def _same_place(said: str, found: str, *towns: Optional[str]) -> bool:
-    """Whether the place found is the one they named: every word that names it is there, not just "station"."""
-    drop = _LOOSE_WORDS | {w for t in towns if t for w in re.findall(r"[a-z]{2,}", t.lower())}
-    want = [w for w in re.findall(r"[a-z]{2,}", said.lower()) if w not in drop]
-    have = norm(found)
-    if want:
-        return all(w in have for w in want)
-    named = [w for w in re.findall(r"[a-z]{2,}", said.lower()) if w not in {"the", "my", "our", "your", "a", "an"}]
-    return bool(named) and any(t and norm(t) in norm(said) for t in towns) and all(w in have for w in named)
-
 
 async def _plan_point(ctx: Ctx, place: str) -> Optional[tuple[float, float, str]]:
     """A place of their own plan: "my hotel" is the stay they are at or go to next, "the station" the one their next
@@ -914,7 +1008,7 @@ async def _plan_point(ctx: Ctx, place: str) -> Optional[tuple[float, float, str]
     for it, sp in here:
         if norm(sp.name) and (norm(sp.name) == norm(place) or _same_place(place, sp.name, sp.city)):
             return sp.lat, sp.lng, sp.name
-    if [w for w in re.findall(r"[a-z]{2,}", place.lower()) if w not in _LOOSE_WORDS]:
+    if [w for w in re.findall(r"[a-z]{2,}", place.lower()) if w not in names.LOOSE]:
         return None                                       # it has a name of its own, and the plan does not know it
     now = ctx.now.replace(tzinfo=None)
     if _STAY_WORDS.search(place):
@@ -931,26 +1025,29 @@ async def _plan_point(ctx: Ctx, place: str) -> Optional[tuple[float, float, str]
     return (sp.lat, sp.lng, sp.name) if sp and sp.lat is not None else None
 
 
-async def _reminder_point(ctx: Ctx, place: Optional[str], city: Optional[str]):
-    """(lat, lng, name, is_city) for a place reminder: from their plan, else the named place in its town, else the
-    town. None when it is not certain which place they mean: the phone then lets them pick it."""
+async def _town_names(ctx: Ctx) -> dict[str, City]:
+    """Every name of every town Saarthi knows."""
+    rows = (await ctx.s.execute(select(City).where(City.kind != "destination_area"))).scalars().all()
+    return {n: x for x in rows for a in [x.name, *(x.aliases or [])] if len(n := norm(a)) >= 3}
+
+
+async def _named_point(ctx: Ctx, place: Optional[str], city: Optional[str]) -> Optional[tuple[float, float, str, bool]]:
+    """(lat, lng, name, is a town) of a place they named: a town by its own name (also when their hotel has it in its name),
+    a place of their plan, else the named place in its town. None when it is not certain which place they mean."""
     c = await find_city(ctx, city) if city else None
     if not place or (c and norm(place) == norm(c.name)):
         return (c.lat, c.lng, c.name, True) if c else None
-    rows = (await ctx.s.execute(select(City).where(City.kind != "destination_area"))).scalars().all()
-    names = {n: x for x in rows for a in [x.name, *(x.aliases or [])] if len(n := norm(a)) >= 4}
-    if norm(place) in names:
-        x = names[norm(place)]
-        return x.lat, x.lng, x.name, True
+    known = await _town_names(ctx)
+    if (n := names.plain(place)) in known:
+        return known[n].lat, known[n].lng, known[n].name, True
     mine = await _plan_point(ctx, place)
     if mine:
         return *mine, False
-    inside = max((n for n in names if n in norm(place)), key=len, default=None)      # "Coimbatore railway station"
-    towns = [c, names[inside] if inside else None, ctx.city if whereabouts.town_is_current(ctx) else None]
-    for town in {t.id: t for t in towns if t}.values():
-        spot = await _spot(ctx, place, town)
-        if spot and _same_place(place, spot[2], town.name, *(town.aliases or [])):
-            return spot[0], spot[1], spot[2], False
+    inside = max((n for n in known if len(n) >= 4 and n in norm(place)), key=len, default=None)      # "Coimbatore railway station"
+    towns = [c, known[inside] if inside else None, ctx.city if whereabouts.town_is_current(ctx) else None]
+    for town in {t.name: t for t in towns if t}.values():
+        if spot := await _spot(ctx, place, town):
+            return *spot, False
     return None
 
 

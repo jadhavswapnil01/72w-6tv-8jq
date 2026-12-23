@@ -4,8 +4,11 @@ from __future__ import annotations
 from datetime import date
 from typing import Optional
 
+from ..geo import names
+
 HERE_S = 3600              # up to an hour old, a position still says where they are
 TOWN_S = 3 * 3600          # up to three hours old, a town still answers "here"
+SHARP_M, SHARP_S = 150, 600        # as sharp and as fresh as it takes to say which shop is the nearest
 
 
 def ago(seconds: float) -> str:
@@ -57,6 +60,32 @@ def town_is_current(ctx) -> bool:
     """Whether ctx.city still says where they are (an app before 3.1 sends no age: believed, as before)."""
     age = ctx.pos_age_s if ctx.lat is not None else ctx.city_age_s
     return ctx.city is not None and (age is None or age <= TOWN_S)
+
+
+def _is_their_town(ctx, name: str) -> bool:
+    return ctx.city is not None and names.plain(name) in {names.plain(n) for n in [ctx.city.name, *(ctx.city.aliases or [])]}
+
+
+def is_here(ctx, place: str) -> bool:
+    """Whether a model's words for a place only mean where they are: "me", "current location", the town they are in."""
+    place = place.partition(",")[0].strip()
+    return not place or names.means_here(place) or (town_is_current(ctx) and _is_their_town(ctx, place))
+
+
+def missing(ctx, look) -> Optional[str]:
+    """How well the phone should say where it is before this is answered: "exact" for what is nearest, "rough" for a way or the
+    safety around them. None when that is known, does not matter, or the message is about somewhere else. The words of a
+    message alone do not show it: "I prefer veg" goes on from "dinner near me"; so whoever read the message decides."""
+    if look.talk or look.emergency or not look.known:
+        return None
+    if look.town.strip() and not _is_their_town(ctx, look.town):
+        return None
+    if look.intent == "near" or "near" in look.needs:
+        sharp = ctx.lat is not None and (ctx.pos_age_s or 0) <= SHARP_S and (ctx.accuracy_m or 0) <= SHARP_M
+        return None if sharp or not is_here(ctx, look.around) else "exact"
+    if look.intent == "way" or ("safety" in look.needs and not look.town.strip()):
+        return None if ctx.lat is not None and (ctx.pos_age_s or 0) <= HERE_S else "rough"
+    return None
 
 
 def here_name(ctx, today: date) -> Optional[str]:

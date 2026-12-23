@@ -38,10 +38,10 @@ void main() {
   });
 
   test('an answer always ends, however few letters are left for the last step', () {
-    // Seen on a phone (3.3.0): it stood still at "(086688" and the stop button stayed.
+    // Seen on a phone (3.3.0): it stood still inside the last sentence and the stop button stayed.
     fakeAsync((clock) {
       for (var last = 0; last < 60; last++) {
-        final text = '${'Sainath Khanaval is 1.7 km away and open until 23:30. ' * 4}(086688 ${'0' * last}';
+        final text = '${'Lotus Corner is 900 m away and open until 22:00. ' * 4}(012345 ${'0' * last}';
         var shown = '', done = false;
         final pump = ChunkPump(onFlush: (s) => shown += s)..add(text);
         pump.drained().then((_) => done = true);
