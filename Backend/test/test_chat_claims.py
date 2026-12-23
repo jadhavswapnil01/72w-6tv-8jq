@@ -25,6 +25,30 @@ def test_done_is_fine():
     assert claims.unsupported("I've set a reminder for the station.", {"place_reminder"}) == set()
 
 
+def test_only_the_amount_in_brackets_goes_when_the_rest_stands():
+    text = "**13:00** Lunch at a French café (₹400).\n**15:00** The museum (₹10, closed on Mondays). Go early."
+    assert claims.without(text, ["₹400"]) == text.replace(" (₹400)", "")
+    assert claims.without("Go by bus. It costs 40 rupees.", ["40 rupees"]) == "Go by bus."
+
+
+@pytest.mark.parametrize("text,found", [
+    ("**Natraj Dining Hall** is **300 m** away. Another choice is **Ambrai**, further and more formal.", ["Ambrai"]),
+    ("**Natraj** is **Open Now**, a **5 min walk**. **Tip**: go before 3. **Vegetarian Thali** for lunch.", []),
+    ("**Cafe Natraj** or **Ambrai Restaurant**", ["Ambrai Restaurant"]), ("**नटराज डाइनिंग हॉल** पास में है", [])])
+def test_a_place_nobody_named_is_found(text, found):
+    assert claims.strangers(text, '{"places": [{"name": "Natraj Dining Hall", "note": "vegetarian"}]} a restaurant near me') == found
+
+
+def test_the_times_of_a_plan_are_the_planners():
+    """The planner said 16:00; the answer put a boat ride at 15:30 before it."""
+    plan = ["10:30-13:00 City Palace", "13:15-14:15 Lunch", "16:00-18:00 Sajjangarh (30 min drive before)"]
+    text = ("**10:30** City Palace.\n**13:15** Lunch at 13:30 if you are late.\n**15:30** Boat ride. From Rameshwar Ghat.\n"
+            "- **16:00** Sajjangarh.\n**19:40** Your train.")
+    assert claims.off_plan(text, plan, "train at 19:40") == ["15:30"]
+    assert claims.off_plan(text, [], "") == [], "without a planner the times are proposals"
+    assert "Rameshwar" not in (kept := claims.without_steps(text, ["15:30"])) and kept.count("\n") == 3
+
+
 def test_never_claims_a_booking():
     assert "booked" in claims.unsupported("I have booked the cab for you.", set())
 

@@ -87,6 +87,24 @@ def test_a_number_nobody_gave_is_not_shown_before_it_is_checked(monkeypatch):
     assert gate.rest(answer["text"], answer["shown"]) == "The board at the station shows the platform. Safe travels!"
 
 
+def test_what_stays_doubtful_after_the_second_look_is_not_shown(monkeypatch):
+    """Four of six prices nobody gave were shown to the writer, two of them stayed, and the traveller read those."""
+    told = []
+
+    async def wrong(facts, question, answer):
+        return [p for p in ("₹150", "₹260", "₹370", "₹480", "₹590", "₹700") if p in answer]
+
+    async def model(task, contents, **kw):
+        told.append(contents[-1]["parts"][0]["text"])
+        return LLMResult(data=None, text="Eat at a mess. Tea is ₹150. The museum (₹260) is near.", model="m", raw={})
+    monkeypatch.setattr(agent.grounded, "wrong", wrong)
+    monkeypatch.setattr(agent, "generate", model)
+    first = "Tea ₹150. Lunch ₹260. Bus ₹370. Boat ₹480. Room ₹590. Dinner ₹700."
+    got = asyncio.run(agent._second_look(first, "facts", "a cheap day?", [], "be kind", 30))
+    assert "₹590" in told[0] and "₹700" in told[0]
+    assert got == "Eat at a mess. The museum is near."
+
+
 def test_a_question_about_the_app_gets_the_button_too(monkeypatch):
     asked = []
 

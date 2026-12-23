@@ -8,6 +8,7 @@ the traveller asked for (`wants`) is noticed in every language Saarthi answers i
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import Optional
 
 REMINDERS = frozenset({"place_reminder", "reminder"})
@@ -304,8 +305,55 @@ def invented(text: str, known: str) -> list[str]:
     return list(dict.fromkeys(out))
 
 
+_BOLD = re.compile(r"\*\*([^*\n]{3,60})\*\*(\s*:)?")
+_JOINS = {"of", "the", "and", "on", "by", "at", "in", "de", "des", "du", "di", "da", "la", "le", "el"}
+# Words in a name that say what a place is, or that are no name at all: they tell nobody which one is meant.
+_ANY_PLACE = set("""restaurant cafe coffee hotel hostel house guest dining hall mess dhaba kitchen bakery sweets shop store stores mart
+    medical medicals pharmacy chemist hospital clinic police station stand stop bank market food court point place centre center public
+    toilet toilets open closed today tonight tomorrow monday tuesday wednesday thursday friday saturday sunday walk vegetarian veg thali
+    cash only free""".split())
+
+
+def _letters(text: str) -> str:
+    """Lower case without accents: "Café" and "cafe" are one word."""
+    return "".join(c for c in unicodedata.normalize("NFKD", text.lower()) if not unicodedata.combining(c))
+
+
+def strangers(text: str, known: str) -> list[str]:
+    """Places in bold that nobody named: not in the facts, the lookups or the question. Only Latin letters can be compared."""
+    have, out = _letters(known), []
+    for m in _BOLD.finditer(text or ""):
+        name = m.group(1).strip()
+        words = name.split()
+        if m.group(2) or name.endswith(":") or any(c.isdigit() or ord(c) > 0x24F and c not in "’‘" for c in name) \
+                or not all(w[0].isupper() or w.lower() in _JOINS or not w[0].isalpha() for w in words):
+            continue
+        telling = [w for w in re.findall(r"[a-z]{4,}", _letters(name)) if w not in _ANY_PLACE]
+        if telling and not any(w in have for w in telling):
+            out.append(name)
+    return list(dict.fromkeys(out))
+
+
+_STEP = re.compile(r"^[\s\-•*\d.)]*?\**(\d{1,2}:\d{2})", re.M)
+_TIME = re.compile(r"\b(\d{1,2}):(\d{2})\b")
+
+
+def off_plan(text: str, plan: list[str], known: str) -> list[str]:
+    """Steps of the answer at a time that neither the planner gave nor anybody else: they do not fit between the others."""
+    have = {(int(h), m) for h, m in _TIME.findall("\n".join(plan) + "\n" + known)}
+    return [t for t in dict.fromkeys(_STEP.findall(text or "")) if plan and (int(t.split(":")[0]), t.split(":")[1]) not in have]
+
+
+def without_steps(text: str, times: list[str]) -> str:
+    """The plan without the lines that begin at one of [times]."""
+    return "\n".join(x for x in text.split("\n") if not ((m := _STEP.match(x)) and m.group(1) in times)).strip()
+
+
 def without(text: str, made_up: list[str]) -> str:
-    """The answer without the sentences that hold them; when nothing else is left, without the numbers only."""
+    """The answer without the sentences that hold them; in brackets, without the brackets only; when nothing else is left,
+    without the numbers only."""
+    for x in made_up:
+        text = re.sub(rf"\s?\([^()\n]*{re.escape(x)}[^()\n]*\)", "", text)
     kept = "".join(s + g for s, g in _sentences(text) if not any(x in s for x in made_up)).strip()
     if kept:
         return kept

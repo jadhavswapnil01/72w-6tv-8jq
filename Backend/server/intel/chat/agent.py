@@ -16,7 +16,7 @@ import time
 import uuid
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
-from typing import Any, AsyncIterator, Iterable, Optional
+from typing import Any, AsyncIterator, Callable, Iterable, Optional
 
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -353,7 +353,7 @@ async def think(ctx: tools.Ctx, contents: list[dict], system: str, look: route.L
     whole, looking, words = LIMITS["best" if image else look.lane]
     decl = [{"functionDeclarations": tools.declared(ctx, look, message, image=image)}]
     said = [facts, *(p["text"] for c in contents for p in c["parts"] if "text" in p)]
-    known = [system, message, *said]
+    known, given = [system, message, *said], len(said)      # from [given] on: what was looked up for this message
     first = lookups(ctx, look, message)
     if first:
         for name, _ in first:
@@ -368,11 +368,17 @@ async def think(ctx: tools.Ctx, contents: list[dict], system: str, look: route.L
         contents.append({"role": "user", "parts": [
             {"functionResponse": {"id": f"look{i}", "name": n, "response": r}} for i, ((n, _), r) in enumerate(zip(first, results))]})
     raw, model, shown = "", None, ""
+    planned: list[str] = []                             # the steps plan_day worked out, with their times
     small_talk = image or look.talk or look.intent in ("chat", "other", "app")      # nothing in it that facts could support
+
+    def odd(text: str) -> list[str]:
+        """What code alone can tell: a place close by that nobody named, a step at another time than the planner's."""
+        return [*(claims.strangers(text, "\n".join(known)) if look.intent == "near" else []),
+                *claims.off_plan(text, planned, "\n".join([facts, message, *said[given:]]))]
 
     async def fine(sentence: str) -> bool:
         """May this sentence be shown before the whole answer is checked? The same questions as below, one sentence long."""
-        if claims.unsupported(sentence, ctx.did) or claims.invented(sentence, "\n".join(known)) \
+        if claims.unsupported(sentence, ctx.did) or claims.invented(sentence, "\n".join(known)) or odd(sentence) \
                 or (claims.points_down(sentence) and not _tappable(ctx)):
             return False
         return small_talk or not await grounded.wrong("\n".join(said), message, sentence)
@@ -410,6 +416,7 @@ async def think(ctx: tools.Ctx, contents: list[dict], system: str, look: route.L
             else:
                 yield _step(name, "started")
                 result = await tools.call(ctx, name, c.get("args") or {})
+                planned = result.get("plan") or planned if name == "plan_day" else planned
                 yield _step(name, "done", result)
             told = json.dumps(result, ensure_ascii=False, default=str)
             known.append(told)
@@ -434,7 +441,7 @@ async def think(ctx: tools.Ctx, contents: list[dict], system: str, look: route.L
         answer = await _keep_word(ctx, answer, contents, system, decl, left(), look.intent == "app")
         answer = await _keep_facts(answer, "\n".join(known), contents, system, left())
         if not small_talk:
-            answer = await _second_look(answer, "\n".join(said), message, contents, system, left())
+            answer = await _second_look(answer, "\n".join(said), message, contents, system, left(), odd)
     yield {"answer": {"text": answer, "raw": raw, "model": model, "next": nexts, "shown": shown}}
 
 
@@ -459,27 +466,30 @@ async def _keep_facts(text: str, known: str, contents: list[dict], system: str, 
     return claims.without(text, made_up)
 
 
-async def _second_look(text: str, facts: str, message: str, contents: list[dict], system: str, left: float) -> str:
-    """Prices, times and "open" or "closed" that the facts do not support (small/grounded.py): the model checks them once
-    more, and what stays without a source is taken out."""
-    doubtful = await grounded.wrong(facts, message, text)
+async def _second_look(text: str, facts: str, message: str, contents: list[dict], system: str, left: float,
+                       odd: Callable[[str], list[str]] = lambda text: []) -> str:
+    """Prices, times and "open" or "closed" that the facts do not support (small/grounded.py), and what [odd] finds: the
+    model checks them once more, and what stays without a source is taken out."""
+    async def doubts(t: str) -> list[str]:
+        return list(dict.fromkeys([*odd(t), *await grounded.wrong(facts, message, t)]))
+    doubtful = await doubts(text)
     if not doubtful:
         return text
     logger.info("chat: %d fact(s) checked again", len(doubtful))
     if left > 12:
-        ask = ("(Check this against what you were given: " + ", ".join(f'"{d}"' for d in doubtful[:4]) + ". Where it is wrong, "
+        ask = ("(Check this against what you were given: " + ", ".join(f'"{d}"' for d in doubtful[:12]) + ". Where it is wrong, "
                "or nobody told you, correct it or leave it out. Keep every other word of your answer. Write only the answer.)")
         try:
             res = await generate("chat_quick", [*contents, {"role": "model", "parts": [{"text": text}]},
                                                 {"role": "user", "parts": [{"text": ask}]}], system=system,
                                  deadline_s=min(18.0, left - 4))
             again, _ = prompt.split_next(prompt.tidy(res.text))
-            if len(again) >= len(text) * 0.4 and len(await grounded.wrong(facts, message, again)) < len(doubtful):
-                return again
+            if len(again) >= len(text) * 0.4 and len(still := await doubts(again)) < len(doubtful):
+                text, doubtful = again, still
         except LLMError as exc:
             logger.info("chat: not checked again: %s", exc)
-    numbers = [d for d in doubtful if any(c.isdigit() for c in d)]
-    return claims.without(text, numbers) if numbers else text
+    out = [d for d in doubtful if any(c.isdigit() for c in d) or d in odd(text)]
+    return claims.without(claims.without_steps(text, out), out) if out else text
 
 
 SHORTER = """This is an answer Saarthi, a travel companion app, gave a traveller. They want it shorter. Say it again in at most

@@ -63,7 +63,9 @@ ABOUT = {
     "plan": "Choose from what was looked up: open that day, sensible order, their pace, the weather, and around what is already "
             "booked. Call plan_day with the places to get times, then write the plan with those times. If something is lost "
             "(a train, a day), first how the trip is saved, then the money, then who must be told. A plan you gave before is to "
-            "change (slower, cheaper, another order): call plan_day with what stays, and say in one line what you left out.",
+            "change (slower, cheaper, another order): call plan_day with what stays, and say in one line what you left out. "
+            "Its steps and times are the plan: add none of your own. Places to eat or sleep by name only when they were looked "
+            "up, else by kind (a Tamil mess, a guest house near the beach).",
     "trip": "Answer from their plan below. To change it call trip_change: it shows a preview they keep with one tap. If they "
             "speak of a journey, stay or booking that is not in the plan, say one useful thing about it and offer to add it{ask}.",
     "app": "Say in one sentence how it is done, and add the button for it with app_action open_screen.",
