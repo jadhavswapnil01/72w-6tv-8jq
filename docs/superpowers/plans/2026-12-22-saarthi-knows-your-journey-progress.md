@@ -25,7 +25,7 @@ R2, task by task:
 | 2.11 City guides | Downloads repaired (`2162078`); filling and one list missing | |
 | 2.12 New tour | Not started | |
 | 2.13 Small models on the server | Done; the measuring pipeline does not fetch them yet | `ba9567a` |
-| 2.14 Teach our own models | Data builders and scripts in `training/`; teaching waits for the laptop | |
+| 2.14 Teach our own models | Measuring and test sets in `training/`; data builders and teaching are next, on the laptop | |
 | 2.15 Fixes from the second measurement | Not started | |
 | Release 3.2.0 | Version, notes and pull request missing | |
 
@@ -104,10 +104,61 @@ Each line: what was decided, why, and what it costs if it was wrong.
 - "@saarthi" in groups still uses the old router.
 - For R7: Google News can carry a wrong article date; many headlines do not concern travellers.
 
+## Teaching our own models: how it is meant (Task 2.14)
+
+`training/measure.py` already gives today's numbers; nothing that is worse goes in. On 23 December: what a message asks
+94.4 % of 179 (99.3 % where it is sure, 82 % of messages), kind of place 90 %, guide search 84 % first and 89 % among
+three, checker 9 of 10 planted mistakes without a false alarm. Weak: ideas asked in few words, "we missed it" said in
+Hindi and Tamil, loneliness taken for trouble.
+
+**Computer:** Windows laptop, RTX 4050 with 6 GB, 16 GB memory, 50 GB free. Own environment in `training/out/env` (git
+ignores `training/out`). Versions on 23 December: torch 2.16 with CUDA 13.2 or 13.4 (`download.pytorch.org/whl/cu132`),
+transformers 5.27, tokenizers 1.0, onnx 1.24, onnxscript 0.7, onnxruntime 1.32, pyarrow 27. Everything in Python, no
+shell scripts, so it runs on Windows as well.
+
+**One teacher for Reader, Checker and news judge** (`teach.py`): an encoder with several small outputs. An example may
+know only some of them; what it does not know is left out of the loss, so public sets help where they can.
+
+| Reader output | Labels |
+|---|---|
+| asks (one) | fact, idea, near, way, plan, trip, app, do, safety, trouble, chat, other, follow |
+| length (one) | line, short, normal, detailed, plan |
+| looks up (any) | guide, near, trip, weather, news, safety |
+| kind (one) | the 26 kinds of `near.py`, other, none |
+| flags (any) | hard, danger (a second net behind the emergency words) |
+| feels (any) | tired, hungry, bored, afraid, ill, lonely, lost, angry, happy |
+| said (any) | arrived, left, missed, late, finished, booked, cancelled, changed (for R4) |
+| likes (any) | likes, dislikes, rule such as "I am vegetarian" (for R8) |
+| marks in the text | town, place, when, vehicle, who, amount |
+
+- **Base models to compare:** `jhu-clsp/mmBERT-small` (MIT, 140M, first choice: small enough for the phone), `mmBERT-base`,
+  `google/muril-base-cased` (Apache-2.0, knows Indian languages in Latin letters), the text part of EmbeddingGemma 2.
+- **Teaching data:** the sentences in `Backend/server/intel/small/examples`; sentences from patterns with the 1,500 towns
+  (marks come for free); `mteb/amazon_massive_intent` (CC BY 4.0: en, hi, bn, kn, ml, ta, te, ur) and `clinc/clinc_oos` (CC
+  BY 3.0), only labels that mean the same as ours; sentences written on the laptop by Gemma 4 E4B (Apache-2.0,
+  `unsloth/gemma-4-E4B-it-GGUF`, Q4_K_M) through llama.cpp's server with a JSON schema and thinking off, for every heading,
+  13 languages, different people and ways of writing (short, with typos, spoken, angry). A second pass reads each
+  sentence without its label; only those where both agree stay. The writer first sits our own test: a language in which
+  it reads fewer than nine in ten right is left out.
+- **Never taught:** the hand-labelled messages, and every sentence too close to one of them (shared letter groups above
+  0.6).
+- **Tests:** the hand-labelled messages, to grow to 500; MASSIVE and CLINC test parts; written sentences judged by a second
+  model. Reported per language and per label, with how true the certainty is.
+- **Checker:** starts from `Tamarillo/groundedness-guard-small` (Apache-2.0, mmBERT-small inside); taught with RAGTruth
+  (MIT), PsiloQA (CC BY 4.0, 14 languages) and our own facts with planted mistakes in 13 languages: another place's
+  price, an hour off, am for pm, another weekday, platform, coach, shop name, open for closed. Tests:
+  `training/tests/planted.json`, to grow to 300, and the 59 real answers in `training/tests/answers.jsonl` for false alarms.
+- **Small for the phone:** keep only the word pieces of Indian languages and English (the vocabulary is most of the size),
+  then 8 bit.
+- **News judge** (R7) and **Eyes** (R4, R10) use the same steps; their data is built when the first two are good.
+
 ## Working on another computer
+
+The scratch files of the cloud session do not move. What was worth keeping is here: `training/measure.py` and its tests,
+`training/towns` (how the table of towns was made), `Frontend/tourist_safety/tool/shots` (pictures without a phone).
 
 1. Check out `claude/tourist-app-backend-upgrade-u4511m`.
 2. App: `cd Frontend/tourist_safety && flutter pub get && flutter analyze lib test && flutter test`. Pictures of any screen
    without a phone: `python tool/shots/run.py tool/shots/example_chat.dart`, results in `build/shots`.
 3. Server: `cd Backend`, `docker compose up -d --build db redis postgres ganache backend`, then the tests as in `CLAUDE.md`.
-4. Teaching our own models: `training/run.py` explains itself with `--help`; start with `check`.
+4. Teaching our own models: the section above; `python training/measure.py` for today's numbers.
