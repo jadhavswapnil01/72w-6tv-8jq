@@ -4,7 +4,7 @@
 """
 import pytest
 
-from server.intel.chat import route
+from server.intel.chat import agent, route, tools
 from server.intel.chat.route import Form, Look
 from server.intel.llm import LLMError
 from server.intel.llm.run import LLMResult
@@ -47,12 +47,23 @@ async def test_the_model_reads_the_rest_and_code_picks_the_lane(monkeypatch):
 
     says(intent="trouble", depth="normal", hard=True)
     assert (await route.look("we missed the train, what now?")).lane == "best"
+    says(intent="trip", depth="line", hard=True)
+    assert (await route.look("which side of the train is the lake on?")).lane == "smart"
 
     async def busy(*a, **kw):
         raise LLMError("busy")
     monkeypatch.setattr(route, "run_json", busy)
     unread = await route.look("which side of the lake is quieter?")
     assert (unread.depth, unread.lane) == ("normal", "smart")
+
+
+@pytest.mark.parametrize("message,searched", [
+    ("Is my PNR confirmed now?", False), ("मेरा टिकट कन्फर्म हुआ क्या?", False), ("is my train running late", False),
+    ("which platform for the Goa Express", False), ("any strike in the city today", True), ("is the toy train running in December", True)])
+def test_live_train_status_is_not_searched_on_the_web(message, searched):
+    look, ctx = Look(intent="trip", needs=["news"], query="status"), tools.Ctx(s=None, user_id="u")
+    assert ("web_search" in {d["name"] for d in tools.declared(ctx, look, message)}) == searched
+    assert any(name == "web_search" for name, _ in agent.lookups(ctx, look, message)) == searched
 
 
 def test_the_length_follows_the_moment_and_the_person():

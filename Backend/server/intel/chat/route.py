@@ -100,7 +100,7 @@ def small_talk(message: str) -> bool:
 
 
 def lane_of(look: Look) -> Lane:
-    if look.depth == "plan" or (look.hard and look.intent in ("trip", "trouble", "plan")):
+    if look.depth == "plan" or (look.hard and look.depth != "line" and look.intent in ("trip", "trouble", "plan")):
         return "best"
     if look.emergency or look.talk:
         return "quick"

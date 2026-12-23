@@ -1,3 +1,4 @@
-# Options for the pipeline `answers` (see .github/workflows/answers.yml). Changing this file on a claude/ branch runs it.
-# 3.1: 85 of 100. First run of 3.2: 93. This run: the situations that were still weak.
---at-once 3 --show 20 --only rail-board-later,rail-late,act-add-ticket,rail-remind,chat-thanks,rail-pnr,act-call-mom,near-veg,plan-add,safe-walk-back,rail-waitlist,rail-missed,chat-code,fact-dress,chat-bored,rail-platform
+# Options for the pipeline `answers` (see .github/workflows/answers.yml). Changing this file on a saarthi- branch runs it.
+# 3.1: 85 of 100. First run of 3.2: 93. This run: everything, with the second model beside a slow one, words as they are
+# written, and the small models of the server.
+--at-once 3 --show 20

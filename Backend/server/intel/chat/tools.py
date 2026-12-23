@@ -265,9 +265,18 @@ _FOR = {
 }
 
 
+# Ticket and running status: nobody can look them up here (prompt.RAIL says where they can). Searching the web for them only
+# costs time and finds somebody else's train.
+LIVE_RAIL = re.compile(
+    r"\bpnr\b|पीएनआर|\b(?:running|live) status\b|\bwhich platform\b|\b(?:my|our|this|meri|mera|hamari|apni) (?:train|ticket|gaadi|gadi)\b"
+    r".{0,40}\b(?:late|delay\w*|on time|confirm\w*|platform|where|kahan?|kitni)\b|(?:ट्रेन|गाड़ी|टिकट).{0,30}(?:लेट|कन्फर्म|कंफर्म|प्लेटफ)", re.I)
+
+
 def declared(ctx: Ctx, look, message: str, *, image: bool = False) -> list[dict]:
     """The tools this message can need: a short list is read faster and chosen from better than all of them."""
     def needed(n: str) -> bool:
+        if n == "web_search" and LIVE_RAIL.search(message):
+            return False
         if n == "ask_user":
             return ctx.can_ask
         return not look.known or image or n not in _FOR or look.intent in _FOR[n] or bool(n in _ASKS and _ASKS[n].search(message))

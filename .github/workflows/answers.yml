@@ -40,10 +40,17 @@ jobs:
           python-version: "3.11"
       - name: The few libraries the chat agent needs
         run: |
-          grep -iE '^(sqlalchemy|geoalchemy2|pgvector|shapely|httpx|pydantic|redis|hiredis|beautifulsoup4|lxml|langchain-core|orjson|asyncpg|greenlet|h3|cryptography|numpy)==' requirements.txt | sed 's/#.*//' > "$RUNNER_TEMP/needs.txt"
+          grep -iE '^(sqlalchemy|geoalchemy2|pgvector|shapely|httpx|pydantic|redis|hiredis|beautifulsoup4|lxml|langchain-core|orjson|asyncpg|greenlet|h3|cryptography|numpy|onnxruntime|tokenizers)==' requirements.txt | sed 's/#.*//' > "$RUNNER_TEMP/needs.txt"
           pip install -q -r "$RUNNER_TEMP/needs.txt"
+      - uses: actions/cache@v4
+        with:
+          path: ~/small-models
+          key: small-models-${{ hashFiles('Backend/server/intel/small/shelf.py', 'Backend/server/intel/small/examples/*') }}
+      - name: The small models the server uses
+        run: SMALL_MODELS_DIR=~/small-models python -c "from server.intel.small import shelf; shelf.prepare(); print(shelf.state())"
       - name: Judge
         env:
+          SMALL_MODELS_DIR: /home/runner/small-models
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
           GEMINI_API_KEY_3: ${{ secrets.GEMINI_API_KEY_3 }}

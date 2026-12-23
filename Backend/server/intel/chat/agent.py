@@ -308,7 +308,7 @@ def lookups(ctx: tools.Ctx, look: route.Look, message: str) -> list[tuple[str, d
             out.append(("search_guide", {"query": q, **({"city": town} if town else {})}))
         elif need == "weather":
             out.append(("weather", {"place": town} if town else {}))
-        elif need == "news":
+        elif need == "news" and not tools.LIVE_RAIL.search(message):
             out.append(("web_search", {"query": q if not town or town.lower() in q.lower() else f"{q} {town}",
                                        "recent": bool(_THIS_WEEK.search(message))}))
         elif need == "safety":
