@@ -726,11 +726,12 @@ async def global_exception_handler(request: Request, exc: Exception):
 # Custom 404 handler
 @app.exception_handler(404)
 async def not_found_handler(request: Request, exc):
+    own = getattr(exc, "detail", None)  # what the route itself said ("No check-in is running")
     return JSONResponse(
         status_code=404,
         content={
             "error": "Not Found",
-            "detail": f"The requested endpoint {request.url.path} was not found."
+            "detail": own if own and own != "Not Found" else f"The requested endpoint {request.url.path} was not found."
         }
     )
 

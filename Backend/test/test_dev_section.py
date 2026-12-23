@@ -43,9 +43,11 @@ async def test_for_everybody_else_these_addresses_do_not_exist(monkeypatch):
             routes = [(m, re.sub(r"{\w+}", "news", r.path)) for r in app.routes
                       if isinstance(r, APIRoute) and r.path.startswith("/v2/dev/") for m in r.methods]
             assert len(routes) >= 10
+            nowhere = (await http.get("/v2/nowhere", headers=bearer(normal))).json()
             for method, path in routes:
                 got = await http.request(method, path, headers=bearer(normal), json={})
-                assert (got.status_code, got.json()) == (404, {"detail": "Not Found"}), (method, path)
+                like = {**nowhere, "detail": nowhere["detail"].replace("/v2/nowhere", path)}
+                assert (got.status_code, got.json()) == (404, like), (method, path)
             assert (await http.get("/v2/me/flags", headers=bearer(normal))).json()["dev"] is False
             assert (await http.get("/v2/me/flags", headers=bearer(dev))).json()["dev"] is True
             for path in ("overview", "jobs", "jobs/news", "flows", "speed", "feedback", "models", "errors"):
@@ -54,6 +56,7 @@ async def test_for_everybody_else_these_addresses_do_not_exist(monkeypatch):
             jobs = (await http.get("/v2/dev/jobs", headers=bearer(dev))).json()["jobs"]
             assert {"desk", "news", "guides"} <= {j["name"] for j in jobs}
             assert (await http.post("/v2/dev/jobs/news", headers=bearer(dev), json={"every_s": 5})).status_code == 422
+            assert (await http.get("/v2/dev/jobs/nothing", headers=bearer(dev))).json()["detail"] == "No such job"
     finally:
         await purge_tourists([normal, dev])
 
