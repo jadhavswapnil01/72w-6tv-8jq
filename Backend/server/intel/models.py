@@ -409,6 +409,28 @@ class Trace(IntelBase):
     kept_until = Column(DateTime(timezone=True), nullable=False, index=True)
 
 
+class Feedback(IntelBase):
+    """A thumb under something smart (feedback.py): up or down, the reason that was tapped, a line in their own words, and a
+    copy of the flow behind it. Names and numbers are hidden before it is stored; it goes after a year."""
+    __tablename__ = "feedback"
+    __table_args__ = (Index("ix_feedback_place", "place", "at"),)
+
+    user_id = Column(String(64), primary_key=True)                   # the same hash as in chat rows
+    id = Column(String(48), primary_key=True)                        # made by the phone
+    place = Column(String(16), nullable=False)                       # answer | near | zone | score | guide | ...
+    up = Column(Boolean, nullable=False)
+    reason = Column(String(40))
+    text = Column(Text)
+    about = Column(String(80))
+    flow_id = Column(String(24), index=True)
+    flow = Column(JSONB(none_as_null=True))
+    state = Column(String(12), nullable=False, default="open")       # open | fixed (developer section)
+    version = Column(String(16), nullable=False)
+    app_version = Column(String(24))
+    at = Column(DateTime(timezone=True), nullable=False)
+    kept_until = Column(DateTime(timezone=True), nullable=False, index=True)
+
+
 # Statements create_all cannot express; all idempotent.
 POST_CREATE_SQL = [
     "CREATE INDEX IF NOT EXISTS ix_kb_chunks_embedding ON kb_chunks USING hnsw (embedding vector_cosine_ops)",

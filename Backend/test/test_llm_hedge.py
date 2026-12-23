@@ -1,6 +1,7 @@
 """Nobody waits for a model that hangs: the next one is asked beside it and the first answer counts."""
 import asyncio
 import json
+import time
 
 import httpx
 import pytest
@@ -108,15 +109,30 @@ def test_when_the_time_for_first_words_is_up_a_sure_model_is_asked_and_the_think
 
 
 def test_a_resting_model_is_asked_rather_than_waiting_for_a_silent_one(world, monkeypatch):
-    """The only rested model hung for 40 s, and everybody else was left alone after an overload."""
+    """The only rested model hung for 13 to 26 s, and everybody else was left alone after an overload."""
     plan, asked, stopped, _ = world
 
     async def room(model, *a, tired_too=False, **k):
         return model == "first" or tired_too
     monkeypatch.setattr(quota, "acquire", room)
     plan |= {"first": (20, [], _good("late")), "second": (0.01, ["Hi"], _good("Hi"))}
-    assert _ask(on_text=lambda w: None, words_s=0.15).model == "second"
+    begun = time.monotonic()
+    assert _ask(on_text=lambda w: None, words_s=5).model == "second"
     assert asked == ["first", "second"] and stopped == ["first"]
+    assert time.monotonic() - begun < 1, "asked when the first stayed silent, not when the time for first words was up"
+
+
+def test_the_sure_one_goes_first_among_those_who_rest(world, monkeypatch):
+    plan, asked, stopped, _ = world
+    monkeypatch.setitem(run.TASKS, "chat_quick", run.TaskSpec(CHAIN, priority="interactive", hedge_s=0.05, sure=("third",)))
+
+    async def room(model, *a, tired_too=False, **k):
+        return model == "first" or tired_too
+    monkeypatch.setattr(quota, "acquire", room)
+    plan |= {"first": (20, [], _good("late")), "third": (0.0, [], (503, {"error": {"message": "high demand"}})),
+             "second": (0.01, ["Hi"], _good("Hi"))}
+    assert _ask(on_text=lambda w: None, words_s=5).model == "second"
+    assert asked == ["first", "third", "second"] and stopped == ["first"]
 
 
 def test_never_more_than_three_at_once(world, monkeypatch):

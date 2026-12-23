@@ -290,6 +290,7 @@ class TripApi {
       nothing: r?['nothing'] == true,
       unread: (r?['unread'] as List?)?.length ?? 0,
       detail: j['detail'] as String?,
+      flow: j['flow_id'] as String?,
     );
   }
 
@@ -326,6 +327,9 @@ typedef ImportStatus = ({
   bool nothing,
   int unread,
   String? detail,
+
+  /// How Saarthi read it (its number on the server): goes along with a thumb.
+  String? flow,
 });
 
 /// The MIME type for a picked file, from its name.

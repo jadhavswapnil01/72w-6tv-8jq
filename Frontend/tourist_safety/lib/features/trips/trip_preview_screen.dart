@@ -5,6 +5,8 @@ import '../../app/theme/tokens.dart';
 import '../../core/ui/glance.dart';
 import '../../utils/app_colors.dart';
 import '../ai/assistant/chat_cards.dart' show cardIcon;
+import '../feedback/helpful_bar.dart';
+import '../feedback/thumbs.dart';
 import 'trip_api.dart';
 import 'trip_plan.dart';
 import 'trip_questions.dart';
@@ -58,7 +60,14 @@ final class PreviewAnswered extends PreviewOutcome {
 /// Shows what a proposal (an import, Saarthi in chat) would change, one row per item, each one can be
 /// left out; and the suggestions the new plan would get. Nothing changes until "Keep".
 class TripPreviewScreen extends StatefulWidget {
-  const TripPreviewScreen({super.key, required this.preview, this.title = 'Check the changes', this.from, this.canAsk = false});
+  const TripPreviewScreen({
+    super.key,
+    required this.preview,
+    this.title = 'Check the changes',
+    this.from,
+    this.canAsk = false,
+    this.flow,
+  });
 
   final TripPreview preview;
   final String title;
@@ -68,6 +77,9 @@ class TripPreviewScreen extends StatefulWidget {
 
   /// The questions can be answered and the inputs read again (an import).
   final bool canAsk;
+
+  /// How Saarthi read it, when it did: then it asks whether it read it right.
+  final String? flow;
 
   @override
   State<TripPreviewScreen> createState() => _TripPreviewScreenState();
@@ -214,6 +226,10 @@ class _TripPreviewScreenState extends State<TripPreviewScreen> {
                 alignment: Alignment.centerLeft,
                 child: DetailsLink(label: 'View all ${tips.length}', onTap: () => setState(() => _allTips = true)),
               ),
+          ],
+          if (widget.flow case final flow?) ...[
+            const SizedBox(height: AppSpacing.md),
+            HelpfulBar(place: SmartPlace.trip, subject: flow, flowId: flow, label: 'Did Saarthi read this right?'),
           ],
         ],
       ),

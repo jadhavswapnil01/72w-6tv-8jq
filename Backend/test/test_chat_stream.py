@@ -197,7 +197,7 @@ def test_the_wait_for_first_words_gets_shorter_with_every_round(monkeypatch):
     asyncio.run(run())
     whole, looking, words = agent.LIMITS["smart"]
     assert [m for _, m in asked] == ["AUTO", "AUTO", "NONE"], "after a while it writes from what it has"
-    assert [w for w, _ in asked] == [words, 3.0, 3.0]
+    assert [w for w, _ in asked] == [min(words, agent.WAIT_S), 3.0, 3.0]
 
 
 @pytest.mark.parametrize("message,look,rules", [

@@ -411,7 +411,7 @@ class _TripImportScreenState extends State<TripImportScreen> {
           if (mounted) setState(() => _stage = _Stage.nothing);
           return;
         }
-        await _show(s.preview!, unread: s.unread);
+        await _show(s.preview!, unread: s.unread, flow: s.flow);
         return;
       }
       if (!_cancelled) _fail('This is taking longer than usual. Saarthi will notify you when it is done.');
@@ -456,7 +456,7 @@ class _TripImportScreenState extends State<TripImportScreen> {
     });
   }
 
-  Future<void> _show(TripPreview preview, {int unread = 0}) async {
+  Future<void> _show(TripPreview preview, {int unread = 0, String? flow}) async {
     final job = _job;
     final n = _inputs.length + (_text.text.trim().isEmpty ? 0 : 1);
     final from = [
@@ -464,7 +464,9 @@ class _TripImportScreenState extends State<TripImportScreen> {
       if (unread > 0) unread == 1 ? '1 had nothing about a trip' : '$unread had nothing about a trip',
     ].join(' · ');
     final out = await Navigator.of(context).push<PreviewOutcome>(
-      MaterialPageRoute(builder: (_) => TripPreviewScreen(preview: preview, title: 'Your trip, read', from: from, canAsk: true)),
+      MaterialPageRoute(
+        builder: (_) => TripPreviewScreen(preview: preview, title: 'Your trip, read', from: from, canAsk: true, flow: flow),
+      ),
     );
     if (!mounted) return;
     await _forget();

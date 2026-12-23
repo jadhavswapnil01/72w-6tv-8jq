@@ -37,6 +37,20 @@ void main() {
     });
   });
 
+  test('an answer always ends, however few letters are left for the last step', () {
+    // Seen on a phone (3.3.0): it stood still at "(086688" and the stop button stayed.
+    fakeAsync((clock) {
+      for (var last = 0; last < 60; last++) {
+        final text = '${'Sainath Khanaval is 1.7 km away and open until 23:30. ' * 4}(086688 ${'0' * last}';
+        var shown = '', done = false;
+        final pump = ChunkPump(onFlush: (s) => shown += s)..add(text);
+        pump.drained().then((_) => done = true);
+        clock.elapse(const Duration(seconds: 1));
+        expect((shown, done), (text, true), reason: '$last letters after the last space');
+      }
+    });
+  });
+
   testWidgets('bold words are bold while they are written, without the marks', (t) async {
     Future<List<String>> tail(String text) async {
       await t.pumpWidget(MaterialApp(home: Scaffold(body: StreamingMarkdown(text: text, streaming: true))));

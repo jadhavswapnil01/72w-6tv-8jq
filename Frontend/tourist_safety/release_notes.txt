@@ -1,11 +1,9 @@
 # Notes shown in the app's "Update available" for the release that changes this file.
 # One per line: title :: detail :: icon (icons: chat sos map bluetooth shield speed battery location
 # notification assistant group health offline update). At most eight lines are used.
-What you read stays :: An answer grows as it is written; words that were shown no longer change afterwards :: chat
-Directions on our own map :: The way opens on Saarthi's map first, with a button to go on in Google Maps :: map
-Over is over :: A crime that happened once is a small grey mark to read, no red area and no warning :: shield
-A tour that shows it :: It opens, types, swipes and drops a pin by itself, and comes back when there is something new to show :: assistant
-Home with pictures :: Explore comes first, places show their photo, and you see when there is more to swipe :: location
-More room on the map :: "Now, in 3 hours, tonight" folds itself away and opens with a tap :: map
-Plans that fit :: When you move a stop, Saarthi says if the hour does not suit it :: update
-Repaired by example :: How an answer came about is kept for 30 days to fix wrong ones; names and numbers are taken out first :: shield
+Answers that end :: The last words of an answer are no longer cut off, and the square for stopping goes away when it is complete :: chat
+Alerts that arrive :: Area alerts, the morning brief and the follow-up to an SOS now also reach your phone when Saarthi is closed :: notification
+Say what helped :: Two small thumbs under answers, places, areas, ways and guides; one tap on a reason is enough :: assistant
+Without names :: Names and phone numbers are taken out of what goes along with a thumb; it is kept for a year and deleted with what Saarthi remembers :: shield
+Quick when it is busy :: Saarthi no longer waits for a model that does not answer :: speed
+Your whole copy :: "Download my data" now holds your chats, your thumbs and what Saarthi remembers :: update

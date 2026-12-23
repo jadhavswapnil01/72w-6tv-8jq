@@ -395,10 +395,11 @@ async def generate(task: str, contents: list[dict], *, system: Optional[str] = N
     """Raw generation for a task (text or function calls), walking its model chain. Someone who waits for the answer
     ([deadline_s], interactive) gets a second walk after a few seconds when every model was full.
 
-    A task with [hedge_s] does not wait for a silent model: the next one is asked beside it, and the first to answer
-    counts. One that is seen thinking is waited for, until [words_s] (else the task's own) are over without a word: then a
-    sure model is asked too, even one that rests after an overload. [on_text] gets the answer piece by piece, from one model only; when that model breaks off and
-    another takes over, [on_restart] is called first and may say what that one has to know. Raises LLMError."""
+    A task with [hedge_s] does not wait for a silent model: the next one is asked beside it, one that rests after an
+    overload when nobody else is left, and the first to answer counts. One that is seen thinking is waited for, until
+    [words_s] (else the task's own) are over without a word: then a sure model is asked too. [on_text] gets the answer
+    piece by piece, from one model only; when that model breaks off and another takes over, [on_restart] is called first
+    and may say what that one has to know. Raises LLMError."""
     spec = TASKS[task]
     prio = priority or spec.priority
     keys = api_keys()
@@ -607,7 +608,10 @@ async def generate(task: str, contents: list[dict], *, system: Optional[str] = N
                     if choice is None and silent:           # a full model may answer; one that hangs will not
                         choice = await pick(busy, tired_too=True)
                 elif silent:
-                    if (choice := await pick(busy)) is None:
+                    # One that was overloaded a moment ago answers or refuses at once; one that hangs does neither.
+                    choice = (await pick(busy) or await pick(busy, spec.sure, tired_too=True)
+                              or await pick(busy, tired_too=True))
+                    if choice is None:
                         hedge = 0                       # nobody is left to be asked beside them
                 if choice:
                     logger.info("LLM %s: %s after %.0f s, asking %s beside", task, "no word" if for_words else "silence",

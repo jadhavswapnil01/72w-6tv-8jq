@@ -13,6 +13,7 @@ import '../features/ai/models/download_events.dart';
 import '../features/ai/models/model_download_manager.dart';
 import '../features/ai/offline_setup.dart';
 import '../features/ai/rag/city_guides_service.dart';
+import '../features/feedback/thumbs.dart';
 import '../features/guardian/guardian_session.dart';
 import '../features/onboarding/protection_setup_screen.dart';
 import '../features/onboarding/travel_style.dart';
@@ -71,7 +72,10 @@ final StartupRunner _startup = StartupRunner([
     }, gate: _afterContent),
   ],
   [
-    StartupStep('pending ops', () async => PendingOps.instance.start()),
+    StartupStep('pending ops', () async {
+      Thumbs.register();
+      PendingOps.instance.start();
+    }),
     StartupStep('live updates', () => SSEManager().start()),
     StartupStep('live alerts', () async => LiveAlerts.instance.start()),
   ],

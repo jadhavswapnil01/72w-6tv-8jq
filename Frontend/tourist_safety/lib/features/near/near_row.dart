@@ -11,6 +11,8 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../app/theme/tokens.dart';
 import '../../core/ui/glance.dart';
 import '../../utils/app_colors.dart';
+import '../feedback/helpful_bar.dart';
+import '../feedback/thumbs.dart';
 import '../map/way_on_map.dart';
 import 'near.dart';
 
@@ -155,6 +157,33 @@ class NearRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Whose places these are, and whether they were the right ones.
+class NearFoot extends StatelessWidget {
+  const NearFoot({super.key, required this.kind, required this.found});
+
+  final NearKind kind;
+  final NearFound found;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Expanded(child: NearCredit(found.credit ?? 'From the city guide')),
+      HelpfulBar(
+        place: SmartPlace.near,
+        subject: found.flow ?? '${kind.id}-${found.places.map((p) => p.name).join('.')}',
+        flowId: found.flow,
+        shown: found.flow != null
+            ? null
+            : () => {
+                'kind': kind.id,
+                'by': found.source.name,
+                'places': [for (final p in found.places) {'name': p.name, 'm': p.metres, 'open': p.openNow}],
+              },
+      ),
+    ],
+  );
 }
 
 /// Google's name where its places are listed away from its map (its terms ask for it).

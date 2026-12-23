@@ -11,6 +11,8 @@ import '../../utils/app_colors.dart';
 import '../../widgets/loading_skeleton.dart';
 import '../../widgets/location_accuracy_note.dart';
 import '../../app/widgets/settling_pill.dart';
+import '../feedback/helpful_bar.dart';
+import '../feedback/thumbs.dart';
 import '../guardian/risk_label.dart';
 import '../guardian/score_presentation.dart';
 import 'score_details_panel.dart';
@@ -293,15 +295,32 @@ class _SafetyCardState extends State<SafetyCard> with SingleTickerProviderStateM
               opacity: _fade,
               child: Padding(
                 padding: const EdgeInsets.only(top: AppSpacing.lg),
-                child: ScoreDetailsPanel(
-                  reasons: s.reasons,
-                  details: _details,
-                  onRetry: () => setState(() {
-                    _details = _loadDetails();
-                  }),
-                  footnote: s.source == ScoreSource.offline
-                      ? 'Scored on this phone from the offline map, without internet.'
-                      : 'Scored online for where you are.',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ScoreDetailsPanel(
+                      reasons: s.reasons,
+                      details: _details,
+                      onRetry: () => setState(() {
+                        _details = _loadDetails();
+                      }),
+                      footnote: s.source == ScoreSource.offline
+                          ? 'Scored on this phone from the offline map, without internet.'
+                          : 'Scored online for where you are.',
+                    ),
+                    HelpfulBar(
+                      place: SmartPlace.score,
+                      subject: '${s.updatedAtMs}',
+                      label: 'Does this fit where you are?',
+                      shown: () => {
+                        'score': s.score,
+                        'reasons': s.reasons,
+                        'by': s.source.name,
+                        'within_m': s.accuracyM,
+                        'area': widget.areaName,
+                      },
+                    ),
+                  ],
                 ),
               ),
             ),

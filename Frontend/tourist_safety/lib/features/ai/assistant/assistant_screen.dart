@@ -20,6 +20,8 @@ import '../../../app/shell/saarthi_bottom_bar.dart';
 import '../../../app/shell/shell_tabs.dart';
 import '../../../app/theme/app_layout.dart';
 import '../../../app/theme/tokens.dart';
+import '../../feedback/helpful_bar.dart';
+import '../../feedback/thumbs.dart';
 import '../../../app/tour/spots.dart';
 import '../../../app/tour/tour.dart';
 import '../../../core/net/connectivity_service.dart';
@@ -696,8 +698,10 @@ class _AssistantScreenState extends State<AssistantScreen>
       _running = null;
     }
     // Asked again once: the buttons for it are used up.
-    if (again == null && answer.source == AnswerSource.online && !answer.failed)
-      answer.depth = turn?.depth;
+    if (answer.source == AnswerSource.online && !answer.failed) {
+      answer.flow = turn?.flow;
+      if (again == null) answer.depth = turn?.depth;
+    }
     answer.update(streaming: false);
     if (mounted) setState(() => _answer = null);
     unawaited(_store.save(answer));
@@ -1112,6 +1116,7 @@ class _AssistantScreenState extends State<AssistantScreen>
                             return _Bubble(
                               key: ValueKey(m.id),
                               message: m,
+                              asked: _messages.take(i).where((x) => x.fromUser).lastOrNull?.text,
                               isLast: i == _messages.length - 1,
                               lastAsked: m.fromUser && !_messages.skip(i + 1).any((x) => x.fromUser),
                               busy: _busy,
@@ -1281,6 +1286,7 @@ class _Bubble extends StatelessWidget {
   const _Bubble({
     super.key,
     required this.message,
+    required this.asked,
     required this.isLast,
     required this.lastAsked,
     required this.busy,
@@ -1293,6 +1299,9 @@ class _Bubble extends StatelessWidget {
   });
 
   final AssistantMessage message;
+
+  /// The question before it.
+  final String? asked;
   final bool isLast;
 
   /// The traveller's newest question.
@@ -1413,6 +1422,7 @@ class _Bubble extends StatelessWidget {
               ready: isLast && !busy && (canShorten(message.depth) || canSayMore(message.depth)),
               child: _Footer(
                 message: message,
+                asked: asked,
                 isLast: isLast,
                 busy: busy,
                 onCopy: onCopy,
@@ -1569,6 +1579,7 @@ class _ToolCardView extends StatelessWidget {
 class _Footer extends StatelessWidget {
   const _Footer({
     required this.message,
+    required this.asked,
     required this.isLast,
     required this.busy,
     required this.onCopy,
@@ -1577,6 +1588,7 @@ class _Footer extends StatelessWidget {
   });
 
   final AssistantMessage message;
+  final String? asked;
   final bool isLast;
   final bool busy;
   final VoidCallback onCopy;
@@ -1643,6 +1655,16 @@ class _Footer extends StatelessWidget {
             () => speaking ? voice.stopSpeaking() : voice.speak(plainForSpeech(message.text)),
           ),
         ),
+        if (!message.failed && message.source != AnswerSource.none)
+          HelpfulBar(
+            place: SmartPlace.answer,
+            subject: message.flow ?? message.id,
+            flowId: message.flow,
+            // Written on the phone: the server has not seen it.
+            shown: message.flow != null
+                ? null
+                : () => {'asked': ?asked, 'said': message.text, 'by': message.source.name},
+          ),
       ],
       if (last) ...[
         action(Icons.refresh, message.failed ? 'Try again' : 'Write again', onRegenerate),

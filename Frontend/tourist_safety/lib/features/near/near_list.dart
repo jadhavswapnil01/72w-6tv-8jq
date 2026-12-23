@@ -148,11 +148,8 @@ class _NearListState extends State<NearList> {
             NearRow(place: p, icon: k.icon, color: k.color),
           ],
           Padding(
-            padding: const EdgeInsets.fromLTRB(AppSpacing.md, 0, AppSpacing.md, AppSpacing.sm + 2),
-            child: Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: NearCredit(found.credit ?? 'From the city guide'),
-            ),
+            padding: const EdgeInsets.fromLTRB(AppSpacing.md, 0, AppSpacing.xs, AppSpacing.xs),
+            child: NearFoot(kind: k, found: found),
           ),
         ],
       );

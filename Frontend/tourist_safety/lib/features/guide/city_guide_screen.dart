@@ -13,6 +13,8 @@ import '../../core/ui/presentation.dart';
 import '../../utils/app_colors.dart';
 import '../../widgets/app_page.dart';
 import '../ai/assistant/chat_cards.dart' show cardIcon;
+import '../feedback/helpful_bar.dart';
+import '../feedback/thumbs.dart';
 import '../map/way_on_map.dart';
 import 'city_pack.dart';
 import 'essentials_row.dart';
@@ -942,12 +944,11 @@ class _SectionCard extends StatelessWidget {
                   style: const TextStyle(fontSize: 14, height: 1.5),
                 ),
               ),
-            Wrap(
-              alignment: more || points.isEmpty ? WrapAlignment.spaceBetween : WrapAlignment.end,
-              crossAxisAlignment: WrapCrossAlignment.center,
+            Row(
               children: [
                 if (more || points.isEmpty)
                   DetailsLink(label: 'Read more', onTap: () => _readMore(context, accent)),
+                const Spacer(),
                 if (facts.isNotEmpty)
                   TextButton.icon(
                     style: TextButton.styleFrom(
@@ -959,6 +960,17 @@ class _SectionCard extends StatelessWidget {
                     icon: const Icon(Iconsax.document_text, size: 15),
                     label: Text(facts.length == 1 ? '1 source' : '${facts.length} sources'),
                   ),
+                HelpfulBar(
+                  place: SmartPlace.guide,
+                  subject: '${pack.id}-${s.slug}-${pack.version}',
+                  about: '${pack.id}/${s.slug}',
+                  shown: () => {
+                    'city': pack.name,
+                    'part': s.title,
+                    'version': pack.version,
+                    'points': [for (final p in points) p.text],
+                  },
+                ),
               ],
             ),
           ],

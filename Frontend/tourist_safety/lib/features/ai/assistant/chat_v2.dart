@@ -103,6 +103,9 @@ class RichTurn extends ChangeNotifier {
   /// How long the server made this answer (one of [answerDepths], or "plan"), once it is complete.
   String? depth;
 
+  /// How the server got to this answer: goes along with a thumb.
+  String? flow;
+
   void addCard(Map<String, Object?> card) {
     final id = card['id'];
     if (id != null && cards.any((c) => c['id'] == id)) return;

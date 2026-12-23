@@ -10,8 +10,9 @@ from typing import Optional
 
 SMALL = ["gemma-4-26b-a4b-it", "gemma-4-31b-it"]
 LITE = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite"]
-# 3.8 last: it hung on a train question in the second measurement (docs/superpowers/plans, task 2.15).
-FLASH = ["gemini-4-hydrogen", "gemini-3.6-flash", "gemini-3-flash-preview", "gemini-3.8-flash"]
+# By how often they answer when Google is busy. In the judged runs of 23 December 2026: 57 and 34 answers for the first
+# two; 3.6 wrote 7 and refused 28 times ("high demand"), 3.8 refused 11 times and hung 12 times for up to 40 s.
+FLASH = ["gemini-4-hydrogen", "gemini-3-flash-preview", "gemini-3.6-flash", "gemini-3.8-flash"]
 
 
 @dataclass(frozen=True)
