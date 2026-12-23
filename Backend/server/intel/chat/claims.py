@@ -14,7 +14,7 @@ from typing import Optional
 REMINDERS = frozenset({"place_reminder", "reminder"})
 # The tool that can make a claim true after the answer was written.
 TOOL = {"place_reminder": "app_action", "reminder": "app_action", "add_to_trip": "trip_change",
-        "profile": "profile_change"}
+        "profile": "profile_change", "remembered": "remember"}
 
 _EXTRA = r"(?: (?:now|just|already|also|then|gladly|happily|certainly|definitely|successfully|go ahead and|" \
          r"gone ahead and|make sure to|be sure to))*"
@@ -80,6 +80,12 @@ _CLAIMS: dict[str, str] = {
     "profile": _says("add|save|update|remove|put", "added|saved|updated|removed|changed|put",
                      r"[^.]{0,60}\b(?:emergency (?:contacts?|profile|list)|sos contacts?|health notes?|"
                      r"medical (?:profile|notes?))\b"),
+    "remembered": "|".join([
+        _says("remember|note (?:that|this|it|your)|keep (?:that|this|it|your [a-z ]{2,30}) in mind",
+              "noted|made a note|saved (?:that|this|your (?:preference|taste|diet|choice)s?)"),
+        r"\b(?:yaad rakh(?:unga|oonga|ungi|oongi|enge)|note kar (?:liya|diya|lunga|loonga))\b",
+        r"याद रख(?:ूंगा|ूँगा|ूंगी|ूँगी|ेंगे)|नोट कर (?:लिया|दिया|लूंगा|लूँगा)|लक्षात ठेव(?:ेन|ेल|तो|ते|लं|ले)|नोंद (?:केली|घेतली)",
+    ]),
     "booked": "|".join([
         _says("book|reserve|order|buy|purchase|pay|cancel", "booked|booking|reserved|reserving|ordered(?! .{0,30}\\bby\\b)|ordering|"
               "bought|purchased|paid|cancelled|canceled"),
@@ -192,24 +198,28 @@ _NOT_YET = {
            "share_location": "Nobody has been told yet: share your location from the SOS screen.",
            "call": "I can't make calls myself. If you are in danger, call 112.",
            "profile": "It is not saved yet: tell me what to add.",
+           "remembered": "That counts for this chat.",
            "booked": "I can't make bookings or payments myself."},
     "hi": {"reminder": "रिमाइंडर अभी नहीं लगा है: समय या जगह बताएं।",
            "add_to_trip": "यह अभी आपकी यात्रा में नहीं है: जगह और दिन बताएं।",
            "share_location": "अभी किसी को नहीं बताया गया है: SOS स्क्रीन से लोकेशन भेजें।",
            "call": "यहाँ से कॉल अपने आप नहीं लगती। खतरे में 112 पर कॉल करें।",
            "profile": "यह अभी सेव नहीं है: बताएं क्या जोड़ना है।",
+           "remembered": "इस चैट में इसका ध्यान रहेगा।",
            "booked": "यहाँ से बुकिंग या भुगतान नहीं होता।"},
     "hinglish": {"reminder": "Reminder abhi nahi laga hai: time ya jagah bataiye.",
                  "add_to_trip": "Yeh abhi aapki trip mein nahi hai: jagah aur din bataiye.",
                  "share_location": "Abhi kisi ko nahi bataya gaya hai: SOS screen se location bhejiye.",
                  "call": "Yahan se call apne aap nahi lagti. Khatre mein 112 par call kijiye.",
                  "profile": "Yeh abhi save nahi hai: bataiye kya jodna hai.",
+                 "remembered": "Is chat mein iska dhyan rahega.",
                  "booked": "Yahan se booking ya payment nahi hota."},
     "mr": {"reminder": "रिमाइंडर अजून लावलेला नाही: वेळ किंवा ठिकाण सांगा.",
            "add_to_trip": "हे अजून तुमच्या सहलीत नाही: ठिकाण आणि दिवस सांगा.",
            "share_location": "अजून कोणालाही कळवलेले नाही: SOS स्क्रीनवरून लोकेशन पाठवा.",
            "call": "इथून कॉल आपोआप लागत नाही. धोक्यात असाल तर 112 वर कॉल करा.",
            "profile": "हे अजून जतन केलेले नाही: काय जोडायचे ते सांगा.",
+           "remembered": "या चॅटमध्ये हे लक्षात राहील.",
            "booked": "इथून बुकिंग किंवा पैसे भरता येत नाहीत."},
 }
 

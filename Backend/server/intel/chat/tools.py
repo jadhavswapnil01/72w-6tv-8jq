@@ -766,6 +766,8 @@ async def t_safe_route(ctx: Ctx, to: str, origin: Optional[str] = None, mode: st
 
 async def t_remember(ctx: Ctx, key: str, value: str) -> dict:
     saved = await memory.put(ctx.s, ctx.user_id, key, value)
+    if saved:
+        ctx.did.add("remembered")
     return {"saved": bool(saved), "note": "They can see and delete it in Saarthi settings."}
 
 

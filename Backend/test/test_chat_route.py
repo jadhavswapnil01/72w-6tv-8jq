@@ -2,8 +2,11 @@
 
     docker exec -w /app dtid_backend python -m pytest test/test_chat_route.py -q
 """
+from types import SimpleNamespace
+
 import pytest
 
+from server.intel import near
 from server.intel.chat import agent, route, tools
 from server.intel.chat.route import Form, Look
 from server.intel.llm import LLMError
@@ -64,6 +67,30 @@ def test_live_train_status_is_not_searched_on_the_web(message, searched):
     look, ctx = Look(intent="trip", needs=["news"], query="status"), tools.Ctx(s=None, user_id="u")
     assert ("web_search" in {d["name"] for d in tools.declared(ctx, look, message)}) == searched
     assert any(name == "web_search" for name, _ in agent.lookups(ctx, look, message)) == searched
+
+
+@pytest.mark.asyncio
+async def test_near_a_landmark_of_another_town_is_not_the_middle_of_that_town(monkeypatch):
+    town, asked = SimpleNamespace(name="Hyderabad", lat=17.385, lng=78.4867), []
+
+    async def find_city(ctx, name):
+        return town if "hyderabad" in (name or "").lower() else None
+
+    async def spot(ctx, name, city):
+        return (17.3616, 78.4747, name) if (name, city) == ("Charminar", town) else None
+
+    async def nowhere(ctx, place):
+        return None
+
+    async def find(s, lat, lng, kind, **kw):
+        asked.append((lat, lng))
+        return near.Found("atm", "ATMs", "local_atm", [near.Near("SBI ATM", lat, lng, 80)], 5000, True)
+    for name, fake in {"find_city": find_city, "_spot": spot, "_plan_point": nowhere}.items():
+        monkeypatch.setattr(tools, name, fake)
+    monkeypatch.setattr(near, "find", find)
+    for around in ("Charminar, Hyderabad", "Hyderabad", "Golconda, Hyderabad"):      # one that is not found: the town
+        await tools.t_nearby(tools.Ctx(s=None, user_id="u"), "atm", around=around)
+    assert asked == [(17.3616, 78.4747), (17.385, 78.4867), (17.385, 78.4867)]
 
 
 def test_the_length_follows_the_moment_and_the_person():

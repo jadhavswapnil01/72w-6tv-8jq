@@ -3,9 +3,12 @@ card.json}.
 
     training/out/env/Scripts/python training/pack.py reader mmbert-small
     training/out/env/Scripts/python training/pack.py checker checker
+    training/out/env/Scripts/python training/pack.py bundle       (own-models.tar of what is packed, for the server)
 
 Exports to ONNX, makes it small in two ways and keeps the smaller one that still answers like the original, times it on two
-threads (the server's share) and writes down what it is, what it learned from and how good it is.
+threads (the server's share) and writes down what it is, what it learned from and how good it is. own-models.tar goes to
+the release `bundle` of the private storage repository; Actions > provision > "models" brings it to the server, which uses
+it from the next message on.
 """
 from __future__ import annotations
 
@@ -13,6 +16,7 @@ import hashlib
 import json
 import shutil
 import sys
+import tarfile
 import time
 from datetime import date
 from pathlib import Path
@@ -173,6 +177,17 @@ def main(job: str, name: str) -> None:
     print(f"packed {best[0].stem}: training/out/pack/{job}, version {files['model.onnx'][:12]}")
 
 
+def bundle() -> None:
+    out = OUT / "pack" / "own-models.tar"
+    with tarfile.open(out, "w") as t:
+        for job in ("reader", "checker"):
+            if (OUT / "pack" / job / "card.json").is_file():
+                t.add(OUT / "pack" / job, arcname=job)
+                card = json.loads((OUT / "pack" / job / "card.json").read_text(encoding="utf-8"))
+                print(f"{job} {card['version']}: {card['mb']} MB, {card['scores']}")
+    print(f"{out.relative_to(HERE.parent)}: {out.stat().st_size / 1e6:.0f} MB")
+
+
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
-    main(sys.argv[1], sys.argv[2])
+    bundle() if sys.argv[1] == "bundle" else main(sys.argv[1], sys.argv[2])

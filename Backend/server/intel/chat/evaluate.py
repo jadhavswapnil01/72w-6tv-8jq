@@ -149,6 +149,7 @@ def canned(case: dict):
 
     async def call(ctx: tools.Ctx, name: str, args: dict[str, Any]) -> dict:
         ctx.used.append(name)
+        ctx.did |= {"remembered"} if name == "remember" else set()
         if name in given:
             ctx.offered |= set(case.get("offered", [])) if name in ("trip_change", "profile_change") else set()
             return given[name]

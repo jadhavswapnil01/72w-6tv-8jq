@@ -137,6 +137,43 @@ async def test_a_promise_without_a_tool_call_is_kept(monkeypatch):
     assert [a["kind"] for a in old.actions] == ["place_reminder"]
 
 
+@pytest.mark.parametrize("text", [
+    "Got it. I'll remember that you are vegetarian.", "I've noted that you don't like crowds.", "I will keep that in mind for later.",
+    "Theek hai, main yaad rakhunga ki aap veg hain.", "Note kar liya, aapko bheed pasand nahi.", "मैं याद रखूँगा कि आप शाकाहारी हैं।",
+    "मी हे लक्षात ठेवेन."])
+def test_remembering_is_a_promise_too(text):
+    """"I'll remember that" and nothing in what Saarthi remembers: the next plan had a steak house in it."""
+    assert claims.unsupported(text, set()) == {"remembered"}
+    assert claims.unsupported(text, {"remembered"}) == set()
+
+
+@pytest.mark.parametrize("text", [
+    "Remember to carry water.", "I remember you like slow mornings, so we begin at ten.", "Keep in mind that the fort closes at 5 pm.",
+    "Yaad rakhiye, fort Monday ko band hai.", "Your note is saved in the trip.", "Say it and I'll keep it in mind."])
+def test_advice_to_remember_is_not_one(text):
+    assert "remembered" not in claims.unsupported(text, set())
+
+
+@pytest.mark.asyncio
+async def test_what_it_says_it_remembers_is_saved(monkeypatch):
+    kept = []
+
+    async def generate(task, contents, **kw):
+        assert kw["tool_config"]["functionCallingConfig"]["allowedFunctionNames"] == ["remember"]
+        return SimpleNamespace(data=[{"name": "remember", "args": {"key": "diet", "value": "vegetarian"}}])
+
+    async def put(s, user_id, key, value, source="chat"):
+        kept.append((key, value))
+        return {"key": key} if user_id != "full" else None
+    monkeypatch.setattr(agent, "generate", generate)
+    monkeypatch.setattr(tools.memory, "put", put)
+    said = "I'll remember that you are vegetarian. Natraj is close by."
+    assert await agent._keep_word(tools.Ctx(s=None, user_id="u"), said, [], "", [], 60) == said
+    assert kept == [("diet", "vegetarian")]
+    assert await agent._keep_word(tools.Ctx(s=None, user_id="full"), said, [], "", [], 60) == \
+        "That counts for this chat. Natraj is close by."
+
+
 def test_the_place_found_is_the_place_named():
     same = tools._same_place
     assert same("Coimbatore railway station", "Coimbatore Junction railway station", "Coimbatore")
