@@ -16,7 +16,7 @@ from typing import Any, Optional
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..cities import km, norm
+from ..cities import in_use, km, norm
 from ..kb import build as kb_build
 from ..kb import guide
 from ..kb.guide import SERVICE
@@ -379,6 +379,9 @@ async def t_search_guide(ctx: Ctx, query: str, city: Optional[str] = None) -> di
     c = await find_city(ctx, city)
     if city and not c:
         return {"note": f"No guide for {city} yet. Use web_search."}
+    if c and not c.kb_version and not in_use(c):
+        return {"city": c.name, "note": "No guide: guides are written for towns on somebody's trip; it is written once this "
+                                        "town is added to the trip. Use web_search."}
     if c and not c.kb_version:
         await kb_build.want(c.id)
         return {"city": c.name, "note": "The guide for this city is still being prepared. Use web_search, and say so."}

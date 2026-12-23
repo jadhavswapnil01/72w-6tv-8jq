@@ -1,9 +1,11 @@
 """A statement about the town belongs to the town, not to a lake that carries its name (design section 14)."""
+from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace as N
 
 import pytest
 
-from server.intel.kb.build import RULES, stages_due
+from server.intel.cities import ahead, in_use
+from server.intel.kb.build import RULES, guide_row, stages_due
 from server.intel.kb.facts import PlaceIndex
 
 OOTY = N(name="Ooty", aliases=["Udhagamandalam", "Ootacamund"], state="Tamil Nadu")
@@ -30,6 +32,34 @@ def test_facts_hung_on_the_wrong_place_are_found_and_the_others_stay():
     assert not INDEX.misplaced(N(text="Ooty Lake was dug in 1824."), lake)
     assert not INDEX.misplaced(N(text="Entry is 50 rupees for adults."), lake)               # names nothing: it stays
     assert not INDEX.misplaced(N(text="Doddabetta is 10 km from Ooty."), peak)
+
+
+@pytest.mark.parametrize("version,sections,places,status", [
+    (0, 0, 0, "writing"), (3, 0, 0, "writing"), (3, 0, 4, "part"), (4, 5, 20, "part"), (9, 8, 60, "ready")])
+def test_an_empty_guide_is_not_offered(version, sections, places, status):
+    town = N(id=5, name="Pune", state="Maharashtra", lat=18.5, lng=73.8, kb_version=version, meta={"kb_pack_bytes": 9000},
+             kb_refreshed_at=None)
+    row = guide_row(town, sections, places)
+    assert (row["status"], row["of"], row["sections"]) == (status, 12, sections)
+
+
+def test_only_towns_somebody_travels_to_get_work():
+    now = datetime(2026, 12, 23, 12, tzinfo=timezone.utc)
+    town = lambda trips=0, hours=None, **k: N(trip_count=trips, last_seen=hours and now - timedelta(hours=hours), **k)
+    assert in_use(town(trips=2), now) and in_use(town(hours=5), now)          # on an itinerary; a traveller is there
+    assert not in_use(town(hours=70), now)                                    # they left, or took it off their trip
+    assert not in_use(town(pilot=True, next_trip_start=date(2026, 11, 2)), now)
+
+
+def test_a_stop_that_is_over_wakes_no_town():
+    today = date(2026, 12, 23)
+    stop = lambda name, start=None, end=None: {"name": name, "date_range_start": start, "date_range_end": end}
+    names = lambda *stops: [d["name"] for d in ahead(list(stops), today)]
+    assert names(stop("Mysuru", "2026-12-18", "2026-12-20"), stop("Ooty", "2026-12-21", "2026-12-23"),
+                 stop("Kochi", "2026-12-24", "2026-12-27")) == ["Ooty", "Kochi"]
+    assert names(stop("Goa", "2026-10-01", "2026-10-04"), stop("Hampi")) == []      # the whole trip is over
+    assert names(stop("Goa", "2026-12-30"), stop("Hampi")) == ["Goa", "Hampi"]
+    assert names(stop("Hampi")) == ["Hampi"]                                        # planned, no dates yet
 
 
 def test_towns_read_by_the_old_rules_are_read_again_once():

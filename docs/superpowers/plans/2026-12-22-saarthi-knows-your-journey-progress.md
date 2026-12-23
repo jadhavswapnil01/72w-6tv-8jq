@@ -22,7 +22,7 @@ R2, task by task:
 | 2.8 Claims | Saved preferences missing | |
 | 2.9 Itinerary on the map, long press, Clear trip | Done | `866e42f` |
 | 2.10 Home buttons | Done | `21c1eca` |
-| 2.11 City guides | Downloads repaired (`2162078`); filling and one list missing | |
+| 2.11 City guides | Done: downloads, filling, one list, only towns in use get work | `2162078`, `a4bed7f`, and the two after it |
 | 2.12 New tour | Not started | |
 | 2.13 Small models on the server | Done; the measuring pipeline does not fetch them yet | `ba9567a` |
 | 2.14 Teach our own models | Measuring and test sets in `training/`; data builders and teaching are next, on the laptop | |
@@ -72,6 +72,10 @@ Each line: what was decided, why, and what it costs if it was wrong.
   button or is dropped.
 - At most three rounds of lookups, none after 30 seconds, never an empty answer.
 - "Exact" sharing sends about 11 m, and only when the traveller chose it.
+
+- Towns in use (the owner's rule): on an itinerary and not over, or a phone there in the last 36 hours. A stop without dates
+  counts as over only when all dated stops of that trip are. When more itineraries cannot be read than can, the counts
+  stay as they are, so a fault does not put every town on hold.
 
 ### R2, app
 

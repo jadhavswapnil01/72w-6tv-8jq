@@ -1,7 +1,7 @@
 # Saarthi knows your journey: research and design
 
 Date: 2026-12-22. Status: **being built since 23 December 2026**, in the order of section 1.
-Branch: `claude/tourist-app-backend-upgrade-u4511m`.
+Branch: `saarthi-3.2`.
 Steps, tests and order of work: `docs/superpowers/plans/2026-12-22-saarthi-knows-your-journey.md`.
 
 This file covers every point of the request of 22 December. Each part says what was asked, what the code does now,
@@ -529,12 +529,19 @@ requests in a day.
 
 - **Never empty.** Level 1 in minutes for any town: sights, help nearby, getting around, essentials from open data.
   Level 2 with facts, tips and scams. Level 3 with videos and audio stops. The list shows level and progress.
+- **Only towns in use get work** (decided by the owner on 23 December 2026). A town is in use while it is on somebody's
+  itinerary and that stop is not over, or while a traveller is there. Only then its guide is written, filled and
+  refreshed, and its news, zones, history and phone towers are read. Every other town is on hold: what is known stays and
+  can still be downloaded, old warnings fade, nothing new is fetched. Adding it to a trip, or arriving, wakes it. The first
+  towns (`PILOTS`) are no exception. In the code: `cities.in_use`. The background worker has a quarter of the processor
+  weight of the app, so building never slows an answer.
 - **Fair builder.** Points for travellers arriving soon and for progress made; a town without data is set aside after
   two tries and uses the nearest bigger guide ("Around Masinagudi: Ooty guide"). Villages passed on the road are not
   registered.
 - **One format, tolerant reading.** One bad value drops one fact, not the guide. The closed-app download fetches the
   same format. Every failure has a sentence and a button.
-- **All guides page**: on this phone, ready to download, being made, ask for a town.
+- **One list of guides** in both places: on this phone, your trip, near you, others; one being written has no button.
+  Another town gets a guide by being added to a trip.
 - **Better content**: no "CT scan centre" as hospital; emergency hospitals checked; at least 40 places and 8 of 12
   sections before "ready". Videos need the YouTube key.
 

@@ -39,7 +39,7 @@ def recount_trips():
 
 @celery_app.task(name="intel.cities.enrich_pending", ignore_result=True)
 def enrich_pending():
-    """Boundary and wiki ids for cities added since the last run."""
+    """Boundary and wiki ids for the towns in use that have none yet."""
     async def go():
         if not await _ready():
             return 0
@@ -47,7 +47,8 @@ def enrich_pending():
         from server.intel import cities, db
         from server.intel.models import City
         async with db.session() as s:
-            ids = (await s.execute(select(City.id).where(~City.meta.has_key("enriched_at")).limit(20))).scalars().all()
+            ids = (await s.execute(select(City.id).where(
+                cities.using(), ~City.meta.has_key("enriched_at")).limit(20))).scalars().all()
         for cid in ids:
             try:
                 await cities.enrich(cid)
@@ -102,7 +103,7 @@ def rebuild_zones():
 
 @celery_app.task(name="intel.kb.tick", ignore_result=True, time_limit=2400, soft_time_limit=2300)
 def kb_tick():
-    """One bounded step on the city whose guide is needed most (asked for, pilot, trip soon, refresh)."""
+    """One bounded step on the city whose guide is needed most (asked for, trip soon, on a trip); towns nobody travels to wait."""
     async def go():
         if await _ready():
             from server.intel.kb import build

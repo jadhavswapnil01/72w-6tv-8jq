@@ -207,6 +207,14 @@ async def kb_prefetch(body: PrefetchIn, _: Tourist = Depends(get_current_user),
     return await prefetch.plan(s, body.lat, body.lng, [t.model_dump() for t in body.trip], body.have)
 
 
+@router.get("/kb/guides")
+async def kb_guides(_: Tourist = Depends(get_current_user), s: AsyncSession = Depends(intel_db.get_session)):
+    """The towns with a guide, as the app lists them: how full it is (`ready`, `part`, `writing`), places, size, version."""
+    _ready()
+    from ..intel.kb import build
+    return {"guides": await build.guides(s)}
+
+
 @router.get("/cities/{city_id}/kb")
 async def kb_status(city_id: int, _: Tourist = Depends(get_current_user),
                     s: AsyncSession = Depends(intel_db.get_session)):

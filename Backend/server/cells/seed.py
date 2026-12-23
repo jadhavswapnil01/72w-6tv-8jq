@@ -20,6 +20,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import select
 
+from ..intel.cities import active_cities
 from ..intel.common import cache
 from ..intel.common.http import client
 from ..intel.db import session as intel_session
@@ -145,9 +146,7 @@ async def _box(token: str, box: tuple) -> int:
 
 async def _cities() -> list[City]:
     async with intel_session() as s:
-        q = select(City).where(City.kind != "destination_area").where(
-            (City.pilot.is_(True)) | (City.trip_count > 0)).order_by(City.pilot.desc(), City.trip_count.desc())
-        return list((await s.execute(q.limit(25))).scalars().all())
+        return [c for c in await active_cities(s, limit=40) if c.kind != "destination_area"][:25]
 
 
 async def tick() -> dict:
