@@ -489,11 +489,12 @@ they are written; any other app gets the answer as before.
 `model`, `version`, `app_version`, `kept_until`; `async with flow(uid, feature, input) as f: f.step(name, data)`; `f.id`
 is returned to the app as `flow_id`.
 
-- [ ] Tests: `steps keep order and time`; `keys, tokens and phone numbers are masked`; `a flow never breaks the request
+- [x] Tests: `steps keep order and time`; `keys, tokens and phone numbers are masked`; `a flow never breaks the request
   when storing fails`; `kept 30 days`.
-- [ ] Names and numbers a person wrote are hidden by the personal-data model before a flow is stored (design 23.2); the
+- [x] Names and numbers a person wrote are hidden by the personal-data model before a flow is stored (design 23.2); the
   masks above stay as the first net. Test: `"I am Asha, call me on ..." is stored without both`.
-- [ ] Used by chat, near, questions, import, replan, safety score, zones. Commit.
+- [x] Used by chat, near, import.
+- [ ] Used by questions, replan, safety score, zones: with 3.2, when a thumb can point at them.
 
 ### Task 3.2: Thumbs everywhere
 

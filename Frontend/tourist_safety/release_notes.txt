@@ -1,11 +1,11 @@
 # Notes shown in the app's "Update available" for the release that changes this file.
 # One per line: title :: detail :: icon (icons: chat sos map bluetooth shield speed battery location
 # notification assistant group health offline update). At most eight lines are used.
-Answers that fit the question :: One line when that is enough, a full plan when you ask for one, and the words appear as they are written :: assistant
-Really near you :: Medicines, food, ATMs, petrol and toilets sorted by the walk from where you stand, with opening hours; also near a landmark you name :: location
-Complete city guides :: One list for the towns you travel to, every chapter filled, saved for when there is no network :: offline
-A new tour :: One walk through Home, Chat, Trip and Map; Settings > Replay the tour starts it again :: assistant
-Your trip on the map :: Your stops and the way between them; hold a finger on the map to use that place :: map
-Questions with buttons :: When Saarthi needs to know something you can tap the answer, or type your own :: chat
-Checked before you read it :: Prices, times and "open" that nobody confirmed are taken out of an answer :: shield
-Buttons do what they say :: Breakfast shows breakfast, and nothing speaks of a button that is not there :: update
+What you read stays :: An answer grows as it is written; words that were shown no longer change afterwards :: chat
+Directions on our own map :: The way opens on Saarthi's map first, with a button to go on in Google Maps :: map
+Over is over :: A crime that happened once is a small grey mark to read, no red area and no warning :: shield
+A tour that shows it :: It opens, types, swipes and drops a pin by itself, and comes back when there is something new to show :: assistant
+Home with pictures :: Explore comes first, places show their photo, and you see when there is more to swipe :: location
+More room on the map :: "Now, in 3 hours, tonight" folds itself away and opens with a tap :: map
+Plans that fit :: When you move a stop, Saarthi says if the hour does not suit it :: update
+Repaired by example :: How an answer came about is kept for 30 days to fix wrong ones; names and numbers are taken out first :: shield
