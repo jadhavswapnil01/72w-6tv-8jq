@@ -1,10 +1,58 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:saarthi_core/saarthi_core.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:tourist_safety/core/location/location_service.dart';
 import 'package:tourist_safety/features/ai/assistant/assistant_privacy.dart';
 import 'package:tourist_safety/features/ai/assistant/chat_v2.dart';
 import 'package:tourist_safety/features/ai/assistant/online_assistant.dart';
+import 'package:tourist_safety/models/user_model.dart';
+import 'package:tourist_safety/services/api_service.dart';
+import 'package:tourist_safety/services/database_service.dart';
+
+class _Api extends Fake implements ApiService {
+  @override
+  String get baseUrl => 'http://saarthi.test/api';
+
+  @override
+  Future<Map<String, String>> getHeaders({bool includeAuth = false}) async => {};
+}
+
+class _Db extends Fake implements DatabaseService {
+  @override
+  Future<UserModel?> getUserProfile() async => null;
+}
 
 void main() {
+  test('asked by the server where they are, the phone sends the question once more, with that or without', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    SharedPreferences.setMockInitialValues({});
+    LocationService.instance.lastFix.value = LocationFix(lat: 26.9239, lon: 75.8267, accuracyM: 12, at: DateTime.now());
+    for (final allowed in [const ShareDecision(location: LocationDetail.precise), null]) {
+      final sent = <Map<String, Object?>>[];
+      final online = OnlineAssistant(
+        api: _Api(),
+        db: _Db(),
+        clientFactory: () => MockClient.streaming((request, body) async {
+          sent.add((jsonDecode(await body.bytesToString()) as Map).cast<String, Object?>());
+          final events = sent.length == 1
+              ? 'event: where\ndata: {"where": {"how": "exact"}}\n\ndata: [DONE]\n\n'
+              : 'data: {"delta": "Here you go."}\n\ndata: [DONE]\n\n';
+          return http.StreamedResponse(Stream.value(utf8.encode(events)), 200);
+        }),
+      )
+        ..turn = RichTurn(conversationId: 'c1')
+        ..locate = () async => allowed;
+      const town = ShareDecision(location: LocationDetail.city);
+      expect(await online.ask('I prefer veg', share: town).join(), 'Here you go.');
+      expect([for (final r in sent) r['can_locate']], [true, null]);
+      expect([for (final r in sent) (r['location'] as Map?)?['lat']], [null, allowed == null ? null : 26.9239]);
+    }
+  });
+
   final now = DateTime(2026, 12, 3, 9);
   LocationEstimate at(Duration age) => LocationEstimate(
         lat: 18.52,

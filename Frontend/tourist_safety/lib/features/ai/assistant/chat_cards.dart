@@ -143,6 +143,16 @@ List<Map<String, Object?>> _maps(Object? v) => [
     x.cast<String, Object?>(),
 ];
 
+/// The place a search was asked to look around, or a whole [town]; null when it was around them.
+({String name, bool town})? _around(Map<String, Object?> list) {
+  final a = list['around'];
+  final name = a is Map ? _s(a['name']) : null;
+  return name == null ? null : (name: name, town: (a as Map)['town'] == true);
+}
+
+/// The answer to a search, not places it only names.
+bool _searched(Map<String, Object?> list) => list['credit'] != null || list['kind'] != null;
+
 /// The cards and buttons under an online answer.
 class ChatCards extends StatelessWidget {
   const ChatCards({
@@ -176,7 +186,7 @@ class ChatCards extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (go != null) _NavCard(place: NearPlace.fromJson(go.place), title: go.title),
+          if (go != null) _NavCard(place: go.place, title: go.title),
           for (final c in shown)
             if (!identical(c, go?.card) || c['type'] != 'place_list' || _maps(c['items']).length > 1)
               Padding(
@@ -196,21 +206,30 @@ class ChatCards extends StatelessWidget {
 
   /// The place to offer a way to and the card it is on: the first of a list of places, or a single place, unless a route
   /// is already shown. A search for something near says what the first one is.
-  static ({Map<String, Object?> place, Map<String, Object?> card, String? title})? _goTo(List<Map<String, Object?>> shown) {
+  static ({NearPlace place, Map<String, Object?> card, String? title})? _goTo(List<Map<String, Object?>> shown) {
     if (shown.any((c) => c['type'] == 'route_compare' || c['type'] == 'fare_check')) return null;
     for (final c in shown) {
       if (c['type'] == 'place_list') {
         final first = _maps(c['items']).firstOrNull;
         if (first == null || _s(first['name']) == null || first['lat'] == null) continue;
-        return (
-          place: first,
-          card: c,
-          title: c['credit'] == null && c['kind'] == null ? null : (c['closest'] == false ? 'Good and close' : 'Nearest'),
-        );
+        final place = NearPlace.fromJson(first);
+        return (place: place, card: c, title: _firstIs(c, place));
       }
-      if (c['type'] == 'place_card' && _s(c['name']) != null) return (place: c, card: c, title: null);
+      if (c['type'] == 'place_card' && _s(c['name']) != null) return (place: NearPlace.fromJson(c), card: c, title: null);
     }
     return null;
+  }
+
+  /// What the first place of a search is to them. Only what is a walk away is called near.
+  static String? _firstIs(Map<String, Object?> list, NearPlace p) {
+    if (!_searched(list)) return null;
+    final around = _around(list);
+    if (around != null && around.town) return 'Well rated in ${around.name}';
+    if (list['closest'] != false) return around == null ? 'Nearest' : 'Nearest to ${around.name}';
+    final m = around == null ? p.metres : p.fromMetres;
+    if (m == null) return null;
+    if (m <= onFootMetres) return 'Near ${around?.name ?? 'you'}';
+    return around == null ? 'A ride away' : 'A ride from ${around.name}';
   }
 
   /// [first]: the big card above already shows the first place of this card.
@@ -863,10 +882,24 @@ class _PlaceListState extends State<_PlaceList> {
   static const _short = 3;
   bool _all = false;
 
+  /// "Others near you" stands only over places that are a walk away.
+  String _title(List<NearPlace> items) {
+    if (!widget.skipFirst) return _s(widget.card['title']) ?? 'Places';
+    final around = _around(widget.card);
+    if (around != null && around.town) return 'Others in ${around.name}';
+    final near = items.every((p) => switch (around == null ? p.metres : p.fromMetres) {
+      final m? => m <= onFootMetres,
+      null => false,
+    });
+    if (around != null) return 'Others ${near ? 'near' : 'around'} ${around.name}';
+    return near && _searched(widget.card) ? 'Others near you' : 'More places';
+  }
+
   @override
   Widget build(BuildContext context) {
-    final items = _maps(widget.card['items']).skip(widget.skipFirst ? 1 : 0).toList();
-    final shown = _all || items.length <= _short + 1 ? items : items.take(_short).toList();
+    final icons = _maps(widget.card['items']).skip(widget.skipFirst ? 1 : 0).toList();
+    final items = icons.map(NearPlace.fromJson).toList();
+    final shown = _all || items.length <= _short + 1 ? items.length : _short;
     final kind = NearKind.of(widget.card['kind']);
     final credit = _s(widget.card['credit']);
     return _Shell(
@@ -882,7 +915,7 @@ class _PlaceListState extends State<_PlaceList> {
                 children: [
                   Expanded(
                     child: Text(
-                      widget.skipFirst ? 'Others close by' : _s(widget.card['title']) ?? 'Places',
+                      _title(items),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
@@ -898,16 +931,12 @@ class _PlaceListState extends State<_PlaceList> {
               alignment: Alignment.topCenter,
               child: Column(
                 children: [
-                  for (final it in shown)
-                    NearRow(
-                      place: NearPlace.fromJson(it),
-                      icon: kind?.icon ?? cardIcon(it['icon']),
-                      color: kind?.color,
-                    ),
+                  for (var i = 0; i < shown; i++)
+                    NearRow(place: items[i], icon: kind?.icon ?? cardIcon(icons[i]['icon']), color: kind?.color),
                 ],
               ),
             ),
-            if (shown.length < items.length)
+            if (shown < items.length)
               InkWell(
                 onTap: () => setState(() => _all = true),
                 child: SizedBox(
@@ -915,7 +944,7 @@ class _PlaceListState extends State<_PlaceList> {
                   height: 44,
                   child: Center(
                     child: Text(
-                      'Show ${items.length - shown.length} more',
+                      'Show ${items.length - shown} more',
                       style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.primary),
                     ),
                   ),

@@ -10,6 +10,7 @@ import 'package:saarthi_core/saarthi_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/location/app_location.dart';
+import '../../../core/location/location_service.dart' show LocationFix;
 import '../../../core/net/connectivity_service.dart';
 
 @immutable
@@ -81,7 +82,14 @@ class CityContext {
         maxAge: const Duration(minutes: 2),
         timeout: const Duration(seconds: 5),
       );
-      if (p != null && (at == null || p.at.millisecondsSinceEpoch > at.atMs)) at = _estimate(p.lat, p.lon, p.accuracyM, p.at);
+      if (p != null) {
+        // The one that says more, not the newer one: a cell tower's guess does not push out the GPS of a minute ago.
+        final best = LocationFix.best(
+          LocationFix(lat: p.lat, lon: p.lon, accuracyM: p.accuracyM ?? 1000, at: p.at),
+          at == null ? null : LocationFix.fromGuardian(at),
+        );
+        at = _estimate(best.lat, best.lon, best.accuracyM, best.at);
+      }
     }
     if (at == null) {
       // First run: the guardian has no estimate yet, but the phone may know where it was.

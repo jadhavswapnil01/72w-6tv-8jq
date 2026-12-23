@@ -187,6 +187,11 @@ class OnlineAssistant implements OnlineBackend {
   /// or the answer to say shorter or go deeper into (`want`). The older assistants do not read them.
   Map<String, Object?> extra = const {};
 
+  /// Asks whether this answer may also carry where they are. The server finds out that it takes that where no word of the
+  /// question shows it ("I prefer veg", after "dinner near me"). Null as the answer: no. Set by the screen per question;
+  /// not set, there is nobody to ask.
+  Future<ShareDecision?> Function()? locate;
+
   /// Only chat v2 can look at a photo or change the answer it gave.
   bool get _onlyV2 => extra.containsKey('image') || extra.containsKey('images') || extra.containsKey('want');
 
@@ -221,16 +226,18 @@ class OnlineAssistant implements OnlineBackend {
     return out;
   }
 
-  /// Where they are, as exactly as this question needs and [share] allows. "Medical shop near me" listens for the exact
-  /// place, with a step that says so: some 100 m decide which shop is the nearest.
-  static Future<Whereabouts> _where(String question, ShareDecision share) async {
+  /// Where they are, as exactly as this question needs and [share] allows. "Medical shop near me" listens for the [exact]
+  /// place: some 100 m decide which shop is the nearest. That, and what the server [asked] for, is a step they see.
+  static Future<Whereabouts> _where(ShareDecision share, {required bool exact, bool asked = false}) async {
     if (share.location == LocationDetail.none) return Whereabouts.unknown;
-    if (share.location != LocationDetail.precise || !asksForNearest(question)) {
-      // A question that needs the position ("near me", "what now") gets a fresh one.
-      return CityContext.instance.current(refresh: share.location.index >= LocationDetail.approximate.index);
-    }
+    final listen = exact && share.location == LocationDetail.precise;
+    // A question that needs the position ("near me", "what now") gets a fresh one.
+    Future<Whereabouts> look() => listen
+        ? CityContext.instance.exact()
+        : CityContext.instance.current(refresh: share.location.index >= LocationDetail.approximate.index);
+    if (!listen && !asked) return look();
     final step = ToolActivity.instance.start('Finding where you are');
-    final where = await CityContext.instance.exact();
+    final where = await look();
     step
       ..done = true
       ..failed = where.at == null
@@ -247,9 +254,11 @@ class OnlineAssistant implements OnlineBackend {
     Duration firstByte = const Duration(seconds: 45),
     AssistantLanguage? replyLanguage,
   }) async* {
+    final rich = turn, locate = this.locate;
     final profile = await _db.getUserProfile();
     final userId = profile?.id;
-    final where = await _where(question, share);
+    final nearest = asksForNearest(question);
+    var where = await _where(share, exact: nearest);
     final body = jsonEncode(
       chatRequest(
         message: question,
@@ -268,14 +277,19 @@ class OnlineAssistant implements OnlineBackend {
       ),
     );
     final headers = await _api.getHeaders(includeAuth: true);
-    final rich = turn;
 
     // One client per question: closing it aborts the request when the user stops the answer.
     final client = _newClient();
     var wrote = false;
     try {
       final off = _v2OffUntil;
-      if (off == null || DateTime.now().isAfter(off)) {
+      var useV2 = off == null || DateTime.now().isAfter(off);
+      // The server may say first that it has to know where they are; then it is asked once more, with that.
+      var canLocate = rich != null && locate != null && !(nearest && share.location == LocationDetail.precise);
+      while (useV2) {
+        if (!identical(turn, rich)) return; // stopped while the position was looked for: nothing is sent
+        useV2 = false;
+        String? missing;
         final v2Body = jsonEncode({
           ...chatV2Request(
             message: question,
@@ -300,6 +314,7 @@ class OnlineAssistant implements OnlineBackend {
             phone: await _phone(userId, share),
             length: await AssistantPrefs.instance.answerLength(),
             live: live,
+            canLocate: canLocate,
           ),
           ...extra,
         });
@@ -326,7 +341,15 @@ class OnlineAssistant implements OnlineBackend {
             await for (final delta in _events(
               res,
               firstByte,
-              onEvent: rich == null ? null : (e, d) => _onV2(rich, e, d),
+              onEvent: rich == null
+                  ? null
+                  : (e, d) {
+                      if (e == 'where') {
+                        missing = '${(d['where'] as Map?)?['how']}';
+                      } else {
+                        _onV2(rich, e, d);
+                      }
+                    },
             )) {
               if (delta.isEmpty) continue;
               wrote = true;
@@ -338,6 +361,15 @@ class OnlineAssistant implements OnlineBackend {
             rich?.v2 = false;
           }
           if (wrote) return;
+          if (canLocate && missing != null) {
+            canLocate = false;
+            if (await locate!() case final allowed?) {
+              share = allowed;
+              where = await _where(share, exact: missing == 'exact', asked: true);
+            }
+            useV2 = true;
+            continue;
+          }
           if (rich != null && rich.v2 && rich.cards.isNotEmpty) {
             yield 'Here is what I found.';
             return;

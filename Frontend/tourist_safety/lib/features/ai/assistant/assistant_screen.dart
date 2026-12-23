@@ -136,6 +136,9 @@ class _AssistantScreenState extends State<AssistantScreen>
   AssistantMessage? _running;
   ChunkPump? _pump;
   bool _preparing = false;
+
+  /// They kept where they are to themselves in this conversation: the server is not told to ask for it again.
+  bool _placeKept = false;
   Timer? _focusTimer;
   Timer? _suggestTimer;
   StreamSubscription<NetState>? _netSub;
@@ -263,6 +266,7 @@ class _AssistantScreenState extends State<AssistantScreen>
     if (!mounted) return;
     setState(() {
       _conversationId = id;
+      _placeKept = false;
       _messages
         ..clear()
         ..addAll(saved);
@@ -323,6 +327,7 @@ class _AssistantScreenState extends State<AssistantScreen>
     setState(() {
       _messages.clear();
       _conversationId = null;
+      _placeKept = false;
     });
     _focus.requestFocus();
   }
@@ -494,21 +499,48 @@ class _AssistantScreenState extends State<AssistantScreen>
     final privacy = AssistantPrivacy.instance;
     await privacy.load();
     final plan = privacy.plan(text);
-    var granted = <ShareCategory>{};
-    if (plan.toAsk.isNotEmpty && mounted) {
-      switch (await showConsentSheet(context, plan.toAsk)) {
-        case ConsentChoice.once:
-          granted = plan.toAsk;
-        case ConsentChoice.always:
-          granted = plan.toAsk;
-          for (final c in plan.toAsk) {
-            await privacy.setMode(c, ShareMode.always);
-          }
-        case ConsentChoice.no || null:
-          break;
+    final agreed = plan.toAsk.isNotEmpty && mounted && await _agreed(plan.toAsk);
+    return plan.decide(grantedNow: agreed ? plan.toAsk : const {}, ceiling: privacy.ceiling);
+  }
+
+  /// Asks whether [what] may go to the server; "always" is kept.
+  Future<bool> _agreed(Set<ShareCategory> what) async {
+    final choice = await showConsentSheet(context, what);
+    if (choice == ConsentChoice.always) {
+      for (final c in what) {
+        await AssistantPrivacy.instance.setMode(c, ShareMode.always);
       }
     }
-    return plan.decide(grantedNow: granted, ceiling: privacy.ceiling);
+    final yes = choice == ConsentChoice.once || choice == ConsentChoice.always;
+    if (what.contains(ShareCategory.location)) _placeKept = !yes;
+    return yes;
+  }
+
+  /// Whether the server can still get to know better where they are than from [share].
+  bool _mayLocate(ShareDecision share) {
+    if (share.location == LocationDetail.precise) return true;
+    final privacy = AssistantPrivacy.instance;
+    return share.location.index < privacy.ceiling.index &&
+        privacy.ceiling.index > LocationDetail.city.index &&
+        switch (privacy.modeOf(ShareCategory.location)) {
+          ShareMode.always => true,
+          ShareMode.ask => !_placeKept,
+          ShareMode.never => false,
+        };
+  }
+
+  /// The server has to know where they are for this answer, which no word of the question showed: what goes along then, or
+  /// null when they do not want that.
+  Future<ShareDecision?> _locate(ShareDecision share) async {
+    final privacy = AssistantPrivacy.instance;
+    await privacy.load();
+    if (!_mayLocate(share)) return null;
+    if (share.location == LocationDetail.precise) return share;
+    if (privacy.modeOf(ShareCategory.location) == ShareMode.ask) {
+      // They went on to something else meanwhile: no question over that; the answer does without.
+      if (!mounted || !_inFront || !await _agreed(const {ShareCategory.location})) return null;
+    }
+    return ShareDecision(categories: share.categories, location: privacy.ceiling);
   }
 
   Future<void> _send([String? preset]) async {
@@ -578,8 +610,16 @@ class _AssistantScreenState extends State<AssistantScreen>
     final turn = _turn = RichTurn(conversationId: cid)
       ..cards.addAll(answer.cards)
       ..actions.addAll(answer.actions);
+    var sent = share;
     _online
       ..turn = turn
+      ..locate = _mayLocate(share)
+          ? () async {
+              final more = await _locate(share);
+              if (more != null) sent = more;
+              return more;
+            }
+          : null
       ..extra = {
         if (photos.isNotEmpty)
           'images': [
@@ -634,7 +674,7 @@ class _AssistantScreenState extends State<AssistantScreen>
               answer.update(
                 shared: old?.shared ??
                     [
-                      ...share.summary,
+                      ...sent.summary,
                       if (photos.isNotEmpty)
                         photos.length == 1 ? 'photo' : 'photos',
                     ],
@@ -680,6 +720,7 @@ class _AssistantScreenState extends State<AssistantScreen>
     _turn = null;
     _online
       ..turn = null
+      ..locate = null
       ..extra = const {};
     final again = _again;
     _again = null;
@@ -798,6 +839,7 @@ class _AssistantScreenState extends State<AssistantScreen>
     _turnListener = null;
     _online
       ..turn = null
+      ..locate = null
       ..extra = const {};
     if (_stepsListener != null) {
       ToolActivity.instance.steps.removeListener(_stepsListener!);

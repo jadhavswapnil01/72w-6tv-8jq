@@ -57,6 +57,9 @@ enum NearKind {
   static NearKind? of(Object? id) => values.where((k) => k.name == id).firstOrNull;
 }
 
+/// Up to here a place is a walk away and may be called near; beyond that it takes a ride.
+const onFootMetres = 3500;
+
 /// 180 m · 1.4 km · 13 km
 String metresText(num metres) {
   if (metres < 995) return '${metres < 10 ? 10 : (metres / 10).round() * 10} m';
@@ -74,6 +77,9 @@ class NearPlace {
     required this.lng,
     this.metres,
     this.walkMin,
+    this.about = false,
+    this.fromMetres,
+    this.fromMin,
     this.openNow,
     this.opens,
     this.closes,
@@ -96,6 +102,9 @@ class NearPlace {
       lng: (j['lng'] as num?)?.toDouble() ?? 0,
       metres: (j['distance_m'] as num?)?.round(),
       walkMin: (j['walk_min'] as num?)?.round(),
+      about: j['rough'] == true,
+      fromMetres: (j['from_m'] as num?)?.round(),
+      fromMin: (j['from_min'] as num?)?.round(),
       openNow: j['open_now'] as bool?,
       opens: time(j['opens']),
       closes: time(j['closes']),
@@ -113,9 +122,16 @@ class NearPlace {
   final double lat;
   final double lng;
 
-  /// The way there on foot when it is known, else as the crow flies; null when it is not known from where.
+  /// The way there from where they are, on foot when it is known; null when it is not known from where.
   final int? metres;
   final int? walkMin;
+
+  /// [metres] is only about right.
+  final bool about;
+
+  /// The way from the place they asked to look around, which stands above the list.
+  final int? fromMetres;
+  final int? fromMin;
   final bool? openNow;
   final DateTime? opens;
   final DateTime? closes;
@@ -129,12 +145,19 @@ class NearPlace {
   final String? googleId;
   final bool emergency;
 
-  /// "180 m, 3 min walk"; longer walks than 45 minutes are only a distance.
+  /// "180 m, 3 min walk", "About 450 m"; "11 km from you" beside the way from another place.
   String? get way {
-    final m = metres, w = walkMin;
+    final m = metres;
     if (m == null) return null;
-    return w == null || w > 45 ? metresText(m) : '${metresText(m)}, $w min walk';
+    final t = about ? 'About ${metresText(m)}' : _walk(m, walkMin);
+    return fromWay == null ? t : '$t from you';
   }
+
+  /// "580 m, 8 min walk from there".
+  String? get fromWay => fromMetres == null ? null : '${_walk(fromMetres!, fromMin)} from there';
+
+  /// Longer walks than 45 minutes are only a distance.
+  static String _walk(int m, int? min) => min == null || min > 45 ? metresText(m) : '${metresText(m)}, $min min walk';
 
   /// "Open until 10:30 pm", "Opens Fri 9:00 am", "Open 24 hours"; null when nobody says.
   String? opening({DateTime? now, bool use24h = false}) {

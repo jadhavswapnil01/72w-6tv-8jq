@@ -37,13 +37,14 @@ class NearFacts extends StatelessWidget {
         : open
         ? AppColors.successText
         : AppColors.errorText;
-    final onFoot = p.metres != null && p.metres! < 3500;
+    IconData by(int metres) => metres <= onFootMetres ? Icons.directions_walk : Iconsax.routing_2;
     return Wrap(
       spacing: AppSpacing.md,
       runSpacing: 2,
       children: [
+        if (p.fromWay case final w?) _Fact(by(p.fromMetres!), w, size, AppColors.textPrimary),
         if (p.way case final w?)
-          _Fact(onFoot ? Icons.directions_walk : Iconsax.routing_2, w, size, AppColors.textPrimary),
+          _Fact(by(p.metres!), w, size, p.fromWay == null ? AppColors.textPrimary : AppColors.textSecondary),
         if (opening != null) _Fact(Iconsax.clock, opening, size, openColor),
         if (p.emergency) _Fact(Iconsax.hospital, 'Emergency ward', size, AppColors.errorText),
         if (p.rating case final r?)
