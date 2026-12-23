@@ -29,6 +29,15 @@ shown="$pattern"
 # Room on the machine: small models and guides need it.
 free -m 2>/dev/null | awk '/^Mem:/ {printf "[diagnose] memory: %s MB, %s MB available\n", $2, $7}' || true
 df -BM --output=avail / 2>/dev/null | awk 'NR==2 {printf "[diagnose] disk: %s free\n", $1}' || true
+small="$DATA/storage/models/small"
+if [ -d "$small" ]; then
+  have="$(find "$small" -mindepth 1 -maxdepth 1 -type d ! -name own ! -name heads -printf '%f ' 2>/dev/null || true)"
+  for job in reader checker; do
+    version="$(grep -om1 '"version": "[^"]*"' "$small/own/$job/card.json" 2>/dev/null | cut -d'"' -f4 || true)"
+    have="$have| our $job: ${version:-not here} "
+  done
+  printf '[diagnose] small models: %s\n' "$have"
+fi
 if [ "$service" = all ]; then services="backend worker scheduler nginx"; else services="$service"; fi
 printf '[diagnose] last %s min, up to %s lines per service, matching: %s\n' "$minutes" "$lines" "$shown"
 for svc in $services; do

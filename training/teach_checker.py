@@ -31,13 +31,8 @@ from transformers.utils import logging as hf_logging  # noqa: E402
 
 hf_logging.set_verbosity_error()
 OUT = HERE / "out"
-MAX_TOKENS = 640
+MAX_TOKENS = grounded.OWN_TOKENS
 ELSEWHERE = 0.05                                  # how much the words count that are neither number nor changed
-
-
-def source(facts: str, question: str, answer: str) -> str:
-    """What the Checker reads before the answer: just what the server gives it."""
-    return f"{grounded.spoken(grounded._relevant(facts, answer))}\n\nQuestion: {question}"
 
 
 # ---- what is taught --------------------------------------------------------------------------------------
@@ -65,6 +60,12 @@ def _other_value(m: re.Match, facts: str, rng: random.Random) -> str | None:
     return text.replace(n, out, 1)
 
 
+def with_words(answer: str, points: list[tuple[int, int, int]]) -> list[tuple[int, int, int]]:
+    """And the days and "open" or "closed" beside them, which are right: else it learns to doubt every "closed"."""
+    return sorted([*points, *((s, e, 0) for s, e in grounded.checkable(answer) if not grounded._NUMBER.match(answer, s)
+                              and not any(s < b and a < e for a, b, _ in points))])
+
+
 def examples(seed: int = 1) -> list[dict]:
     """{"job", "lang", "facts", "question", "answer", "points": [(start, end, made up?)]}"""
     rng, out = random.Random(seed), []
@@ -90,14 +91,14 @@ def examples(seed: int = 1) -> list[dict]:
                     points.append((s, e, 1, 0))
             if any(made_up for *_, made_up, _ in points):
                 continue                                # the writer itself made something up: nothing to learn from
-            out.append(base | {"answer": r["answer"], "points": [(s, e, k) for s, e, k, _ in points]})
+            out.append(base | {"answer": r["answer"], "points": with_words(r["answer"], [(s, e, k) for s, e, k, _ in points])})
             if w["false"] and w["false"][2]["C"] >= .6:
                 s, e, _ = w["false"]
                 shift = len(r["false"]) - len(r["answer"])
                 rest = [(a, b, 0) for a, b, *_ in points if b <= s] + [
                     (a + shift, b + shift, 0) for a, b, *_ in points if a + shift >= e]
                 rest = [(a, b, k) for a, b, k in rest if 0 <= a < b <= len(r["false"])]
-                out.append(base | {"answer": r["false"], "points": [*rest, (s, e, 1)]})
+                out.append(base | {"answer": r["false"], "points": with_words(r["false"], [*rest, (s, e, 1)])})
             given = [p for p in points if p[3] >= .8]   # a number that stands in the facts, put wrong
             for s, e, *_ in rng.sample(given, min(2, len(given))):
                 m = grounded._NUMBER.match(r["answer"], s)
@@ -105,15 +106,15 @@ def examples(seed: int = 1) -> list[dict]:
                 if new:
                     answer = r["answer"][:s] + new + r["answer"][m.end():]
                     shift = len(answer) - len(r["answer"])
-                    out.append(base | {"answer": answer, "points": sorted(
-                        [(a, b, 0) if b <= s else (a + shift, b + shift, 0) for a, b, *_ in points if (a, b) != (s, e)]
-                        + [(s, s + len(new), 1)])})
+                    out.append(base | {"answer": answer, "points": with_words(answer, [
+                        *((a, b, 0) if b <= s else (a + shift, b + shift, 0) for a, b, *_ in points if (a, b) != (s, e)),
+                        (s, s + len(new), 1)])})
     return out
 
 
 # ---- teaching --------------------------------------------------------------------------------------------
 def encode(tok, x: dict) -> dict:
-    e = tok(source(x["facts"], x["question"], x["answer"]), x["answer"], truncation="only_first", max_length=MAX_TOKENS,
+    e = tok(grounded.source(x["facts"], x["question"], x["answer"]), x["answer"], truncation="only_first", max_length=MAX_TOKENS,
             return_offsets_mapping=True)
     part, y, w = e.sequence_ids(0), [], []
     where = []
@@ -163,7 +164,7 @@ def balance(p: list[list[float]], items: list[dict], at: float) -> tuple[float, 
 
 
 def hand_items(tok) -> tuple[list[dict], list[dict]]:
-    """The hand-written claims: the marked words of the false ones, every number of the right ones."""
+    """The hand-written claims: the marked words of the false ones, every number, day and "open" of the right ones."""
     facts, cases = write.hand_claims()
     out = []
     for c in cases:
@@ -171,7 +172,7 @@ def hand_items(tok) -> tuple[list[dict], list[dict]]:
             s = c["answer"].lower().index(c["wrong"].lower())
             points = [(s, s + len(c["wrong"]), 1)]
         else:
-            points = [(s, e, 0) for s, e in write.points(c["answer"])]
+            points = [(s, e, 0) for s, e in grounded.checkable(c["answer"])]
         out.append(c | {"facts": facts[c["facts"]], "points": points})
     return [encode(tok, c) for c in out], out
 

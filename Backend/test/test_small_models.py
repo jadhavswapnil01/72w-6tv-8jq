@@ -97,6 +97,22 @@ async def test_what_is_near_a_landmark_is_looked_for_there(monkeypatch, message,
     assert (look and agent.lookups(tools.Ctx(s=None, user_id="u"), look, message)[0][1]) == args
 
 
+@pytest.mark.asyncio
+async def test_our_own_checker_is_asked_about_everything_that_can_be_wrong_and_nothing_else(monkeypatch):
+    asked = []
+
+    def made_up(facts, question, answer, spans):
+        asked[:] = [answer[s:e] for s, e in spans]
+        return [w in ("Friday", "₹150") for w in asked]
+    monkeypatch.setattr(grounded, "own_ready", lambda: True)
+    monkeypatch.setattr(grounded, "_made_up", made_up)
+    facts = '{"name": "City Palace", "ticket_adult": "300 rupees", "ticket_child": "150 rupees", "closed_on": "Monday"}'
+    answer = ("Adults pay **₹150**, so two pay ₹600. It is closed on Friday and not free. An auto costs about ₹90. "
+              "Call 112 in need, and see 3 rooms in 30 minutes.")
+    assert await grounded.wrong(facts, "Ticket for two?", answer) == ["₹150", "Friday"], "a child's price told to adults"
+    assert asked == ["₹150", "closed", "Friday", "not free"]
+
+
 def test_marked_words_are_joined_and_a_long_message_keeps_its_beginning():
     text = "ATM near Baga beach, Goa"
     places = [(0, 3), (4, 8), (9, 13), (13, 19), (19, 20), (21, 24)]
