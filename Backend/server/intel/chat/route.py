@@ -116,12 +116,27 @@ def lane_of(look: Look) -> Lane:
 def rules(message: str, image: bool = False) -> Optional[Look]:
     """What needs no model to know."""
     if EMERGENCY.search(message or ""):
-        return Look(intent="trouble", depth="short", emergency=True, lane="quick")
+        return Look(**URGENT)
     if image:
         return Look(intent="fact", depth="normal", lane="smart")
     if small_talk(message):
         return Look(intent="chat", depth="line", talk=True, lane="quick")
     return None
+
+
+URGENT = dict(intent="trouble", depth="short", emergency=True, lane="quick")
+# From here on the Reader's word is enough to answer as in an emergency. The words above know English and some Hindi; it
+# knows "someone is following me" in every language of the app.
+DANGER = 0.95
+
+
+async def danger(message: str) -> Optional[Look]:
+    """An emergency that no word of the list gives away, read by our own Reader before anything else is done."""
+    r = await reader.read(" ".join((message or "").split())[:240])
+    if r is None or r.flags.get("danger", 0) < DANGER:
+        return None
+    logger.info("chat: the reader sees danger %.2f", r.flags["danger"])
+    return Look(**URGENT, own=True)
 
 
 def said_length(message: str, look: Look) -> Look:
@@ -177,6 +192,8 @@ async def _by_reader(text: str, before: Optional[list[tuple[str, str]]]) -> tupl
     r = await reader.read(text, said)
     if r is None:
         return None, False
+    if r.flags.get("danger", 0) >= DANGER:           # with what was said before in view: "he is still behind us"
+        return Look(**URGENT, own=True), True
     sure, leans = r.asked()[1] >= SURE, r.flags.get("leans", 0) >= 0.5
     if r.asks.pop("follow", 0) >= 0.5 or (leans and not said):
         sure = False                                 # it points to something that is not here
@@ -232,8 +249,8 @@ async def _own(message: str, before: Optional[list[tuple[str, str]]]) -> tuple[O
     if not 3 <= len(text) <= 240:
         return None, False
     out, sure = await (_by_reader if reader.ready() else _by_heads)(text, before)
-    if out is None:
-        return None, False
+    if out is None or out.emergency:
+        return out, out is not None
     if "near" in out.needs and not out.kind:
         if out.intent == "near":
             sure = False
@@ -254,6 +271,8 @@ async def look(message: str, *, moment: str = "", before: Optional[list[tuple[st
     if sure is not None:
         return sure
     own, clear = await _own(message, before)
+    if clear and own.emergency:
+        return own
     if clear:
         own = said_length(message, own)
         own.lane = lane_of(own)

@@ -49,6 +49,22 @@ async def test_our_own_look_counts_only_when_it_is_sure(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_danger_in_any_language_is_an_emergency_before_anything_is_looked_up(monkeypatch):
+    chance = {"யாரோ என்னை பின்தொடர்ந்து வர்றாங்க": 0.98, "is it safe to walk back at night? is there an auto?": 0.6}
+
+    async def read(message, before=None):
+        p = 0.99 if before and "still" in message else chance.get(message, 0.0)     # "he is still there": clear only after the talk
+        return reader.Reading(asks={"trouble": 0.7, "safety": 0.3}, flags={"danger": p, "leans": 0.0}, needs={}, marks={})
+    monkeypatch.setattr(reader, "ready", lambda: True)
+    monkeypatch.setattr(reader, "read", read)
+    tamil, night = chance
+    assert (await route.danger(tamil)).emergency and await route.danger(night) is None
+    assert await route.danger("he is still there?? quickly!") is None
+    look = await route.look("he is still there?? quickly!", before=[("user", "a man follows us"), ("assistant", "Go to a shop.")])
+    assert look.emergency and look.depth == "short" and look.lane == "quick"
+
+
+@pytest.mark.asyncio
 async def test_the_reader_understands_what_leans_on_the_message_before(monkeypatch):
     got = {}
 

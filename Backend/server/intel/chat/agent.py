@@ -554,14 +554,11 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
     yield {"meta": {"conversation_id": conv}}
     code = (language or "en").lower()
     images = list(images)
-    sure = route.rules(message, bool(images))
+    sure = route.rules(message, bool(images)) or await route.danger(message)
     emergency, talk = bool(sure and sure.emergency), bool(sure and sure.talk)
     ctx.wants = claims.wants(message)
-    if emergency:
-        await tools.t_app_action(ctx, "show_sos", "Open SOS")
-        await tools.t_app_action(ctx, "call", "Call 112", number="112")
-        for a in ctx.actions:
-            yield {"action": a}
+    for a in await _sos(ctx) if emergency else []:
+        yield {"action": a}
     sent_actions = len(ctx.actions)
     rows = await _rows(s, user_id, conv) if conversation_id else []
     again = _replaced(rows, message)
@@ -611,6 +608,11 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
     earlier = await _earlier(s, user_id, conv, message, talk) if conversation_id else ""
     look = sure or await route.look(message, moment=prompt.moment_text(ctx, plan, city_hint), before=[
         ("assistant" if c["role"] == "model" else "user", p["text"]) for c in contents for p in c["parts"] if "text" in p])
+    if look.emergency and not emergency:             # only clear with what was said before
+        emergency = True
+        for a in await _sos(ctx):
+            yield {"action": a}
+        sent_actions = len(ctx.actions)
     now = plan_mod.moment(plan, ctx.now) if plan and plan.items else None
     look = route.adjust(look, moving=bool(now and now.travelling), length=length)
     if want == "more":
@@ -689,6 +691,13 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
     yield {"done": {"conversation_id": conv, "model": model, "tools": ctx.used,
                     "depth": None if look.talk or look.emergency else look.depth,
                     "seconds": round(time.monotonic() - started, 1)}}
+
+
+async def _sos(ctx: tools.Ctx) -> list[dict]:
+    """The two buttons that come before anything else when somebody may be in danger."""
+    await tools.t_app_action(ctx, "show_sos", "Open SOS")
+    await tools.t_app_action(ctx, "call", "Call 112", number="112")
+    return ctx.actions[-2:]
 
 
 async def _save(s: AsyncSession, user_id: str, conv: str, question: str, answer: str, shown: list[dict], used: list[str],
