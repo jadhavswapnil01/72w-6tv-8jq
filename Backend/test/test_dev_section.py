@@ -76,7 +76,9 @@ async def test_what_others_asked_is_read_only_when_they_sent_it():
                              {"for": "chat_smart", "model": "b", "at": 2.2, "took": 3.4, "how": "answered"}], model="b")
     async with db.session() as s:
         try:
-            s.add_all([flow("test-dev-mine", me), flow("test-dev-other", other)])
+            closed = flow("test-dev-closed", me)                       # names could not be hidden: kept without its contents
+            closed.input, closed.state, closed.steps = trace.CLOSED, {}, [{**step, "data": None} for step in closed.steps]
+            s.add_all([flow("test-dev-mine", me), flow("test-dev-other", other), closed])
             await s.commit()
             assert (await review.flow(s, me, "test-dev-mine"))["state"]["lat"] == 18.520412
             assert await review.flow(s, me, "test-dev-other") is None
@@ -94,7 +96,7 @@ async def test_what_others_asked_is_read_only_when_they_sent_it():
             assert await review.settle(s, [key], "fixed") == 1
             assert "far" not in {g["reason"] for g in await review.complaints(s) if g["place"] == "answer"}
 
-            parts = (await review.speed(s, now - timedelta(minutes=1)))["parts"]                # both flows were alike
+            parts = (await review.speed(s, now - timedelta(minutes=1)))["parts"]                # the two others were alike
             assert {p["name"]: p["middle_s"] for p in parts} == {"understood": 0.9, "looked_up": 1.2, "first_words": 2.8, "written": 0.8}
         finally:
             await s.rollback()

@@ -534,9 +534,16 @@ overview() -> list[dict]`, `history(name)`; its own process, `python -m server.i
 `require_dev`; `GET /v2/me/flags -> {dev: bool, switches: {...}}`; `GET/POST /v2/dev/jobs`, `/v2/dev/jobs/{name}/run`,
 `/v2/dev/feedback`, `/v2/dev/overview`.
 
-- [ ] Tests: `every /v2/dev address answers 404 to a normal account` (loop over all routes with that prefix); `the section
+- [x] Tests: `every /v2/dev address answers 404 to a normal account` (loop over all routes with that prefix); `the section
   is absent in the app without the flag`; `run now adds a run with status`; `turning a job off asks once more`.
-- [ ] Commit.
+- [x] Commit.
+
+Built as: `server/dev_access.py`, `pulse.py`, `intel/review.py`, `routers/dev_v2.py`; in the app `dev_api.dart`,
+`dev_widgets.dart`, `console_screen.dart`, `answers_page.dart`, `flow_view.dart`, `said_page.dart`, `jobs_page.dart`,
+`models_page.dart`, `errors_page.dart`. The server tests stand together in `test_dev_section.py`; the pages were looked at
+with real answers of the server and have no test of their own (the owner's wish).
+Rulings: somebody else's flow is readable only when they sent it along with a thumb, and then with positions rounded to
+about 100 m; a case has a fourth state, "for the test"; an error is one line with a count, kept for a week.
 
 ### Task 3.5: City guides in the developer section
 

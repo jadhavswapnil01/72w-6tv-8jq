@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -11,6 +13,7 @@ import '../../app/routes.dart';
 import '../../services/tour_service.dart';
 import '../../utils/app_colors.dart';
 import '../ai/ui/model_hub_logic.dart' show sizeLabel;
+import '../dev/console/dev_api.dart' show DevAccess;
 import '../guardian/guardian_providers.dart';
 import 'settings_device.dart';
 import 'settings_page.dart';
@@ -57,6 +60,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     WidgetsBinding.instance.addObserver(this);
     _load();
     _loadDevUnlocked();
+    unawaited(DevAccess.instance.refresh());
   }
 
   @override
@@ -336,16 +340,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                     'Cell tower locations: OpenCelliD (CC BY-SA 4.0). Place names: GeoNames (CC BY 4.0).',
               ),
             ),
-            if (_devUnlocked || widget.developerAlwaysVisible)
-              ListTile(
-                leading: const SettingsIcon(Iconsax.code),
-                title: const Text('Developer'),
-                subtitle: const Text(
-                  'Act offline, chat relay mode, radio and cell details',
-                ),
-                trailing: const Icon(Iconsax.arrow_right_3, size: 18),
-                onTap: () => _open(Routes.settingsDeveloper),
-              ),
+            ValueListenableBuilder(
+              valueListenable: DevAccess.instance.shown,
+              builder: (context, section, _) => !section && !_devUnlocked && !widget.developerAlwaysVisible
+                  ? const SizedBox.shrink()
+                  : ListTile(
+                      leading: const SettingsIcon(Iconsax.code),
+                      title: const Text('Developer'),
+                      subtitle: Text(
+                        section
+                            ? 'Answers, feedback, jobs, models, errors'
+                            : 'Act offline, chat relay mode, radio and cell details',
+                      ),
+                      trailing: const Icon(Iconsax.arrow_right_3, size: 18),
+                      onTap: () => _open(section ? Routes.dev : Routes.settingsDeveloper),
+                    ),
+            ),
           ],
         ),
       ],

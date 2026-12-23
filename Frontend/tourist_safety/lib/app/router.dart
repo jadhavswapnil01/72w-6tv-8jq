@@ -7,6 +7,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/deeplinks/deep_link_service.dart';
+import '../features/dev/console/answers_page.dart';
+import '../features/dev/console/console_screen.dart';
+import '../features/dev/console/dev_api.dart';
+import '../features/dev/console/errors_page.dart';
+import '../features/dev/console/flow_view.dart';
+import '../features/dev/console/jobs_page.dart';
+import '../features/dev/console/models_page.dart';
+import '../features/dev/console/said_page.dart';
 import '../features/dev/developer_page.dart';
 import '../features/trips/trip_import_screen.dart';
 import '../features/ai/ui/model_hub_screen.dart';
@@ -440,6 +448,55 @@ GoRouter buildRouter(AuthState auth) {
           GoRoute(
             path: 'developer',
             builder: (context, state) => const DeveloperPage(),
+          ),
+          GoRoute(
+            path: 'dev',
+            redirect: (context, state) =>
+                DevAccess.instance.shown.value ? null : Routes.settings,
+            builder: (context, state) => const ConsoleScreen(),
+            routes: [
+              GoRoute(
+                path: 'answers',
+                builder: (context, state) => const AnswersPage(),
+                routes: [
+                  GoRoute(
+                    path: ':id',
+                    builder: (context, state) =>
+                        FlowPage(state.pathParameters['id']!),
+                  ),
+                ],
+              ),
+              GoRoute(
+                path: 'said',
+                builder: (context, state) => const SaidPage(),
+                routes: [
+                  GoRoute(
+                    path: ':key',
+                    builder: (context, state) =>
+                        CasePage(state.pathParameters['key']!),
+                  ),
+                ],
+              ),
+              GoRoute(
+                path: 'jobs',
+                builder: (context, state) => const JobsPage(),
+                routes: [
+                  GoRoute(
+                    path: ':name',
+                    builder: (context, state) =>
+                        JobPage(state.pathParameters['name']!),
+                  ),
+                ],
+              ),
+              GoRoute(
+                path: 'models',
+                builder: (context, state) => const ModelsPage(),
+              ),
+              GoRoute(
+                path: 'errors',
+                builder: (context, state) => const ErrorsPage(),
+              ),
+            ],
           ),
           GoRoute(
             path: 'permissions',
