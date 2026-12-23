@@ -15,7 +15,10 @@ import '../../../utils/app_colors.dart';
 import '../../../utils/theme_manager.dart';
 import '../../trips/trip_chat_card.dart';
 import '../../emergency/profile_change_card.dart';
+import '../../near/near.dart';
+import '../../near/near_row.dart';
 import '../../reminders/did_card.dart';
+import 'ask_card.dart';
 import 'assistant_language.dart';
 import 'chat_actions.dart';
 import 'chat_v2.dart';
@@ -144,6 +147,7 @@ class ChatCards extends StatelessWidget {
     required this.cards,
     required this.actions,
     required this.onChanged,
+    this.onReply,
     this.showSources = true,
   });
 
@@ -151,13 +155,17 @@ class ChatCards extends StatelessWidget {
   final List<ChatAction> actions;
   final CardChanged onChanged;
 
+  /// Sends a message as the traveller's own (an answer picked on a question card).
+  final ValueChanged<String>? onReply;
+
   /// False where the answer's deck above the reply already lists them.
   final bool showSources;
 
   @override
   Widget build(BuildContext context) {
     final sources = showSources ? cards.where((c) => c['type'] == 'source_list') : const <Map<String, Object?>>[];
-    final shown = cards.where((c) => c['type'] != 'source_list');
+    final shown = [for (final c in cards) if (c['type'] != 'source_list') c];
+    final go = _goTo(shown);
     return ConstrainedBox(
       constraints: BoxConstraints(
         maxWidth: math.min(MediaQuery.sizeOf(context).width * 0.9, 440),
@@ -165,12 +173,13 @@ class ChatCards extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (_goTo(shown) case final go?) _NavCard(place: go, cards: cards),
+          if (go != null) _NavCard(place: NearPlace.fromJson(go.place), title: go.title),
           for (final c in shown)
-            Padding(
-              padding: const EdgeInsets.only(top: AppSpacing.sm),
-              child: _card(context, c),
-            ),
+            if (!identical(c, go?.card) || c['type'] != 'place_list' || _maps(c['items']).length > 1)
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.sm),
+                child: _card(context, c, first: identical(c, go?.card)),
+              ),
           if (actions.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: AppSpacing.sm),
@@ -182,23 +191,30 @@ class ChatCards extends StatelessWidget {
     );
   }
 
-  /// The place to offer a way to: the first of a list of places, or a single place, unless a route is already shown.
-  static Map<String, Object?>? _goTo(Iterable<Map<String, Object?>> shown) {
+  /// The place to offer a way to and the card it is on: the first of a list of places, or a single place, unless a route
+  /// is already shown. A search for something near says what the first one is.
+  static ({Map<String, Object?> place, Map<String, Object?> card, String? title})? _goTo(List<Map<String, Object?>> shown) {
     if (shown.any((c) => c['type'] == 'route_compare' || c['type'] == 'fare_check')) return null;
     for (final c in shown) {
       if (c['type'] == 'place_list') {
-        final items = _maps(c['items']);
-        if (items.isNotEmpty && _s(items.first['name']) != null) return items.first;
+        final first = _maps(c['items']).firstOrNull;
+        if (first == null || _s(first['name']) == null || first['lat'] == null) continue;
+        return (
+          place: first,
+          card: c,
+          title: c['credit'] == null && c['kind'] == null ? null : (c['closest'] == false ? 'Good and close' : 'Nearest'),
+        );
       }
-      if (c['type'] == 'place_card' && _s(c['name']) != null) return c;
+      if (c['type'] == 'place_card' && _s(c['name']) != null) return (place: c, card: c, title: null);
     }
     return null;
   }
 
-  Widget _card(BuildContext context, Map<String, Object?> c) =>
+  /// [first]: the big card above already shows the first place of this card.
+  Widget _card(BuildContext context, Map<String, Object?> c, {bool first = false}) =>
       switch (c['type']) {
         'place_card' => _PlaceCard(card: c, cards: cards),
-        'place_list' => _PlaceList(card: c, cards: cards),
+        'place_list' => _PlaceList(card: c, skipFirst: first),
         'map_preview' => _MapPreview(card: c),
         'safety_brief' => _SafetyBrief(card: c),
         'weather_strip' => _WeatherStrip(card: c),
@@ -212,6 +228,7 @@ class ChatCards extends StatelessWidget {
         'route_compare' => RouteCompareCard(card: c),
         'price_check' => PriceCheckCard(card: c),
         'did' => DidCard(card: c, onChanged: onChanged),
+        'ask' => AskCard(card: c, onChanged: onChanged, onReply: onReply),
         _ => _Shell(
           child: Text(
             _s(c['fallback']) ?? '',
@@ -223,61 +240,68 @@ class ChatCards extends StatelessWidget {
 
 /// The way to the place the answer is about: the one card that is always worth having under the reply.
 class _NavCard extends StatelessWidget {
-  const _NavCard({required this.place, required this.cards});
+  const _NavCard({required this.place, this.title});
 
-  final Map<String, Object?> place;
-  final List<Map<String, Object?>> cards;
+  final NearPlace place;
+
+  /// "Nearest", when the answer searched for one.
+  final String? title;
 
   @override
-  Widget build(BuildContext context) {
-    final name = _s(place['name']) ?? 'Place';
-    final sub = [
-      if (_km(place['distance_m']) case final d when d.isNotEmpty) '$d away',
-      ?_s(place['hours']),
-    ].join(' · ');
-    return Padding(
-      padding: const EdgeInsets.only(top: AppSpacing.sm),
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.sm, AppSpacing.sm, AppSpacing.sm),
-        decoration: BoxDecoration(
-          color: AppColors.primary.withValues(alpha: 0.09),
-          borderRadius: AppRadii.lgAll,
-          border: Border.all(color: AppColors.primary.withValues(alpha: 0.25)),
-        ),
-        child: Row(
-          children: [
-            _IconTile(Iconsax.routing_2),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
-                  ),
-                  if (sub.isNotEmpty) Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
-                ],
-              ),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            FilledButton.icon(
-              onPressed: () => runChatAction(
-                context,
-                ChatAction(id: 'nav', kind: 'open_map', label: 'Directions', params: {'place': name}, confirm: false),
-                cards: cards,
-              ),
-              icon: const Icon(Iconsax.send_2, size: 16),
-              label: const Text('Go'),
-              style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
-            ),
-          ],
-        ),
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: AppSpacing.sm),
+    child: Container(
+      padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.md, AppSpacing.sm, AppSpacing.md),
+      decoration: BoxDecoration(
+        color: AppColors.primary.withValues(alpha: 0.09),
+        borderRadius: AppRadii.lgAll,
+        border: Border.all(color: AppColors.primary.withValues(alpha: 0.25)),
       ),
-    );
-  }
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (title case final t?)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 2),
+                    child: Text(t, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.primary)),
+                  ),
+                Text(
+                  place.name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 15, height: 1.25, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+                ),
+                const SizedBox(height: 3),
+                NearFacts(place: place),
+              ],
+            ),
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          if (place.dial case final d?) ...[
+            IconButton.outlined(
+              tooltip: 'Call ${place.name}',
+              onPressed: () => unawaited(openDialer(d)),
+              icon: Icon(Iconsax.call, size: 18, color: AppColors.primary),
+              style: IconButton.styleFrom(side: BorderSide(color: AppColors.primary.withValues(alpha: 0.35))),
+            ),
+            const SizedBox(width: AppSpacing.xs),
+          ],
+          FilledButton.icon(
+            onPressed: () {
+              HapticFeedback.selectionClick();
+              unawaited(openWay(place));
+            },
+            icon: const Icon(Iconsax.direct_right, size: 17),
+            label: const Text('Go'),
+            style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 /// The frame every card shares: surface, hairline border, rounded corners.
@@ -819,122 +843,79 @@ class _SmallButton extends StatelessWidget {
   );
 }
 
-class _PlaceList extends StatelessWidget {
-  const _PlaceList({required this.card, required this.cards});
+/// Places near the traveller or named in the answer, a row each: three at once, the rest on a tap.
+class _PlaceList extends StatefulWidget {
+  const _PlaceList({required this.card, this.skipFirst = false});
 
   final Map<String, Object?> card;
-  final List<Map<String, Object?>> cards;
+
+  /// The big card above shows the first one.
+  final bool skipFirst;
 
   @override
-  Widget build(BuildContext context) {
-    final items = _maps(card['items']);
-    return _Shell(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.md,
-        AppSpacing.md,
-        AppSpacing.xs,
-        AppSpacing.xs,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            _s(card['title']) ?? 'Places',
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w700,
-              color: AppColors.textPrimary,
-            ),
-          ),
-          const SizedBox(height: AppSpacing.xs),
-          for (final it in items.take(8)) _PlaceRow(item: it, cards: cards),
-        ],
-      ),
-    );
-  }
+  State<_PlaceList> createState() => _PlaceListState();
 }
 
-class _PlaceRow extends StatelessWidget {
-  const _PlaceRow({required this.item, required this.cards});
-
-  final Map<String, Object?> item;
-  final List<Map<String, Object?>> cards;
+class _PlaceListState extends State<_PlaceList> {
+  static const _short = 3;
+  bool _all = false;
 
   @override
   Widget build(BuildContext context) {
-    final name = _s(item['name']) ?? 'Place';
-    final phone = _s(item['phone']);
-    final sub = [
-      if (_km(item['distance_m']) case final d when d.isNotEmpty) d,
-      ?_s(item['hours']),
-    ].join(' · ');
-    return InkWell(
-      borderRadius: AppRadii.mdAll,
-      onTap: () => runChatAction(
-        context,
-        ChatAction(
-          id: 'row',
-          kind: 'open_map',
-          label: 'Directions',
-          params: {'place': name},
-          confirm: false,
-        ),
-        cards: cards,
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-        child: Row(
+    final items = _maps(widget.card['items']).skip(widget.skipFirst ? 1 : 0).toList();
+    final shown = _all || items.length <= _short + 1 ? items : items.take(_short).toList();
+    final kind = NearKind.of(widget.card['kind']);
+    final credit = _s(widget.card['credit']);
+    return _Shell(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+      child: Material(
+        color: Colors.transparent,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _IconTile(cardIcon(item['icon']), size: 34),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.sm, AppSpacing.md, AppSpacing.xs),
+              child: Row(
                 children: [
-                  Text(
-                    name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                  if (sub.isNotEmpty)
-                    Text(
-                      sub,
+                  Expanded(
+                    child: Text(
+                      widget.skipFirst ? 'Others close by' : _s(widget.card['title']) ?? 'Places',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: AppColors.textSecondary,
-                      ),
+                      style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+                    ),
+                  ),
+                  if (credit != null) NearCredit(credit),
+                ],
+              ),
+            ),
+            AnimatedSize(
+              duration: AppMotion.medium,
+              curve: AppMotion.standard,
+              alignment: Alignment.topCenter,
+              child: Column(
+                children: [
+                  for (final it in shown)
+                    NearRow(
+                      place: NearPlace.fromJson(it),
+                      icon: kind?.icon ?? cardIcon(it['icon']),
+                      color: kind?.color,
                     ),
                 ],
               ),
             ),
-            if (phone != null)
-              IconButton(
-                tooltip: 'Call $name',
-                icon: Icon(Iconsax.call, size: 18, color: AppColors.primary),
-                onPressed: () => runChatAction(
-                  context,
-                  ChatAction(
-                    id: 'row',
-                    kind: 'call',
-                    label: 'Call',
-                    params: {'number': phone},
+            if (shown.length < items.length)
+              InkWell(
+                onTap: () => setState(() => _all = true),
+                child: SizedBox(
+                  width: double.infinity,
+                  height: 44,
+                  child: Center(
+                    child: Text(
+                      'Show ${items.length - shown.length} more',
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.primary),
+                    ),
                   ),
-                ),
-              )
-            else
-              Padding(
-                padding: const EdgeInsets.only(right: AppSpacing.sm),
-                child: Icon(
-                  Iconsax.routing_2,
-                  size: 18,
-                  color: AppColors.textHint,
                 ),
               ),
           ],

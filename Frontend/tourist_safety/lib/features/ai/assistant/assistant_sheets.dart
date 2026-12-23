@@ -271,7 +271,7 @@ class SaarthiSettingsBody extends StatelessWidget {
                     ),
                     ButtonSegment(
                       value: LocationDetail.precise,
-                      label: Text('~100 m'),
+                      label: Text('Exact'),
                     ),
                   ],
                   selected: {

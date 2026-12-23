@@ -16,7 +16,7 @@ import time
 import uuid
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
-from typing import Any, AsyncIterator, Optional
+from typing import Any, AsyncIterator, Iterable, Optional
 
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -178,13 +178,14 @@ def suggestions(ctx: tools.Ctx, emergency: bool, talk: bool = False) -> list[str
     return list(dict.fromkeys(out))[:3]
 
 
-async def history(s: AsyncSession, user_id: str, conversation_id: str, client: list[dict]) -> list[dict]:
+async def history(s: AsyncSession, user_id: str, conversation_id: str, client: list[dict],
+                  replaced: Iterable[int] = ()) -> list[dict]:
     """The phone's own history when it sends one (it knows about edited and regenerated questions), plus cards
-    the traveller changed since the last answer; otherwise the turns stored here."""
+    the traveller changed since the last answer; otherwise the turns stored here, without those being [replaced]."""
     rows = (await s.execute(select(ChatTurn).where(ChatTurn.conversation_id == conversation_id,
                                                    ChatTurn.user_id == user_id)
                             .order_by(ChatTurn.id.desc()).limit(HISTORY_TURNS))).scalars().all()
-    rows = list(reversed(rows))
+    rows = [r for r in reversed(rows) if r.id not in set(replaced)]
     if client:
         turns = [{"role": "assistant" if h.get("role") in ("assistant", "model") else "user",
                   "content": str(h.get("content") or "")} for h in client[-HISTORY_TURNS:]]
@@ -461,7 +462,7 @@ async def _earlier(s: AsyncSession, user_id: str, conv: str, message: str, talk:
 
 async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_id: Optional[str],
                   ctx: tools.Ctx, city_hint: Optional[str] = None, language: str = "en",
-                  client_history: Optional[list[dict]] = None, image: Optional[tuple[bytes, str]] = None,
+                  client_history: Optional[list[dict]] = None, images: Iterable[tuple[bytes, str]] = (),
                   can_render: Optional[set[str]] = None, want: Optional[str] = None, previous: Optional[str] = None,
                   depth: Optional[str] = None, length: float = 0.0) -> AsyncIterator[dict]:
     """Events: {"meta"}, {"tool"}, {"delta"}, {"block"}, {"action"}, {"suggestions"}, {"error"}, {"done"}. [want]: they
@@ -471,7 +472,8 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
     conv = conversation_id or uuid.uuid4().hex
     yield {"meta": {"conversation_id": conv}}
     code = (language or "en").lower()
-    sure = route.rules(message, bool(image))
+    images = list(images)
+    sure = route.rules(message, bool(images))
     emergency, talk = bool(sure and sure.emergency), bool(sure and sure.talk)
     ctx.wants = claims.wants(message)
     if emergency:
@@ -502,7 +504,7 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
 
     mem = await memory.items(s, user_id)
     # The same general question asked before in this city: answer at once (see answers.py for the guards).
-    general = not (client_history or [r for r in rows if r not in again] or sure or want or image or ctx.guide or ctx.health)
+    general = not (client_history or [r for r in rows if r not in again] or sure or want or images or ctx.guide or ctx.health)
     city_id = ctx.city.id if whereabouts.town_is_current(ctx) else None
     if general and not mem and not again:
         try:
@@ -524,7 +526,7 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
             return
 
     plan = await tools.my_plan(ctx)
-    contents = await history(s, user_id, conv, client_history or [])
+    contents = await history(s, user_id, conv, client_history or [], [r.id for r in again])
     earlier = await _earlier(s, user_id, conv, message, talk) if conversation_id else ""
     look = sure or await route.look(message, moment=prompt.moment_text(ctx, plan, city_hint), before=[
         ("assistant" if c["role"] == "model" else "user", p["text"]) for c in contents for p in c["parts"] if "text" in p])
@@ -534,10 +536,9 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
         look.depth = route.step(depth or look.depth, "more")
         look.lane = route.lane_of(look)
     system = prompt.system(look, prompt.facts(ctx, look, mem=mem, city_hint=city_hint, plan=plan, earlier=earlier), code,
-                           message=message, can_ask=ctx.can_ask, photo=bool(image))
+                           message=message, can_ask=ctx.can_ask, photo=bool(images))
     parts: list[dict] = [{"text": message.strip()[:2000]}]
-    if image:
-        parts.append(image_part(image[0], image[1]))
+    parts += [image_part(data, mime) for data, mime in images]
     if contents and contents[-1]["role"] == "user":       # a card change noted just before this message
         contents[-1]["parts"].extend(parts)
     else:
@@ -548,8 +549,8 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
 
     answer, model, nexts = "", None, []
     try:
-        async for ev in think(ctx, contents, system, look, message, image=bool(image), started=started,
-                              models=None if image else await route.models_for(user_id, TASK_OF[look.lane])):
+        async for ev in think(ctx, contents, system, look, message, image=bool(images), started=started,
+                              models=None if images else await route.models_for(user_id, TASK_OF[look.lane])):
             if "answer" in ev:
                 answer, model, nexts = (ev["answer"][k] for k in ("text", "model", "next"))
             else:
@@ -594,7 +595,9 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
     await _save(s, user_id, conv, message, answer.strip(), shown, ctx.used, model, again)
     logger.info("chat: %s/%s by %s, tools %s, %.1f s", look.intent, look.depth, model, ",".join(ctx.used) or "none",
                 time.monotonic() - started)
-    yield {"done": {"conversation_id": conv, "model": model, "tools": ctx.used, "depth": look.depth,
+    # No depth, no "Shorter" and "More" under it: small talk and an emergency are as long as they should be.
+    yield {"done": {"conversation_id": conv, "model": model, "tools": ctx.used,
+                    "depth": None if look.talk or look.emergency else look.depth,
                     "seconds": round(time.monotonic() - started, 1)}}
 
 

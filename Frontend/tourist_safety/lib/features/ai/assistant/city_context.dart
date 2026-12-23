@@ -123,6 +123,19 @@ class CityContext {
     );
   }
 
+  /// The same for a question about what is nearest: listens for the exact place first (some seconds at most).
+  Future<Whereabouts> exact() async {
+    final p = await AppLocation.here();
+    final known = await current();
+    if (p == null) return known;
+    return Whereabouts(
+      at: _estimate(p.lat, p.lon, p.accuracyM, p.at),
+      city: known.city,
+      candidates: known.candidates,
+      citySeenAt: known.citySeenAt,
+    );
+  }
+
   /// The names of the place, the town first.
   static Future<List<String>> _names(double lat, double lon) async {
     try {

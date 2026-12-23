@@ -390,7 +390,8 @@ class ChatIn(BaseModel):
     health: list[str] = Field(default_factory=list, max_length=10)
     history: list[dict] = Field(default_factory=list, max_length=12, description="used when the server has none")
     language: Optional[str] = Field(None, max_length=10)
-    image: Optional[ChatImage] = None
+    image: Optional[ChatImage] = Field(None, description="one photo, from the guide sheet and app versions before 3.2")
+    images: list[ChatImage] = Field(default_factory=list, max_length=3)
     can_render: Optional[list[str]] = Field(None, max_length=40, description="card types the app draws")
     can_do: list[str] = Field(default_factory=list, max_length=20, description="what the app carries out by itself when "
                               "the traveller asks for it, shown with Undo (place_reminder, reminder)")
@@ -427,13 +428,13 @@ async def chat_stream(body: ChatIn, user: Tourist = Depends(get_current_user)):
     if await cache.incr_window(f"intel:chat:rl:{uid}:{minute}", 120) > 12 or \
             await cache.incr_window(f"intel:chat:rd:{uid}:{minute[:8]}", 26 * 3600) > 300:
         raise HTTPException(429, "Too many messages for now; try again in a minute.")
-    image = None
-    if body.image:
+    images = []
+    for p in body.images or ([body.image] if body.image else []):
         try:
-            image = (base64.b64decode(body.image.data, validate=True), body.image.mime)
+            images.append((base64.b64decode(p.data, validate=True), p.mime))
         except ValueError:
             raise HTTPException(422, "image is not base64")
-        if len(image[0]) > 5_000_000:
+        if len(images[-1][0]) > 5_000_000:
             raise HTTPException(413, "image is larger than 5 MB")
 
     async def produce(out: asyncio.Queue):
@@ -467,7 +468,7 @@ async def chat_stream(body: ChatIn, user: Tourist = Depends(get_current_user)):
                 async for ev in agent.respond(
                         s, uid, message=body.message, conversation_id=body.conversation_id, ctx=ctx,
                         city_hint=body.city, language=body.language or "en", client_history=body.history,
-                        image=image, can_render=set(body.can_render) if body.can_render is not None else None,
+                        images=images, can_render=set(body.can_render) if body.can_render is not None else None,
                         want=body.want, previous=body.previous, depth=body.depth, length=body.length):
                     await out.put(_sse(ev))
         except Exception as exc:  # noqa: BLE001 - the phone falls back to its own model

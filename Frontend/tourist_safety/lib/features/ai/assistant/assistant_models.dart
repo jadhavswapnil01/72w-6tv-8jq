@@ -27,6 +27,7 @@ class AssistantMessage extends ChangeNotifier {
     this.images = const [],
     this.cards = const [],
     this.actions = const [],
+    this.depth,
     int? createdAt,
   }) : _text = text,
        createdAt = createdAt ?? DateTime.now().millisecondsSinceEpoch;
@@ -57,6 +58,9 @@ class AssistantMessage extends ChangeNotifier {
 
   /// Buttons offered with the answer (call, directions, add to trip...).
   List<ChatAction> actions;
+
+  /// How long the server made this answer, while it can still be asked for shorter or fuller; null once it was.
+  String? depth;
 
   bool get fromUser => role == AssistantRole.user;
   String get text => _text;

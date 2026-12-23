@@ -11,6 +11,7 @@ import '../../guide/city_pack.dart';
 import '../../reminders/did_reminders.dart';
 import '../engine/active_model.dart';
 import 'assistant_language.dart';
+import 'assistant_prefs.dart';
 import 'assistant_privacy.dart';
 import 'assistant_router.dart';
 import 'assistant_tools.dart';
@@ -60,7 +61,7 @@ String inlineHistoryBlock(List<HistoryTurn> turns, int budget) {
 
 /// The backend's `/api/chatbot/chat` body, built from only what [share] allows.
 ///
-/// * Location: nothing, the city name, a position rounded to ~1 km, or to ~100 m ([share.location]).
+/// * Location: nothing, the city name, a position rounded to ~1 km, or as the phone knows it ([share.location]).
 /// * Health conditions and itinerary: only when [share] includes them.
 /// * Emergency contacts: never (the server has them already).
 /// * The name is not sent: the server knows the signed-in user.
@@ -178,9 +179,12 @@ class OnlineAssistant implements OnlineBackend {
   /// Cards, buttons and suggestions of the answer being written; set by the screen per answer.
   RichTurn? turn;
 
-  /// More fields for chat v2, set by the screen per question: the place being guided (`guide`)
-  /// and a photo (`image`). The older assistants do not read them.
+  /// More fields for chat v2, set by the screen per question: the place being guided (`guide`), photos (`images`),
+  /// or the answer to say shorter or go deeper into (`want`). The older assistants do not read them.
   Map<String, Object?> extra = const {};
+
+  /// Only chat v2 can look at a photo or change the answer it gave.
+  bool get _onlyV2 => extra.containsKey('image') || extra.containsKey('images') || extra.containsKey('want');
 
   /// `<server>/v2<path>`.
   Uri _v2(String path) {
@@ -213,6 +217,24 @@ class OnlineAssistant implements OnlineBackend {
     return out;
   }
 
+  /// Where they are, as exactly as this question needs and [share] allows. "Medical shop near me" listens for the exact
+  /// place, with a step that says so: some 100 m decide which shop is the nearest.
+  static Future<Whereabouts> _where(String question, ShareDecision share) async {
+    if (share.location == LocationDetail.none) return Whereabouts.unknown;
+    if (share.location != LocationDetail.precise || !asksForNearest(question)) {
+      // A question that needs the position ("near me", "what now") gets a fresh one.
+      return CityContext.instance.current(refresh: share.location.index >= LocationDetail.approximate.index);
+    }
+    final step = ToolActivity.instance.start('Finding where you are');
+    final where = await CityContext.instance.exact();
+    step
+      ..done = true
+      ..failed = where.at == null
+      ..label = where.at == null ? 'Could not tell where you are' : 'Found where you are';
+    ToolActivity.instance.touch();
+    return where;
+  }
+
   @override
   Stream<String> ask(
     String question, {
@@ -223,10 +245,7 @@ class OnlineAssistant implements OnlineBackend {
   }) async* {
     final profile = await _db.getUserProfile();
     final userId = profile?.id;
-    final where = share.location == LocationDetail.none
-        ? Whereabouts.unknown
-        // A question that needs the position ("near me", "what now") gets a fresh one.
-        : await CityContext.instance.current(refresh: share.location.index >= LocationDetail.approximate.index);
+    final where = await _where(question, share);
     final body = jsonEncode(
       chatRequest(
         message: question,
@@ -275,6 +294,7 @@ class OnlineAssistant implements OnlineBackend {
             history: history,
             replyLanguage: replyLanguage,
             phone: await _phone(userId, share),
+            length: await AssistantPrefs.instance.answerLength(),
           ),
           ...extra,
         });
@@ -319,6 +339,7 @@ class OnlineAssistant implements OnlineBackend {
           }
         }
       }
+      if (_onlyV2) throw const ChatV2Failure('unavailable', 'Only the newer assistant can do this.');
       if (!_streamUnsupported) {
         final res = await _send(
           client,
@@ -421,6 +442,8 @@ class OnlineAssistant implements OnlineBackend {
       case 'suggestions':
         final list = data['suggestions'];
         if (list is List) turn.setSuggestions([for (final x in list) '$x']);
+      case 'done':
+        turn.depth = (data['done'] as Map?)?['depth'] as String?;
     }
   }
 

@@ -27,10 +27,21 @@ const chatCardTypes = {
   'fare_check',
   'route_compare',
   'price_check',
+  'ask',
 };
 
 /// What the app does by itself when the traveller asks Saarthi for it, shown with Undo (`did` cards).
 const chatCanDo = ['place_reminder', 'reminder'];
+
+/// The same question again from the buttons under an answer.
+enum AnswerWant { shorter, more }
+
+/// How long an answer can be, shortest first (the server's words; a plan is as long as the plan is).
+const answerDepths = ['line', 'short', 'normal', 'detailed'];
+
+/// Whether an answer of [depth] can still be said in fewer words, or tell more.
+bool canShorten(String? depth) => depth == 'normal' || depth == 'detailed' || depth == 'plan';
+bool canSayMore(String? depth) => depth == 'line' || depth == 'short' || depth == 'normal';
 
 /// A button Saarthi offers under an answer. Nothing happens until the traveller taps it, and every
 /// kind except opening the map asks first ([confirm]).
@@ -89,6 +100,9 @@ class RichTurn extends ChangeNotifier {
   /// True once the answer came from Saarthi chat v2 (the server with tools and cards).
   bool v2 = false;
 
+  /// How long the server made this answer (one of [answerDepths], or "plan"), once it is complete.
+  String? depth;
+
   void addCard(Map<String, Object?> card) {
     final id = card['id'];
     if (id != null && cards.any((c) => c['id'] == id)) return;
@@ -131,7 +145,7 @@ const chatToolDone = {
 };
 
 /// Tools that are plumbing, not something the traveller needs to see as a step.
-const chatToolHidden = {'app_action'};
+const chatToolHidden = {'app_action', 'ask_user'};
 
 int _age(DateTime now, DateTime at) => math.max(0, now.difference(at).inSeconds);
 
@@ -150,6 +164,7 @@ Map<String, Object?> chatV2Request({
   List<HistoryTurn> history = const [],
   AssistantLanguage? replyLanguage,
   Map<String, Object?>? phone,
+  double length = 0,
   DateTime? now,
 }) {
   final t = now ?? DateTime.now();
@@ -172,7 +187,7 @@ Map<String, Object?> chatV2Request({
         'lat': pos.lat,
         'lng': pos.lon,
         // Rounding the point costs accuracy too: the larger of the two is the truth.
-        'accuracy_m': math.max(at!.accuracyM.round(), share.location == LocationDetail.approximate ? 1000 : 50),
+        'accuracy_m': math.max(at!.accuracyM.round(), share.location == LocationDetail.approximate ? 1000 : 10),
         'age_s': _age(t, DateTime.fromMillisecondsSinceEpoch(at.atMs)),
       },
     // Ages, not clock times: the phone's clock and the server's need not agree.
@@ -206,6 +221,8 @@ Map<String, Object?> chatV2Request({
     'language': replyLanguage?.code ?? 'en',
     'can_render': chatCardTypes.toList(),
     'can_do': chatCanDo,
+    // How long this person likes answers, from what they tapped before.
+    if (length != 0) 'length': length.clamp(-1, 1),
     // What is on the phone (guides, the offline assistant, how many contacts), so Saarthi can point to it.
     'phone': ?phone,
   };
