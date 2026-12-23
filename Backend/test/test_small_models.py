@@ -130,10 +130,22 @@ async def test_our_own_checker_is_asked_about_everything_that_can_be_wrong_and_n
 
 
 def test_marked_words_are_joined_and_a_long_message_keeps_its_beginning():
-    text = "ATM near Baga beach, Goa"
-    places = [(0, 3), (4, 8), (9, 13), (13, 19), (19, 20), (21, 24)]
-    best = ["O", "O", "B-place", "I-place", "O", "I-town"]
-    assert reader._spans(text, best, places) == {"place": ["Baga beach"], "town": ["Goa"]}
+    names = ["O", "B-town", "I-town", "B-place", "I-place"]
+
+    def spans(text, *pieces):
+        places, scores, at = [], [], 0
+        for piece, best, how_much in pieces:
+            at = text.index(piece, at)
+            places.append((at, at + len(piece)))
+            scores.append([how_much if n == best else 0. for n in names])
+            at += len(piece)
+        return reader._spans(text, np.array(scores), places, names)
+
+    assert spans("ATM near Baga beach, Goa", ("ATM", "O", 5), ("near", "O", 5), ("Ba", "B-place", 5), ("ga", "O", 1), ("beach", "I-place", 5),
+                 (",", "O", 5), ("Goa", "I-town", 5)) == {"place": ["Baga beach"], "town": ["Goa"]}, "half a word is no name"
+    assert spans("Manali Kasol bus", ("Manali", "B-town", 5), ("Kasol", "B-town", 5), ("bus", "O", 5)) == {"town": ["Manali", "Kasol"]}
+    assert spans("चारमिनारजवळ चहा", ("चार", "B-place", 5), ("मिनार", "I-place", 5), ("जवळ", "O", 5), ("चहा", "O", 5)) == {
+        "place": ["चारमिनार"]}, "what is glued to a name is no part of it"
     parts = [None] + [0] * 6 + [None] + [1] * 4 + [None]
     assert reader._keep(parts, 10) == [0, 1, 2, 3, 4, 5, 6, 7, 8, 12]
     assert reader._keep(parts, 7) == [0, 1, 2, 3, 4, 7, 12]

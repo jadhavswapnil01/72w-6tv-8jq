@@ -11,6 +11,8 @@ import re
 import unicodedata
 from typing import Optional
 
+from ..helplines import NUMBERS as HELPLINES
+
 REMINDERS = frozenset({"place_reminder", "reminder"})
 # The tool that can make a claim true after the answer was written.
 TOOL = {"place_reminder": "app_action", "reminder": "app_action", "add_to_trip": "trip_change",
@@ -282,9 +284,6 @@ def settle(text: str, done: set[str], offered: set[str], language: Optional[str]
 
 # ---------------------------------------------------------------------------- numbers that must come from somewhere
 
-# Helplines everyone may be told without a source.
-HELPLINES = frozenset("100 101 102 104 108 112 139 181 182 1070 1072 1073 1077 1078 1091 1098 1099 1363 1800 1906 1930 1947 1967 "
-                      "14416 14567 1800111363".split())
 _PLATFORM = re.compile(r"\bplatform(?: (?:no\.?|number|is|will be|:|#))*\s*\**(\d{1,2}[A-Z]?)\b|\b(?:pf|प्लेटफ[़ॉ]?ॉ?र्म)\W*(?:no\.?|नंबर)?\s*(\d{1,2})\b", re.I)
 _SEAT = re.compile(r"\b(?:coach|berth|seat)(?: (?:no\.?|number|is|:))*\s*\**([A-Z]{0,2}\d{1,3})\b", re.I)
 _PHONE = re.compile(r"(?<![\w.,:/-])(\+?\d[\d\s()-]{6,16}\d)(?![\w:/-]|[.,]\d)")

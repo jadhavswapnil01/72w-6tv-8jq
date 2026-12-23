@@ -85,7 +85,8 @@ ABOUT = {
 }
 EMERGENCY = ("They may be in danger. The first words are what to do right now. Tell them to call 112 (police, ambulance and fire "
              "anywhere in India). Then one or two short steps. No questions, no list of tips. The SOS button and a call button "
-             "are already under your answer.")
+             "are already under your answer. If they speak of ending their life: warm, without judging, not alone now; 112, or "
+             "14416 (Tele-MANAS, free, day and night) to talk to somebody.")
 
 # What people ask about trains. Kept here, dated, so that it can be corrected on the server.
 RAIL = """INDIAN RAILWAYS, rules as of December 2026 (up to date: do not search the web for them)

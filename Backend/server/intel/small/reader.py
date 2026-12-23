@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -73,21 +74,37 @@ def _keep(parts: list[Optional[int]], most: int) -> list[int]:
     return [i for i in range(len(parts)) if i not in drop]
 
 
-def _spans(message: str, best: list[str], places: list[tuple[int, int]]) -> dict[str, list[str]]:
-    """The marked words, joined: B- begins one, I- goes on with it."""
+_WORD = re.compile(r"[^\s,;:!?।()\"“”/-]+")
+
+
+def _spans(message: str, scores, places: list[tuple[int, int]], names: list[str]) -> dict[str, list[str]]:
+    """The marked words by kind. scores: one row for each piece of the message, one column for each of [names] (O, B-town,
+    I-town ...). The pieces of a word are judged together, for a name in an Indian script is many of them; what is only
+    glued to the end of such a name ("जवळ", "க்கு") is left off."""
+    import numpy as np
+    p = np.exp(scores - scores.max(-1, keepdims=True))
+    p /= p.sum(-1, keepdims=True)
+    none = p[:, names.index("O")]
+    begins = {n[2:]: p[:, i] for i, n in enumerate(names) if n.startswith("B-")}
+    goes_on = {n[2:]: p[:, i] for i, n in enumerate(names) if n.startswith("I-")}
     found: list[tuple[str, int, int]] = []
-    for label, (start, end) in zip(best, places):
-        if label == "O" or start == end:
+    for w in _WORD.finditer(message):
+        mine = [i for i, (start, end) in enumerate(places) if start < w.end() and end > w.start()]
+        kind = max(begins, key=lambda k: float((begins[k] + goes_on[k])[mine].sum())) if mine else ""
+        if not mine or (begins[kind] + goes_on[kind])[mine].sum() <= none[mine].sum():
             continue
-        kind = label[2:]
-        # A name in an Indian script is many tokens; a gap of one letter or a space still belongs to it.
-        if found and found[-1][0] == kind and label[0] == "I" and start <= found[-1][2] + 1:
+        start, end = w.span()
+        if not w.group().isascii():
+            last = max(i for i in mine if begins[kind][i] + goes_on[kind][i] >= none[i])
+            end = min(end, places[last][1]) if places[last][1] - start >= 3 else end
+        first = mine[0]
+        if found and found[-1][0] == kind and start <= found[-1][2] + 1 and goes_on[kind][first] >= begins[kind][first]:
             found[-1] = (kind, found[-1][1], end)
-        elif label[0] == "B" or not found or found[-1][0] != kind or start > found[-1][2] + 1:
+        else:
             found.append((kind, start, end))
     out: dict[str, list[str]] = {}
     for kind, start, end in found:
-        words = message[start:end].strip(" ,.;:!?।")
+        words = message[start:end].strip(" .'")
         if words and words not in out.setdefault(kind, []):
             out[kind].append(words)
     return {k: v for k, v in out.items() if v}
@@ -114,11 +131,10 @@ def _read(message: str, before: Optional[tuple[str, str]]) -> Reading:
         asks = {k: p / whole for k, p in asks.items()}
     length, kind = one_of("length", out["length"][0]), one_of("kind", out["kind"][0])
     mine = [i for i, p in enumerate(parts) if p == 0]
-    best = [labels["marks"][int(out["marks"][0][i].argmax())] for i in mine]
     many = {name: dict(zip(labels[name], map(float, 1 / (1 + np.exp(-out[name][0])))))
             for name in labels["outputs"] if name not in ONE_OF and name != "marks"}
     return Reading(asks=asks, length=max(length, key=length.get), kind=max(kind.items(), key=lambda v: v[1]),
-                   marks=_spans(message, best, [e.offsets[keep[i]] for i in mine]), **many)
+                   marks=_spans(message, out["marks"][0][mine], [e.offsets[keep[i]] for i in mine], labels["marks"]), **many)
 
 
 async def read(message: str, before: Optional[tuple[str, str]] = None) -> Optional[Reading]:

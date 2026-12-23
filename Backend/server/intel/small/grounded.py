@@ -15,6 +15,7 @@ import logging
 import re
 from typing import NamedTuple, Optional
 
+from .. import helplines
 from . import shelf
 
 logger = logging.getLogger(__name__)
@@ -170,7 +171,7 @@ _NOT_THAT = re.compile(r"\bnot (?:allowed|open|permitted|needed|required|closed|
 _DAY = re.compile(r"\b(?:mon|tues|wednes|thurs|fri|satur|sun)days?\b|\b(?:som|mangal|budh|guru|shukra|shani|ravi)w?aa?r\b|"
                   r"(?:सोम|मंगल|बुध|गुरु|शुक्र|शनि|रवि)वार", re.I)
 # Numbers everybody may be told, only as they are and never as a price.
-_HELPLINES = {float(n) for n in (100, 101, 102, 103, 108, 112, 139, 181, 1033, 1070, 1077, 1078, 1091, 1098, 1363, 1930)}
+_HELPLINES = {float(n) for n in helplines.NUMBERS}
 _MIDNIGHT = 1e6
 
 
