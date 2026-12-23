@@ -60,6 +60,12 @@ class AssistantMessage extends ChangeNotifier {
   /// Buttons offered with the answer (call, directions, add to trip...).
   List<ChatAction> actions;
 
+  /// How many of them came before the first word: the buttons for an emergency. They stand above it.
+  int urgent = 0;
+
+  /// When all the words were there and the cards came, if that was just now: they build themselves under them.
+  DateTime? builtAt;
+
   /// How long the server made this answer, while it can still be asked for shorter or fuller; null once it was.
   String? depth;
 

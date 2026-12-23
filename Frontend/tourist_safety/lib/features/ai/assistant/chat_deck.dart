@@ -81,7 +81,8 @@ class _ThinkingDeckState extends State<ThinkingDeck> {
   // ---------------------------------------------------------------------------------------- folded
 
   Widget _stack(BuildContext context) {
-    final layers = (_count - 1).clamp(0, 2);
+    // Sources come when the reply below is written: they are counted, but do not push it down.
+    final layers = ((widget.steps.isEmpty ? _count : widget.steps.length) - 1).clamp(0, 2);
     return GestureDetector(
       key: const ValueKey('stack'),
       behavior: HitTestBehavior.opaque,

@@ -49,6 +49,9 @@ class _Turn {
   bool done = false;
   bool failed = false;
   RichTurn? rich;
+
+  /// When all the words were there: its cards are built then.
+  DateTime? builtAt;
 }
 
 class _GuideAsk extends StatefulWidget {
@@ -149,6 +152,15 @@ class _GuideAskState extends State<_GuideAsk> {
         _toEnd();
       },
     );
+    // The words first, then what belongs to them.
+    answer.rich!.addListener(() {
+      if (!pump.begun) return;
+      unawaited(
+        pump.finish().then((_) {
+          if (mounted) setState(() => answer.builtAt ??= DateTime.now());
+        }),
+      );
+    });
     _answer = _online
         .ask(q, history: history, share: ShareDecision.none, replyLanguage: AssistantLanguage.detect(q))
         .listen(
@@ -170,10 +182,12 @@ class _GuideAskState extends State<_GuideAsk> {
             });
           },
           onDone: () async {
-            await pump.drained();
+            await pump.finish();
             if (!mounted) return;
             setState(() {
-              answer.done = true;
+              answer
+                ..builtAt ??= DateTime.now()
+                ..done = true;
               _answer = null;
             });
             if (spoken && answer.text.isNotEmpty) _speak(_turns.indexOf(answer));
@@ -533,8 +547,14 @@ class _Answered extends StatelessWidget {
                         )
                       : Text(turn.text, style: TextStyle(fontSize: 14, height: 1.45, color: AppColors.textPrimary)),
                 ),
-                if (rich != null && rich.cards.isNotEmpty)
-                  ChatCards(cards: rich.cards, actions: rich.actions, onChanged: (_, {summary}) {}, onReply: onReply),
+                if (rich != null && rich.cards.isNotEmpty && turn.builtAt != null)
+                  ChatCards(
+                    cards: rich.cards,
+                    actions: rich.actions,
+                    onChanged: (_, {summary}) {},
+                    onReply: onReply,
+                    since: turn.builtAt,
+                  ),
                 if (turn.done && !turn.failed && turn.text.isNotEmpty)
                   TextButton.icon(
                     style: TextButton.styleFrom(

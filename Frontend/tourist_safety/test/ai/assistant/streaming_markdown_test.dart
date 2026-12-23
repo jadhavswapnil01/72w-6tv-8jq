@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -5,35 +7,44 @@ import 'package:tourist_safety/features/ai/assistant/streaming_markdown.dart';
 import 'package:tourist_safety/widgets/chat/markdown_message.dart';
 
 void main() {
-  test('a sentence flows in word by word and is there within half a second', () {
+  test('sentences that come now and then flow as if written in one go', () {
     fakeAsync((clock) {
-      final shown = <String>[];
+      const sentence = 'Take the blue line to Egmore and walk for five minutes to the museum, it opens at nine. ';
+      final shown = <String>[], at = <int>[];
+      final pump = ChunkPump(
+        onFlush: (s) {
+          shown.add(s);
+          at.add(clock.elapsed.inMilliseconds);
+        },
+      );
+      for (final wait in [900, 1400, 100, 1200]) {
+        pump.add(sentence);
+        clock.elapse(Duration(milliseconds: wait));
+      }
       var done = false;
-      final pump = ChunkPump(onFlush: shown.add)..add('Take the blue line to Egmore and walk for five minutes to the museum. ');
-      pump.drained().then((_) => done = true);
-      clock.elapse(const Duration(milliseconds: 120));
-      expect(shown.length, greaterThan(1));
+      pump.finish().then((_) => done = true);
+      clock.elapse(const Duration(seconds: 2));
+      expect((shown.join(), done), (sentence * 4, true));
       expect(shown.every((s) => s.endsWith(' ')), isTrue, reason: 'no half words');
-      expect(done, isFalse);
-      clock.elapse(const Duration(milliseconds: 400));
-      expect(shown.join(), 'Take the blue line to Egmore and walk for five minutes to the museum. ');
-      expect(done, isTrue);
+      expect([for (var i = 1; i < at.length; i++) at[i] - at[i - 1]].reduce(math.max), lessThan(300), reason: 'it stood still');
       expect(clock.periodicTimerCount, 0);
     });
   });
 
-  test('words that come faster do not pile up, and stopping shows all that came', () {
+  test('a long answer that is there at once does not take long, and stopping shows all that came', () {
     fakeAsync((clock) {
+      final long = 'It opens at nine and closes at five. ' * 60;
       var shown = '';
-      final pump = ChunkPump(onFlush: (s) => shown += s);
-      final sentence = 'It opens at nine and closes at five. ' * 4;
-      for (var i = 0; i < 10; i++) {
-        pump.add(sentence);
-        clock.elapse(const Duration(milliseconds: 100));
-      }
-      expect(sentence.length * 10 - shown.length, lessThan(sentence.length * 5));
-      pump.flush();
-      expect(shown, sentence * 10);
+      ChunkPump(onFlush: (s) => shown += s)
+        ..add(long)
+        ..finish();
+      clock.elapse(const Duration(milliseconds: 1900));
+      expect(shown, long);
+      shown = '';
+      ChunkPump(onFlush: (s) => shown += s)
+        ..add(long)
+        ..flush();
+      expect(shown, long);
     });
   });
 
@@ -44,8 +55,8 @@ void main() {
         final text = '${'Lotus Corner is 900 m away and open until 22:00. ' * 4}(012345 ${'0' * last}';
         var shown = '', done = false;
         final pump = ChunkPump(onFlush: (s) => shown += s)..add(text);
-        pump.drained().then((_) => done = true);
-        clock.elapse(const Duration(seconds: 1));
+        pump.finish().then((_) => done = true);
+        clock.elapse(const Duration(seconds: 2));
         expect((shown, done), (text, true), reason: '$last letters after the last space');
       }
     });
