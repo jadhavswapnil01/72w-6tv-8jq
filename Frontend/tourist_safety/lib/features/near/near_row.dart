@@ -50,11 +50,18 @@ class NearFacts extends StatelessWidget {
       spacing: AppSpacing.md,
       runSpacing: 2,
       children: [
-        if (p.way case final w?) _Fact(onFoot ? Icons.directions_walk : Iconsax.routing_2, w, size, AppColors.textPrimary),
+        if (p.way case final w?)
+          _Fact(onFoot ? Icons.directions_walk : Iconsax.routing_2, w, size, AppColors.textPrimary),
         if (opening != null) _Fact(Iconsax.clock, opening, size, openColor),
         if (p.emergency) _Fact(Iconsax.hospital, 'Emergency ward', size, AppColors.errorText),
         if (p.rating case final r?)
-          _Fact(Iconsax.star1, p.ratings == null ? '$r' : '$r (${_count(p.ratings!)})', size, AppColors.textSecondary, iconColor: AppColors.warning),
+          _Fact(
+            Iconsax.star1,
+            p.ratings == null ? '$r' : '$r (${_count(p.ratings!)})',
+            size,
+            AppColors.textSecondary,
+            iconColor: AppColors.warning,
+          ),
       ],
     );
   }
@@ -124,7 +131,12 @@ class NearRow extends StatelessWidget {
                     p.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 14, height: 1.3, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+                    style: TextStyle(
+                      fontSize: 14,
+                      height: 1.3,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textPrimary,
+                    ),
                   ),
                   const SizedBox(height: 2),
                   NearFacts(place: p),
@@ -161,8 +173,6 @@ class NearCredit extends StatelessWidget {
   final String text;
 
   @override
-  Widget build(BuildContext context) => Text(
-    text,
-    style: TextStyle(fontSize: 12, letterSpacing: 0.1, color: AppColors.textSecondary),
-  );
+  Widget build(BuildContext context) =>
+      Text(text, style: TextStyle(fontSize: 12, letterSpacing: 0.1, color: AppColors.textSecondary));
 }

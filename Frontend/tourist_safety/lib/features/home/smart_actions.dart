@@ -38,7 +38,7 @@ enum HomeActionKind {
   /// Evening or night: someone watches the walk home.
   walkHome,
 
-  /// Meal time: find food near here (opens Saarthi).
+  /// Meal time: the places to eat near here.
   eatNearby,
 
   /// Something is planned for today.
@@ -51,7 +51,7 @@ class HomeAction {
   final HomeActionKind kind;
   final String label;
 
-  /// The conversation, alert or SOS it opens; null for a list or a tool.
+  /// The conversation, alert or SOS it opens, or the meal it finds; null for a list or a tool.
   final String? target;
 
   /// How many (messages, alerts, SOS); 0 shows none.
@@ -152,15 +152,15 @@ List<HomeAction> homeActions(HomeSignals s, {int max = 4, String emergencyNumber
 List<HomeAction> contextActions(HomeSignals s) {
   final h = s.hour;
   final meal = switch (h) {
-    >= 6 && < 11 => 'Find breakfast',
-    >= 12 && < 15 => 'Find lunch',
-    >= 18 && < 22 => 'Find dinner',
+    >= 6 && < 11 => 'breakfast',
+    >= 12 && < 15 => 'lunch',
+    >= 18 && < 22 => 'dinner',
     _ => null,
   };
   final late = h >= 20 || h < 5;
   return [
     if (late) const HomeAction(HomeActionKind.walkHome, 'Walk me home'),
-    if (meal != null) HomeAction(HomeActionKind.eatNearby, meal),
+    if (meal != null) HomeAction(HomeActionKind.eatNearby, 'Find $meal', target: meal),
     if (s.tripToday) const HomeAction(HomeActionKind.tripToday, "Today's plan"),
   ];
 }

@@ -21,7 +21,9 @@ enum NearKind {
   toilets('Toilets', Icons.wc, Color(0xFF6B57C8), ['public_bathroom'], 'toilets'),
   atm('ATM', Iconsax.money_4, Color(0xFF3B7D3F), ['atm'], 'atm'),
   food('Food', Icons.restaurant_outlined, Color(0xFFE8710A), ['restaurant']),
+  veg('Vegetarian', Icons.eco_outlined, Color(0xFF2E8B57), ['vegetarian_restaurant']),
   tea('Tea, coffee', Iconsax.coffee, Color(0xFF8A5A2B), ['cafe', 'coffee_shop']),
+  bakery('Bakery, sweets', Iconsax.cake, Color(0xFFC2527E), ['bakery', 'dessert_shop', 'ice_cream_shop']),
   shop('Water, snacks', Iconsax.shop, Color(0xFF1987A8), ['convenience_store', 'supermarket']),
   hotel('Stay', Iconsax.building, Color(0xFF5865C9), ['lodging']),
   sight('Sights', Iconsax.camera, Color(0xFFB9821A), ['tourist_attraction']),
@@ -39,6 +41,18 @@ enum NearKind {
   final String? guide;
 
   String get id => name;
+
+  /// One word, for a small tile.
+  String get short => switch (this) {
+    pharmacy => 'Medical',
+    veg => 'Veg',
+    tea => 'Tea',
+    bakery => 'Bakery',
+    shop => 'Shop',
+    bus => 'Bus',
+    taxi => 'Taxi',
+    _ => label,
+  };
 
   static NearKind? of(Object? id) => values.where((k) => k.name == id).firstOrNull;
 }
@@ -195,7 +209,8 @@ class NearApi {
        _packs = packs ?? CityPacks.instance.onPhone,
        _offline = offline ?? (() => ConnectivityService.instance.current.offline);
 
-  static final instance = NearApi();
+  /// Replaced in tests.
+  static NearApi instance = NearApi();
 
   final Future<Object?> Function(Map<String, String> query) _server;
   final Future<List<PlaceSummary>> Function(NearKind kind, double lat, double lng) _phone;
@@ -216,7 +231,9 @@ class NearApi {
     if (!_offline()) {
       try {
         final j = await _server({'lat': '$lat', 'lng': '$lng', 'kind': kind.id, 'limit': '$limit'}) as Map;
-        final places = [for (final p in (j['places'] as List).whereType<Map>()) NearPlace.fromJson(p.cast<String, Object?>())];
+        final places = [
+          for (final p in (j['places'] as List).whereType<Map>()) NearPlace.fromJson(p.cast<String, Object?>()),
+        ];
         return _keep(kind, lat, lng, limit, NearFound(places, NearSource.server, credit: j['credit'] as String?));
       } catch (e) {
         debugPrint('[near] server: $e');
@@ -234,7 +251,13 @@ class NearApi {
               googleId: p.id,
             ),
         ];
-        return _keep(kind, lat, lng, limit, NearFound(places.take(limit).toList(), NearSource.phone, credit: 'Google Maps'));
+        return _keep(
+          kind,
+          lat,
+          lng,
+          limit,
+          NearFound(places.take(limit).toList(), NearSource.phone, credit: 'Google Maps'),
+        );
       } catch (e) {
         debugPrint('[near] phone: $e');
       }

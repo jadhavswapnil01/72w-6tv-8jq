@@ -28,6 +28,7 @@ import 'package:tourist_safety/features/chat/ui/messages_section.dart';
 import 'package:tourist_safety/features/home/alerts_carousel.dart';
 import 'package:tourist_safety/features/home/home_actions_section.dart';
 import 'package:tourist_safety/features/home/smart_actions.dart';
+import 'package:tourist_safety/features/near/near_list.dart';
 import 'package:tourist_safety/features/chat/ui/chat_sections.dart';
 import 'package:tourist_safety/core/device/bluetooth.dart';
 import 'package:tourist_safety/features/home/home_alerts.dart';
@@ -899,10 +900,12 @@ Future<void> _setProtection(bool on, {required bool scanner}) async {
       case HomeActionKind.openMessages:
         ChatSections.current.value = ChatSection.messages;
         context.go(Routes.chat);
-      case HomeActionKind.askSaarthi || HomeActionKind.eatNearby:
+      case HomeActionKind.askSaarthi:
         context.go(Routes.assistant);
+      case HomeActionKind.eatNearby:
+        unawaited(showMealCard(context, a.target ?? 'food'));
       case HomeActionKind.remindAtPlace:
-        unawaited(context.push(Routes.reminders));
+        unawaited(context.push('${Routes.reminders}?new=1'));
       case HomeActionKind.walkHome:
         unawaited(context.push(Routes.checkIn));
       case HomeActionKind.tripToday:

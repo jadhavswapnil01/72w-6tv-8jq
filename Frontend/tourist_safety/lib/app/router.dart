@@ -499,7 +499,7 @@ GoRouter buildRouter(AuthState auth) {
       screen(Routes.medical, (state) => const MedicalRecordsScreen()),
       screen(Routes.update, (state) => const UpdateScreen()),
       screen(Routes.checkIn, (state) => const CheckInScreen()),
-      screen(Routes.reminders, (state) => const RemindersScreen()),
+      screen(Routes.reminders, (state) => RemindersScreen(add: state.uri.queryParameters['new'] == '1')),
       screen(Routes.ride, (state) => const RideCheckScreen()),
       screen(
         Routes.help,
