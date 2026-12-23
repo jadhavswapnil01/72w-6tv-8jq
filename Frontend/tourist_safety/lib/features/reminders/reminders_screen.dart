@@ -27,7 +27,10 @@ const _teal = Color(0xFF0D9488);
 const _amber = Color(0xFFF59E0B);
 
 class RemindersScreen extends StatefulWidget {
-  const RemindersScreen({super.key});
+  const RemindersScreen({super.key, this.add = false});
+
+  /// Opens the new reminder at once (Home's "Remind me at a place"), with the list behind it.
+  final bool add;
 
   @override
   State<RemindersScreen> createState() => _RemindersScreenState();
@@ -41,6 +44,11 @@ class _RemindersScreenState extends State<RemindersScreen> {
   void initState() {
     super.initState();
     unawaited(_load());
+    if (widget.add) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_add());
+      });
+    }
   }
 
   Future<void> _load() => Future.wait([_store.load(), _times.load()]);
