@@ -32,7 +32,7 @@ Kotlin plugin `saarthi_core`; Gemini API; Google Places and Routes; OR-Tools; ML
   description. Never rotate `MASTER_KEY` or `MOBILE_HASH_PEPPER`. Never change the release signing key.
 - The repository is public: no phone numbers, names, ticket numbers or real journeys in code, tests, commits or logs.
   Test people and trips are invented.
-- Work on `claude/tourist-app-backend-upgrade-u4511m`; never push to `main`; open a pull request only when asked. One
+- Work on `saarthi-3.2`; never push to `main`; open a pull request only when asked. One
   commit per finished task; the app works after each one.
 - Older app versions keep working: server fields are added, never renamed or removed; `/v2/trip` keeps its shape.
 - A missing key or setting turns a feature off quietly; it never causes an error.

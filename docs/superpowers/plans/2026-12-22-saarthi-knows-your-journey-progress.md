@@ -9,7 +9,7 @@
 | Release | State |
 |---|---|
 | R1 Repairs (3.1.0) | Merged and live since 23 December 2026, pull request 22 |
-| R2 Answers you can trust (3.2.0) | Under way on `claude/tourist-app-backend-upgrade-u4511m`, see below |
+| R2 Answers you can trust (3.2.0) | Under way on `saarthi-3.2`, see below |
 | R3 to R10 | Not started; each task is read again against the code before it begins |
 
 R2, task by task:
@@ -157,7 +157,7 @@ know only some of them; what it does not know is left out of the loss, so public
 The scratch files of the cloud session do not move. What was worth keeping is here: `training/measure.py` and its tests,
 `training/towns` (how the table of towns was made), `Frontend/tourist_safety/tool/shots` (pictures without a phone).
 
-1. Check out `claude/tourist-app-backend-upgrade-u4511m`.
+1. Check out `saarthi-3.2`.
 2. App: `cd Frontend/tourist_safety && flutter pub get && flutter analyze lib test && flutter test`. Pictures of any screen
    without a phone: `python tool/shots/run.py tool/shots/example_chat.dart`, results in `build/shots`.
 3. Server: `cd Backend`, `docker compose up -d --build db redis postgres ganache backend`, then the tests as in `CLAUDE.md`.
