@@ -1,0 +1,253 @@
+"""What an answer says was done, against what really was (design section 8, step 4).
+
+A model may write "I've set a reminder" without calling a tool. Asking it not to does not stop that, so this is code:
+`claimed` finds the sentences that say something was done, `unsupported` compares them with what ran, and `settle`
+rewrites what is still not true as the offer it is. English, Hinglish, Hindi and Marathi sentences are read; a reminder
+the traveller asked for (`wants`) is noticed in every language Saarthi answers in.
+"""
+from __future__ import annotations
+
+import re
+from typing import Optional
+
+REMINDERS = frozenset({"place_reminder", "reminder"})
+# The tool that can make a claim true after the answer was written.
+TOOL = {"place_reminder": "app_action", "reminder": "app_action", "add_to_trip": "trip_change",
+        "profile": "profile_change"}
+
+_EXTRA = r"(?: (?:now|just|already|also|then|gladly|happily|certainly|definitely|successfully|go ahead and|" \
+         r"gone ahead and|make sure to|be sure to))*"
+_WILL = r"\b(?:i|we|saarthi)(?:'ll| will| shall|(?:'m| am|'re| are) going to)" + _EXTRA
+_DID = r"\b(?:i|we)(?:'ve| have|'m| am)?" + _EXTRA
+
+
+def _says(base: str, past: str, rest: str = "") -> str:
+    """'I'll <base> ...' or 'I('ve) <past> ...'"""
+    return rf"(?:{_WILL} (?:{base})|{_DID} (?:{past}))\b{rest}"
+
+
+_PEOPLE = r"contacts?|family|group|friends?|parents?|mother|father|mom|mum|dad|wife|husband|brother|sister"
+
+_CLAIMS: dict[str, str] = {
+    "reminder": "|".join([
+        _says("remind|nudge|ping", "remind(?:ing)", r" you\b(?! that)"),
+        _says("alert|notify", "alerting", r" you (?:when|once|as soon as|on|at|before)\b"),
+        _says("set(?: up)?|add|create|schedule|put", "set(?: up)?|setting|added|created|scheduled|saved|put",
+              r"[^.]{0,40}\b(?:reminder|alarm)s?\b"),
+        r"\b(?:reminder|alarm)s?\b[^.]{0,60}(?:'s| is| are| has been| have been) (?:now |all )?"
+        r"(?:set|saved|scheduled|added|created|in place)\b",
+        r"^(?:done|okay|ok|sure)?[,:!\s-]*(?:your |the |a )?(?:reminder|alarm) (?:set|saved|added|created|scheduled)\b",
+        r"\byou(?:'ll| will) (?:get|hear|receive|see) (?:a |an |my |the )?(?:reminder|nudge)\b",
+        r"\byou(?:'ll| will) be (?:reminded|nudged)\b",
+        r"\byaad (?:dila|kara|dilwa)\w*(?: \w+)?(?:unga|oonga|ungi|oongi|enge|ega|egi)\b",
+        r"\b(?:reminder|alarm) (?:set|laga|add)\w*(?: kar)? (?:diya|di|liya|gaya|ho gaya)\b",
+        r"याद (?:दिला|करा)\S*(?:\s\S+)?ग[ाीे](?=[\s.,!।]|$)",
+        r"(?:रिमाइंडर|अलार्म) (?:सेट|लगा|जोड़)\S*(?:\sकर)?\s(?:दिया|दी|लिया|गया|हो गया|दूंगा|दूँगा)",
+        r"आठवण (?:करून )?दे(?:ईन|ईल|तो|ते|ऊ)|(?:रिमाइंडर|अलार्म) (?:सेट|लाव)\S*\s?(?:केला|केले|केलं|ला|ले)",
+    ]),
+    "add_to_trip": "|".join([
+        _says("add|put|save|move|include", "added|saved|put|included|moved|slotted",
+              r"[^.]{0,90}\b(?:to|in|into|on|onto) (?:your (?:trip|plan|itinerary)|the (?:trip|itinerary))\b"),
+        _says("update|change|reschedule|edit|adjust", "updated|changed|rescheduled|edited|adjusted",
+              r"[^.]{0,60}\b(?:your|the) (?:trip|itinerary)\b"),
+        _says("remove|delete|drop", "removed|deleted|dropped",
+              r"[^.]{0,90}\bfrom (?:your (?:trip|plan|itinerary)|the (?:trip|itinerary))\b"),
+        r"\b(?:has|have) been (?:added|moved|saved)\b[^.]{0,20}\byour (?:trip|plan|itinerary)\b",
+        r"\byour (?:trip|itinerary) (?:is|has been) (?:now )?(?:updated|changed)\b",
+        r"^(?:done|okay|ok|sure)?[,:!\s-]*(?:added|moved|removed)\b[^.]{0,90}\byour (?:trip|plan|itinerary)\b",
+        r"\b(?:trip|plan) (?:me|mein|mai|men) (?:add|jod|daal|dal)\w*(?: kar)? (?:diya|di|liya|dunga|doonga|denge)\b",
+        r"(?:ट्रिप|यात्रा|प्लान) में \S*\s?(?:जोड़|ऐड|डाल)\S*(?:\sकर)?\s(?:दिया|दी|लिया|दूंगा|दूँगा)",
+    ]),
+    "share_location": "|".join([
+        _says("share|send", "shared|sharing|sent|sending", r"[^.]{0,40}\blocation\b"),
+        _says("tell|inform|alert|notify|message|text", "told|informed|alerted|notified|messaged|texted",
+              rf"[^.]{{0,30}}\b(?:{_PEOPLE})\b"),
+        r"\byour (?:live )?location (?:has been|is being|is now(?: being)?) (?:shared|sent)\b",
+        rf"\b(?:your|the) (?:{_PEOPLE}) (?:has|have) been (?:told|informed|alerted|notified)\b",
+        r"\bsos (?:has been|is now|is) (?:sent|activated|triggered|raised)\b",
+        r"\blocation (?:share|bhej)\w*(?: kar)? (?:diya|di|dunga|doonga|denge)\b",
+        r"लोकेशन (?:शेयर|भेज)\S*(?:\sकर)?\s(?:दिया|दी|दूंगा|दूँगा)",
+    ]),
+    "call": "|".join([
+        _says("call|phone|ring|dial|contact", "called|calling|phoned|phoning|rang|dialled|dialed|contacted|contacting",
+              r"(?! (?:it|this|that)\b)"),
+        r"\bhelp is (?:on (?:the|its) way|coming)\b",
+        r"\b(?:police|ambulance|fire brigade|responders?) (?:is|are|has been|have been) "
+        r"(?:on (?:the|its|their) way|coming|called|informed|alerted|notified)\b",
+        r"\bcall kar (?:diya|di|liya|dunga|doonga)\b",
+    ]),
+    "profile": _says("add|save|update|remove|put", "added|saved|updated|removed|changed|put",
+                     r"[^.]{0,60}\b(?:emergency (?:contacts?|profile|list)|sos contacts?|health notes?|"
+                     r"medical (?:profile|notes?))\b"),
+    "booked": "|".join([
+        _says("book|reserve|order|buy|purchase|pay|cancel", "booked|booking|reserved|reserving|ordered(?! .{0,30}\\bby\\b)|ordering|"
+              "bought|purchased|paid|cancelled|canceled"),
+        _says("confirm", "confirmed", r" (?:your|the) (?:booking|reservation|tickets?|seats?|room)\b"),
+        r"\b(?:book|cancel|order) kar (?:diya|di|liya|dunga|doonga|denge)\b",
+        r"(?:बुक|कैंसल|ऑर्डर) कर (?:दिया|दी|लिया|दूंगा|दूँगा|देंगे)",
+    ]),
+}
+_FOUND = {k: re.compile(p, re.I) for k, p in _CLAIMS.items()}
+
+# A sentence that offers, asks or explains what a tap would do is not a claim.
+_OFFER = re.compile(
+    r"\?\s*$|\b(?:tap|press|button|would you like|do you want|want me to|shall i|should i|let me know|say the word|"
+    r"say yes|just say|just ask|preview|keep (?:it|them|the change)|"
+    r"if you(?:'d| would)? (?:want|like|wish|need|prefer|tell|share|give|say|confirm|agree|allow|set|add|turn|pick))\b|"
+    r"^\W*(?:share|tell|give|send|turn on|allow|pick|choose|say|open)\b.{0,60}\band (?:i|we)(?:'ll| will)\b", re.I)
+
+_AT_PLACE = re.compile(
+    r"\b(?:when|once|as soon as|the moment|on|as|after|before) (?:(?:you|i|we)(?:'re| are|'m| am)? )?(?:\w+ )?"
+    r"(?:reach\w*|arriv\w*|get (?:to|there|near|close|off)|near|close to|enter\w*|land\w*|at|in|pass)\b|"
+    r"\bnear\b|\bat (?:the|my|your) (?!time|moment|right)\w|\bpahu?n?ch\w*|पहु[ंँ]च|पोहोच|पोहच", re.I)
+
+# "Remind me", in the languages Saarthi answers in.
+_WANTS = re.compile(
+    r"\bremind me\b|\b(?:set|add|create|make|put)\b.{0,20}\b(?:reminder|alarm)\b|\bwake me\b|"
+    r"\b(?:alert|notify|tell|nudge|ping|let) me\b(?: know)?.{0,20}\b(?:when|once|as soon as|before) (?:i|we)\b|"
+    r"\bdon'?t let me (?:forget|miss)\b|"
+    r"\byaad (?:dila|kara|dilwa)\w*|\b(?:reminder|alarm) (?:laga|set|add)\w*|"
+    r"याद (?:दिला|करा)|(?:रिमाइंडर|अलार्म)|आठवण (?:कर|दे)|நினைவூட்ட|ஞாபகப்படுத்த|గుర్తు ?చే|ನೆನಪಿಸ|ನೆನಪು ಮಾಡ|"
+    r"ഓർമ്മിപ്പിക്ക|ഓർമിപ്പിക്ക|মনে করি|মনত পেলা|યાદ (?:કરાવ|અપાવ)|ਯਾਦ (?:ਕਰਵਾ|ਦਿਵਾ|ਕਰਾ)|ମନେ ପକା|یاد (?:دل|کرا)", re.I)
+
+_BARE = re.compile(r"^\W*(?:done|all done|all set|sorted|consider it done|it'?s done|you'?re all set|ho gaya|हो गया|"
+                   r"झाले|झालं)\W*$", re.I)
+_CLAUSE = re.compile(r",? (?:and|but) (?=(?:your|the|it|you|there|this|that)\b)|; ", re.I)
+_BULLET = re.compile(r"^(\s*(?:[-*•]|\d+[.)])\s+)")
+
+
+def _plain(s: str) -> str:
+    """The sentence without markdown and without what it only quotes (a phrase to say at a desk)."""
+    s = re.sub(r"\"[^\"]*\"|“[^”]*”|«[^»]*»", " ", s)
+    s = re.sub(r"[*_`]+", "", s.replace("’", "'"))
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _sentences(text: str) -> list[tuple[str, str]]:
+    """(sentence, the space after it): joined again they give the text back."""
+    out, pos = [], 0
+    for m in re.finditer(r"(?<=[.!?।])\s+|\n+", text):
+        out.append((text[pos:m.start()], m.group()))
+        pos = m.end()
+    return out + [(text[pos:], "")]
+
+
+def _in_sentence(sentence: str) -> set[str]:
+    s = _plain(sentence)
+    if not s or _OFFER.search(s):
+        return set()
+    out = {k for k, rx in _FOUND.items() if rx.search(s)}
+    if "reminder" in out and _AT_PLACE.search(s):
+        out = (out - {"reminder"}) | {"place_reminder"}
+    return out
+
+
+def claimed(text: str) -> set[str]:
+    """What the text says Saarthi did or will do by itself."""
+    return set().union(*(_in_sentence(s) for s, _ in _sentences(text or "")))
+
+
+def _not_done(kinds: set[str], done: set[str]) -> set[str]:
+    return {k for k in kinds if k not in done and not (k in REMINDERS and done & REMINDERS)}
+
+
+def unsupported(text: str, done: set[str]) -> set[str]:
+    return _not_done(claimed(text), done)
+
+
+def wants(message: str) -> set[str]:
+    """The reminder the traveller asks for in this message, if any."""
+    m = (message or "").replace("’", "'")
+    if not _WANTS.search(m):
+        return set()
+    return {"place_reminder"} if _AT_PLACE.search(m) else {"reminder"}
+
+
+_TAP = {
+    "en": {"reminder": "Tap the button below to set the reminder.",
+           "add_to_trip": "Keep the change on the card to put it in your trip.",
+           "share_location": "Tap the button below to share your location.",
+           "call": "Tap the button below to call.",
+           "profile": "Keep the change on the card to save it."},
+    "hi": {"reminder": "रिमाइंडर लगाने के लिए नीचे का बटन दबाएं।",
+           "add_to_trip": "यात्रा में जोड़ने के लिए कार्ड पर बदलाव रखें।",
+           "share_location": "लोकेशन भेजने के लिए नीचे का बटन दबाएं।",
+           "call": "कॉल करने के लिए नीचे का बटन दबाएं।",
+           "profile": "सेव करने के लिए कार्ड पर बदलाव रखें।"},
+    "hinglish": {"reminder": "Reminder lagane ke liye neeche ka button dabaiye.",
+                 "add_to_trip": "Trip mein jodne ke liye card par Keep dabaiye.",
+                 "share_location": "Location bhejne ke liye neeche ka button dabaiye.",
+                 "call": "Call karne ke liye neeche ka button dabaiye.",
+                 "profile": "Save karne ke liye card par Keep dabaiye."},
+    "mr": {"reminder": "रिमाइंडर लावण्यासाठी खालचे बटण दाबा.",
+           "add_to_trip": "सहलीत जोडण्यासाठी कार्डवरील बदल ठेवा.",
+           "share_location": "लोकेशन पाठवण्यासाठी खालचे बटण दाबा.",
+           "call": "कॉल करण्यासाठी खालचे बटण दाबा.",
+           "profile": "जतन करण्यासाठी कार्डवरील बदल ठेवा."},
+}
+_NOT_YET = {
+    "en": {"reminder": "The reminder is not set yet: tell me the time or the place.",
+           "add_to_trip": "It is not in your trip yet: tell me the place and the day.",
+           "share_location": "Nobody has been told yet: share your location from the SOS screen.",
+           "call": "I can't make calls myself. If you are in danger, call 112.",
+           "profile": "It is not saved yet: tell me what to add.",
+           "booked": "I can't make bookings or payments myself."},
+    "hi": {"reminder": "रिमाइंडर अभी नहीं लगा है: समय या जगह बताएं।",
+           "add_to_trip": "यह अभी आपकी यात्रा में नहीं है: जगह और दिन बताएं।",
+           "share_location": "अभी किसी को नहीं बताया गया है: SOS स्क्रीन से लोकेशन भेजें।",
+           "call": "यहाँ से कॉल अपने आप नहीं लगती। खतरे में 112 पर कॉल करें।",
+           "profile": "यह अभी सेव नहीं है: बताएं क्या जोड़ना है।",
+           "booked": "यहाँ से बुकिंग या भुगतान नहीं होता।"},
+    "hinglish": {"reminder": "Reminder abhi nahi laga hai: time ya jagah bataiye.",
+                 "add_to_trip": "Yeh abhi aapki trip mein nahi hai: jagah aur din bataiye.",
+                 "share_location": "Abhi kisi ko nahi bataya gaya hai: SOS screen se location bhejiye.",
+                 "call": "Yahan se call apne aap nahi lagti. Khatre mein 112 par call kijiye.",
+                 "profile": "Yeh abhi save nahi hai: bataiye kya jodna hai.",
+                 "booked": "Yahan se booking ya payment nahi hota."},
+    "mr": {"reminder": "रिमाइंडर अजून लावलेला नाही: वेळ किंवा ठिकाण सांगा.",
+           "add_to_trip": "हे अजून तुमच्या सहलीत नाही: ठिकाण आणि दिवस सांगा.",
+           "share_location": "अजून कोणालाही कळवलेले नाही: SOS स्क्रीनवरून लोकेशन पाठवा.",
+           "call": "इथून कॉल आपोआप लागत नाही. धोक्यात असाल तर 112 वर कॉल करा.",
+           "profile": "हे अजून जतन केलेले नाही: काय जोडायचे ते सांगा.",
+           "booked": "इथून बुकिंग किंवा पैसे भरता येत नाहीत."},
+}
+
+
+def _tongue(sentence: str, language: str) -> str:
+    if re.search(r"[\u0900-\u097f]", sentence):
+        return "mr" if language.lower().startswith("mr") else "hi"
+    hindi = re.search(r"\b(?:diya|liya|dunga|doonga|dungi|denge|gaya|aapko|aapki|yaad)\b", sentence, re.I)
+    return "hinglish" if hindi else "en"
+
+
+def _line(kind: str, offered: set[str], tongue: str) -> str:
+    key = "reminder" if kind in REMINDERS else kind
+    ready = kind in offered or (kind in REMINDERS and offered & REMINDERS)
+    return (_TAP[tongue].get(key) if ready else None) or _NOT_YET[tongue][key]
+
+
+def settle(text: str, done: set[str], offered: set[str], language: Optional[str] = "en") -> str:
+    """The answer with every claim that is not true said as what it is: a button to tap, or not done."""
+    if not unsupported(text, done):
+        return text
+    out: list[tuple[str, str]] = []
+    said: set[str] = set()
+    for sentence, gap in _sentences(text):
+        wrong = _not_done(_in_sentence(sentence), done)
+        if not wrong:
+            out.append((sentence, gap))
+            continue
+        lead = m.group(1) if (m := _BULLET.match(sentence)) else ""
+        tongue = _tongue(sentence, language or "en")
+        lines = [x for x in dict.fromkeys(_line(k, offered, tongue) for k in sorted(wrong)) if x not in said]
+        said.update(lines)
+        # The part of the sentence that says something else stays ("..., and your train leaves at 18:05").
+        parts = _CLAUSE.split(sentence[len(lead):])
+        rest = [p.strip() for p in parts if not _in_sentence(p)] if len(parts) > 1 else []
+        if rest and len(rest) < len(parts):
+            lines += [p[:1].upper() + p[1:] + ("" if p[-1:] in ".!?।" else ".") for p in rest if p]
+        if lines:
+            out.append((lead + " ".join(lines), gap))
+        elif out and not out[-1][1]:
+            out[-1] = (out[-1][0], gap)
+    return "".join(s + g for s, g in out if not _BARE.match(s or "x")).strip()

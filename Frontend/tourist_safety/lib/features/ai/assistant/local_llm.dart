@@ -355,7 +355,7 @@ class LocalAssistant implements LocalBackend {
         budget: budget,
       ),
       system: localSystemPrompt(
-        city: where.city,
+        where: where.sentence(),
         notes: notes,
         languageInstruction: language.instruction,
         tools: useTools,

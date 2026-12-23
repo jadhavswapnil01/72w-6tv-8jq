@@ -192,26 +192,35 @@ class SaarthiTopBar extends ConsumerWidget {
                   ),
                 )
               else
-                Flexible(
-                  child: GestureDetector(
-                    onTap: onTitleTap,
-                    behavior: HitTestBehavior.opaque,
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: scheme.onSurface,
+                Expanded(
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: GestureDetector(
+                          onTap: onTitleTap,
+                          behavior: HitTestBehavior.opaque,
+                          child: Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: scheme.onSurface,
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
+                      if (titleTrailing != null) ...[
+                        const SizedBox(width: AppSpacing.sm),
+                        titleTrailing!,
+                      ],
+                    ],
                   ),
                 ),
-              if (titleTrailing != null) ...[
+              if (titleTrailing != null && titleWidget != null) ...[
                 const SizedBox(width: AppSpacing.sm),
                 titleTrailing!,
               ],
-              if (titleWidget == null) const Spacer(),
               statusChip ??
                   NetStatusChip(
                     status: status,

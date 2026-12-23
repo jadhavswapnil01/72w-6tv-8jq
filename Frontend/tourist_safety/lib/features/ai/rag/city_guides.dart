@@ -373,7 +373,8 @@ class CityGuides {
   }
 
   /// Downloads a city's offline pack unless the phone has version [have]. Returns the version now on
-  /// the phone, or null when the server has none yet (it is being prepared).
+  /// the phone, or null when the server has none yet (it is being prepared). Throws when it could not be fetched
+  /// ([http.ClientException], [TimeoutException]) or not be read ([FormatException]).
   Future<int?> downloadPack(int cityId, {int have = 0}) async {
     final res = await _client
         .get(
@@ -382,16 +383,20 @@ class CityGuides {
         )
         .timeout(const Duration(seconds: 45));
     if (res.statusCode == 304) return have;
-    if (res.statusCode != 200) return null;
-    var bytes = res.bodyBytes;
+    if (res.statusCode == 404) return null;
+    if (res.statusCode != 200) throw http.ClientException('guide $cityId: ${res.statusCode}');
+    return _keepPack(cityId, res.bodyBytes, fallback: int.tryParse(res.headers['x-kb-version'] ?? '') ?? 1);
+  }
+
+  /// Reads [bytes] (JSON, packed or not) before it replaces the pack on the phone. Returns its version.
+  Future<int> _keepPack(int cityId, Uint8List bytes, {int fallback = 1, int newerThan = -1}) async {
     // Normally unpacked by the HTTP client already (Content-Encoding: gzip).
     if (bytes.length > 2 && bytes[0] == 0x1f && bytes[1] == 0x8b)
       bytes = Uint8List.fromList(gzip.decode(bytes));
-    final pack = jsonDecode(utf8.decode(bytes)) as Map<String, Object?>;
-    final version =
-        (pack['version'] as num?)?.toInt() ??
-        int.tryParse(res.headers['x-kb-version'] ?? '') ??
-        1;
+    final pack = jsonDecode(utf8.decode(bytes));
+    if (pack is! Map || pack['city'] is! Map) throw const FormatException('not a city guide');
+    final version = (pack['version'] as num?)?.toInt() ?? fallback;
+    if (version <= newerThan) return newerThan;
     final file = await packFile(cityId);
     final tmp = File('${file.path}.tmp');
     await tmp.writeAsBytes(bytes);
@@ -407,6 +412,27 @@ class CityGuides {
     );
     packsChanged.value++;
     return version;
+  }
+
+  /// Takes in the packs the guardian downloaded while the app was closed (`city-<id>.json`, the name they have here).
+  /// Every file is removed once read. Returns the city ids taken in.
+  Future<List<int>> importPacks(Directory inbox) async {
+    if (!await inbox.exists()) return const [];
+    final taken = <int>[];
+    for (final f in inbox.listSync().whereType<File>()) {
+      final id = int.tryParse(RegExp(r'city-(\d+)\.json$').firstMatch(f.path)?.group(1) ?? '');
+      if (id == null) continue;
+      try {
+        final have = (await packVersions())[id] ?? 0;
+        if (await _keepPack(id, await f.readAsBytes(), newerThan: have) > have) taken.add(id);
+      } catch (e) {
+        debugPrint('[guides] pack file ${f.path} unreadable: $e');
+      }
+      try {
+        await f.delete();
+      } catch (_) {}
+    }
+    return taken;
   }
 
   /// Which guides this phone should hold, from the server (null when it has no answer, for example

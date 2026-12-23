@@ -11,6 +11,7 @@ import '../../core/ui/glance.dart';
 import '../../utils/app_colors.dart';
 import '../ai/assistant/assistant_screen.dart';
 import '../reminders/place_reminders.dart';
+import '../reminders/time_reminders.dart';
 
 /// One thing Saarthi does in a tap: an icon, two words, and what happens.
 @immutable
@@ -219,6 +220,7 @@ class _RemindRowState extends State<_RemindRow> {
   void initState() {
     super.initState();
     unawaited(PlaceReminders.instance.load());
+    unawaited(TimeReminders.instance.load());
   }
 
   @override
@@ -226,13 +228,13 @@ class _RemindRowState extends State<_RemindRow> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     const color = Color(0xFF0D9488);
-    return ValueListenableBuilder<RemindersState>(
-      valueListenable: PlaceReminders.instance.state,
-      builder: (context, s, _) {
-        final n = s.reminders.length;
+    return ListenableBuilder(
+      listenable: Listenable.merge([PlaceReminders.instance.state, TimeReminders.instance.state]),
+      builder: (context, _) {
+        final n = PlaceReminders.instance.state.value.reminders.length + TimeReminders.instance.state.value.length;
         return Semantics(
           button: true,
-          label: n == 0 ? 'Remind me at a place' : 'Place reminders, $n waiting',
+          label: n == 0 ? 'Remind me at a place or time' : 'Reminders, $n waiting',
           excludeSemantics: true,
           child: Material(
             color: color.withValues(alpha: 0.08),
@@ -251,7 +253,7 @@ class _RemindRowState extends State<_RemindRow> {
                     const SizedBox(width: AppSpacing.sm),
                     Expanded(
                       child: Text(
-                        'Remind me at a place',
+                        'Remind me',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600),

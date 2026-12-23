@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:iconsax/iconsax.dart';
 
+import '../../core/ui/flush_icon.dart';
 import '../../features/chat/ui/chat_sections.dart';
 import '../theme/app_layout.dart';
 import '../theme/tokens.dart';
@@ -169,7 +170,7 @@ class _NavItem extends StatelessWidget {
                           : Colors.transparent,
                       borderRadius: AppRadii.pillAll,
                     ),
-                    child: Icon(
+                    child: FlushIcon(
                       selected ? selectedIcon : icon,
                       size: 22,
                       color: color,

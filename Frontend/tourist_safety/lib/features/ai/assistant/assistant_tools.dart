@@ -10,14 +10,19 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../app/router.dart' show rootNavigatorKey;
 import '../../../app/routes.dart';
+import '../../../core/location/app_location.dart';
 import '../../guide/city_pack.dart';
 import '../../guide/tour/tour.dart';
+import '../../location/share_location.dart';
+import '../../reminders/time_reminders.dart' show reminderWords;
 import '../../trips/trip_api.dart';
 import '../rag/city_guides_service.dart';
 import 'assistant_tool_data.dart';
 import 'chat_actions.dart' show scheduleReminder, screenRoute;
 import 'city_context.dart';
 import 'user_context.dart';
+
+export '../../reminders/time_reminders.dart' show reminderWords;
 
 /// A result the traveller can act on, drawn under the step: "Call 112" with a Call button. Nothing
 /// happens until they tap it.
@@ -158,8 +163,7 @@ class ToolHost {
     ];
   }
 
-  static Future<String?> _currentCity() async =>
-      (await CityContext.instance.current()).city;
+  static Future<String?> _currentCity() async => (await CityContext.instance.current()).townNow();
 
   static Future<bool> _dial(String number) =>
       launchUrl(Uri(scheme: 'tel', path: number));
@@ -179,12 +183,11 @@ class ToolHost {
   );
 
   static Future<bool> _shareLocation() async {
-    final at = (await CityContext.instance.current()).at;
+    final at = await AppLocation.current(LocationNeed.approximate, maxAge: const Duration(minutes: 2));
     if (at == null) return false;
+    final rough = (at.accuracyM ?? 0) > 150;
     await SharePlus.instance.share(
-      ShareParams(
-        text: 'I am here: https://maps.google.com/?q=${at.lat},${at.lon}',
-      ),
+      ShareParams(text: shareText(lat: at.lat, lon: at.lon, accuracyM: at.accuracyM ?? 0, approximate: rough)),
     );
     return true;
   }
@@ -283,19 +286,6 @@ class ToolOutcome {
   ToolCard? get card => cards.firstOrNull;
 
   bool get failed => result.containsKey('error');
-}
-
-/// "5:30 pm" today, "tomorrow 7:00 am", or "Sat 21 Dec, 9:00 am".
-String reminderWords(DateTime when, DateTime now) {
-  final h = when.hour % 12 == 0 ? 12 : when.hour % 12;
-  final clock =
-      '$h:${when.minute.toString().padLeft(2, '0')} ${when.hour < 12 ? 'am' : 'pm'}';
-  final day = DateTime(when.year, when.month, when.day);
-  final today = DateTime(now.year, now.month, now.day);
-  final gap = day.difference(today).inDays;
-  if (gap == 0) return clock;
-  if (gap == 1) return 'tomorrow $clock';
-  return '${_weekdays[when.weekday - 1].substring(0, 3)} ${when.day} ${_months[when.month - 1].substring(0, 3)}, $clock';
 }
 
 const _weekdays = [

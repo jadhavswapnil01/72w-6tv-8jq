@@ -56,7 +56,7 @@ class _ThinkingDeckState extends State<ThinkingDeck> {
     return TapRegion(
       onTapOutside: (_) => _toggle(false),
       child: Padding(
-        padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+        padding: const EdgeInsets.only(bottom: AppSpacing.xs), // close to the reply it belongs to
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: width),
           child: AnimatedSize(
@@ -90,22 +90,24 @@ class _ThinkingDeckState extends State<ThinkingDeck> {
         button: true,
         label: 'What Saarthi checked: $_summary. Tap to see all.',
         child: SizedBox(
-          height: 46 + layers * 7.0,
+          // Exactly what shows: the front card is 37 high, each card behind it peeks out 7 further.
+          height: layers == 0 ? 37 : 35 + layers * 7.0,
           child: Stack(
+            clipBehavior: Clip.none, // the front card's soft shadow
             children: [
               for (var i = layers; i >= 1; i--)
                 Positioned(
                   left: i * 9.0,
                   right: i * 9.0,
                   top: i * 7.0,
-                  height: 40,
+                  height: 35 + _Plate.gap,
                   child: _Plate(opacity: 1 - i * 0.18, shadow: false),
                 ),
               Positioned(
                 left: 0,
                 right: 0,
                 top: 0,
-                height: 42,
+                height: 37 + _Plate.gap,
                 child: _Plate(
                   child: Row(
                     children: [
@@ -114,6 +116,8 @@ class _ThinkingDeckState extends State<ThinkingDeck> {
                       Expanded(
                         child: AnimatedSwitcher(
                           duration: const Duration(milliseconds: 200),
+                          layoutBuilder: (current, previous) =>
+                              Stack(alignment: Alignment.centerLeft, children: [...previous, ?current]),
                           child: Text(
                             _summary,
                             key: ValueKey(_summary),
@@ -211,12 +215,15 @@ class _Plate extends StatelessWidget {
   final double opacity;
   final bool shadow;
 
+  /// Room under a card when they lie one below the other.
+  static const double gap = 5;
+
   @override
   Widget build(BuildContext context) {
     return Opacity(
       opacity: opacity.clamp(0.0, 1.0),
       child: Container(
-        margin: const EdgeInsets.only(bottom: 5),
+        margin: const EdgeInsets.only(bottom: gap),
         padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: 8),
         constraints: const BoxConstraints(minHeight: 36),
         decoration: BoxDecoration(

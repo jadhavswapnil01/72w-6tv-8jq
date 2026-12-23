@@ -13,10 +13,10 @@ from sqlalchemy.orm import Session
 from sqlalchemy import func
 
 from ..db import (
-    Tourist, Entity, EntityRating,
+    Authority, Tourist, Entity, EntityRating,
     EntityType, VerificationStatus, VerificationTier
 )
-from .auth import get_current_user
+from .auth import get_current_authority, get_current_user, signed_in
 from ..async_db import get_async_db
 from sqlalchemy import select, and_
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -82,6 +82,7 @@ def calculate_distance(lat1: float, lon1: float, lat2: float, lon2: float) -> fl
 @router.post("/register")
 async def register_entity(
     request: EntityRegistrationRequest,
+    _: Authority = Depends(get_current_authority),
     db: AsyncSession = Depends(get_async_db)
 ):
     """
@@ -131,6 +132,7 @@ async def get_nearby_entities(
     radius: int = 5000,
     verified_only: bool = True,
     limit: int = 20,
+    _: dict = Depends(signed_in),
     db: AsyncSession = Depends(get_async_db)
 ):
     """
@@ -293,6 +295,7 @@ async def rate_entity(
 @router.get("/{entity_id}")
 async def get_entity_details(
     entity_id: str,
+    _: dict = Depends(signed_in),
     db: AsyncSession = Depends(get_async_db)
 ):
     """
@@ -374,6 +377,7 @@ async def list_entities(
     verification_tier: Optional[str] = None,
     limit: int = 50,
     offset: int = 0,
+    _: dict = Depends(signed_in),
     db: AsyncSession = Depends(get_async_db)
 ):
     """

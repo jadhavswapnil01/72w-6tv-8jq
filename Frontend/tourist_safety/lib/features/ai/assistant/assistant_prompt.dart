@@ -57,13 +57,13 @@ class PromptBudget {
   );
 }
 
-/// Instructions for the on-device model. [notes] are private facts about the traveller (health,
-/// trip), from `UserContext.notes`; [languageInstruction] from `AssistantLanguage.instruction`.
+/// Instructions for the on-device model. [where] is `Whereabouts.sentence`; [notes] are private facts about the
+/// traveller (health, trip), from `UserContext.notes`; [languageInstruction] from `AssistantLanguage.instruction`.
 ///
 /// The text is sized to the model: a [compact] prompt (a small context window) keeps only what a
 /// small model needs, [tools] adds the rules for using them, and [style] says how long to answer.
 String localSystemPrompt({
-  String? city,
+  String? where,
   String? notes,
   String? languageInstruction,
   bool tools = false,
@@ -73,7 +73,7 @@ String localSystemPrompt({
 }) => [
   'You are Saarthi, a friendly travel companion for people travelling in India: places to see, food, customs, plans, getting around, and staying safe.',
   'To a greeting or thanks, reply in one or two warm sentences, without lists or safety advice. Bring up safety only when asked or when something is wrong.',
-  if (city != null) 'The traveller is in or near $city.',
+  ?where,
   if (notes != null && notes.isNotEmpty) notes,
   switch (style) {
     AnswerStyle.brief => 'Answer in one or two short sentences.',

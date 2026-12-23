@@ -10,24 +10,27 @@ A step walks the stages in order and does only what is due:
 Model calls are cached and quotas are shared with the rest of the server, so a step that runs out of quota
 stops where it is and the next one carries on.
 
-Which city: a city a phone asked for (it is there or about to be) and not ready yet, then pilots, then cities
-with a trip starting within 3 days, then other cities travellers have, then refreshes.
+Which city (`rank`): towns without a guide before refreshes; among them the ones people need soonest (a phone asks for
+it, a trip within 3 days, a pilot or a town on somebody's trip). No town gets more than three steps in a row while
+others wait, a step that brought nothing makes the next one wait longer, and a town the map knows no places of is set
+aside for a week: its travellers get the nearest bigger town's guide instead (prefetch.plan).
 """
 from __future__ import annotations
 
 import logging
 import os
 import time
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 
 from .. import db
 from ..cities import active_cities
 from ..common import cache
 from ..llm.run import quota_hit
-from ..models import City, GuideSection, KbVideo
+from ..models import City, Fact, GuideSection, KbVideo, Place
 from . import arrival, essentials, export, facts, guide, skeleton, tour, youtube
 
 logger = logging.getLogger(__name__)
@@ -38,6 +41,47 @@ VIDEOS_PER_STEP = int(os.getenv("KB_VIDEOS_PER_STEP", "6"))
 STEP_SECONDS = int(os.getenv("KB_STEP_SECONDS", "1200"))
 WANTED = "intel:kb:wanted"            # sorted set: city id -> last time a phone asked for its guide
 WANT_HOURS = 48
+LAST = "intel:kb:last"                # the towns of the last steps, newest first
+IN_ROW = 3                            # steps in a row one town may have while others wait
+READY_SECTIONS = 3
+ASIDE_DAYS = 7
+_WAIT_H = (0, 1, 6, 24, 72)           # hours to wait after 0, 1, 2, 3, 4 steps that brought nothing
+
+
+@dataclass(frozen=True)
+class CityNeed:
+    """What the queue knows of a town."""
+    id: int
+    people_soon: int = 0                       # 3 a phone asks for it, 2 a trip within 3 days, 1 pilot or on a trip
+    sections: int = 0
+    places: int = 0
+    tries_without_gain: int = 0
+    last_step_at: Optional[datetime] = None
+    in_row: int = 0                            # steps it has just had, one after the other
+
+
+def _aside(places: int, tries: int, last: Optional[datetime], now: datetime) -> bool:
+    return places == 0 and tries >= 2 and last is not None and now - last < timedelta(days=ASIDE_DAYS)
+
+
+def rank(cities: list[CityNeed], now: datetime) -> list[CityNeed]:
+    """The towns worth a step now, best first."""
+    def waits(c: CityNeed) -> bool:
+        if c.last_step_at is None:
+            return False
+        hours = _WAIT_H[min(c.tries_without_gain, len(_WAIT_H) - 1)]
+        return _aside(c.places, c.tries_without_gain, c.last_step_at, now) or \
+            now - c.last_step_at < timedelta(hours=hours)
+    never = datetime.min.replace(tzinfo=timezone.utc)
+    return sorted((c for c in cities if not waits(c)), key=lambda c: (
+        c.in_row >= IN_ROW, c.sections >= READY_SECTIONS, -c.people_soon, c.sections, c.last_step_at or never, c.id))
+
+
+def set_aside(city: City) -> bool:
+    """Nothing to build a guide from (a hamlet on the way): the nearest bigger town's guide serves here."""
+    m = city.meta or {}
+    return _aside(int((m.get("kb_counts") or {}).get("places", 1)), int(m.get("kb_tries") or 0),
+                  _ts(m.get("kb_step_at")), datetime.now(timezone.utc))
 
 
 def _ts(raw: Optional[str]) -> Optional[datetime]:
@@ -93,9 +137,33 @@ async def _queued(s, ids: list[int]) -> dict[int, int]:
     return dict(rows.all())
 
 
+async def _counts(s, ids: list[int]) -> dict[int, dict[str, int]]:
+    """What each town's guide has: places, facts, written sections, place cards, videos watched."""
+    out = {i: {"places": 0, "facts": 0, "sections": 0, "cards": 0, "videos": 0} for i in ids}
+    if not ids:
+        return out
+    card = func.sum(case((Place.details.has_key("card"), 1), else_=0))  # noqa: W601 - a JSONB operator
+    for what, q in (
+        ("places", select(Place.city_id, func.count(), card).where(Place.city_id.in_(ids), Place.status == "active")
+         .group_by(Place.city_id)),
+        ("facts", select(Fact.city_id, func.count()).where(Fact.city_id.in_(ids), Fact.status == "active")
+         .group_by(Fact.city_id)),
+        ("sections", select(GuideSection.city_id, func.count()).where(
+            GuideSection.city_id.in_(ids), func.length(GuideSection.body) > 200).group_by(GuideSection.city_id)),
+        ("videos", select(KbVideo.city_id, func.count()).where(KbVideo.city_id.in_(ids), KbVideo.status == "done")
+         .group_by(KbVideo.city_id)),
+    ):
+        for row in (await s.execute(q)).all():
+            out[row[0]][what] = int(row[1])
+            if what == "places":
+                out[row[0]]["cards"] = int(row[2] or 0)
+    return out
+
+
 async def next_city() -> Optional[tuple[int, str, list[str]]]:
     """(city id, why, stages due) of the city to work on now, or None."""
     wanted = await wanted_ids()
+    last = [int(x) for x in await cache.redis().lrange(LAST, 0, IN_ROW - 1)]
     async with db.session() as s:
         cities = {c.id: c for c in await active_cities(s, 80)}
         for cid in wanted:
@@ -104,32 +172,22 @@ async def next_city() -> Optional[tuple[int, str, list[str]]]:
                 if c:
                     cities[cid] = c
         queued = await _queued(s, list(cities))
+        counts = await _counts(s, list(cities))
     soon = date.today() + timedelta(days=3)
-    best = None
+    due, needs, why = {}, [], {}
     for c in cities.values():
-        due = stages_due(c, queued.get(c.id, 0))
-        if not due:
+        due[c.id] = stages_due(c, queued.get(c.id, 0))
+        if not due[c.id]:
             continue
-        # Not the same city again within 20 minutes, unless a phone is waiting for it.
-        if not _older((c.meta or {}).get("kb_step_at"), 20 / 1440) and c.id not in wanted:
-            continue
-        ready = c.kb_status == "ready"
-        if c.id in wanted and not ready:
-            rank, why = 0, "asked for by a phone"
-        elif c.pilot and not ready:
-            rank, why = 1, "pilot city"
-        elif c.next_trip_start and c.next_trip_start <= soon and not ready:
-            rank, why = 2, "trip starting soon"
-        elif not ready:
-            rank, why = 3, "travellers have trips here"
-        elif c.id in wanted or c.pilot or (c.next_trip_start and c.next_trip_start <= soon):
-            rank, why = 4, "refresh"
-        else:
-            rank, why = 5, "refresh"
-        key = (rank, -(c.trip_count or 0), c.id)
-        if best is None or key < best[0]:
-            best = (key, c.id, why, due)
-    return (best[1], best[2], best[3]) if best else None
+        people, why[c.id] = (3, "a phone asks for it") if c.id in wanted else \
+            (2, "trip starting soon") if c.next_trip_start and c.next_trip_start <= soon else \
+            (1, "pilot or on a trip") if c.pilot or c.trip_count else (0, "seen lately")
+        m, n = c.meta or {}, counts[c.id]
+        row = next((i for i, x in enumerate(last) if x != c.id), len(last))
+        needs.append(CityNeed(c.id, people, n["sections"], n["places"], int(m.get("kb_tries") or 0),
+                              _ts(m.get("kb_step_at")), row))
+    best = rank(needs, datetime.now(timezone.utc))
+    return (best[0].id, why[best[0].id], due[best[0].id]) if best else None
 
 
 async def step(city_id: int, budget_s: int = STEP_SECONDS, force: Optional[list[str]] = None) -> dict:
@@ -147,6 +205,7 @@ async def step(city_id: int, budget_s: int = STEP_SECONDS, force: Optional[list[
             if city is None:
                 return {"error": "no such city"}
             due = set(stages_due(city, (await _queued(s, [city_id])).get(city_id, 0))) | set(force or [])
+            before = (await _counts(s, [city_id]))[city_id]
             city.meta = {**(city.meta or {}), "kb_step_at": _now()}
             await s.commit()
         out["due"] = sorted(due)
@@ -203,9 +262,12 @@ async def step(city_id: int, budget_s: int = STEP_SECONDS, force: Optional[list[
                 out["tours"] = await tour.warm(s, city)
             out["chunks"] = await guide.index(s, city)
             out["publish"] = await export.publish(s, city)
-            n_sections = (await s.execute(select(func.count()).where(
-                GuideSection.city_id == city.id, func.length(GuideSection.body) > 200))).scalar() or 0
-            if n_sections >= 3 and city.kb_version > 0:
+            after = (await _counts(s, [city_id]))[city_id]
+            gained = [k for k in after if after[k] > before[k]]
+            city.meta = {**(city.meta or {}), "kb_counts": after,
+                         "kb_tries": 0 if gained else int((city.meta or {}).get("kb_tries") or 0) + 1}
+            out["gained"] = gained
+            if after["sections"] >= READY_SECTIONS and city.kb_version > 0:
                 if city.kb_status != "ready":
                     city.kb_status = "ready"
                     await r.zrem(WANTED, str(city.id))
@@ -233,6 +295,8 @@ async def tick() -> dict:
         if not pick:
             return {"idle": True}
         cid, why, due = pick
+        await r.lpush(LAST, str(cid))
+        await r.ltrim(LAST, 0, IN_ROW - 1)
         logger.info("kb: city %s (%s), due %s", cid, why, due)
         return {"why": why, **(await step(cid))}
     finally:

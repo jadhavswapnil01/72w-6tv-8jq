@@ -384,6 +384,10 @@ DateTime? tripDay(String? v) {
 
 bool hasClock(String? v) => v != null && v.length > 10;
 
+/// Calendar days from [a] to [b]: from 10 pm to 6 am it is one, though only eight hours pass.
+int daysBetween(DateTime a, DateTime b) =>
+    DateTime.utc(b.year, b.month, b.day).difference(DateTime.utc(a.year, a.month, a.day)).inDays;
+
 String wireDay(DateTime d) => DateFormat('yyyy-MM-dd').format(d);
 
 String wireTime(DateTime d) => DateFormat("yyyy-MM-dd'T'HH:mm").format(d);

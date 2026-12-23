@@ -6,34 +6,61 @@ import '../../utils/app_colors.dart';
 import '../ai/assistant/assistant_screen.dart';
 import 'trip_plan.dart';
 
-/// The item that comes next (or is happening now), from a sorted plan; null when everything is past.
-TripItem? nextItem(List<TripItem> items, DateTime now) {
-  TripItem? best;
-  DateTime? bestAt;
-  for (final it in items) {
-    final s = tripTime(it.start), e = tripTime(it.end);
-    if (s == null) continue;
-    final over = (e ?? s.add(const Duration(hours: 2))).isBefore(now);
-    if (over) continue;
-    if (bestAt == null || s.isBefore(bestAt)) {
-      best = it;
-      bestAt = s;
-    }
-  }
-  return best;
+/// When [it] is over by its own times. A stay ends at check-out (11 am when none is written), something without a
+/// clock takes its whole day, and something with only a start two hours.
+DateTime? itemEnd(TripItem it) {
+  final s = tripTime(it.start), e = tripTime(it.end);
+  if (e != null && hasClock(it.end)) return e;
+  final day = e ?? s;
+  if (day == null) return null;
+  if (it.kind == ItemKind.stay) return DateTime(day.year, day.month, day.day + (e == null ? 1 : 0), 11);
+  return e == null && hasClock(it.start) ? s!.add(const Duration(hours: 2)) : DateTime(day.year, day.month, day.day + 1);
 }
 
-/// "in 3 h 20 min", "in 2 days", "now".
-String untilText(DateTime at, DateTime now) {
+/// What is going on now: the visit or the journey under way, else the stay. A visit without a clock can be any time
+/// of its day, so it is never "now".
+TripItem? itemOnNow(List<TripItem> items, DateTime now) {
+  TripItem? on, stay;
+  for (final it in items) {
+    final s = tripTime(it.start), end = itemEnd(it);
+    if (s == null || end == null || s.isAfter(now) || !end.isAfter(now)) continue;
+    if (it.kind == ItemKind.stay) {
+      stay = it;
+    } else if (hasClock(it.start)) {
+      on = it;
+    }
+  }
+  return on ?? stay;
+}
+
+/// What comes next in a sorted plan, or null when everything is past. The hotel somebody already stays at is "next"
+/// only when nothing else is left: it began first, and would hide every visit until they check out.
+/// [after] is left out: it is on already.
+TripItem? nextItem(List<TripItem> items, DateTime now, {TripItem? after}) {
+  TripItem? next, stay;
+  for (final it in items) {
+    final s = tripTime(it.start), end = itemEnd(it);
+    if (s == null || end == null || end.isBefore(now) || it.id == after?.id) continue;
+    if (it.kind == ItemKind.stay && s.isBefore(now)) {
+      stay ??= it;
+    } else if (next == null || s.isBefore(tripTime(next.start)!)) {
+      next = it;
+    }
+  }
+  return next ?? stay;
+}
+
+/// "in 3 h 20 min", "tomorrow", "in 2 days", "now". Without a [clock] only the days count: "today".
+String untilText(DateTime at, DateTime now, {bool clock = true}) {
   final d = at.difference(now);
-  if (d.inMinutes <= 0) return 'now';
-  if (d.inMinutes < 60) return 'in ${d.inMinutes} min';
-  if (d.inHours < 24) {
+  if (clock && d.inHours < 24) {
+    if (d.inMinutes <= 0) return 'now';
+    if (d.inMinutes < 60) return 'in ${d.inMinutes} min';
     final m = d.inMinutes % 60;
     return 'in ${d.inHours} h${m >= 5 ? ' $m min' : ''}';
   }
-  final days = (d.inHours / 24).round();
-  return days == 1 ? 'tomorrow' : 'in $days days';
+  final days = daysBetween(now, at);
+  return days <= 0 ? 'today' : (days == 1 ? 'tomorrow' : 'in $days days');
 }
 
 /// The top of the trip: what is next, when, and the help for it in one tap (the safest way there,
@@ -49,7 +76,8 @@ class TripNextUp extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = now ?? DateTime.now();
     final at = tripTime(item.start)!;
-    final when = untilText(at, t);
+    final timed = hasClock(item.start);
+    final begun = !at.isAfter(t) && (timed || item.kind == ItemKind.stay);
     final spot = item.spot;
     final where = spot?.name ?? spot?.city;
     final city = spot?.city;
@@ -102,10 +130,10 @@ class TripNextUp extends StatelessWidget {
                     width: 44,
                     height: 44,
                     decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.18),
+                      color: AppColors.onPrimary.withValues(alpha: 0.18),
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: Icon(item.icon, color: Colors.white, size: 22),
+                    child: Icon(item.icon, color: AppColors.onPrimary, size: 22),
                   ),
                   const SizedBox(width: AppSpacing.md),
                   Expanded(
@@ -113,29 +141,29 @@ class TripNextUp extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          when == 'now' ? 'Now' : 'Next · $when',
+                          begun ? 'Now' : 'Next · ${untilText(at, t, clock: timed)}',
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
                             letterSpacing: 0.3,
-                            color: Colors.white.withValues(alpha: 0.85),
+                            color: AppColors.onPrimary.withValues(alpha: 0.85),
                           ),
                         ),
                         Text(
                           item.label,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: Colors.white),
+                          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.onPrimary),
                         ),
                         Text(
                           [
-                            '${dayText(at)}, ${clockText(item.start)}',
+                            whenText(item.start),
                             if (travel && from != null) 'from $from',
                             if (!travel && city != null) city,
                           ].join(' · '),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 12.5, color: Colors.white.withValues(alpha: 0.85)),
+                          style: TextStyle(fontSize: 12.5, color: AppColors.onPrimary.withValues(alpha: 0.85)),
                         ),
                       ],
                     ),
@@ -172,7 +200,7 @@ class _Action extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Material(
-    color: Colors.white.withValues(alpha: 0.16),
+    color: AppColors.onPrimary.withValues(alpha: 0.14),
     borderRadius: BorderRadius.circular(12),
     clipBehavior: Clip.antiAlias,
     child: InkWell(
@@ -181,13 +209,13 @@ class _Action extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
         child: Column(
           children: [
-            Icon(icon, size: 18, color: Colors.white),
+            Icon(icon, size: 18, color: AppColors.onPrimary),
             const SizedBox(height: 4),
             Text(
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Colors.white),
+              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.onPrimary),
             ),
           ],
         ),

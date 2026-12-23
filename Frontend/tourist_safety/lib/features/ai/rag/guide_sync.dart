@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:http/http.dart' as http;
 import 'package:saarthi_core/saarthi_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -139,6 +140,33 @@ class PlannedGuide {
   ];
 }
 
+/// A guide the traveller needs that is not on the phone, and why, in words for the guides screen.
+@immutable
+class PackProblem {
+  const PackProblem(this.city, this.reason);
+
+  /// The town; empty when not even the list of guides came.
+  final String city;
+  final String reason;
+
+  static const notMade = 'Not made yet';
+  static const offline = 'No internet';
+  static const unreadable = 'Could not be read';
+  static const wifi = 'Waiting for Wi-Fi';
+  static const later = 'Comes 10 days before you go';
+  static const noAnswer = 'Saarthi did not answer';
+
+  /// Trying again now can help.
+  bool get canRetry => reason != notMade;
+
+  static String of(Object error) => switch (error) {
+    FormatException() => unreadable,
+    SocketException() || TimeoutException() => offline,
+    http.ClientException() => noAnswer,
+    _ => unreadable,
+  };
+}
+
 /// Keeps the guides the traveller needs on the phone. The server says which (the city they are in,
 /// the next stop of the trip, later stops) and when: the next stop's guide comes on any network as
 /// soon as they are within 150 km of it or 3 days before it starts, and at the latest when they
@@ -166,6 +194,12 @@ class GuideSync {
   /// Folder shared with the guardian service: `state.json` (what the phone has, the trip) written
   /// here, `inbox/` filled by the guardian.
   final Future<Directory> Function()? shared;
+
+  /// The guides wanted but not on the phone, after the last run.
+  final problems = ValueNotifier<List<PackProblem>>(const []);
+
+  /// The towns the server last named, so a run without internet can still say what is missing.
+  List<PlannedGuide> _planned = const [];
 
   static const _lastRunKey = 'ai_guide_sync_at';
   static const _minGap = Duration(minutes: 5);
@@ -233,9 +267,19 @@ class GuideSync {
     final fetched = <String>[];
     try {
       final dir = await shared?.call();
-      if (dir != null)
+      if (dir != null) {
         fetched.addAll(await guides.importFrom(Directory('${dir.path}/inbox')));
-      if (net.offline) return fetched;
+        await guides.importPacks(Directory('${dir.path}/inbox/packs'));
+      }
+      if (net.offline) {
+        final have = await guides.packVersions();
+        final missing = _planned.where((p) => !have.containsKey(p.cityId));
+        problems.value = [
+          for (final p in missing) PackProblem(p.city, PackProblem.offline),
+          if (_planned.isEmpty && have.isEmpty) const PackProblem('', PackProblem.offline),
+        ];
+        return fetched;
+      }
       final onWifi =
           net.transport == Transport.wifi ||
           net.transport == Transport.ethernet;
@@ -263,13 +307,27 @@ class GuideSync {
         trip: stops,
         have: packs,
       );
+      final missing = <PackProblem>[
+        if (plan == null) ...[
+          for (final p in _planned)
+            if (!packs.containsKey(p.cityId)) PackProblem(p.city, PackProblem.noAnswer),
+          if (_planned.isEmpty && packs.isEmpty) const PackProblem('', PackProblem.noAnswer),
+        ],
+      ];
       if (plan != null) {
-        for (final p in PlannedGuide.listFrom(plan)) {
+        _planned = PlannedGuide.listFrom(plan);
+        for (final p in _planned) {
+          final have = packs.containsKey(p.cityId);
+          if (p.packVersion == 0 && !have) missing.add(PackProblem(p.city, PackProblem.notMade));
           final allowed =
               force ||
               p.download == 'now' ||
               (p.download == 'wifi' && (onWifi || !wifiOnly));
-          if (!allowed) continue;
+          if (!allowed) {
+            if (p.packVersion > 0 && !have)
+              missing.add(PackProblem(p.city, p.download == 'wifi' ? PackProblem.wifi : PackProblem.later));
+            continue;
+          }
           final name = p.legacyName;
           if (name != null) {
             final have = guides.states.value[name];
@@ -288,15 +346,19 @@ class GuideSync {
           }
           if (p.packVersion > 0 && !p.packCurrent) {
             try {
-              await guides.downloadPack(p.cityId, have: packs[p.cityId] ?? 0);
+              final got = await guides.downloadPack(p.cityId, have: packs[p.cityId] ?? 0);
+              if (got == null && !have) missing.add(PackProblem(p.city, PackProblem.notMade));
             } catch (e) {
               debugPrint('[guides] sync: pack ${p.city} failed: $e');
+              if (!have) missing.add(PackProblem(p.city, PackProblem.of(e)));
             }
           }
         }
         final again = (plan['check_again_s'] as num?)?.toInt() ?? 6 * 3600;
         _schedule(Duration(seconds: again.clamp(600, 6 * 3600)));
       }
+      problems.value = missing;
+      await _writeShared(dir, stops);
 
       // By name: the current city's guide when the city changed (any network, also for guides the
       // server's plan does not cover), newer versions of guides on the phone (Wi-Fi, every [every]),
@@ -366,6 +428,9 @@ class GuideSync {
           'have': {
             for (final s in guides.states.value.values)
               if (s.usable) s.city: s.version,
+          },
+          'packs': {
+            for (final e in (await guides.packVersions()).entries) '${e.key}': e.value,
           },
           'trip': stops,
           'written_at': DateTime.now().toIso8601String(),

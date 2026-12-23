@@ -132,7 +132,10 @@ class SaarthiCorePlugin : FlutterPlugin, ActivityAware, SaarthiCoreHostApi {
                         if (lat == null || lon == null) {
                             result.error("bad-args", "lat and lon are required", null)
                         } else {
-                            runtime.injectFix(lat, lon, call.argument<Double>("accuracyM"), call.argument<Boolean>("refresh") ?: true)
+                            runtime.injectFix(
+                                lat, lon, call.argument<Double>("accuracyM"),
+                                call.argument<Number>("atMs")?.toLong(), call.argument<Boolean>("refresh") ?: true,
+                            )
                             result.success(null)
                         }
                     }

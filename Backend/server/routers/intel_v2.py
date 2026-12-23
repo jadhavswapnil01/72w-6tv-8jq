@@ -64,14 +64,14 @@ async def zones_sync(bbox: str, since: int = Query(0, ge=0), _: Tourist = Depend
     env = func.ST_MakeEnvelope(wb, sb, eb, nb, 4326)
     q = select(Zone).where(Zone.seq > since, Zone.geom.op("&&")(env))
     if since == 0:
-        q = q.where(Zone.deleted.is_(False), Zone.valid_until > now)
+        q = q.where(Zone.deleted.is_(False), Zone.valid_until > now, Zone.kind != "town")
     rows = list((await s.execute(q.order_by(Zone.seq).limit(PAGE + 1))).scalars().all())
     more = len(rows) > PAGE
     rows = rows[:PAGE]
     live, gone = [], []
     for z in rows:
-        if z.deleted or (z.valid_until and z.valid_until <= now):
-            gone.append(z.id)
+        if z.deleted or z.kind == "town" or (z.valid_until and z.valid_until <= now):
+            gone.append(z.id)          # a notice for a whole town is never drawn
         else:
             live.append(zone_mod.zone_json(z, at=now))
     top = rows[-1].seq if rows else since
@@ -304,6 +304,7 @@ async def place_detail(place_id: int, _: Tourist = Depends(get_current_user),
                        s: AsyncSession = Depends(intel_db.get_session)):
     """One place: its card and every fact known about it, each with where it came from and when."""
     _ready()
+    from ..intel.kb.export import cites
     p = await s.get(Place, place_id)
     if p is None:
         raise HTTPException(404, "place not found")
@@ -316,7 +317,7 @@ async def place_detail(place_id: int, _: Tourist = Depends(get_current_user),
             "facts": [{"id": f.id, "topic": f.topic, "key": f.key, "text": f.text, "value": f.value,
                        "confidence": f.confidence, "status": f.status, "sources": f.n_sources,
                        "seen": f.observed_at.isoformat() if f.observed_at else None,
-                       "cite": [{k: c.get(k) for k in ("url", "at", "label", "kind")} for c in (f.citations or [])]}
+                       "cite": cites(f.citations, 10)}
                       for f in rows]}
 
 
@@ -330,6 +331,9 @@ def _uid(user: Tourist) -> str:
 class ChatPoint(BaseModel):
     lat: float = Field(..., ge=-90, le=90)
     lng: float = Field(..., ge=-180, le=180)
+    accuracy_m: Optional[int] = Field(None, ge=0, le=100_000)
+    age_s: Optional[int] = Field(None, ge=0, le=31_536_000,
+                                 description="seconds since the phone was there (by the phone's own clock)")
 
 
 class ChatStop(BaseModel):
@@ -360,13 +364,18 @@ class ChatIn(BaseModel):
     message: str = Field(..., min_length=1, max_length=2000)
     conversation_id: Optional[str] = Field(None, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
     location: Optional[ChatPoint] = Field(None, description="only when the traveller shares it")
-    city: Optional[str] = Field(None, max_length=120, description="the city, when only the city is shared")
+    city: Optional[str] = Field(None, max_length=120, description="the last town the phone was in")
+    city_age_s: Optional[int] = Field(None, ge=0, le=31_536_000, description="seconds since it was there")
     trip: list[ChatStop] = Field(default_factory=list, max_length=10)
+    use_trip: Optional[bool] = Field(None, description="whether the traveller lets this answer use their trip plans; an app "
+                                     "that does not say is taken at its word by the stops it shared")
     health: list[str] = Field(default_factory=list, max_length=10)
     history: list[dict] = Field(default_factory=list, max_length=12, description="used when the server has none")
     language: Optional[str] = Field(None, max_length=10)
     image: Optional[ChatImage] = None
     can_render: Optional[list[str]] = Field(None, max_length=40, description="card types the app draws")
+    can_do: list[str] = Field(default_factory=list, max_length=20, description="what the app carries out by itself when "
+                              "the traveller asks for it, shown with Undo (place_reminder, reminder)")
     phone: Optional[ChatPhone] = None
     guide: Optional[ChatGuide] = Field(None, description="the place Saarthi is guiding the traveller around")
 
@@ -408,9 +417,11 @@ async def chat_stream(body: ChatIn, user: Tourist = Depends(get_current_user)):
         from ..intel.kb import prefetch
         try:
             async with intel_db.session() as s:
-                ctx = tools.Ctx(s=s, user_id=uid, trip=[t.model_dump() for t in body.trip],
+                ctx = tools.Ctx(s=s, user_id=uid, account_id=user.id, trip=[t.model_dump() for t in body.trip],
+                                use_trip=bool(body.trip) if body.use_trip is None else body.use_trip,
                                 health=[h.strip()[:80] for h in body.health if h.strip()],
                                 language=body.language or "en",
+                                can_do=set(body.can_do) if "did" in (body.can_render or []) else set(),
                                 phone={"guides": [g.strip()[:60] for g in body.phone.guides if g.strip()],
                                        "offline_model": body.phone.offline_model, "contacts": body.phone.contacts,
                                        "screen": (body.phone.screen or "").strip()[:40] or None}
@@ -423,8 +434,10 @@ async def chat_stream(body: ChatIn, user: Tourist = Depends(get_current_user)):
                         ctx.city = await s.get(City, ctx.guide.city_id)  # the place says where they are
                 if body.location:
                     ctx.lat, ctx.lng = body.location.lat, body.location.lng
+                    ctx.accuracy_m, ctx.pos_age_s = body.location.accuracy_m, body.location.age_s
                     ctx.city = await prefetch.city_at(s, ctx.lat, ctx.lng, register=False)
                 elif body.city:
+                    ctx.city_age_s = body.city_age_s
                     ctx.city = await tools.find_city(ctx, body.city)
                 async for ev in agent.respond(
                         s, uid, message=body.message, conversation_id=body.conversation_id, ctx=ctx,

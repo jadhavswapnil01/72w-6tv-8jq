@@ -3,11 +3,11 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/location/app_location.dart';
 import '../../services/api_service.dart';
 import '../../services/database_service.dart';
 import '../ai/assistant/chat_v2_api.dart';
@@ -214,23 +214,8 @@ class TripApi {
   /// Where the phone is, if the traveller has already allowed location: it lets "from here" and "where I am
   /// staying" in what they share mean something. Never asks for the permission itself.
   Future<({double lat, double lng})?> _where() async {
-    try {
-      final allowed = await Geolocator.checkPermission();
-      if (allowed == LocationPermission.denied ||
-          allowed == LocationPermission.deniedForever ||
-          allowed == LocationPermission.unableToDetermine) {
-        return null;
-      }
-      final p =
-          await Geolocator.getLastKnownPosition() ??
-          await Geolocator.getCurrentPosition(
-            locationSettings: const LocationSettings(accuracy: LocationAccuracy.medium, timeLimit: Duration(seconds: 4)),
-          );
-      return (lat: p.latitude, lng: p.longitude);
-    } catch (e) {
-      debugPrint('[trip] location not sent: $e');
-      return null;
-    }
+    final p = await AppLocation.current(LocationNeed.approximate, timeout: const Duration(seconds: 4));
+    return p == null ? null : (lat: p.lat, lng: p.lon);
   }
 
   /// Sends tickets, photos, voice notes and text to be read together (in parts, if there is a lot), with where

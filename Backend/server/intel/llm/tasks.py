@@ -90,6 +90,9 @@ TASKS: dict[str, TaskSpec] = {
     "chat_memory": TaskSpec(SMALL, max_tokens=400, priority="batch", cache_ttl=0),
     # The running gist of a long chat (what was decided, places and plans talked about), rewritten every few turns.
     "chat_gist": TaskSpec(SMALL + LITE[:1], max_tokens=500, temperature=0.2, priority="batch", cache_ttl=0),
+    # Marks Saarthi's answers in the hand-run evaluation (chat/evaluate.py).
+    "answer_judge": TaskSpec(["gemini-3.1-flash-lite", "gemini-3.5-flash-lite"], max_tokens=1500, temperature=0.0,
+                             priority="interactive", thinking="low", timeout_s=40),
     "translate": TaskSpec(SMALL + LITE[:1], max_tokens=1500, priority="interactive", cache_ttl=30 * 86400),
 
     # ---- trips -----------------------------------------------------------------------------------------------

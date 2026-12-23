@@ -136,7 +136,7 @@ def storable(used: list[str], has_location: bool, blocks: list[dict]) -> bool:
         return False
     if "place_info" in used and has_location:      # its answer may carry the distance from where they stood
         return False
-    return not any(b.get("type") in ("trip_change", "profile_change") for b in blocks)
+    return not any(b.get("type") in ("trip_change", "profile_change", "did") for b in blocks)
 
 
 async def store(s: AsyncSession, city_id: Optional[int], language: str, message: str, answer: str,

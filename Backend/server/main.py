@@ -66,7 +66,8 @@ ipfs_process = None
 ganache_process = None
 
 # Import our modules
-from .db import init_database, check_database_connection
+from .db import Authority, init_database, check_database_connection
+from .desk_access import is_development
 from .blockchain import init_blockchain
 from .routers import issuance, access, auth, groups, alerts, tracking, users, cells
 from .routers.auth import verify_access_token
@@ -85,7 +86,6 @@ from server.redis_client import redis_cache
 from .routers import authority_alerts
 from .routers import knowledge_base
 from .routers import mesh as mesh_router  # Saarthi BLE mesh keys + relay uplink
-from .routers import vector_db_generation
 # ADD THIS IMPORT
 from .routers import sse_stream  # NEW - SSE streaming endpoints
 from .routers import intel_v2  # zones v2, cities, events, authority reports
@@ -287,18 +287,6 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.error(f"Medical system initialization failed: {e}")
         
-    try:
-        flutter_tool = os.path.join(
-            vector_db_generation.FLUTTER_PROJECT_ROOT,
-            vector_db_generation.DART_GENERATOR_PATH
-        )
-        if not os.path.exists(flutter_tool):
-            logger.warning(f"Flutter VDB generator not found at {flutter_tool}")
-        else: 
-            logger.info("Flutter Root Project Path Exists")
-    except Exception as e:
-        logger.error(f"Flutter tool check failed: {e}")
-    
     # logger.info("DTID Server startup complete")
     
     
@@ -359,6 +347,13 @@ async def lifespan(app: FastAPI):
     logger.info("Lifespan shutdown sequence complete.")
 
 
+def description_urls(env: str | None = None) -> dict:
+    """The list of every address is for developers: switched off outside development."""
+    if is_development(env):
+        return {"docs_url": "/docs", "redoc_url": "/redoc", "openapi_url": "/openapi.json"}
+    return {"docs_url": None, "redoc_url": None, "openapi_url": None}
+
+
 # Create FastAPI application
 app = FastAPI(
     title="Digital Tourist ID (DTID) API",
@@ -387,8 +382,7 @@ app = FastAPI(
     """,
     version="2.0.0",
     lifespan=lifespan,
-    docs_url="/docs",
-    redoc_url="/redoc"
+    **description_urls(),
 )
 
 app.add_middleware(
@@ -406,7 +400,7 @@ async def log_requests(request: Request, call_next):
     start_time = time.time()
     
     # Log the request
-    logger.info(f"Request: {request.method} {request.url}")
+    logger.info(f"Request: {request.method} {request.url.path}")  # never the query: live streams carry a token there
     
     response = await call_next(request)
     
@@ -439,7 +433,6 @@ app.include_router(knowledge_base.router)
 app.include_router(models_catalog.router)
 app.include_router(app_update.router)  # app version check and APK download
 app.include_router(app_logs.router)  # developer-switch diagnostic logs from the app
-app.include_router(vector_db_generation.router)
 # ADD THIS LINE
 app.include_router(sse_stream.router)  # SSE streaming for real-time updates
 app.add_exception_handler(HTTPException, http_exception_handler)
@@ -455,7 +448,7 @@ app.include_router(checkin_v2.router)  # /v2/checkin
 async def root():
     """Root endpoint with basic system information"""
     return {
-        "documentation": "/docs",
+        "service": "Saarthi",
         "health": "/health",
         "authentication": "JWT with mobile OTP",
         "encryption": "AES-GCM with DEK wrapping"
@@ -549,7 +542,10 @@ async def health_check():
             for s in health_status["services"].values()
         )
         health_status["status"] = "healthy" if all_ok else "degraded"
-        
+        if not is_development():
+            for service in health_status["services"].values():
+                service.pop("details", None)  # addresses and error texts are for the logs, not for visitors
+
         return JSONResponse(content=health_status, status_code=200 if all_ok else 503)
         
     except Exception as e:
@@ -559,69 +555,8 @@ async def health_check():
             content={"status": "unhealthy", "error": str(e)}
         )
 
-@app.get("/config")
-async def get_system_config():
-    """Get system configuration information"""
-    try:
-        config = {
-            "version": "2.0.0",
-            "environment": os.getenv("ENVIRONMENT", "development"),
-            "blockchain": {
-                "rpc_url": os.getenv("RPC_URL", "http://127.0.0.1:8545"),
-                "contract_address": os.getenv("CONTRACT_ADDRESS"),
-                "network": "local-development"
-            },
-            "database": {
-                "type": "MySQL",
-                "connection_status": "checking..."
-            },
-            "authentication": {
-                "method": "JWT + SMS OTP",
-                "jwt_expiry_hours": 24,
-                "otp_expiry_minutes": 5
-            },
-            "features": {
-                "encryption": "AES-GCM 256-bit with DEK wrapping",
-                "blockchain_audit": True,
-                "signature_verification": "Ethereum ECDSA",
-                "mobile_registration": True,
-                "tourist_groups": True,
-                "panic_button": True,
-                "live_location_sharing": True,
-                "evidence_upload": True,
-                "safety_monitoring": True,
-                "verified_entities": True
-            },
-            "security": {
-                "master_key_configured": bool(os.getenv("MASTER_KEY")),
-                "jwt_secret_configured": bool(os.getenv("JWT_SECRET_KEY")),
-                "private_key_configured": bool(os.getenv("PRIVATE_KEY")),
-                "mobile_pepper_configured": bool(os.getenv("MOBILE_HASH_PEPPER"))
-            },
-            "storage": {
-                "evidence_directory": "storage/evidence",
-                "max_file_size_mb": 50
-            }
-        }
-        
-        # Check database connection for config
-        try:
-            from .db import check_database_connection
-            config["database"]["connection_status"] = "connected" if check_database_connection() else "disconnected"
-        except:
-            config["database"]["connection_status"] = "error"
-        
-        return config
-        
-    except Exception as e:
-        logger.error(f"Config retrieval failed: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to get system configuration: {str(e)}"
-        )
-
 @app.get("/stats")
-async def get_system_stats():
+async def get_system_stats(_: Authority = Depends(auth.get_current_authority)):
     """Get system statistics"""
     try:
         from .db import Tourist, Alert, TouristGroup, LiveShareSession, Evidence
@@ -784,8 +719,7 @@ async def not_found_handler(request: Request, exc):
         status_code=404,
         content={
             "error": "Not Found",
-            "detail": f"The requested endpoint {request.url.path} was not found.",
-            "available_docs": "/docs"
+            "detail": f"The requested endpoint {request.url.path} was not found."
         }
     )
 

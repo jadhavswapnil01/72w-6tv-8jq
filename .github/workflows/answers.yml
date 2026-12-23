@@ -1,0 +1,58 @@
+name: answers
+
+# Judges Saarthi's answers with the real models: 60 invented situations (Backend/test/answers/cases.json), checked by
+# rules and by a second model. Nothing on the server is touched. It uses the free daily allowance of the Gemini keys,
+# so it never runs by itself: start it here, or from a branch by changing Backend/test/answers/run.txt (one line with
+# the options of server/intel/chat/evaluate.py, for example  --only rail,near --models gemini-3.8-flash --limit 20 ).
+on:
+  workflow_dispatch:
+    inputs:
+      options:
+        description: "Options, e.g. --only rail --models gemini-3.8-flash --limit 20 --show 10 (empty = all)"
+        required: false
+        default: ""
+  push:
+    branches: ["claude/**"]
+    paths: ["Backend/test/answers/run.txt"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: answers
+  cancel-in-progress: false
+
+jobs:
+  judge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    services:
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+    defaults:
+      run:
+        working-directory: Backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: The few libraries the chat agent needs
+        run: |
+          grep -iE '^(sqlalchemy|geoalchemy2|pgvector|shapely|httpx|pydantic|redis|hiredis|beautifulsoup4|lxml|langchain-core|orjson|asyncpg|greenlet|h3|cryptography|numpy)==' requirements.txt | sed 's/#.*//' > "$RUNNER_TEMP/needs.txt"
+          pip install -q -r "$RUNNER_TEMP/needs.txt"
+      - name: Judge
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
+          GEMINI_API_KEY_3: ${{ secrets.GEMINI_API_KEY_3 }}
+          GEMINI_API_KEY_4: ${{ secrets.GEMINI_API_KEY_4 }}
+          REDIS_URL: redis://localhost:6379/0
+          OPTIONS: ${{ inputs.options }}
+        run: |
+          [ -n "$OPTIONS" ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || OPTIONS="$(grep -v '^#' test/answers/run.txt | tr '\n' ' ')"
+          [[ "$OPTIONS" =~ ^[A-Za-z0-9\ ,.=-]*$ ]] || { echo "::error::only letters, digits, spaces and , . = - in the options"; exit 1; }
+          echo "options: $OPTIONS"
+          read -ra ARGS <<< "$OPTIONS"
+          python -m server.intel.chat.evaluate "${ARGS[@]}"

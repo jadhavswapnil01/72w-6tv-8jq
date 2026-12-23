@@ -1,57 +1,34 @@
-// lib/core/location/location_accuracy_pill.dart
-//
-// The short, visible note for "approximate (cell/Wi-Fi) to save battery". Shows nothing when the
-// fix is precise and saver is off. Tapping explains and offers ONE exact fix (never continuous GPS).
+// How well the phone knows where it is: one pill on the map, and the card behind it with ONE exact fix on request
+// (never continuous GPS) and the battery saver.
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:geolocator/geolocator.dart';
 
 import 'location_service.dart';
+import 'position_pill.dart';
 
 class LocationAccuracyPill extends StatelessWidget {
   const LocationAccuracyPill({super.key, this.onGetExact});
 
-  /// Called by the sheet's "Get exact location now". Defaults to one [LocationService.precise].
+  /// Called by the card's "Get exact location once". Defaults to one [LocationService.precise].
   final Future<void> Function()? onGetExact;
 
   @override
   Widget build(BuildContext context) {
     final svc = LocationService.instance;
     return ListenableBuilder(
-      listenable: Listenable.merge([svc.lastFix, svc.saverMode, svc.grantState]),
+      listenable: Listenable.merge([svc.lastFix, svc.saverMode, svc.grantState, svc.finding]),
       builder: (context, _) {
         final fix = svc.lastFix.value;
-        final saver = svc.saverMode.value;
-        final approxGrant = svc.grantState.value == LocationGrant.approximate;
-        if (fix == null || !(fix.isApproximate || saver || approxGrant)) return const SizedBox.shrink();
-
-        final scheme = Theme.of(context).colorScheme;
-        final text = approxGrant
-            ? 'Approximate only · ${fix.accuracyLabel}'
-            : saver
-                ? 'Battery saver · ${fix.accuracyLabel}'
-                : 'Approximate · ${fix.accuracyLabel}';
-        return Material(
-          color: scheme.surfaceContainerHigh,
-          elevation: 2,
-          shape: const StadiumBorder(),
-          child: InkWell(
-            customBorder: const StadiumBorder(),
-            onTap: () => showLocationAccuracySheet(context, onGetExact: onGetExact),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(saver ? Icons.battery_saver : Icons.gps_not_fixed, size: 16, color: scheme.primary),
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.labelMedium),
-                  ),
-                ],
-              ),
-            ),
-          ),
+        final search = svc.finding.value;
+        if (fix == null && search == null) return const SizedBox.shrink();
+        return PositionPill(
+          fix: fix,
+          search: search,
+          saving: svc.saverMode.value,
+          onlyApproximate: svc.grantState.value == LocationGrant.approximate,
+          onTap: () => unawaited(showLocationAccuracySheet(context, onGetExact: onGetExact)),
         );
       },
     );
@@ -81,8 +58,9 @@ Future<void> showLocationAccuracySheet(BuildContext context, {Future<void> Funct
                 Text(
                   fix == null
                       ? 'No position yet.'
-                      : 'Right now Saarthi knows roughly where you are (${fix.accuracyLabel}) from cell towers '
-                          'and Wi-Fi. That uses very little battery.',
+                      : fix.isApproximate
+                          ? 'Roughly (${fix.accuracyLabel}), from cell towers and Wi-Fi. That uses very little battery.'
+                          : 'To about ${PositionPill.distance(fix.accuracyM)}, from GPS.',
                   style: theme.textTheme.bodyMedium,
                 ),
                 const SizedBox(height: 8),

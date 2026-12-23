@@ -283,7 +283,7 @@ class _VisitBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final a = clockText(item.start), b = clockText(item.end);
-    final when = a.isEmpty ? 'Any time that day' : (b.isEmpty ? a : '$a to $b');
+    final when = a.isEmpty ? (item.start == null ? 'Any day' : 'Any time that day') : (b.isEmpty ? a : '$a to $b');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

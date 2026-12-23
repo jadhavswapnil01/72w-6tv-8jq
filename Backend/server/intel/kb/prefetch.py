@@ -3,7 +3,8 @@
 The guide of the next stop on the itinerary is on the phone before the traveller gets there: as soon as they
 are within NEAR_KM of it (in a nearby city, on the way) or 3 days before the stop starts, on any network
 (packs are small). At the latest it comes on arrival, when the city they are in has no guide on the phone.
-Later stops come on Wi-Fi in the 10 days before. A city without a guide yet is built first (build.want).
+Later stops come on Wi-Fi in the 10 days before. A city without a guide yet is built first (build.want). A hamlet on
+the way gets no guide of its own: the nearest bigger town's guide comes instead.
 """
 from __future__ import annotations
 
@@ -18,12 +19,14 @@ from .. import cities
 from ..cities import ATTACH_KM, km, parse_day
 from ..common import cache
 from ..models import City
-from . import build
+from . import build, skeleton
 
 logger = logging.getLogger(__name__)
 NEAR_KM = 150.0
 SOON_DAYS = 3
 WIFI_DAYS = 10
+MIN_PLACES = 15              # fewer known places than this is not a town worth a guide of its own
+NEAREST_KM = 60.0            # how far the guide used instead may be
 IST = timezone(timedelta(hours=5, minutes=30))
 
 
@@ -52,7 +55,21 @@ async def city_at(s: AsyncSession, lat: float, lng: float, register: bool = True
         return None
     if not r or r.get("kind") == "destination_area":
         return None
+    known = await skeleton.known_places(r["lat"], r["lng"], r.get("bbox"))
+    if known is not None and known < MIN_PLACES:
+        logger.info("prefetch: %s has %d known places; not registered", r["name"], known)
+        return None
     return await cities.upsert(s, r)
+
+
+async def nearest_guide(s: AsyncSession, lat: float, lng: float) -> Optional[City]:
+    """The closest town that has a guide, a finished one before a thin one."""
+    d = NEAREST_KM / 111.0
+    rows = (await s.execute(select(City).where(City.kb_version > 0, func.abs(City.lat - lat) < d,
+                                               func.abs(City.lng - lng) < d * 1.3))).scalars().all()
+    near = [(c.kb_status != "ready", km(lat, lng, c.lat, c.lng), c) for c in rows if not build.set_aside(c)]
+    near = sorted((x for x in near if x[1] <= NEAREST_KM), key=lambda x: x[:2])
+    return near[0][2] if near else None
 
 
 def _today() -> date:
@@ -73,10 +90,17 @@ async def plan(s: AsyncSession, lat: Optional[float], lng: Optional[float], trip
                      "distance_km": round(distance, 1) if distance is not None else None,
                      "starts": start.isoformat() if start else None}
 
+    def small(c: Optional[City]) -> bool:
+        return c is None or build.set_aside(c)
+
     here = None
     if lat is not None and lng is not None:
         here = await city_at(s, lat, lng)
-        if here:
+        if small(here):
+            other = await nearest_guide(s, lat, lng)
+            if other:
+                add(other, "near", "now", km(lat, lng, other.lat, other.lng))
+        if here and not small(here):
             add(here, "here", "now", 0.0)
             if here.last_seen is None or datetime.now(timezone.utc) - here.last_seen > timedelta(hours=1):
                 here.last_seen = datetime.now(timezone.utc)
@@ -95,6 +119,8 @@ async def plan(s: AsyncSession, lat: Optional[float], lng: Optional[float], trip
     for _, _, d, start in stops:
         c = await city_at(s, d["lat"], d["lng"], register=looked_up < 3)
         looked_up += 1
+        if small(c):
+            c = await nearest_guide(s, d["lat"], d["lng"])
         if c is None or (here and c.id == here.id):
             continue
         dist = km(lat, lng, c.lat, c.lng) if lat is not None and lng is not None else None
@@ -130,7 +156,7 @@ async def plan(s: AsyncSession, lat: Optional[float], lng: Optional[float], trip
             "legacy_guide": m.get("kb_legacy"),
         })
     items.sort(key=lambda x: ({"now": 0, "wifi": 1, "later": 2}[x["download"]],
-                              {"here": 0, "next": 1, "trip": 2}[x["reason"]]))
+                              {"here": 0, "near": 0, "next": 1, "trip": 2}[x["reason"]]))
     # Phones check again sooner while a guide they need is being built, or when the next stop is close.
     near_next = any(x["reason"] == "next" and x["download"] != "now" for x in items) and lat is not None
     return {"cities": items, "check_again_s": 900 if building else (1800 if near_next else 6 * 3600),

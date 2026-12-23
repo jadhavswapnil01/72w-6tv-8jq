@@ -17,6 +17,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:iconsax/iconsax.dart';
+import 'package:tourist_safety/core/ui/flush_icon.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
@@ -760,7 +761,7 @@ class _PilotCard extends StatelessWidget {
                     AnimatedSwitcher(
                       duration: AppMotion.short,
                       child: selected
-                          ? Icon(Iconsax.tick_circle5, key: const ValueKey(1), size: 20, color: c)
+                          ? FlushIcon(Iconsax.tick_circle5, key: const ValueKey(1), size: 20, color: c)
                           : Icon(Iconsax.add_circle, key: const ValueKey(0), size: 20, color: scheme.outline),
                     ),
                   ],
@@ -989,7 +990,7 @@ class _ChoiceCard extends StatelessWidget {
                   children: [
                     IconDisc(choice.icon, color: c, size: 32),
                     const Spacer(),
-                    if (selected) Icon(Iconsax.tick_circle5, size: 18, color: c),
+                    if (selected) FlushIcon(Iconsax.tick_circle5, size: 18, color: c),
                   ],
                 ),
                 const Spacer(),

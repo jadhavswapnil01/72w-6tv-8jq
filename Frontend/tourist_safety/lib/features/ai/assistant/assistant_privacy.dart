@@ -181,7 +181,11 @@ class AssistantPrivacy {
 
   /// What [question] needs and which of it is already allowed, still to ask, or refused.
   PrivacyPlan plan(String question) {
-    final needed = classify(question);
+    final needed = {
+      ...classify(question),
+      // Allowed for good: every answer may fit the trip ("what now?", "I'm bored", "is it far?").
+      if (modeOf(ShareCategory.itinerary) == ShareMode.always) ShareCategory.itinerary,
+    };
     final allowed = <ShareCategory>{};
     final toAsk = <ShareCategory>{};
     for (final c in needed) {
@@ -205,21 +209,40 @@ class AssistantPrivacy {
 
 // --- What a question needs --------------------------------------------------------------------
 
+/// About here, now, there, or getting somewhere: only right when it is known where they are.
 final _needsLocation = RegExp(
-  r"\b(near(by| me| here)?|nearest|closest|around (here|me)|open now|directions?|how far|where am i|my location|walk(ing)? (here|home|back)|"
-  r"safe here|this (area|place|street|neighbou?rhood)|paas|nazdeek|kahan hai)\b|नज़दीक|नजदीक|पास में|यहाँ|यहां",
+  r"\b(near(by|est| me| here)?|closest|around( here| me)?|open now|directions?|how far|how long|where am i|my location|"
+  r"here|there|now|right now|next|reach|get to|go to|going to|take me|way to|route|walk(ing)?|drive|auto|cab|taxi|bus|metro|"
+  r"train|station|airport|traffic|weather|rain\w*|miss(ed)?|late|lost|bored|hungry|tired|"
+  r"this (area|place|street|neighbou?rhood)|paas|nazdeek|kahan?|yahan?|wahan?|abhi|kaise ja\w*)\b|"
+  r"नज़दीक|नजदीक|पास में|यहाँ|यहां|वहाँ|अभी|कहाँ|कहां",
   caseSensitive: false,
 );
 
+/// Words that only talk about their own body.
 final _needsHealth = RegExp(
-  r"\b(allerg\w*|asthma\w*|diabet\w*|medic(ine|ation|al)s?|pregnan\w*|blood pressure|hypertension|heart|altitude|vaccin\w*|"
-  r"dengue|malaria|sick|ill(ness)?|doctor|pharmacy|safe to eat|street food|spicy|vegetarian|dehydrat\w*|heat ?stroke|bimar\w*|dawai)\b|दवा|बीमार|एलर्जी",
+  r"\b(allerg\w*|asthma\w*|diabet\w*|medication|pregnan\w*|blood pressure|hypertension|heart|altitude|vaccin\w*|"
+  r"dengue|malaria|sick|ill(ness)?|fever|safe to eat|street food|spicy|dehydrat\w*|heat ?stroke|bimar\w*)\b|बीमार|एलर्जी",
   caseSensitive: false,
 );
 
+/// Words that may be about their health, or only about a shop or a doctor to find.
+final _healthOrShop = RegExp(r"\b(medic(ine|al)s?|doctor|pharmacy|chemist|hospital|clinic|dawai)\b|दवा", caseSensitive: false);
+final _findsPlace = RegExp(
+  r"\b(near\w*|closest|around|where|shops?|stores?|open|find|any|kahan?|paas|nazdeek)\b|पास|कहाँ|कहां",
+  caseSensitive: false,
+);
+
+/// About their own journey, stay or day: right only with the plan at hand.
 final _needsItinerary = RegExp(
-  r"\b(my (trip|itinerary|plan|plans|schedule|route|stay|hotel)|tomorrow|tonight|today'?s plan|next (stop|destination|city)|"
-  r"what should i (do|see|visit)|after (this|that)|on my way|weather (there|at my))\b|मेरी यात्रा|कल",
+  r"\b(my (trip|itinerary|plans?|schedule|route|stay|hotel|hostel|room|train|flight|bus|cab|ticket|seat|coach|berth|booking|"
+  r"journey|check[ -]?(in|out))|our (trip|itinerary|plans?|hotel|train|flight|bus|tickets?)|tomorrow|tonight|"
+  r"today'?s plan|next (stop|destination|city|train|bus|flight)|what('?s| is) next|(what|and) now|"
+  r"what (should|can|could|do) (i|we) (do|see|visit|skip|pack|wear|carry)|plan (my|our|the|a|for) (day|trip|evening|morning|afternoon)|"
+  r"after (this|that)|on (my|our|the) way|weather (there|at my)|pnr|wait(ing)?[ -]?list(ed)?|rac|platform|coach|seat|berth|"
+  r"boarding|miss(ed)?|cancell?ed|running late|delayed|add .{2,40} (to|in) (my|our|the) (trip|plan|itinerary)|"
+  r"(where|when) (am|are|is|do|does) (i|we|my|our)|meri (trip|train|flight|bus|seat)|mera (ticket|hotel|plan)|kal|aage kya)\b|"
+  r"मेरी (यात्रा|ट्रेन|ट्रिप|फ्लाइट|बस|सीट)|मेरा (टिकट|होटल)|कल",
   caseSensitive: false,
 );
 
@@ -227,7 +250,8 @@ final _needsItinerary = RegExp(
 /// that does not need them does not get them.
 Set<ShareCategory> classify(String question) => {
   if (_needsLocation.hasMatch(question)) ShareCategory.location,
-  if (_needsHealth.hasMatch(question)) ShareCategory.health,
+  if (_needsHealth.hasMatch(question) || (_healthOrShop.hasMatch(question) && !_findsPlace.hasMatch(question)))
+    ShareCategory.health,
   if (_needsItinerary.hasMatch(question)) ShareCategory.itinerary,
 };
 

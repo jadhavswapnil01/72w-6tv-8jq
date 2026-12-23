@@ -1,12 +1,6 @@
-// FULL REPLACEMENT -> lib/features/ai/assistant/city_context.dart
-//
-// Changes vs. the old file:
-//  * keeps ALL place names the geocoder returns (`candidates`), not just the first one, so
-//    "Pimpri-Chinchwad" / "Haveli" / "Pune City" can still be matched to the Pune guide;
-//  * falls back to the phone's last known position (Geolocator) when the guardian has not
-//    produced an estimate yet (first run);
-//  * the record gained a `candidates` field; `at` and `city` are unchanged.
-
+// Where the traveller is, for everything that answers questions: the position the guardian keeps, the town it is
+// in, and when the phone was last there. A town without its time was the reason Saarthi took a place left hours ago
+// for the present one.
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -15,7 +9,52 @@ import 'package:geolocator/geolocator.dart';
 import 'package:saarthi_core/saarthi_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/location/app_location.dart';
 import '../../../core/net/connectivity_service.dart';
+
+@immutable
+class Whereabouts {
+  const Whereabouts({this.at, this.city, this.candidates = const [], this.citySeenAt});
+
+  static const unknown = Whereabouts();
+
+  final LocationEstimate? at;
+
+  /// The last town the phone was in.
+  final String? city;
+
+  /// Every name of that town (area, town, district): "Haveli" is still the Pune guide.
+  final List<String> candidates;
+
+  /// When the phone was last in [city]; null when that was before app version 3.1 kept it.
+  final DateTime? citySeenAt;
+
+  /// Up to this old, the town still says where they are.
+  static const townStays = Duration(hours: 3);
+
+  /// [city] while it is still where they are, else null.
+  String? townNow([DateTime? now]) {
+    final seen = citySeenAt;
+    return city != null && seen != null && (now ?? DateTime.now()).difference(seen) <= townStays ? city : null;
+  }
+
+  /// "The traveller is in or near Ooty." or "They were last seen in Ooty 9 hours ago; ..."; null when nothing is known.
+  String? sentence([DateTime? now]) {
+    if (city == null) return null;
+    if (townNow(now) != null) return 'The traveller is in or near $city.';
+    final seen = citySeenAt;
+    final when = seen == null ? 'some time ago' : agoText((now ?? DateTime.now()).difference(seen));
+    return 'They were last seen in $city $when; where they are now is not known.';
+  }
+
+  /// "9 hours ago", "2 days ago".
+  static String agoText(Duration d) {
+    if (d.inMinutes < 2) return 'just now';
+    if (d.inMinutes < 60) return '${d.inMinutes} minutes ago';
+    if (d.inHours < 48) return d.inHours == 1 ? 'an hour ago' : '${d.inHours} hours ago';
+    return '${d.inDays} days ago';
+  }
+}
 
 class CityContext {
   CityContext._();
@@ -25,23 +64,30 @@ class CityContext {
   static const _cityKey = 'ai_last_city';
   static const _cellKey = 'ai_last_city_cell';
   static const _namesKey = 'ai_last_city_names';
+  static const _seenKey = 'ai_last_city_seen';
 
-  Future<({LocationEstimate? at, String? city, List<String> candidates})>
-  current() async {
+  /// What is known about the place. [refresh]: the question is about here and now, so a position older than two
+  /// minutes is asked for again first (cell towers and Wi-Fi, a few seconds at most).
+  Future<Whereabouts> current({bool refresh = false}) async {
     LocationEstimate? at;
     try {
       at = await SaarthiCore.getLastEstimate();
     } catch (e) {
       debugPrint('[assistant] no position: $e');
     }
-    double? lat = at?.lat;
-    double? lon = at?.lon;
-    if (lat == null || lon == null) {
-      // First run: the guardian has no estimate yet, but the OS may know where the phone is.
+    if (refresh) {
+      final p = await AppLocation.current(
+        LocationNeed.approximate,
+        maxAge: const Duration(minutes: 2),
+        timeout: const Duration(seconds: 5),
+      );
+      if (p != null && (at == null || p.at.millisecondsSinceEpoch > at.atMs)) at = _estimate(p.lat, p.lon, p.accuracyM, p.at);
+    }
+    if (at == null) {
+      // First run: the guardian has no estimate yet, but the phone may know where it was.
       try {
         final last = await Geolocator.getLastKnownPosition();
-        lat = last?.latitude;
-        lon = last?.longitude;
+        if (last != null) at = _estimate(last.latitude, last.longitude, last.accuracy, last.timestamp);
       } catch (e) {
         debugPrint('[assistant] last known position unavailable: $e');
       }
@@ -49,50 +95,64 @@ class CityContext {
 
     final prefs = await SharedPreferences.getInstance();
     var city = prefs.getString(_cityKey);
-    var names = prefs.getStringList(_namesKey) ?? [if (city != null) city];
-    if (lat != null &&
-        lon != null &&
-        !ConnectivityService.instance.current.offline) {
-      final cell = '${(lat * 50).round()},${(lon * 50).round()}';
-      if (cell != prefs.getString(_cellKey) || city == null) {
-        try {
-          final marks = await Geocoding()
-              .placemarkFromCoordinates(lat, lon)
-              .timeout(const Duration(seconds: 5));
-          final mark = marks.isEmpty ? null : marks.first;
-          String? clean(String? n) =>
-              n == null || n.trim().isEmpty ? null : n.trim();
-          final found = <String>[
-            for (final n in [
-              mark?.locality,
-              mark?.subLocality,
-              mark?.subAdministrativeArea,
-              mark?.administrativeArea,
-            ])
-              ?clean(n),
-          ];
-          final primary =
-              clean(mark?.locality) ??
-              clean(mark?.subAdministrativeArea) ??
-              clean(mark?.administrativeArea);
-          if (primary != null) {
-            city = primary;
-            names = found;
-            await prefs.setString(_cityKey, city);
-            await prefs.setString(_cellKey, cell);
-            await prefs.setStringList(_namesKey, names);
-          }
-        } catch (e) {
-          debugPrint('[assistant] city lookup failed: $e');
+    var names = prefs.getStringList(_namesKey) ?? [?city];
+    var seen = prefs.getInt(_seenKey);
+    if (at != null) {
+      final cell = '${(at.lat * 50).round()},${(at.lon * 50).round()}';
+      if (city != null && cell == prefs.getString(_cellKey)) {
+        // Still (or again) in the same town: seen there when this position was taken.
+        if (at.atMs > (seen ?? 0)) await prefs.setInt(_seenKey, seen = at.atMs);
+      } else if (!ConnectivityService.instance.current.offline) {
+        final found = await _names(at.lat, at.lon);
+        if (found.isNotEmpty) {
+          city = found.first;
+          names = found.toSet().toList();
+          seen = at.atMs;
+          await prefs.setString(_cityKey, city);
+          await prefs.setString(_cellKey, cell);
+          await prefs.setStringList(_namesKey, names);
+          await prefs.setInt(_seenKey, seen);
         }
       }
     }
-    return (at: at, city: city, candidates: names);
+    return Whereabouts(
+      at: at,
+      city: city,
+      candidates: names,
+      citySeenAt: seen == null ? null : DateTime.fromMillisecondsSinceEpoch(seen),
+    );
   }
+
+  /// The names of the place, the town first.
+  static Future<List<String>> _names(double lat, double lon) async {
+    try {
+      final marks = await Geocoding().placemarkFromCoordinates(lat, lon).timeout(const Duration(seconds: 5));
+      final m = marks.firstOrNull;
+      final town = [m?.locality, m?.subAdministrativeArea, m?.administrativeArea].map(_clean).nonNulls.firstOrNull;
+      return [
+        ?town,
+        ...[m?.locality, m?.subLocality, m?.subAdministrativeArea, m?.administrativeArea].map(_clean).nonNulls,
+      ];
+    } catch (e) {
+      debugPrint('[assistant] city lookup failed: $e');
+      return const [];
+    }
+  }
+
+  static String? _clean(String? n) => n == null || n.trim().isEmpty ? null : n.trim();
+
+  static LocationEstimate _estimate(double lat, double lon, double? accuracyM, DateTime at) => LocationEstimate(
+    lat: lat,
+    lon: lon,
+    accuracyM: accuracyM ?? 1000,
+    source: EstimateSource.network,
+    atMs: at.millisecondsSinceEpoch,
+  );
 
   Future<void> clear() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_cityKey);
-    await prefs.remove(_cellKey);
+    for (final k in [_cityKey, _cellKey, _namesKey, _seenKey]) {
+      await prefs.remove(k);
+    }
   }
 }

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:saarthi_core/saarthi_core.dart' show LocationEstimate;
 
@@ -9,6 +11,7 @@ import 'online_assistant.dart' show positionMaxAge;
 /// The cards this app version draws. The server sends only these (`can_render`); anything else
 /// arrives as its plain-text `fallback`.
 const chatCardTypes = {
+  'did',
   'profile_change',
   'place_card',
   'place_list',
@@ -25,6 +28,9 @@ const chatCardTypes = {
   'route_compare',
   'price_check',
 };
+
+/// What the app does by itself when the traveller asks Saarthi for it, shown with Undo (`did` cards).
+const chatCanDo = ['place_reminder', 'reminder'];
 
 /// A button Saarthi offers under an answer. Nothing happens until the traveller taps it, and every
 /// kind except opening the map asks first ([confirm]).
@@ -127,6 +133,8 @@ const chatToolDone = {
 /// Tools that are plumbing, not something the traveller needs to see as a step.
 const chatToolHidden = {'app_action'};
 
+int _age(DateTime now, DateTime at) => math.max(0, now.difference(at).inSeconds);
+
 /// The body of `POST /v2/chat/stream`, built from only what [share] allows (the same rules as
 /// [chatRequest]): no location unless shared, rounded as chosen; health and trip only when shared;
 /// the message and history scrubbed of phone numbers, emails and ID numbers.
@@ -136,6 +144,7 @@ Map<String, Object?> chatV2Request({
   ShareDecision share = ShareDecision.none,
   LocationEstimate? at,
   String? city,
+  DateTime? citySeenAt,
   List<Map<String, Object?>> trip = const [],
   List<String> health = const [],
   List<HistoryTurn> history = const [],
@@ -159,8 +168,20 @@ Map<String, Object?> chatV2Request({
     'message': clean.length > 2000 ? clean.substring(0, 2000) : clean,
     'conversation_id': ?conversationId,
     if (share.location != LocationDetail.none && pos != null)
-      'location': {'lat': pos.lat, 'lng': pos.lon},
-    if (share.location != LocationDetail.none && city != null) 'city': city,
+      'location': {
+        'lat': pos.lat,
+        'lng': pos.lon,
+        // Rounding the point costs accuracy too: the larger of the two is the truth.
+        'accuracy_m': math.max(at!.accuracyM.round(), share.location == LocationDetail.approximate ? 1000 : 50),
+        'age_s': _age(t, DateTime.fromMillisecondsSinceEpoch(at.atMs)),
+      },
+    // Ages, not clock times: the phone's clock and the server's need not agree.
+    if (share.location != LocationDetail.none && city != null) ...{
+      'city': city,
+      if (citySeenAt != null) 'city_age_s': _age(t, citySeenAt),
+    },
+    // Whether this answer may use the trip kept in their account, and change it (always with a preview).
+    'use_trip': share.itinerary,
     // Names and dates only: the stops' coordinates stay on the phone.
     if (share.itinerary && trip.isNotEmpty)
       'trip': [
@@ -184,6 +205,7 @@ Map<String, Object?> chatV2Request({
     ],
     'language': replyLanguage?.code ?? 'en',
     'can_render': chatCardTypes.toList(),
+    'can_do': chatCanDo,
     // What is on the phone (guides, the offline assistant, how many contacts), so Saarthi can point to it.
     'phone': ?phone,
   };

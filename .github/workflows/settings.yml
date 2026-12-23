@@ -10,6 +10,11 @@ name: settings
 #      SAARTHI_YEP_SEARCH_KEY   web search keys, each on its own (sent under the same name; any may be left out)
 #      OPENCELLID_TOKEN         the free OpenCelliD API key: the server fills cell towers around trip cities
 #      GOOGLE_MAPS_SERVER_KEY   the server's Google Maps key (Directions, Places, Geocoding for routes and place cards)
+#      YOUTUBE_API_KEY          YouTube Data API key: videos for the city guides (may be the same key as the Maps one)
+#      RAILRADAR_KEY            railradar.in key: train running status and ticket status
+#      DEV_ACCOUNTS             who sees the developer section in the app: the mobile number of the Saarthi account, as
+#                               typed at sign-in, e.g.  9876543210   several: 9876543210,9123456789
+#      DESK_PASSWORD            opens the authority dashboard: at least 12 letters or digits. Without it the desk is closed
 #      FIREBASE_KEY_JSON        the whole new Firebase service-account file
 #      GOOGLE_SEARCH_KEY_JSON   the whole new search service-account file
 #    (the app's own build settings, such as the Places key, live in APP_DART_DEFINES: edit that secret, then run app-release)
@@ -63,6 +68,10 @@ jobs:
           GEMINI_API_KEY_9: ${{ secrets.GEMINI_API_KEY_9 }}
           OPENCELLID_TOKEN: ${{ secrets.OPENCELLID_TOKEN }}
           GOOGLE_MAPS_SERVER_KEY: ${{ secrets.GOOGLE_MAPS_SERVER_KEY }}
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          RAILRADAR_KEY: ${{ secrets.RAILRADAR_KEY }}
+          DEV_ACCOUNTS: ${{ secrets.DEV_ACCOUNTS }}
+          DESK_PASSWORD: ${{ secrets.DESK_PASSWORD }}
         run: |
           set +x
           mkdir pack
@@ -70,7 +79,8 @@ jobs:
           if [ -n "$GEMINI" ]; then printf 'GEMINI_API_KEY=%s\n' "$GEMINI" >> pack/env-updates.txt; fi
           searchkeys=""
           for name in SAARTHI_SERPER_SEARCH_KEY SAARTHI_TAVILY_SEARCH_KEY SAARTHI_EXA_SEARCH_KEY SAARTHI_YOU_SEARCH_KEY SAARTHI_YEP_SEARCH_KEY \
-                      GEMINI_API_KEY_2 GEMINI_API_KEY_3 GEMINI_API_KEY_4 GEMINI_API_KEY_5 GEMINI_API_KEY_6 GEMINI_API_KEY_7 GEMINI_API_KEY_8 GEMINI_API_KEY_9 OPENCELLID_TOKEN GOOGLE_MAPS_SERVER_KEY; do
+                      GEMINI_API_KEY_2 GEMINI_API_KEY_3 GEMINI_API_KEY_4 GEMINI_API_KEY_5 GEMINI_API_KEY_6 GEMINI_API_KEY_7 GEMINI_API_KEY_8 GEMINI_API_KEY_9 OPENCELLID_TOKEN GOOGLE_MAPS_SERVER_KEY \
+                      YOUTUBE_API_KEY RAILRADAR_KEY DEV_ACCOUNTS DESK_PASSWORD; do
             value="${!name}"
             value="$(printf '%s' "$value" | tr -d '\r\n')"
             if [ -n "$value" ]; then printf '%s=%s\n' "$name" "$value" >> pack/env-updates.txt; searchkeys="${searchkeys}x"; fi
@@ -78,7 +88,7 @@ jobs:
           printf '%s' "$FIREBASE" > pack/firebase-key.json
           printf '%s' "$SEARCH" > pack/google-search-key.json
           if [ -z "$UPDATES$FIREBASE$SEARCH$GEMINI$searchkeys" ]; then
-            echo "::error::Nothing to send: add SERVER_ENV_UPDATES, GEMINI_API_KEY (or _2 to _9), a SAARTHI_*_SEARCH_KEY, OPENCELLID_TOKEN, GOOGLE_MAPS_SERVER_KEY, FIREBASE_KEY_JSON or GOOGLE_SEARCH_KEY_JSON as a secret first."; exit 1
+            echo "::error::Nothing to send: add SERVER_ENV_UPDATES, GEMINI_API_KEY (or _2 to _9), a SAARTHI_*_SEARCH_KEY, OPENCELLID_TOKEN, GOOGLE_MAPS_SERVER_KEY, YOUTUBE_API_KEY, RAILRADAR_KEY, DEV_ACCOUNTS, DESK_PASSWORD, FIREBASE_KEY_JSON or GOOGLE_SEARCH_KEY_JSON as a secret first."; exit 1
           fi
           # Every non-empty line of the updates must look like KEY=value.
           if grep -vE '^[A-Za-z_][A-Za-z0-9_]*=|^[[:space:]]*(#.*)?$' pack/env-updates.txt > /dev/null; then

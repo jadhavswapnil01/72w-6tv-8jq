@@ -41,6 +41,23 @@ ATTRIBUTION = {
 }
 
 
+def seconds(at) -> Optional[int]:
+    """The moment in a video as a number: "3:42" is 222 (older facts keep it as text)."""
+    if at is None or isinstance(at, (int, float)):
+        return None if at is None else int(at)
+    parts = [int(x) for x in re.findall(r"\d+", str(at))][:3]
+    out = 0
+    for p in parts:
+        out = out * 60 + p
+    return out if parts else None
+
+
+def cites(citations: Optional[list], limit: int = 3) -> list[dict]:
+    """The sources behind a fact as the app reads them."""
+    return [{"url": c.get("url"), "at": seconds(c.get("at")), "label": c.get("label"), "kind": c.get("kind")}
+            for c in (citations or [])][:limit]
+
+
 def _iso(d: Optional[datetime]) -> Optional[str]:
     return d.isoformat() if d else None
 
@@ -77,7 +94,7 @@ async def pack_data(s: AsyncSession, city: City) -> dict:
         "facts": [{"id": f.id, "place_id": f.place_id, "topic": f.topic, "key": f.key, "text": f.text,
                    "value": f.value, "seen": _iso(f.observed_at), "confidence": f.confidence,
                    "sources": f.n_sources, "status": f.status,
-                   "cite": [{k: c.get(k) for k in ("url", "at", "label", "kind")} for c in (f.citations or [])][:3]}
+                   "cite": cites(f.citations)}
                   for f in facts],
         "sources": [{"id": x.id, "kind": x.kind, "title": x.title, "url": x.url, "licence": x.licence,
                      "author": x.author} for x in sources],

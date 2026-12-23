@@ -159,6 +159,24 @@ void main() {
     expect(focused(), isTrue, reason: 'the user was typing when they switched away');
   });
 
+  testWidgets('an answer that came while Messages was in front: its dot goes once Saarthi is opened', (tester) async {
+    addTearDown(() {
+      MainShell.currentTab.value = ShellTabs.home;
+      ChatSections.current.value = ChatSection.saarthi;
+      ChatSections.assistantUnread.value = false;
+    });
+    MainShell.currentTab.value = ShellTabs.chat;
+    ChatSections.current.value = ChatSection.messages;
+    await tester.pumpWidget(_shell());
+    await tester.pumpAndSettle();
+    ChatSections.assistantUnread.value = true;
+    await tester.pumpAndSettle(const Duration(milliseconds: 300));
+    expect(ChatSections.assistantUnread.value, isTrue, reason: 'still unread behind Messages');
+    ChatSections.current.value = ChatSection.saarthi;
+    await tester.pumpAndSettle(const Duration(milliseconds: 300));
+    expect(ChatSections.assistantUnread.value, isFalse);
+  });
+
   test('the assistant never asks for GPS (it reuses the guardian estimate)', () {
     final gps = RegExp(r'geolocator|Geolocator|getCurrentPosition|package:location/');
     final offenders = [

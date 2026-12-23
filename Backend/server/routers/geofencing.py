@@ -10,15 +10,14 @@ from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks
 from pydantic import BaseModel, Field
 from sqlalchemy import text, or_
 
-from server.db import Tourist
-from server.routers.auth import get_current_user
+from server.db import Authority
+from server.routers.auth import get_current_authority, signed_in
 from server.geofencing.database import Geofence, ScraperConfig
 from server.async_db import get_async_geofence_db
 from sqlalchemy import select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from server.geofencing.analyzer import geofence_analyzer
 from server.geofencing.scraper import news_scraper
-from ..dependencies import get_token_from_header
 from ..redis_client import RedisPubSub, redis_pubsub, redis_cache
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/geofencing", tags=["Geofencing"])
@@ -95,7 +94,7 @@ def normalize_city_name(city: Optional[str]) -> str:
 @router.post("/analyze-news", response_model=GeofenceResponse)
 async def analyze_news_and_create_geofence(
     request: AnalyzeNewsRequest,
-    token: str = Depends(get_token_from_header),
+    authority: Authority = Depends(get_current_authority),
     db: AsyncSession = Depends(get_async_geofence_db)
 ):
     """
@@ -107,10 +106,6 @@ async def analyze_news_and_create_geofence(
     - Supports both tourist and authority authentication
     """
     try:
-        # Verify token is valid (works for both tourist and authority)
-        from ..dependencies import verify_access_token
-        payload = verify_access_token(token)
-        
         # ✅ NORMALIZE CITY NAME
         city_normalized = normalize_city_name(request.city)
         
@@ -223,7 +218,7 @@ async def analyze_news_and_create_geofence(
 @router.post("/enable-cities")
 async def enable_cities_for_scraping(
     request: EnableCitiesRequest,
-    current_user: Tourist = Depends(get_current_user),
+    _: Authority = Depends(get_current_authority),
     db: AsyncSession = Depends(get_async_geofence_db)
 ):
     """
@@ -281,7 +276,7 @@ async def enable_cities_for_scraping(
 @router.post("/trigger-scrape")
 async def trigger_news_scrape(
     background_tasks: BackgroundTasks,
-    current_user: Tourist = Depends(get_current_user)
+    _: Authority = Depends(get_current_authority)
 ):
     """
     Manually trigger news scraping for all active cities
@@ -310,7 +305,7 @@ async def trigger_news_scrape(
 
 @router.get("/scraper-status")
 async def get_scraper_status(
-    current_user: Tourist = Depends(get_current_user),
+    _: Authority = Depends(get_current_authority),
     db: AsyncSession = Depends(get_async_geofence_db)
 ):
     """Get status of news scraper for all configured cities"""
@@ -350,8 +345,7 @@ async def get_scraper_status(
 @router.post("/create-manual", response_model=GeofenceResponse)
 async def create_manual_geofence(
     request: ManualGeofenceRequest,
-    # FIXED: Accept both tourist and authority authentication
-    token: str = Depends(get_token_from_header),
+    authority: Authority = Depends(get_current_authority),
     db: AsyncSession = Depends(get_async_geofence_db)
     
 ):
@@ -359,10 +353,6 @@ async def create_manual_geofence(
     Manually create a geofence with all parameters OR auto-generate radius
     """
     try:
-        # Verify token is valid
-        from ..dependencies import verify_access_token
-        payload = verify_access_token(token)
-        
         # Rest of the function remains the same...
         city_normalized = normalize_city_name(request.city)
         
@@ -477,6 +467,7 @@ async def create_manual_geofence(
 async def get_geofences_by_cities(
     cities: str,
     include_expired: bool = False,
+    _: dict = Depends(signed_in),
     db: AsyncSession = Depends(get_async_geofence_db)
 ):
     """
@@ -571,7 +562,7 @@ async def get_nearby_geofences(
     lng: Optional[float] = None,
     radius_km: Optional[float] = None,
     radius_m: Optional[float] = None,
-    current_user: Tourist = Depends(get_current_user),
+    _: dict = Depends(signed_in),
     db: AsyncSession = Depends(get_async_geofence_db)
 ):
     """
@@ -663,7 +654,7 @@ class NearbyGeofencesRequest(BaseModel):
 @router.post("/nearby")
 async def post_nearby_geofences(
     body: NearbyGeofencesRequest,
-    current_user: Tourist = Depends(get_current_user),
+    _: dict = Depends(signed_in),
     db: AsyncSession = Depends(get_async_geofence_db),
 ):
     """Get active geofences within radius_km of any of the given query points."""

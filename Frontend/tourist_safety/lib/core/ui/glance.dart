@@ -101,52 +101,66 @@ class GlanceGrid extends StatelessWidget {
           full.addAll(pair ? [false, false] : [true]);
           i += pair ? 2 : 1;
         }
-        return Wrap(
-          spacing: gap,
-          runSpacing: gap,
-          children: [
-            for (final (i, g) in items.indexed)
-              Container(
-                width: full[i] ? box.maxWidth : w,
-                padding: const EdgeInsets.all(AppSpacing.md),
-                decoration: BoxDecoration(
-                  color: scheme.surfaceContainer,
-                  borderRadius: AppRadii.mdAll,
-                  border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5)),
-                ),
-                child: Row(
+        Widget tile(Glance g, {required bool wide}) => Container(
+          width: wide ? box.maxWidth : w,
+          padding: const EdgeInsets.all(AppSpacing.md),
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainer,
+            borderRadius: AppRadii.mdAll,
+            border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5)),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              IconDisc(g.icon, color: g.color, size: 30, iconSize: 16),
+              const SizedBox(width: AppSpacing.sm + 2),
+              Expanded(
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    IconDisc(g.icon, color: g.color, size: 30, iconSize: 16),
-                    const SizedBox(width: AppSpacing.sm + 2),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            g.label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
-                          ),
-                          const SizedBox(height: 1),
-                          Text(
-                            g.value,
-                            maxLines: full[i] ? 3 : 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              height: 1.3,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.textPrimary,
-                            ),
-                          ),
-                        ],
+                    Text(
+                      g.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      g.value,
+                      maxLines: wide ? 3 : 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        height: 1.3,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textPrimary,
                       ),
                     ),
                   ],
                 ),
               ),
+            ],
+          ),
+        );
+        return Column(
+          children: [
+            for (var i = 0; i < items.length; i += full[i] ? 1 : 2) ...[
+              if (i > 0) const SizedBox(height: gap),
+              if (full[i])
+                tile(items[i], wide: true)
+              else
+                // Both tiles of a row are as tall as the taller one.
+                IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      tile(items[i], wide: false),
+                      const SizedBox(width: gap),
+                      tile(items[i + 1], wide: false),
+                    ],
+                  ),
+                ),
+            ],
           ],
         );
       },

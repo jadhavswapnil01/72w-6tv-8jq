@@ -214,6 +214,8 @@ services:
       dockerfile: Dockerfile.worker
     container_name: dtid_worker
     restart: unless-stopped
+    # The same queues as in docker-compose.prod.yml: a job in a queue that is not read here never runs.
+    command: celery -A server.worker.celery_app worker --loglevel=info --concurrency=2 -Q celery,face_tasks,intel
     volumes:
       - .:/app
       - ./storage:/app/storage

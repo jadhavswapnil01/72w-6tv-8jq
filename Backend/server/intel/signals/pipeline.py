@@ -28,11 +28,10 @@ from ..geo.resolve import Resolved, city_area, resolve
 from ..models import City, Event, RawItem, Signal
 from . import events as ev_mod
 from . import extract, sources, zones
-from .taxonomy import CATEGORIES, LASTING, looks_like_incident
+from .taxonomy import CATEGORIES, LASTING, TOWNWIDE, looks_like_incident
 
 logger = logging.getLogger(__name__)
 
-CITYWIDE = {"weather", "health", "transport", "unrest", "air"}
 MAX_ITEMS_PER_RUN = 60
 SEVERITY = {"extreme": 0.9, "severe": 0.7, "moderate": 0.45, "minor": 0.25}
 CERTAINTY = {"observed": 0.95, "likely": 0.8, "possible": 0.55, "unlikely": 0.3}
@@ -131,7 +130,7 @@ async def _place(loc, city: City, category: str, other_town: bool) -> Optional[R
     if other_town and loc.kind in ("city", "unknown"):
         return None                       # "in <another town>" with nothing more precise: not ours
     r = await resolve(loc, city, _boundary(city))
-    if r is None and category in CITYWIDE and not other_town and loc.kind in ("city", "unknown", "district"):
+    if r is None and category in TOWNWIDE and not other_town and loc.kind in ("city", "unknown", "district"):
         r = city_area(city, _boundary(city))
     return r
 
@@ -188,6 +187,7 @@ async def extract_city(s: AsyncSession, city: City, cities: list[City], limit: i
                              geo_precision_m=place.precision_m if place else None,
                              time_start=start, time_end=end, tourist_relevance=x.tourist_relevance,
                              recurrence={"planned": x.time.planned, "near": x.location.near,
+                                         "timed": bool(extract.parse_time(x.time.start) and x.time.end),
                                          "recurring": x.time.recurring, "time_of_day": x.time.time_of_day},
                              extraction=x.model_dump())
                 s.add(sig)

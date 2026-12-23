@@ -1,10 +1,11 @@
 # Notes shown in the app's "Update available" for the release that changes this file.
 # One per line: title :: detail :: icon (icons: chat sos map bluetooth shield speed battery location
 # notification assistant group health offline update). At most eight lines are used.
-Whole trip planned :: Long plans, photos, files and voice notes are read together, every day, and your location is used :: map
-Questions that help :: Saarthi asks only what is unclear, with choices, yes or no, or a photo or voice answer :: assistant
-Real roads on the map :: Stops are joined along the road, and a stop shows time and distance from where you are :: map
-Neater Saarthi chat :: Steps and sources fold into a small stack above the answer; directions come below :: chat
-New Trip tab :: Where you are, things to do nearby and your whole plan in one place :: location
-Groups in Messages :: Groups now live with your chats; tap a picture to see more or change it :: group
-Smarter Home :: Quick actions follow the hour; Remind me at a place is always there; Explore changes through the day :: notification
+Reminders that are really set :: "Remind me to buy tea when I reach Coonoor" shows a card with Undo and is on your Reminders page :: notification
+Saarthi reads your trip :: "Which coach am I in?" or "leave an hour later" now work from the trip you saved :: assistant
+It knows where you are :: Use GPS waits for the best reading and keeps it; Saarthi no longer assumes a town :: location
+Trip opens on today :: What is on now, then the rest of today; earlier days are folded below :: map
+Fewer, clearer risk areas :: Each one is a single event with its newspapers and dates :: shield
+City guides arrive :: Downloads no longer stop half way, and the list says why a guide is missing :: offline
+Cleaner map and chat :: Thin dashed roads, place names you can tap, one solid chat header :: map
+Scan to join works again :: The camera opens from Messages, and your invite code renews itself :: group

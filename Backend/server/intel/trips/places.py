@@ -71,7 +71,16 @@ def role_of(it: Item, sp: Spot) -> str:
     return "stay" if it.kind == "stay" else "visit"
 
 
-async def _geocode(q: str, box: Optional[list[float]]) -> Optional[dict]:
+def _names_it(hit: dict, words: set[str]) -> int:
+    """How well a map hit fits the station asked for: by its own name, else by the town it is in."""
+    said = lambda v: set(re.findall(r"[a-z]{3,}", str(v or "").lower()))  # noqa: E731
+    return 2 if words & said(hit.get("name")) else 1 if words & said(hit.get("city")) else 0
+
+
+async def _geocode(q: str, box: Optional[list[float]], hub: str = "") -> Optional[dict]:
+    """[hub]: the name of a station or airport. The map lists others of the same district too, and not always last."""
+    words = {w for w in re.findall(r"[a-z]{3,}", hub.lower()) if not (STATION.fullmatch(w) or AIRPORT.fullmatch(w))}
+
     async def produce() -> Optional[dict]:
         rough = None
         for r in await google.geocode(q, box):
@@ -83,11 +92,12 @@ async def _geocode(q: str, box: Optional[list[float]]) -> Optional[dict]:
             if r.get("location_type") != "APPROXIMATE" or known:
                 return hit
             rough = rough or hit           # most likely the town's centre: only when nothing better turns up
-        for h in await osm.search(q, bbox=box, limit=3):
-            if h.get("lat") is not None:
-                return {"lat": h["lat"], "lng": h["lng"], "city": h.get("city"), "src": "osm"}
+        hits = [h for h in await osm.search(q, bbox=box, limit=5) if h.get("lat") is not None]
+        if hits:
+            h = max(hits, key=lambda x: _names_it(x, words))          # the first of equals, as the map ranks them
+            return {"lat": h["lat"], "lng": h["lng"], "city": h.get("city"), "src": "osm"}
         return rough or {}
-    hit = await cache.cached(cache.key("tripgeo", q, box), TTL, produce, keep=lambda v: v is not None)
+    hit = await cache.cached(cache.key("tripgeo2", q, box), TTL, produce, keep=lambda v: v is not None)
     return hit or None
 
 
@@ -113,7 +123,7 @@ async def resolve(s: AsyncSession, sp: Spot, role: str, near: Optional[tuple[flo
     if city and city.bbox and len(city.bbox) == 4:
         d = 0.15
         box = [city.bbox[0] - d, city.bbox[1] - d, city.bbox[2] + d, city.bbox[3] + d]
-    hit = await _geocode(_query(sp, role), box)
+    hit = await _geocode(_query(sp, role), box, sp.name if role in ("station", "airport") else "")
     if hit is None and role in ("visit", "stay") and sp.address:
         hit = await _geocode(f"{sp.address}", box)
     if hit is None and role == "station" and sp.code:

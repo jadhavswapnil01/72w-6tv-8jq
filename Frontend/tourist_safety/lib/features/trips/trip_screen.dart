@@ -12,6 +12,7 @@ import '../../core/ui/glance.dart';
 import '../../core/ui/presentation.dart';
 import '../../utils/app_colors.dart';
 import '../ai/assistant/chat_cards.dart' show cardIcon;
+import 'day_groups.dart';
 import 'trip_api.dart';
 import 'trip_editor.dart';
 import 'trip_next_up.dart';
@@ -38,6 +39,9 @@ class _TripScreenState extends State<TripScreen> {
   bool _loading = true;
   String? _error;
   bool _saving = false;
+
+  /// The days behind stay closed while the trip goes on, until they are asked for.
+  bool _showEarlier = false;
 
   @override
   void initState() {
@@ -337,90 +341,160 @@ class _TripScreenState extends State<TripScreen> {
     }
   }
 
+  /// What needs a look, three rows at most and the rest on a card.
+  List<Widget> _look(List<TripSuggestion> warn) => [
+    if (warn.isNotEmpty) ...[
+      const SizedBox(height: AppSpacing.lg),
+      _Section(icon: Iconsax.flag, title: 'Needs a look', count: warn.length),
+      for (final x in warn.take(3)) SuggestionRow(s: x, onTap: () => _onSuggestion(x)),
+      if (warn.length > 3)
+        DetailsLink(
+          label: 'View all ${warn.length}',
+          onTap: () => showQuickCard<void>(
+            context,
+            builder: (ctx) => Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final x in warn)
+                  SuggestionRow(
+                    s: x,
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      unawaited(_onSuggestion(x));
+                    },
+                  ),
+              ],
+            ),
+          ),
+        ),
+    ],
+  ];
+
+  List<Widget> _day(TripView v, DateTime? day, List<TripItem> items, {DateTime? now}) => [
+    const SizedBox(height: AppSpacing.lg),
+    _DayHeader(day: day, items: items),
+    for (final it in items)
+      Padding(
+        padding: const EdgeInsets.only(top: AppSpacing.sm),
+        child: Opacity(
+          // What is already behind today steps back.
+          opacity: now != null && (itemEnd(it)?.isBefore(now) ?? false) ? 0.55 : 1,
+          child: TripItemCard(
+            item: it,
+            suggestions: [for (final x in v.forItem(it.id)) if (!x.warn) x],
+            onTap: () => _open(it),
+            onSuggestion: _onSuggestion,
+          ),
+        ),
+      ),
+  ];
+
+  /// Read the way somebody on the trip reads it: what is on now, the rest of today, what comes, and at the end what
+  /// is over and the trip in numbers.
   Widget _body(TripView v) {
     final s = v.summary;
     final from = tripDay(s['from'] as String?), to = tripDay(s['to'] as String?);
     final cities = [for (final c in (s['cities'] as List? ?? const [])) '$c'];
-    final warn = [
-      for (final x in v.suggestions)
-        if (x.warn) x,
+    final now = DateTime.now();
+    final days = groupDays(v.plan.byDay(), now);
+    final past = {for (final (_, items) in days.earlier) for (final it in items) it.id};
+    final todays = {for (final it in days.today) it.id};
+    final warn = [for (final x in v.suggestions) if (x.warn && !past.contains(x.item)) x];
+    final warnToday = [for (final x in warn) if (todays.contains(x.item)) x];
+    final warnLater = [for (final x in warn) if (!todays.contains(x.item)) x];
+
+    // The tab's top card shows what is on, or what comes next when nothing is: not the same thing twice.
+    final on = widget.tab ? itemOnNow(v.plan.items, now) : null;
+    final next = widget.tab && on == null ? null : nextItem(v.plan.items, now, after: on);
+    final nextUp = [
+      if (next != null) ...[
+        const SizedBox(height: AppSpacing.md),
+        TripNextUp(item: next, onOpen: () => unawaited(_open(next))),
+      ],
     ];
-    final days = v.plan.byDay();
-    final next = nextItem(v.plan.items, DateTime.now());
+    final whole = [
+      if (from != null)
+        Text(
+          from == to || to == null ? dayText(from) : '${dayText(from)} to ${dayText(to)}',
+          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textSecondary),
+        ),
+      if (cities.isNotEmpty) ...[
+        const SizedBox(height: 2),
+        Text(
+          cities.join('  ·  '),
+          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, height: 1.3),
+        ),
+      ],
+    ];
+    final today = [
+      if (days.underWay) ...[
+        ...nextUp,
+        ..._look(warnToday),
+        if (days.today.isNotEmpty)
+          ..._day(v, DateUtils.dateOnly(now), days.today, now: now)
+        else ...[
+          const SizedBox(height: AppSpacing.lg),
+          _DayHeader(day: DateUtils.dateOnly(now), items: const []),
+          _FreeDay(onAdd: () => unawaited(_addMenu())),
+        ],
+      ],
+    ];
     return ListView(
       padding: EdgeInsets.fromLTRB(AppSpacing.lg, _barClearance(context), AppSpacing.lg, 120),
       children: [
-        if (widget.tab && !v.plan.isEmpty) ...[TripNowSection(plan: v.plan), const SizedBox(height: AppSpacing.md)],
         if (v.keptAt != null)
           Padding(
             padding: const EdgeInsets.only(bottom: AppSpacing.sm),
             child: PointLine(icon: Iconsax.cloud_cross, text: 'Offline: as it was ${whenText(wireTime(v.keptAt!))}'),
           ),
-        if (from != null)
-          Text(
-            from == to || to == null ? dayText(from) : '${dayText(from)} to ${dayText(to)}',
-            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textSecondary),
-          ),
-        if (cities.isNotEmpty) ...[
-          const SizedBox(height: 2),
-          Text(
-            cities.join('  ·  '),
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, height: 1.3),
-          ),
+        if (widget.tab) TripNowSection(plan: v.plan, today: today) else ...today,
+        if (days.underWay) ...[
+          if (days.coming.isNotEmpty || warnLater.isNotEmpty) const _PartTitle('Coming up'),
+          ..._look(warnLater),
+        ] else ...[
+          if (widget.tab && !days.over) const _PartTitle('Your whole trip'),
+          ...whole,
+          ...nextUp,
+          ..._look(warn),
         ],
-        if (next != null) ...[
-          const SizedBox(height: AppSpacing.md),
-          TripNextUp(item: next, onOpen: () => unawaited(_open(next))),
+        for (final (day, items) in days.coming) ..._day(v, day, items),
+        if (days.over)
+          for (final (day, items) in days.earlier) ..._day(v, day, items),
+        if (days.anyDay.isNotEmpty) ..._day(v, null, days.anyDay),
+        if (days.earlier.isNotEmpty && !days.over) ...[
+          const SizedBox(height: AppSpacing.lg),
+          _EarlierTile(
+            days: days.earlier,
+            open: _showEarlier,
+            onTap: () => setState(() => _showEarlier = !_showEarlier),
+          ),
+          if (_showEarlier)
+            for (final (day, items) in days.earlier.reversed) ..._day(v, day, items),
         ],
-        const SizedBox(height: AppSpacing.md),
+        if (days.underWay) ...[const _PartTitle('Your whole trip'), ...whole, const SizedBox(height: AppSpacing.md)] else
+          const SizedBox(height: AppSpacing.xl),
         GlanceGrid([
           Glance(Iconsax.calendar_1, 'Days', '${s['days'] ?? 0}'),
           Glance(Iconsax.routing_2, 'Journeys', '${s['legs'] ?? 0}'),
           Glance(Icons.hotel_outlined, 'Nights booked', '${s['nights'] ?? 0}'),
           Glance(Iconsax.location, 'Places', '${s['visits'] ?? 0}'),
         ]),
-        if (warn.isNotEmpty) ...[
-          const SizedBox(height: AppSpacing.lg),
-          _Section(icon: Iconsax.flag, title: 'Needs a look', count: warn.length),
-          for (final x in warn.take(3)) SuggestionRow(s: x, onTap: () => _onSuggestion(x)),
-          if (warn.length > 3)
-            DetailsLink(
-              label: 'View all ${warn.length}',
-              onTap: () => showQuickCard<void>(
-                context,
-                builder: (ctx) => Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    for (final x in warn)
-                      SuggestionRow(
-                        s: x,
-                        onTap: () {
-                          Navigator.pop(ctx);
-                          unawaited(_onSuggestion(x));
-                        },
-                      ),
-                  ],
-                ),
-              ),
-            ),
-        ],
-        for (final (day, items) in days) ...[
-          const SizedBox(height: AppSpacing.lg),
-          _DayHeader(day: day, items: items),
-          for (final it in items)
-            Padding(
-              padding: const EdgeInsets.only(top: AppSpacing.sm),
-              child: TripItemCard(
-                item: it,
-                suggestions: [for (final x in v.forItem(it.id)) if (!x.warn) x],
-                onTap: () => _open(it),
-                onSuggestion: _onSuggestion,
-              ),
-            ),
-        ],
       ],
     );
   }
+}
+
+/// Begins a part of the page: what comes, the whole trip.
+class _PartTitle extends StatelessWidget {
+  const _PartTitle(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: AppSpacing.xl, bottom: AppSpacing.xs),
+    child: Text(text, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, height: 1.2)),
+  );
 }
 
 class _Section extends StatelessWidget {
@@ -483,6 +557,75 @@ class _DayHeader extends StatelessWidget {
       ],
     );
   }
+}
+
+/// The days behind in one line; a tap opens them, the newest first.
+class _EarlierTile extends StatelessWidget {
+  const _EarlierTile({required this.days, required this.open, required this.onTap});
+
+  final List<(DateTime, List<TripItem>)> days;
+  final bool open;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final n = days.fold(0, (sum, d) => sum + d.$2.length);
+    return Material(
+      color: scheme.surfaceContainer,
+      shape: RoundedRectangleBorder(
+        borderRadius: AppRadii.lgAll,
+        side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.5)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.md),
+          child: Row(
+            children: [
+              IconDisc(Iconsax.clock, color: AppColors.textSecondary, size: 36),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Earlier', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                    Text(
+                      '${days.length == 1 ? dayText(days.single.$1) : '${days.length} days'}  ·  $n ${n == 1 ? 'thing' : 'things'}',
+                      style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+                    ),
+                  ],
+                ),
+              ),
+              AnimatedRotation(
+                turns: open ? 0.5 : 0,
+                duration: const Duration(milliseconds: 180),
+                child: Icon(Iconsax.arrow_down_1, size: 18, color: AppColors.textSecondary),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Today has nothing in the plan while the trip goes on.
+class _FreeDay extends StatelessWidget {
+  const _FreeDay({required this.onAdd});
+
+  final VoidCallback onAdd;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Expanded(
+        child: Text('Nothing planned today', style: TextStyle(fontSize: 14, color: AppColors.textSecondary)),
+      ),
+      TextButton.icon(onPressed: onAdd, icon: const Icon(Iconsax.add, size: 18), label: const Text('Add')),
+    ],
+  );
 }
 
 class _Empty extends StatelessWidget {

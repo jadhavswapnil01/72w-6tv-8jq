@@ -45,7 +45,7 @@ async def _zones_near(s: AsyncSession, lines: list[list[tuple[float, float]]], a
     found: dict[int, Zone] = {}
     for g in geoms:
         rows = (await s.execute(select(Zone).where(
-            Zone.deleted.is_(False), Zone.valid_until > at,
+            Zone.deleted.is_(False), Zone.valid_until > at, Zone.kind != "town",
             func.ST_DWithin(func.Geography(Zone.geom), func.Geography(func.ST_GeomFromText(g.wkt, 4326)), 60)
         ))).scalars().all()
         for z in rows:

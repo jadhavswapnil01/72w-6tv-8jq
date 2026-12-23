@@ -3,6 +3,9 @@
 score(t) = severity x confidence x traveller weight x intensity(t) x hour weight(t)
   intensity = 1 while the event is on, 0.5^(hours since end / half-life) after, 0.4 in the hour before a planned
   start; hour weight follows the category's time-of-day pattern for lasting risks (crime, animals).
+An event known only by its town makes no zone: a whole town in red helps nobody. What does concern a whole town (a
+bandh, a transport strike) becomes a notice of kind "town" once it is confirmed: alerts, the score, the arrival brief
+and Saarthi's answers use it, the map, the fences and the directions do not.
 Levels: danger >= 0.55, avoid >= 0.32, caution >= the category's minimum. A schedule in 30-minute steps covers
 60 hours from the last 12-hour mark (00:00 or 12:00 IST), so it always reaches 48 hours ahead and only changes
 twice a day unless the event itself changes (phones download a zone again only when its seq moves). After the
@@ -24,7 +27,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..geo import shapes
 from ..models import City, Event, Signal, Zone
-from .taxonomy import CATEGORIES, LASTING, Category
+from . import events as ev_mod
+from .taxonomy import CATEGORIES, LASTING, TOWNWIDE, Category
 
 logger = logging.getLogger(__name__)
 IST = ZoneInfo("Asia/Kolkata")
@@ -32,6 +36,7 @@ STEP = timedelta(minutes=30)
 ANCHOR_H = 12
 SPAN = timedelta(hours=60)
 HORIZON = timedelta(hours=48)
+TOWN_M2 = 8e6                  # a named area larger than this (about 3 km across) is a town, not a place in one
 LEVELS = ("caution", "avoid", "danger")
 RANK = {None: 0, "caution": 1, "avoid": 2, "danger": 3}
 LEGACY = {"caution": "MEDIUM", "avoid": "HIGH", "danger": "CRITICAL", "checking": "LOW"}
@@ -144,6 +149,14 @@ def zone_shape(ev: Event, cat: Category):
     return poly, "polygon"
 
 
+def town_only(ev: Event) -> bool:
+    """The story names the town and nothing more exact in it (or an area as large as a town)."""
+    if ev.place_kind == "city":
+        return True
+    g = to_shape(ev.geom)
+    return g.geom_type in ("Polygon", "MultiPolygon") and shapes.area_m2(g) > TOWN_M2
+
+
 def when_text(cat: Category) -> Optional[str]:
     """When a category's risk peaks, in words ("after dark", "at dawn and dusk"), from its hourly weights."""
     top = max(cat.hours)
@@ -166,21 +179,44 @@ def when_text(cat: Category) -> Optional[str]:
     return None
 
 
+def _papers(ev: Event) -> list[str]:
+    """Who reported it, each publisher once, the most reliable first."""
+    names: dict[str, str] = {}
+    for x in sorted(ev.sources or [], key=lambda x: -float(x.get("r") or 0)):
+        if x.get("kind") not in ("traffic", "sos", "saarthi", "official"):
+            names.setdefault(ev_mod.outlet_key(x.get("outlet"), x.get("url")), ev_mod.paper_name(x.get("outlet"), x.get("url")))
+    return [n for n in names.values() if n]
+
+
+def _date_line(ev: Event) -> Optional[str]:
+    """The day it happened; the hours only when the story gave them."""
+    if not ev.time_start:
+        return None
+    a, b = ev.time_start.astimezone(IST), (ev.time_end or ev.time_start).astimezone(IST)
+    day = lambda t: f"{t:%a} {t.day} {t:%b}"  # noqa: E731
+    if b - a >= timedelta(days=2):
+        return f"Since {day(a)}"
+    if not any((ev.recurrence or {}).get(k) for k in ("planned", "timed")) or b <= a:
+        return day(a)
+    return f"{day(a)}, {a:%H:%M} to {b:%H:%M}" if a.date() == b.date() else f"{day(a)} {a:%H:%M} to {day(b)} {b:%H:%M}"
+
+
 def _reasons(ev: Event, cat: Category) -> list[str]:
     reasons = []
-    n_out = ev.n_sources
-    if any(s.get("r", 0) >= 0.95 for s in ev.sources or []):
+    if any(x.get("r", 0) >= 0.95 for x in ev.sources or []):
         reasons.append("Official alert")
-    if n_out > 1:
-        reasons.append(f"Reported by {n_out} independent sources")
-    elif n_out == 1 and not reasons:
-        reasons.append("One report so far; being checked")
+    papers = _papers(ev)
+    if len(papers) > 2:
+        reasons.append(f"Reported by {papers[0]}, {papers[1]} and {len(papers) - 2} more")
+    elif len(papers) == 2:
+        reasons.append(f"Reported by {papers[0]} and {papers[1]}")
+    elif papers and not reasons:
+        reasons.append(f"Only {papers[0]} so far; being checked" if ev.status == "checking" else f"Reported by {papers[0]}")
+    if (day := _date_line(ev)) is not None:
+        reasons.append(day)
     when = when_text(cat) if cat.key in LASTING else None
     if when:
         reasons.append(f"Most relevant {when}")
-    if ev.time_start and ev.time_end and ev.time_end - ev.time_start < timedelta(days=2):
-        reasons.append(f"{ev.time_start.astimezone(IST).strftime('%a %H:%M')} to "
-                       f"{ev.time_end.astimezone(IST).strftime('%a %H:%M')}")
     return reasons
 
 
@@ -225,14 +261,17 @@ async def build_for_events(s: AsyncSession, events: list[Event], now: Optional[d
     for ev in events:
         cat = CATEGORIES.get(ev.category)
         z = existing.get(ev.id)
-        if cat is None or ev.geom is None or ev.status == "refuted":
+        official = any(x.get("r", 0) >= 0.95 for x in ev.sources or [])
+        feed = any(x.get("kind") == "official" for x in ev.sources or [])   # an alert with its own window
+        authority = any(x.get("kind") == "authority" for x in ev.sources or [])
+        checking = ev.status == "checking" and ev.confidence < 0.5 and not official
+        wide = ev.geom is not None and not feed and not authority and town_only(ev)
+        if cat is None or ev.geom is None or ev.status == "refuted" or \
+                (wide and (cat.key not in TOWNWIDE or ev.status == "checking")):
             if z:
                 z.deleted, z.seq, z.version = True, await next_seq(s), z.version + 1
                 stats["retired"] += 1
             continue
-        official = any(x.get("r", 0) >= 0.95 for x in ev.sources or [])
-        feed = any(x.get("kind") == "official" for x in ev.sources or [])   # an alert with its own window
-        checking = ev.status == "checking" and ev.confidence < 0.5 and not official
         # "Stay away" needs an event that is dangerous in itself (or an official / authority word for it).
         may_be_danger = official or ev.severity >= 0.6
         sched, best, until = schedule(ev, cat, now, checking, lasting=not feed, may_be_danger=may_be_danger)
@@ -250,8 +289,8 @@ async def build_for_events(s: AsyncSession, events: list[Event], now: Optional[d
         poly = shapes.simplify_m(poly, 6)
         lat, lng, radius = shapes.bounding_circle(poly)
         top_level = max((x["level"] for x in sched), key=lambda l: RANK[l], default="caution")
-        authority = any(x.get("kind") == "authority" for x in ev.sources or [])
-        kind = "official" if feed else ("authority" if authority else ("checking" if checking else "explicit"))
+        kind = ("official" if feed else "authority" if authority else "town" if wide else
+                "checking" if checking else "explicit")
         payload = {
             "kind": kind, "level": top_level, "category": cat.key, "title": _title(ev, cat)[:200],
             "summary": ev.summary, "advice": advice.get(ev.id) or cat.advice,
@@ -260,7 +299,8 @@ async def build_for_events(s: AsyncSession, events: list[Event], now: Optional[d
             "recurrence": pattern, "valid_from": ev.time_start,
             "valid_until": max([t for t in (until, last_to) if t] or [now + HORIZON]),
             "reasons": _reasons(ev, cat),
-            "sources": [{k: x.get(k) for k in ("outlet", "url", "title", "published_at", "kind")}
+            "sources": [{**{k: x.get(k) for k in ("url", "title", "published_at", "kind")},
+                         "outlet": ev_mod.paper_name(x.get("outlet"), x.get("url"))}
                         for x in (ev.sources or [])][-6:],
         }
         fp = _fingerprint({**payload, "geom": poly.wkt[:20000]})
@@ -285,6 +325,8 @@ async def build_for_events(s: AsyncSession, events: list[Event], now: Optional[d
 async def rebuild_city(s: AsyncSession, city: Optional[City], now: Optional[datetime] = None) -> dict:
     """All events of a city (or the regional ones when city is None) that may still matter."""
     now = now or datetime.now(timezone.utc)
+    if city:
+        await ev_mod.regroup(s, city, now)
     q = select(Event).where(Event.status.in_(["checking", "confirmed"]),
                             Event.time_end > now - timedelta(days=200))
     q = q.where(Event.city_id == city.id) if city else q.where(Event.city_id.is_(None))
@@ -367,7 +409,7 @@ async def legacy_nearby(points: list[tuple[float, float, float]], limit: int = 3
     async with db.session() as s:
         for lat, lng, radius_km in points[:25]:
             for z, lvl, dist in await zones_at(s, lat, lng, now, radius_km * 1000):
-                if z.id in out or lvl is None or z.radius_m > 25_000:
+                if z.id in out or lvl is None or z.radius_m > 25_000 or z.kind == "town":
                     continue              # old apps draw circles only: a district-wide ring would mislead
                 out[z.id] = {
                     "id": LEGACY_ID_OFFSET + z.id, "title": z.title, "description": z.summary or z.advice,

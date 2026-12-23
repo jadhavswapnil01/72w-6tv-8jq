@@ -7,13 +7,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import uuid
 from typing import Any, Optional
 
 CATALOGUE = {
     "place_card": 1, "place_list": 1, "map_preview": 1, "safety_brief": 1, "weather_strip": 1,
     "day_timeline": 1, "checklist": 1, "phrase_card": 1, "source_list": 1, "trip_change": 1,
     "profile_change": 1, "tour_card": 1, "fare_check": 1, "route_compare": 1,
-    "price_check": 1,
+    "price_check": 1, "did": 1,
 }
 
 CATEGORY_ICONS = {
@@ -30,7 +31,7 @@ def _id(kind: str, payload: Any) -> str:
     return f"{kind}:{h}"
 
 
-def _block(kind: str, fallback: str, **data) -> dict:
+def _block(kind: str, fallback: str, /, **data) -> dict:
     data = {k: v for k, v in data.items() if v not in (None, [], {}, "")}
     return {"type": kind, "v": CATALOGUE[kind], "id": _id(kind, data), "fallback": fallback, **data}
 
@@ -126,6 +127,13 @@ def profile_change(title: str, rows: list[dict]) -> dict:
         return f"{r['op']} {r['what']} {what}"
     fb = f"{title}: " + "; ".join(line(r) for r in rows[:6])
     return _block("profile_change", fb, title=title, changes=rows[:10])
+
+
+def did(kind: str, title: str, note: str, **params) -> dict:
+    """Something Saarthi did at once because the traveller asked for it and it is only theirs (a reminder in their own
+    list). The phone carries it out when the card arrives and shows it with Undo; `uid` tells one from the next, so a
+    card that arrives twice is still one reminder."""
+    return _block("did", f"{title}: {note}", kind=kind, title=title, note=note, uid=uuid.uuid4().hex, **params)
 
 
 def tour_card(p, t: Optional[dict]) -> dict:

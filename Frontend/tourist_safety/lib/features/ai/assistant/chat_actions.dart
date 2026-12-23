@@ -1,20 +1,17 @@
 import 'dart:async';
 
-import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:go_router/go_router.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:timezone/timezone.dart' as tz;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../app/routes.dart';
 import '../../../app/theme/tokens.dart';
-import '../../../core/notifications/app_notifications.dart';
-import '../../../core/push/push_channels.dart';
 import '../../../utils/app_colors.dart';
 import '../../guide/city_pack.dart';
 import '../../reminders/place_reminders.dart';
 import '../../reminders/reminders_screen.dart';
+import '../../reminders/time_reminders.dart';
 import 'chat_v2.dart';
 import 'chat_v2_api.dart';
 
@@ -298,33 +295,8 @@ Future<void> _reminder(
   tell('Reminder set for $at.');
 }
 
-/// A local notification at [when] that reads [note]. Works without the network.
-Future<void> scheduleReminder(DateTime when, String note) async {
-  await AppNotifications.instance.ensureInitialized();
-  final channel = PushChannels.all.firstWhere(
-    (c) => c.id == PushChannels.general,
-    orElse: () => PushChannels.all.last,
-  );
-  await AppNotifications.instance.plugin.zonedSchedule(
-    id: when.millisecondsSinceEpoch ~/ 1000 & 0x7fffffff,
-    title: 'Saarthi reminder',
-    body: note,
-    // The same instant in UTC: no time zone database needed.
-    scheduledDate: tz.TZDateTime.from(when, tz.UTC),
-    notificationDetails: NotificationDetails(
-      android: AndroidNotificationDetails(
-        channel.id,
-        channel.name,
-        channelDescription: channel.description,
-        importance: Importance.high,
-        priority: Priority.high,
-        styleInformation: BigTextStyleInformation(note),
-      ),
-    ),
-    // Inexact needs no special permission; Android may deliver it a few minutes late.
-    androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-  );
-}
+/// A reminder at [when] that reads [note]: works without the network, and is on the Reminders page.
+Future<void> scheduleReminder(DateTime when, String note) => TimeReminders.instance.save(TimeReminder.create(note, when));
 
 Future<bool> _confirm(
   BuildContext context, {

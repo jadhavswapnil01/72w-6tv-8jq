@@ -23,8 +23,9 @@ from ..kb.guide import SERVICE
 from ..models import City, Event, Fact, Place
 from ..signals import zones as zone_mod
 from ..signals.taxonomy import CATEGORIES
+from ..trips.plan import Plan
 from ..web.search import web_search
-from . import blocks, live, memory
+from . import blocks, live, memory, whereabouts
 
 logger = logging.getLogger(__name__)
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -72,10 +73,16 @@ TRIP_MODES = ["flight", "train", "bus", "cab", "own_car", "own_bike", "rental", 
 @dataclass
 class Ctx:
     s: AsyncSession
-    user_id: str
+    user_id: str                           # a hash: whose chat rows and memory these are
+    account_id: str = ""                   # the account itself: whose trip it is
+    use_trip: bool = True                  # the traveller lets the chat use their trip plans
+    plan: Optional[Plan] = None            # their trip, once read (my_plan)
     lat: Optional[float] = None
     lng: Optional[float] = None
+    accuracy_m: Optional[int] = None
+    pos_age_s: Optional[int] = None        # seconds since the phone was at lat, lng; None: the app did not say
     city: Optional[City] = None            # where the traveller is (from their location or the city they shared)
+    city_age_s: Optional[int] = None       # seconds since the phone was in the shared city
     trip: list[dict] = field(default_factory=list)
     health: list[str] = field(default_factory=list)
     language: str = "en"
@@ -88,6 +95,10 @@ class Ctx:
     sources: list[dict] = field(default_factory=list)
     used: list[str] = field(default_factory=list)
     places: dict[int, Place] = field(default_factory=dict)
+    can_do: set[str] = field(default_factory=set)      # what this app carries out by itself (app_action kinds)
+    wants: set[str] = field(default_factory=set)       # the reminder this message asks for (claims.wants)
+    did: set[str] = field(default_factory=set)         # what was really done in this turn
+    offered: set[str] = field(default_factory=set)     # what waits for a tap: a button or a preview
 
     def add_block(self, b: dict) -> None:
         if all(x["id"] != b["id"] for x in self.blocks):
@@ -186,14 +197,16 @@ DECLARATIONS = [
     {"name": "app_action", "description": "Offer a button the traveller can tap: call a number, open the map, add a "
      "place to their trip, set a reminder at a time (reminder: date, time or minutes, note) or on reaching a place "
      "(place_reminder: note, place and/or city, reach = place for a shop or gate, area for about 1 km, city when "
-     "entering the city; alarm true when they want it to ring), share live location, open the SOS screen, or open "
+     "entering the city; alarm true when they want it to ring; 'my hotel' or 'the station' is found in their plan). "
+     "asked = true when the traveller asked for the reminder: it is then set at once, and the answer says so. "
+     "Also: share live location, open the SOS screen, or open "
      "any screen of the app "
-     "(open_screen with screen: " + "; ".join(f"{k} = {v}" for k, v in SCREENS.items()) + "). Nothing happens "
-     "until they tap it.",
+     "(open_screen with screen: " + "; ".join(f"{k} = {v}" for k, v in SCREENS.items()) + "). Except for a "
+     "reminder they asked for, nothing happens until they tap it.",
      "parameters": _s("", kind_={**STR, "enum": ACTIONS}, label_={**STR, "description": "button text, 2-4 words"},
                       number=STR, place=STR, date=STR, time=STR, minutes=NUM, note=STR,
                       screen={**STR, "enum": list(SCREENS)}, city=STR,
-                      reach={**STR, "enum": REACH}, alarm={"type": "boolean"})},
+                      reach={**STR, "enum": REACH}, alarm={"type": "boolean"}, asked={"type": "boolean"})},
     {"name": "start_tour", "description": "Offer Saarthi's guided tour of a museum, fort, temple, church, garden, "
      "viewpoint or other sight: stops in visiting order, what to look for, stories read aloud, and a guide to ask. "
      "Use it when the traveller wants a guide, is at such a place, or asks to be shown around.",
@@ -218,7 +231,11 @@ DECLARATIONS = [
 
 async def find_city(ctx: Ctx, name: Optional[str]) -> Optional[City]:
     if not name or not name.strip():
-        return ctx.city
+        if whereabouts.town_is_current(ctx):
+            return ctx.city
+        name = whereabouts.here_name(ctx, ctx.now.date())     # not a town they left hours ago: where the plan has them
+        if name is None:
+            return None
     n = norm(name)
     if ctx.city and n in {norm(a) for a in [ctx.city.name, *(ctx.city.aliases or [])]}:
         return ctx.city
@@ -249,6 +266,22 @@ async def find_place(ctx: Ctx, name: str, city: Optional[City] = None) -> Option
     p = places[0]
     ctx.places[p.id] = p
     return p
+
+
+async def my_plan(ctx: Ctx) -> Optional[Plan]:
+    """The traveller's trip, read once a turn. None when they keep it out of the chat, or it cannot be read."""
+    if not ctx.use_trip:
+        return None
+    if ctx.plan is None:
+        from ...routers.trip_v2 import load_for
+        try:
+            ctx.plan = await load_for(ctx.account_id)
+        except Exception as exc:  # noqa: BLE001 - an answer without the plan is better than none
+            logger.warning("chat: the plan could not be read: %s", exc)
+    return ctx.plan
+
+
+NOT_SHARED = "They have not let Saarthi's chat use their trip plans. They can allow it in Saarthi settings (saarthi_settings)."
 
 
 async def _facts(ctx: Ctx, place_id: Optional[int] = None, city_id: Optional[int] = None, limit: int = 15) -> list[Fact]:
@@ -331,6 +364,9 @@ async def t_nearby(ctx: Ctx, kind: str, radius_km: Optional[float] = None) -> di
     if ctx.lat is None:
         return {"error": "The traveller has not shared their location for this question. Ask where they are, or "
                          "suggest turning on location sharing for Saarthi."}
+    if (ctx.pos_age_s or 0) > whereabouts.HERE_S:
+        return {"error": f"Their position is {whereabouts.ago(ctx.pos_age_s)} old, too old for what is near them now. Ask "
+                         "where they are, or ask them to turn on Location and ask again."}
     kind = kind if kind in NEARBY_KINDS else "sight"
     cats = [kind] if kind != "sight" else None
     if kind == "hospital":
@@ -380,7 +416,7 @@ async def t_safety_check(ctx: Ctx, place: Optional[str] = None, city: Optional[s
         if not lvl:
             continue
         cat = CATEGORIES.get(z.category)
-        zones_out.append({"id": z.id, "level": lvl, "title": z.title, "distance_m": int(d),
+        zones_out.append({"id": z.id, "level": lvl, "title": z.title, "distance_m": int(d), "whole_town": z.kind == "town",
                           "when": zone_mod.when_text(cat) if cat else None,
                           "reasons": (z.reasons or [])[:2], "advice": z.advice, "icon": cat.icon if cat else "warning"})
         here = d <= 50
@@ -406,7 +442,7 @@ async def t_safety_check(ctx: Ctx, place: Optional[str] = None, city: Optional[s
     ctx.add_block(blocks.safety_brief(top, headline, points, zones_out))
     if zones_out:
         ctx.add_block(blocks.map_preview((lat, lng), [{"lat": lat, "lng": lng, "label": label, "icon": "place"}],
-                                         zone_ids=[z["id"] for z in zones_out], title=f"Zones near {label}"))
+                                         zone_ids=[z["id"] for z in zones_out if not z["whole_town"]], title=f"Zones near {label}"))
     return {"where": label, "overall": top, "zones": zones_out, "recent_incidents": events,
             "note": "Zones come from news, official alerts and authorities; 'checking' ones are not confirmed."}
 
@@ -685,6 +721,8 @@ async def t_forget(ctx: Ctx, key: str) -> dict:
 async def t_app_action(ctx: Ctx, kind: str, label: str, **params) -> dict:
     if kind not in ACTIONS:
         return {"error": "unknown action"}
+    # Asked for, and only theirs: done at once with Undo. Saarthi's own ideas stay buttons.
+    asked = (bool(params.pop("asked", False)) or bool(ctx.wants)) and kind in ctx.can_do
     if kind == "call":
         num = re.sub(r"[^\d+]", "", str(params.get("number") or ""))
         if len(num) < 3:
@@ -703,45 +741,156 @@ async def t_app_action(ctx: Ctx, kind: str, label: str, **params) -> dict:
             params["place"] = str(params.get("place") or params.get("city")).strip()[:120]
         params["alarm"] = bool(params.get("alarm"))
         params["note"] = str(params.get("note") or label).strip()[:140]
+        if asked and where is not None:
+            return _did(ctx, kind, blocks.did(kind, "Reminder set", params["note"], lat=params["lat"],
+                                              lng=params["lng"], place=params["place"], reach=params["reach"],
+                                              alarm=params["alarm"]), f"on reaching {params['place']}")
+    if kind == "reminder" and asked:
+        at = _when(ctx.now, params.get("date"), params.get("time"), params.get("minutes"))
+        if at is None:
+            return {"error": "Not set: give a time that is still to come (date YYYY-MM-DD, time HH:MM, or minutes). "
+                             "If they did not say when, ask."}
+        note = str(params.get("note") or label).strip()[:140]
+        return _did(ctx, kind, blocks.did(kind, "Reminder set", note, at=at.isoformat(timespec="minutes"),
+                                          minutes=_num(params.get("minutes"))), at.strftime("on %A %d %B at %H:%M"))
     if kind == "open_screen":
         if params.get("screen") not in SCREENS:
             return {"error": "screen must be one of " + ", ".join(SCREENS)}
         if params["screen"] in ("guide", "arrival") and not params.get("city"):
-            if not ctx.city:
+            here = whereabouts.here_name(ctx, ctx.now.date())
+            if not here:
                 return {"error": "give the city"}
-            params["city"] = ctx.city.name
+            params["city"] = here
     action = {"id": f"act:{len(ctx.actions) + 1}", "kind": kind, "label": label.strip()[:40] or kind.title(),
               "params": {k: v for k, v in params.items() if v not in (None, "")},
               # Opening a map or a screen changes nothing; everything else asks first on the phone.
               "confirm": kind not in ("open_map", "open_screen")}
     ctx.actions.append(action)
-    return {"button_shown": True, "note": "Nothing happens until the traveller taps it."}
+    ctx.offered.add(kind)
+    return {"button_shown": True, "note": "Nothing happens until the traveller taps it: say that, not that it is done."}
+
+
+def _did(ctx: Ctx, kind: str, block: dict, when: str) -> dict:
+    ctx.did.add(kind)
+    ctx.add_block(block)
+    return {"done": True, "note": f"The reminder is set, {when}, and shown with Undo. Say so in one short line."}
+
+
+def _num(v: Any) -> Optional[float]:
+    try:
+        return float(v) if v not in (None, "") else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _when(now: datetime, date: Optional[str] = None, time: Optional[str] = None,
+          minutes: Any = None) -> Optional[datetime]:
+    """The moment a reminder is for; None when it was not said or has passed. A day without a time means 9 in the
+    morning; a time without a day means the next time the clock shows it."""
+    m = _num(minutes)
+    if m is not None:
+        return now + timedelta(minutes=m) if 0 < m <= 60 * 24 * 60 else None
+    t = re.match(r"^\s*(\d{1,2})(?:[:.](\d{2}))?\s*([ap])?\.?(?:m\.?)?\s*$", str(time or "").lower())
+    if time and not t:
+        return None
+    day = str(date or "").strip().lower()[:10]
+    if not t and not day:
+        return None
+    try:
+        d = {"": now, "today": now, "tomorrow": now + timedelta(days=1)}.get(day) or datetime.fromisoformat(day)
+        h, mi = (int(t.group(1)), int(t.group(2) or 0)) if t else (9, 0)
+        if t and t.group(3):
+            h = h % 12 + (12 if t.group(3) == "p" else 0)
+        at = now.replace(year=d.year, month=d.month, day=d.day, hour=h, minute=mi, second=0, microsecond=0)
+    except ValueError:
+        return None
+    if at <= now and not day:
+        at += timedelta(days=1)
+    return at if at > now else None
+
+
+_STAY_WORDS = re.compile(r"\b(hotel|hostel|home ?stay|resort|stay|room|lodge|guest ?house|villa|airbnb)\b", re.I)
+_HUB_WORDS = {"flight": re.compile(r"\b(airport|terminal)\b", re.I),
+              "bus": re.compile(r"\bbus (?:stand|stop|station|depot)\b", re.I),
+              "train": re.compile(r"\b(station|railway|junction|platform)\b", re.I)}
+_LOOSE_WORDS = set("the my our your a an at in of near to and for hotel hostel resort stay room station railway junction "
+                   "airport terminal bus stand stop platform place gate".split())
+
+
+def _same_place(said: str, found: str, *towns: Optional[str]) -> bool:
+    """Whether the place found is the one they named: every word that names it is there, not just "station"."""
+    drop = _LOOSE_WORDS | {w for t in towns if t for w in re.findall(r"[a-z]{2,}", t.lower())}
+    want = [w for w in re.findall(r"[a-z]{2,}", said.lower()) if w not in drop]
+    have = norm(found)
+    if want:
+        return all(w in have for w in want)
+    named = [w for w in re.findall(r"[a-z]{2,}", said.lower()) if w not in {"the", "my", "our", "your", "a", "an"}]
+    return bool(named) and any(t and norm(t) in norm(said) for t in towns) and all(w in have for w in named)
+
+
+async def _plan_point(ctx: Ctx, place: str) -> Optional[tuple[float, float, str]]:
+    """A place of their own plan: "my hotel" is the stay they are at or go to next, "the station" the one their next
+    train leaves from (or arrives at, once under way), and any name on the plan is that place."""
+    from ..trips.plan import at
+
+    plan = await my_plan(ctx)
+    if plan is None or not plan.items:                    # without the plan the name is looked up as before
+        return None
+    here = [(it, sp) for it in plan.items for sp in (it.origin, it.to, it.place) if sp and sp.lat is not None]
+    for it, sp in here:
+        if norm(sp.name) and (norm(sp.name) == norm(place) or _same_place(place, sp.name, sp.city)):
+            return sp.lat, sp.lng, sp.name
+    if [w for w in re.findall(r"[a-z]{2,}", place.lower()) if w not in _LOOSE_WORDS]:
+        return None                                       # it has a name of its own, and the plan does not know it
+    now = ctx.now.replace(tzinfo=None)
+    if _STAY_WORDS.search(place):
+        stays = sorted((it for it in plan.items if it.kind == "stay" and it.place and it.place.lat is not None
+                        and (at(it.end, 23) or at(it.start, 23) or now) >= now), key=lambda it: at(it.start) or now)
+        return (stays[0].place.lat, stays[0].place.lng, stays[0].place.name) if stays else None
+    mode = next((m for m, rx in _HUB_WORDS.items() if rx.search(place)), None)
+    legs = sorted((it for it in plan.items if it.kind == "travel" and it.mode == mode
+                   and (at(it.end, 23) or at(it.start, 23) or now) >= now), key=lambda it: at(it.start) or now)
+    if not mode or not legs:
+        return None
+    begun = (at(legs[0].start) or now) < now
+    sp = legs[0].to if begun else legs[0].origin
+    return (sp.lat, sp.lng, sp.name) if sp and sp.lat is not None else None
 
 
 async def _reminder_point(ctx: Ctx, place: Optional[str], city: Optional[str]):
-    """(lat, lng, name, is_city) for a place reminder: a named place (in the city when given), else the city."""
+    """(lat, lng, name, is_city) for a place reminder: from their plan, else the named place in its town, else the
+    town. None when it is not certain which place they mean: the phone then lets them pick it."""
     c = await find_city(ctx, city) if city else None
-    if place and (not c or norm(place) != norm(c.name)):
-        spot = await _spot(ctx, place, c or ctx.city)
-        if spot:
+    if not place or (c and norm(place) == norm(c.name)):
+        return (c.lat, c.lng, c.name, True) if c else None
+    rows = (await ctx.s.execute(select(City).where(City.kind != "destination_area"))).scalars().all()
+    names = {n: x for x in rows for a in [x.name, *(x.aliases or [])] if len(n := norm(a)) >= 4}
+    if norm(place) in names:
+        x = names[norm(place)]
+        return x.lat, x.lng, x.name, True
+    mine = await _plan_point(ctx, place)
+    if mine:
+        return *mine, False
+    inside = max((n for n in names if n in norm(place)), key=len, default=None)      # "Coimbatore railway station"
+    towns = [c, names[inside] if inside else None, ctx.city if whereabouts.town_is_current(ctx) else None]
+    for town in {t.id: t for t in towns if t}.values():
+        spot = await _spot(ctx, place, town)
+        if spot and _same_place(place, spot[2], town.name, *(town.aliases or [])):
             return spot[0], spot[1], spot[2], False
-        only_city = await find_city(ctx, place)
-        if only_city:
-            return only_city.lat, only_city.lng, only_city.name, True
-        return None
-    if c:
-        return c.lat, c.lng, c.name, True
     return None
 
 
 async def t_trip_read(ctx: Ctx) -> dict:
-    from ...routers.trip_v2 import load_for
     from ..trips import advice
     from ..trips import plan as plan_mod
 
-    plan = await load_for(ctx.user_id)
-    if plan is None or not plan.items:
-        return {"plan": "The trip is empty.", "rev": plan.rev if plan else 0}
+    if not ctx.use_trip:
+        return {"error": NOT_SHARED}
+    plan = await my_plan(ctx)
+    if plan is None:
+        return {"error": "The trip could not be read just now. Say so; do not say it is empty."}
+    if not plan.items:
+        return {"plan": "The trip is empty.", "rev": plan.rev}
     found = await advice.checks(ctx.s, plan)
     return {"rev": plan.rev, "summary": plan_mod.summary(plan), "plan": plan_mod.brief(plan, 60),
             "to_sort_out": [f"{x['title']} ({x['line']})" for x in found[:8]]}
@@ -754,12 +903,13 @@ def _trip_spot(name: Optional[str], city: Optional[str]):
 
 
 async def t_trip_change(ctx: Ctx, summary: str, changes: list) -> dict:
-    from ...routers.trip_v2 import load_for
     from ..trips import advice, places
     from ..trips import plan as plan_mod
     from ..trips.plan import Item
 
-    base = await load_for(ctx.user_id)
+    if not ctx.use_trip:
+        return {"error": NOT_SHARED}
+    base = await my_plan(ctx)
     if base is None:
         return {"error": "The trip could not be read."}
     new = base.model_copy(deep=True)
@@ -815,6 +965,7 @@ async def t_trip_change(ctx: Ctx, summary: str, changes: list) -> dict:
     found = await advice.checks(ctx.s, new)
     changed = {c["id"] for c in diff}
     notes = [{"icon": x["icon"], "text": x["title"]} for x in found if x["item"] in changed][:4]
+    ctx.offered.add("add_to_trip")
     ctx.add_block(blocks.trip_change(summary.strip()[:80] or "Change to your trip", base.rev, diff,
                                      plan_mod.dump(new), notes))
     return {"preview_shown": True, "changes": [f"{c['op']} {c['title']}" for c in diff],
@@ -866,6 +1017,7 @@ async def t_profile_change(ctx: Ctx, summary: str, changes: list) -> dict:
             rows.append({"op": c["op"], "what": "health", "text": note})
     if not rows:
         return {"error": "Nothing to change. " + "; ".join(errors)}
+    ctx.offered.add("profile")
     ctx.add_block(blocks.profile_change(summary.strip()[:80] or "Change to your emergency profile", rows))
     return {"preview_shown": True, "problems": errors,
             "note": "Nothing is changed until the traveller taps Keep on the preview."}

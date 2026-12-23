@@ -1,0 +1,886 @@
+# Saarthi knows your journey: research and design
+
+Date: 2026-12-22. Status: **being built since 23 December 2026**, in the order of section 1.
+Branch: `claude/tourist-app-backend-upgrade-u4511m`.
+Steps, tests and order of work: `docs/superpowers/plans/2026-12-22-saarthi-knows-your-journey.md`.
+
+This file covers every point of the request of 22 December. Each part says what was asked, what the code does now,
+what is possible today (with links in section 26), the ways considered, and the design chosen.
+
+Contents
+
+1. Read this first
+2. Faults found, with their causes
+3. One idea behind everything: the traveller's state
+4. The understanding engine
+5. Questions at the right moment
+6. Trains, waitlists and "what works now"
+7. The Trip page
+8. Saarthi's answers
+9. Near me
+10. Exact position ("Use GPS")
+11. The map
+12. Directions that follow you
+13. Risk zones worth showing
+14. City guides
+15. Best trip plans
+16. Two preference profiles
+17. Feedback on everything smart
+18. Flex: pictures, videos and the trip book
+19. Photo ideas for every stop
+20. Chat screen details
+21. Developer section and scheduled jobs
+22. Databases: the right store for each kind of data
+23. Models: which one does what
+24. Privacy and India's data law
+25. Costs
+26. Sources
+27. What cannot be promised
+28. Plugins and skills for the work
+29. What is needed from your side
+30. Decisions waiting for you
+
+---
+
+## 1. Read this first
+
+**The main finding.** The small faults (scanner, dot, icon, gaps) each have their own cause, listed in section 2. The
+bigger ones share one root: each part of the app keeps its own small idea of the traveller. Home has one position, the map another, the chat a city name saved hours ago, the trip a ticket as it was
+on the day it was imported. Nobody joins them, nobody notices when time passes, and nobody asks. So the plan is not
+"more AI everywhere": it is **one shared, dated, explained record of where the traveller is and what is happening**,
+and every screen, question and answer reads from it.
+
+**Ten releases, each useful alone and safe to merge**
+
+| Release | What you get | App version |
+|---|---|---|
+| R1 Repairs | Every fault you reported, fixed | 3.1 |
+| R2 Answers you can trust | Right length, best model for the question, no false "done", real nearest places | 3.2 |
+| R3 Foundations | Thumbs up/down everywhere, developer section, jobs with controls, safer storage | 3.3 |
+| R4 Saarthi understands | State engine, questions with buttons, trains, charts and waitlists | 3.4 |
+| R5 New Trip page | Now, today, tonight, coming up, earlier; tick, skip, move | 3.5 |
+| R6 New map and live directions | Thin dashed roads, tappable places, day by day, rerouting | 3.6 |
+| R7 Risk zones worth showing | Only real, dated, relevant ones; guides that fill up | 3.7 |
+| R8 Saarthi knows your taste | The two profiles, used through the app | 3.8 |
+| R9 Best trip plans | Ready plans per city with prices, contacts, versions | 3.9 |
+| R10 Flex | Stories, posts, videos, map film, trip book, photo ideas | 4.0 |
+
+**What makes this app different from the five you sent** (and from Google's Ask Maps, in India since March 2026 with
+Hindi, live transit and Gmail since August): it works without internet, it is with you in trouble (SOS, check-in,
+group over Bluetooth), it knows Indian trains, it asks before it changes anything, it gives you the phone number of
+the person who can arrange the day, and it turns the trip into something you want to post.
+
+**What we take from the apps you sent**
+
+| App | Taken over, in our way | Where |
+|---|---|---|
+| Stippl | Map with numbered days and a sheet below; day chips with weather; nights per town with minus and plus; hold to move; paste a link or photo to add | Trip page, map |
+| Wanderlog | Time and distance between stops; shortest order with Undo; tickets in one row with counts; places often named on the web | Trip page, best plans |
+| Honge | Next actions from gaps in the plan; "why this plan"; budget with who owes whom | Questions, best plans, Money |
+| VoiceMap | Stories that start by themselves at the spot, "Up next, 55 m", 15 second skips, works offline | Guide walks |
+| Tripadvisor | Saved places on the map; rating, price level, call and website on each place | Place card, saved list |
+
+Not taken: live hotel prices (they need a contract with a booking company) and a public review section.
+
+---
+
+## 2. Faults found, with their causes
+
+"Proved" means read in the code or measured. "Likely" means not yet seen on a phone.
+
+| You reported | Cause | Proof | Fix |
+|---|---|---|---|
+| "Will remind you", but nothing on the Reminders page | The reply claimed it; no reminder action ran. Nothing compares the words with what was done | Proved | Section 8, claim check |
+| Nearer medical shops were missing | Near me reads only our own OpenStreetMap table, never Google; no cafe, hotel or shop kinds; the position is cut to 3 decimals and distances to 0.1 km | Proved | Section 9 |
+| Scanner says the link is invalid | Both "Scan or join" buttons open the join page without a code; the scanner screen still exists but nothing opens it. **This came in with my change that moved Groups into Messages** | Proved | R1 |
+| "No city guide on this phone" | Several causes together: the guides on the server are nearly empty, the builder keeps working on a village without data, the closed-app download fetches the old format that the list ignores, one badly typed value throws away a whole guide, and every failure is silent | Proved on server and in code; which one hit your phone is not | Section 14 |
+| The dot stays on Saarthi | Only "new chat" clears it; opening the answer does not | Proved | R1 |
+| Use GPS is not exact | One reading is taken, the first one wins; then the next change of cell tower replaces it with the rough estimate. Exact positions taken on the map never reach Home or Saarthi | Proved | Section 10 |
+| Two badges for one fact on the map | "approx. · cell towers" bottom left and "Battery saver" top left are separate widgets | Proved | One pill |
+| My journey card does not close | It closes only when bare map is tapped; a tap on a place name is a different event that nobody listens to | Proved | R1 |
+| Trip icon jumps right | The filled icon uses the character U+0594, a Hebrew accent. Fonts give accents no width, so it is drawn half an icon to the right (measured: width 0 instead of 1024). The filled tick (U+0610) has the same fault in six places | Proved | Both drawn from their left edge, and a test for all icons |
+| Sources stack too far away | The box is 60 high but needs 54, plus 8 below it, plus the bubble's own margin | Proved | 54 high, 2 below |
+| Chat shows between header and switch | Bar and switch are two floating pieces with a clear strip between and around them | Proved | One block |
+| Saarthi assumed the wrong town | The last estimate or a saved town name is sent as "the traveller is in X" without its age | Proved | Sections 4, 8 |
+| Same cards under most answers | The best guide match always adds a card, asked for or not | Proved | Section 8 |
+| Risk zones from unrelated stories | Two stories of the same kind within 1.5 km are always joined, and each newspaper then counts as a further confirmation | Proved | Section 13 |
+| Waitlisted ticket never followed up | The status is what the ticket said on import day; nothing knows about charts | Proved | Section 6 |
+| Nothing changes after a journey ends | Items have no "done" at all, and the late check looks only at timed visits | Proved | Sections 4, 7 |
+
+Found on the way, not reported: three scheduled jobs go to queues that no worker reads, so they never run; the store
+that keeps questions, import jobs and live positions may delete them when its memory is full. (An earlier version said
+backups are not made every night. That was wrong: the server's start-up script makes one nightly at 02:17 UTC and copies
+it to its own storage bucket.)
+
+---
+
+## 3. One idea behind everything: the traveller's state
+
+```
+ what happens                 what it means              what everyone uses
++----------------------+     +--------------------+     +------------------------------+
+| position, movement   |     | small readers turn |     |  STATE  (about 2 KB)         |
+| tickets, trip edits  | --> | each piece into    | --> |  where, doing what, since    |
+| chat, answers        |     | dated claims with  |     |  when, how sure, why,        |
+| reminders, photos    |     | a source and a     |     |  what is next, what is open  |
+| time passing         |     | certainty          |     +------------------------------+
++----------------------+     +--------------------+       |     |      |      |     |
+        ^                                                Trip  Map  Saarthi Home  Alerts
+        |  one tap: "Not right"  /  answers to questions   (same facts on every screen)
+        +----------------------------------------------------------------------------+
+```
+
+**Ways considered**
+
+| Way | Good | Bad | |
+|---|---|---|---|
+| A. Give the whole history to a large model each time | Little to build | Slow, costly, forgets, cannot work offline, cannot say why, different answer each time | No |
+| B. **One dated record; small readers and rules decide; language models only read and write language** | Fast, cheap, works offline, explains itself, each part can be changed alone | More to design now | **Yes** |
+| C. A ready memory product (Zep, Mem0) | Good ideas about facts with validity dates | Built for chats, not positions and tickets; another server; makers' benchmark numbers contradict each other; not offline | Take the idea only |
+
+---
+
+## 4. The understanding engine
+
+**Asked:** interpret chats, tickets, positions, speed and sequences of events; know position, next place, vehicle;
+fill missing times; remember it, very detailed on the server and what is needed on the phone; easy to extend; not
+only language models.
+
+### 4.1 Three layers
+
+1. **Observations**: everything that says something, added and never edited. Each has: when it was true, when we
+   learned it, source, accuracy. Sources: exact GPS, cell estimate, movement (Android's own detector, already in the
+   app), arrival at a place, ticket, trip edit, chat, answer to a question, reminder fired, photo time and place (only
+   if allowed), and time itself.
+2. **Claims**: a reader turns observations into statements with a start, an end, a certainty and the observations
+   behind them ("at Lake House since 20:40, 0.86, because the phone has been still there for 50 minutes and it is on
+   your plan"). New claims never delete old ones; they end them. So "where was I on Tuesday" always has an answer.
+3. **State**: one small summary, recomputed when something changes and every few minutes during a journey.
+
+### 4.2 The readers (each one a small file; a new one can be added without touching the others)
+
+| Reader | Uses | Method (not a language model unless said) |
+|---|---|---|
+| Movement | speed, activity, distance from railway and road lines | A small state model over time (still, walking, two-wheeler, car, bus, train). Train against bus is settled by the railway line and the ticket, the known weak spot of speed alone |
+| Stays | positions | Distance and time rule: at least 10 minutes within 80 to 150 m, wider for rough positions |
+| Place | a stay plus the plan, nearby places, opening hours, time of day | Points for each candidate, turned into probabilities; under 0.6 it stays "near X" |
+| Night | stays after 21:00 | Still for 45 minutes at one spot, or the booked hotel is there |
+| Ticket | tickets, chart times, timetable | Rules |
+| Plan | trip items and the clock | Rules: what should be happening now |
+| Talk | chat sentences | A small language model with a fixed form ("reached", "leaving", "trip is over", "staying with a friend"); offline: a phrase list |
+| Answers | taps on question buttons | Direct, strongest |
+
+### 4.3 How certain, and for how long
+
+Certainty falls with age, at a speed that depends on the source and on movement.
+
+| Source | Start | Halves after |
+|---|---|---|
+| You said it, or tapped it | 0.98 | 12 h for a town, 2 h for a place |
+| Exact GPS (50 m or better) | 0.99 | 3 h while still, 15 min while moving |
+| Arrival event at a place | 0.90 | until the leaving event |
+| Ticket, between departure and arrival | 0.80 | at arrival, then 6 h for the destination |
+| Trip plan alone | 0.50 | end of the item |
+| Cell towers | 0.60 (0.85 for the town) | 1 h |
+| A saved town name | 0 | never used as "you are in"; only "last seen in" |
+
+If two strong claims disagree, the newer wins; if they are close, Saarthi asks (section 5).
+
+### 4.4 The state
+
+`phase` is one of: before trip, going to station, waiting to board, on a journey, arriving, exploring the town, at a
+place, resting for the night, trip over, at home. Next to it: town, place, position with age and accuracy, mode and
+speed, current leg with progress and arrival time, tonight's stay, next item with "leave by", today's done, left and
+missed items, open questions, overall certainty, and **reasons in plain words**.
+
+"How Saarthi knows" (a small link wherever the state is shown) lists the reasons with times, and "Not right" lets the
+traveller correct it. A correction is an observation like any other, so nothing is overruled secretly.
+
+### 4.5 Filling what is missing
+
+- A visit with no time: the arrival and leaving times are written as **actual** times by themselves, with Undo.
+- A plan time that is missing is offered, not written: "You usually start at 9:30. Botanical garden at 10?"
+- "We are leaving in half an hour" moves the next item; "train is at 4" fills the leg's time if the ticket is absent.
+
+### 4.6 Server and phone
+
+| | Server | Phone |
+|---|---|---|
+| Observations | All, by month; raw positions 30 days, the rest 90 days | Waiting ones, until sent |
+| Claims | All, until deleted by the traveller | This trip and the last 14 days |
+| State | Current, plus one per change | Current; **the phone recomputes it itself without internet** from its position, the plan and the clock |
+| Taste profile | Full | Summary for sorting and offline answers |
+| Reasons | Full chain | Top three |
+
+### 4.7 Built to change
+
+Readers register themselves; the state has a version; recorded days can be replayed after any change to see what
+would have been different. The first recorded days are invented ones that copy the situations in your screenshots:
+ticket waitlisted then the journey day passes; old town name against a fresh position; "the trip is over"; phone off
+during the train; two people swapping plans.
+
+---
+
+## 5. Questions at the right moment
+
+**Asked:** after 1 pm or 6 pm ask where they stay, at 9 or 10 pm "is this the place", with common answers as buttons.
+
+Research: people accept interruptions more at natural breaks (arriving, a stop, end of a ride) and less after recent
+interruptions; badly timed help is ignored. So the question is chosen by **value minus disturbance**, not by a timer
+alone.
+
+| Question | When | Answers |
+|---|---|---|
+| Where are you staying tonight? | 13:00, only if unknown; again 18:00 | Pick on map · Show good stays · With family or friends · Not decided |
+| Is this where you are staying tonight? | 21:30, still for 45 min | Yes · It's elsewhere · Still out · Travelling tonight |
+| Are you travelling to X now? | Moving towards the next stop at vehicle speed | Yes, guide me · Just roaming |
+| Did your ticket confirm? | 10 min after the chart | Confirmed · RAC · Still waiting · Check for me |
+| Reached X? | 45 min after arrival time with no position | Yes · Running late · I didn't take it |
+| Did you go to X? | Leaving the area, item not ticked | Yes · Skipped · Later today |
+| Is the trip over? | Back home, or last item passed 12 h ago | Yes · Still travelling |
+| What time is X? | Item without time, evening before | Suggested times · Any time |
+
+Rules: one open question at a time; at most four a day and one after 22:00; none while driving, during SOS or in quiet
+hours; never when the answer is already 0.8 certain; ignored twice means that kind rests for the trip. The same
+question appears in the notification, on Home, on the Trip page and in the chat, and disappears everywhere once
+answered. Every answer changes the plan with Undo.
+
+---
+
+## 6. Trains, waitlists and "what works now"
+
+**What is true today** (sources in section 26)
+
+- First chart: trains leaving 05:01 to 14:00 by 20:00 the evening before; all others at least 10 hours before
+  (circular of December 2025). Final chart about 30 minutes before.
+- A fully waitlisted e-ticket is cancelled by itself after the chart; the money comes back minus ₹60 a person (plus
+  GST in AC); it does not allow boarding. If only some passengers are confirmed it is not cancelled.
+- Refunds since April 2026: more than 72 h flat charge, 72 to 24 h 25 %, 24 to 8 h 50 %, under 8 h nothing.
+- Empty seats can be booked until 15 minutes before departure (since July 2026). Boarding station can be changed until
+  30 minutes before. Vikalp must be chosen before the chart.
+- There is **no official public service for ticket status**. RailOne shows it (and predicts waitlists, by the
+  government's figures 94 % right). SMS `PNR <number>` to 139 works without internet. RailRadar, a private service,
+  offers live running, delays, trains between stations and PNR ("not authoritative"): free for 500 calls a month,
+  ₹999 a month for 30,000.
+
+**Design**
+
+1. Every train leg knows its two chart times. The rules sit in a server setting, because they changed twice in a year.
+2. *Before the chart*: "Waitlist 12. Chart by 8 pm tomorrow." With low chances, alternatives are prepared quietly.
+3. *At the chart*: if a data service is switched on, Saarthi checks. If not, it asks with four buttons; "Check for me"
+   opens RailOne, or a ready SMS to 139 whose reply can be shared into Saarthi, or reads a screenshot.
+4. *Not confirmed*: one card in plain words (ticket cancelled by itself, refund amount, do not board) and **options
+   that work now**, each with time, price and a button:
+
+| Option | Shown when |
+|---|---|
+| Other trains today with seats after the chart | More than 15 min to departure |
+| Tatkal tomorrow | The day can move |
+| Bus, same evening | Up to about 700 km; opens the booking site filled in |
+| Shared or private cab | Up to about 300 km |
+| Flight | From about 500 km |
+| Stay one more night | Tomorrow's plan allows; moves the plan with a preview |
+
+5. *On the way*: "leave by" from live traffic; then progress on the train from the timetable and the phone's own
+   position; "wake me before my station".
+6. *After arrival*: the leg ticks itself off with the real time ("Arrived 7:40, 35 min late"). Without any position it
+   asks once. The plan then moves on: next is the stay, then the first visit.
+
+The same steps serve buses and flights, without charts.
+
+---
+
+## 7. The Trip page
+
+**Asked:** complete redesign; reads the way a person reads; changes with time and date; what is happening now first,
+previous below; mark as done; easy to manage.
+
+**What is wrong today:** dates, towns, four number tiles, warnings, and then every day from the first one. On day
+four, three finished days stand before today. Nothing can be ticked off.
+
+Learned from the apps you sent and from Flighty (Apple design award): one line per thing like an airport board, the
+key fact in front, the rest on tap; the page must feel "boringly obvious".
+
+```
++------------------------------------------+
+| Hills in December            Day 3 of 5  |   title, progress; menu: edit, share, people
+| o-----o-----*- - - o- - - o              |   days: done, today, coming
++------------------------------------------+
+| NOW                                      |
+| Botanical Garden            since 10:20  |   one card, changes with the state
+| Leave by 11:45 for lunch   [Directions]  |
+| [Done]  [Stay longer]        How we know |
++------------------------------------------+
+| TODAY                              4 left |
+| ( ) 12:15  Lunch, Main Bazaar   9 min    |   tap circle: done. Swipe: skip, move
+|     - - - 14 min by cab - - -            |
+| ( ) 14:00  Doddabetta Peak   clear sky   |
+| ( ) 16:30  Tea factory      open till 6  |
+| Tonight    Lake House, booked            |   or "Not decided yet: Pick"
++------------------------------------------+
+| Did you go to the Rose Garden?           |   the one open question, if any
+| [Yes]  [Skipped]  [Later today]          |
++------------------------------------------+
+| COMING UP                                |
+| Sat 26   Pykara, 3 places            >   |   one line per day
+| Sun 27   Train home  Waitlist 12     >   |
++------------------------------------------+
+| EARLIER                                  |
+| Yesterday   5 done, 1 skipped, 14 photos>|   closed; real times inside
++------------------------------------------+
+|  Plan     Tickets     Money     Memories |
+```
+
+**The Now card has a face for each phase**
+
+| Phase | What it says first |
+|---|---|
+| Before the trip | Days to go, what is missing (ticket waiting, no stay on the 26th) |
+| Going to the station | Leave by, platform if known, chart result |
+| On a train, bus, flight, car | Where you are on the way, arrival, next stop, wake me |
+| Arriving | How to get to the stay, usual fare |
+| In town, nothing planned now | Two good things nearby that fit the time left |
+| At a place | Highlights, how long people stay, photo idea, next |
+| Evening | Tonight's stay, first thing tomorrow |
+| Trip over | "5 days, 312 km, 14 places": make a story, see memories, plan again |
+
+**Managing it.** Tick, skip, move to another day, change time, all from the list; hold to reorder; one Undo bar for
+everything; "Replan the rest of today" when late. Ticks by Saarthi say so and can be undone.
+
+**Several trips.** Today there is one endless plan. Trips become separate: current, coming, earlier. A trip closes
+itself 12 hours after its last item or when you say so, and stays readable. The stored plan is split by gaps of more
+than two days; old app versions keep seeing the current trip.
+
+**Tickets**: all tickets with chart state. **Money**: budget, spent, who owes whom; UPI apps no longer allow asking a
+friend for money, so settling shows the amount and opens the payment app. **Memories**: earlier days and Flex.
+
+---
+
+## 8. Saarthi's answers
+
+**Asked:** good answers; the backend decides how detailed; the best models; buttons to share a ticket or add it
+directly.
+
+**Why they are weak today:** one fixed instruction ("two to five sentences"), the smallest free models first (they
+were overloaded 47 times in one day), thinking switched off, and a context of one town name and five stops.
+
+**Ways considered:** one strong model for everything (best quality, about four times the cost, slower for "ok"); small
+models with longer instructions (what we have; the ceiling is low); **a quick first look that chooses length, tools
+and model** (chosen; one study reports 40 to 85 % lower cost while keeping 96 % or more of the quality).
+
+**Step 1, first look** (aim: under half a second): intent, what it needs (place, time, trip, live news), how long the answer should
+be, whether something must be asked first, how sure. Lengths: *line*, *short*, *normal*, *detailed*, *plan*. On the
+move or in danger it is shorter; "why", "explain" and "plan" longer. "Shorter" and "More" under the answer correct it
+and teach the profile.
+
+**Step 2, right model**
+
+| Lane | For | First choice | If busy |
+|---|---|---|---|
+| Quick | Greetings, one fact, near me, app help | Gemini 3.5 Flash-Lite | Gemini 3.1 Flash-Lite |
+| Smart | Most questions, trip changes, tickets | Gemini 3.8 Flash or 4 Hydrogen, decided by our own test | Flash-Lite |
+| Best | Day plans, "what now" when a train is lost, unclear cases | Gemini 4 Neon | Smart lane |
+| Offline | No internet | The phone's model with the phone's state | Fixed answers |
+
+The free tier allows only about 20 Flash calls a day, and Google may use free-tier text to improve its products. Good
+answers therefore need the paid lane with a monthly limit (section 25). The free Gemma models keep doing the
+background reading of public text (news, guides).
+
+**Step 3, facts first.** The state from section 4 with ages ("position 4 minutes old, 15 m"), today's items, taste
+summary, what the screen shows. Never a town without its age.
+
+**Step 4, claim check.** After writing, every sentence that says something was done ("I've set a reminder", "added",
+"shared", "booked") is compared with what really ran. Not run and harmless (a reminder in your own list): it is done
+now, with Undo. Not run and not harmless: the sentence is rewritten as an offer with a button. A study of
+2026 found that over half of otherwise good assistant runs contain an action that was claimed but not done, or done
+but not told, so this check is code, not a request to the model.
+
+**Step 5, cards that belong.** A card must answer the question; the same card is not shown again within ten messages;
+at most three.
+
+**Asking with buttons.** A tool lets Saarthi show choices: "Share the ticket · Add it directly · Type the details".
+Tapping does the thing.
+
+**How we know it is better:** 60 questions from real use (names and places changed), judged by you and by a second
+model on: right, right length, uses my situation, no false claim. A new model or instruction goes live only if it
+wins. Thumbs down cases join the set.
+
+---
+
+## 9. Near me
+
+**Asked:** the really nearest places, for every near-me feature.
+
+**Choices:** our own table only (today; gaps), Google only (best data in India, not storable, needs internet), **both**.
+
+- Fresh exact position first (at most 60 s old, 50 m), not rounded.
+- Google Places Nearby Search sorted by distance: 500 m, then 1.5 km, then 5 km until there are at least five. Names,
+  type and position are free up to 35,000 searches a month. Kinds where "open now" decides (medical shop, food) ask
+  for hours too (7,000 a month free, with a daily limit). Phone, rating and photos load when a place is tapped.
+- Our own places fill toilets, water, ATMs and, offline, everything. Same place twice is joined by name and distance.
+- Real walking time for the first five. "180 m, 3 min walk", never "0.2 km".
+- 24 kinds instead of 9: medical shop, hospital with emergency, clinic, police, ATM, toilets, water, petrol, EV
+  charging, cafe, restaurant, vegetarian food, tea stall, bakery, supermarket, mobile shop, hotel, hostel, luggage
+  storage, laundry, bus stop, auto stand, station, sights.
+- One service used by chat, map, Home, SOS and Trip. "Medical shop near me" no longer sends health data.
+
+---
+
+## 10. Exact position ("Use GPS")
+
+- Pressing it listens for up to 20 s and shows the circle shrinking ("35 m, getting better"); it stops at 15 m or when
+  it no longer improves, and keeps the best reading, not the first.
+- **One rule for replacing a position**: the uncertainty of the old one grows with time and movement (still 0.1 m/s,
+  walking 1.5, vehicle 15). A new one replaces it only if it is more certain *now*. So a tower change can no longer
+  destroy an exact fix, and an old fix cannot stay for ever.
+- One keeper of the position for Home, map, chat, zones and notifications.
+- One pill on the map: "Exact, 12 m" or "About 800 m, cell towers"; a small battery sign when saving. Tap for details
+  and Use GPS.
+- If only approximate location is allowed, the app explains it and asks for exact. (Android 17's own location button
+  exists, but its library is still a first test version.)
+- Cell tower data: the server uses 8 to 10 times OpenCelliD's standard daily allowance (1,000 credits) because it asks
+  area by area. Whole-country files (rebuilt daily) replace that.
+
+---
+
+## 11. The map
+
+**Roads.** Width one third of today (3 instead of 9), dashed, rounded, no white border, in the colour of the day;
+today strong, other days faint, done legs grey. Lines end at the pin, not under it.
+
+| Zoomed | Shown |
+|---|---|
+| Whole trip | Towns with day numbers; one simple line between towns; no small roads |
+| Town | Today's stops and roads; other days as faint dots |
+| Street | Names, walking parts dotted, entrances |
+
+Roads used twice are drawn once; two legs side by side are shifted; trains follow the railway line, flights are an
+arc, short hops are walks. The order comes from time, then from the nearest sensible order. A strip of days at the
+bottom ("All, Thu 24, Fri 25, Sat 26") picks what is shown.
+
+**Tapping any place.** The map package already in the app can report taps on Google's own place names since October
+(it returns the place's id). One place card for everything: photo, type, open now, price level, rating, distance and
+time from you, best time of day, phone, website; then what only Saarthi knows: guide highlights, usual time spent,
+risk note, photo idea, whether it fits today. Buttons: Directions, Add to trip, Remind me here, Ask, Call, Save. A
+trip stop shows the same card with its trip part on top (time, tickets, Done). Google's names and photos are shown
+live and not stored, as its rules require.
+
+**My journey card.** A sheet with three heights: *small* (now, next, minutes), *half* (today's list with ticks,
+weather, tonight's stay), *full* (all days, distances, money). It closes on any tap outside, on a place name, or by
+pulling down.
+
+**Show on map.** Groups with counts: My trip (stops, roads, done, photos) · Help (hospital, medical shop, police,
+toilets, ATM, water, petrol, charging) · Explore (sights, viewpoints, food, cafes, stays, markets, photo spots) ·
+Safety (zones now, tonight) · People (group) · Look (traffic, satellite, hills).
+
+---
+
+## 12. Directions that follow you
+
+**Choices**
+
+| Way | Verdict |
+|---|---|
+| Google's Navigation kit for Flutter | Real turn by turn, free reroutes, 7,000 destinations a month free. But "beta until 1.0", its makers advise against using it with the map package we have, own terms screen, no walking routes by token. Look again at 1.0 |
+| **Our own follower on our map with Google's Routes service** | Fits the design; walking, two-wheeler and car; 70,000 plain and 35,000 traffic routes free a month. **Chosen** |
+| Hand over to Google Maps | One button "Open in Google Maps" for spoken directions. Kept as an extra |
+
+The phone compares each position with the route: outside 35 m (or twice the accuracy) for three readings in a row, or
+15 seconds, means another road was taken. If it is one of the alternatives already known, the app switches at once;
+otherwise it asks for a new route in the direction of travel, at most every 20 seconds. Times refresh with traffic
+every five minutes. Without internet the last route stays with a clear note.
+
+"Are you travelling to X?" is asked once per journey; speed towards the next stop starts it quietly. Slow, turning
+movement means roaming: directions pause and offer to resume.
+
+---
+
+## 13. Risk zones worth showing
+
+**Asked:** check the date, the kind, whether it deserves a zone, and whether it matters to a traveller and to me.
+
+Five tests; a story must pass all to become a zone.
+
+1. **Did something happen, or is there a proven pattern?** Opinion, court news, politics and general statistics fail.
+2. **Is the place exact enough?** Within 500 m, or a named stretch of road or area. Only "Bengaluru": never a zone.
+3. **Is it still true?** The date of the event, not of the article. Limits by kind: crash 24 h, protest until it ends,
+   theft 14 days, roadworks until finished. A pattern needs three different incidents in 90 days in one area.
+4. **Can a visitor meet it?** A credit card fraud against a resident fails; fake taxi touts at the station pass.
+5. **Can the traveller do something?** Avoid, wait, or be careful in a certain way.
+
+Outcomes: *zone*, *town note* (in the guide under Safety, for scams seen town-wide), *trip note* (only on your route
+and dates), or *nothing*.
+
+**Same story or not?** Meaning, place and date must agree, and a small model answers yes or no for close pairs.
+Different thefts are not "7 sources confirm": they become "3 thefts reported here since October".
+
+**For whom:** who is affected (night, alone, woman, foreigner, two-wheeler, children) is stored with the zone and
+compared with the traveller; shown in plain words ("matters after dark").
+
+**The card** shows what happened, when, where and what to do, with the real newspaper names and dates.
+
+All zones on the server are judged again once; most of today's news zones should disappear. Target: you call at least
+8 of 10 useful in a sample of 50. News search gets one shared speed limit, because the main source refused over 100
+requests in a day.
+
+---
+
+## 14. City guides
+
+- **Never empty.** Level 1 in minutes for any town: sights, help nearby, getting around, essentials from open data.
+  Level 2 with facts, tips and scams. Level 3 with videos and audio stops. The list shows level and progress.
+- **Fair builder.** Points for travellers arriving soon and for progress made; a town without data is set aside after
+  two tries and uses the nearest bigger guide ("Around Masinagudi: Ooty guide"). Villages passed on the road are not
+  registered.
+- **One format, tolerant reading.** One bad value drops one fact, not the guide. The closed-app download fetches the
+  same format. Every failure has a sentence and a button.
+- **All guides page**: on this phone, ready to download, being made, ask for a town.
+- **Better content**: no "CT scan centre" as hospital; emergency hospitals checked; at least 40 places and 8 of 12
+  sections before "ready". Videos need the YouTube key.
+
+---
+
+## 15. Best trip plans
+
+**Asked:** ready plans for a chosen town like the two posters from the stay owner; researched from the web; phone
+numbers to arrange it; kept apart from the own trip; editable; versions by budget, time, season, what is on.
+
+**Is it possible?** Yes. For the example town the search found within minutes a state tourism bus day at ₹1,000 with
+lunch, a local operator's price list per car (₹3,500 to ₹5,000 by size), group tours at ₹300 to ₹350 a head and a
+marketplace day at ₹899. What is almost always missing: times per stop, date of the price, what is excluded, pick-up
+point. That is what Saarthi adds.
+
+**How a plan is made**
+
+1. *Find*: state tourism, operators, stays, travel sites, videos; and **posters**: any traveller can photograph a plan
+   card, as you did, and it is read into the same form.
+2. *Read* into a fixed form: stops in order, price per person or per car, what is included, contact, source, date.
+3. *Match* stops to real places; drop those that are closed.
+4. *Calculate*, not guess: a route solver builds the day from opening hours, real travel times, meals and sunset.
+   Language models alone solved only 4 % of a known travel planning test; with a solver the rules always hold.
+5. *Versions*: half day, one day, two days; saver, comfortable, premium; own vehicle, bus tour, cab; rain; with
+   parents or children; for photos.
+6. *Check for today*: weather, weekly closing days, holidays, risk zones, festivals: "Good today", "Better tomorrow".
+
+**What the traveller sees.** Cards by theme with photo, hours, price per person and "why this". Inside: map and
+timeline, cost list, **How to arrange it** (call, WhatsApp, book, do it yourself) with where the number was found and
+when. Buttons: change it (remove, add, reorder, start time, budget slider), save, or **Add to my trip** on a chosen
+day with a preview of clashes. A plan stays a separate draft until then.
+
+**Honesty.** Prices carry their date; only numbers that businesses publish for bookings; "wrong number" can be
+reported; Saarthi takes no money. Viator's basic partner access is free and immediate (tours
+and availability; booking on its site). Booking.com asks for a managed partner contract first; for redBus no open
+programme was found.
+
+---
+
+## 16. Two preference profiles
+
+**1. By type of person.** Starts with boy and girl from the filled profile; more types are found later from groups of
+similar travellers (for example student group, family with children, temple traveller, photographer, workation), once
+there are about 200 people.
+
+What research supports: I found no sound study showing that men and women in India like different *sights*. What is
+well supported is that safety and comfort of the stay weigh more for women (1,214 women in 14 Indian cities,
+2024: nearly 90 % put safety first when choosing where to go, 59 % report harassment). So the two starting profiles differ in safety, stay, evening and transport advice, and are equal in
+taste; differences in taste are then learned from your own users, not assumed. Also: a wrong guess about a person is
+annoying, so the type counts at most 30 % at the start and fades to 5 % after about 20 own signals, and Saarthi never
+says "because you are a girl".
+
+**2. Personal.** For each of about 40 interests and habits a value with its certainty, moved by what the person does:
+
+| Signal | Weight |
+|---|---|
+| Said it, or changed it on the profile page | 5 |
+| Stayed at such a place; added it to the trip | 3; 2 |
+| Thumbs up; thumbs down because "not my kind" | 2; -3 |
+| Asked about it; opened details | 0.7; 0.3 |
+| Skipped; dismissed a suggestion | -1; -0.5 |
+
+Signals lose half their weight in 120 days. Diet, allergies and mobility are rules, never guessed. One suggestion in
+eight is deliberately something new, so the profile does not become a cage.
+
+**Where it is used**
+
+| Place | Effect |
+|---|---|
+| Saarthi | Length, tone, examples, which option first |
+| Trip and best plans | Pace, start time, version shown first, walking distances |
+| Near me, Explore, place card | Order and "fits you" reason |
+| Questions and alerts | How many, at what time, how cautious |
+| Flex and photo ideas | Template order, shots with or without the person |
+| Stays and food | Kind, budget, vegetarian first |
+
+**In the open.** A page "What Saarthi thinks you like": each item with its reason, a slider and a cross; pause
+learning; delete all. Learning is off for anyone under 18 (the law forbids tracking children).
+
+---
+
+## 17. Feedback on everything smart
+
+- Two small thumbs, always in the same style: answers, cards, near-me lists, Now card, questions, trip import, replan,
+  best plans, guide parts, zones, safety score, directions, photo ideas, videos.
+- Thumbs down opens four to six reasons that fit the place ("Wrong place", "Too long", "Already closed", "Not my
+  kind", "Didn't do it") and an optional line. One tap is enough.
+- **The whole flow goes with it**: what was asked, state, tools and their results, model and version, what was shown.
+  Kept 30 days without feedback and one year with it. The first time, a sentence says so. Offline answers keep their
+  flow on the phone and send it later.
+- Quiet signals count too: undo, asking the same again, editing right after.
+- Every morning similar complaints are grouped; the developer section shows the top ones with examples, and each can
+  become a test so it does not come back.
+- A ready product (Langfuse) needs a machine as big as our whole server, so this is two tables of our own.
+
+---
+
+## 18. Flex: pictures, videos and the trip book
+
+**Where:** the Trip page when a trip ends, the Memories tab, a small share sign on every finished day and place, Home
+the next morning.
+
+**What**
+
+| Product | Size | Notes |
+|---|---|---|
+| Story picture | 1080 x 1920 | Text stays clear of the top and bottom 250 px |
+| Post, one or a set of up to 10 | 1080 x 1440 or 1350 | One shape for the whole set, or Instagram crops |
+| Story video | 15 to 20 s | Instagram accepts at most 20 s from other apps |
+| Reel | 30 to 45 s | Saved and shared through the normal share sheet |
+| Map film | 15 to 40 s | The route draws itself, vehicle moves, photos pop up |
+| Trip book | Pages and PDF | One page a day, printable |
+
+**Templates that people would really post**: large photo, few words, hand-written accents, small place name, true
+numbers. Fourteen families, each with several looks: Clean photo, Four frames ("Travel dump" stands at 1.9 million on
+CapCut's travel page), Film strip, Polaroid pile, Boarding pass, Ticket wall, Passport stamps,
+Magazine cover, Postcard, Route line, Numbers, Scrapbook, Beat cut (video), Map film (video).
+
+**Asking for the right picture.** Each template names its empty places: "a wide view", "you, from behind", "food",
+"on the road". The app proposes the best matches from the trip days and shows a small drawing of what fits. Choosing
+runs on the phone: two small picture-quality models (6.4 MB each, 0.2 s), smile and open-eyes check, label ("lake",
+"food"), sharpness, no duplicates. Photos stay on the phone.
+
+**If a picture is missing:** the drawn map, an illustration, or a free stock photo clearly marked in the editor.
+
+**How it is made.** One scene description drives preview, picture and video, so new templates are data, not new
+screens. Video is made on the phone by a very new package that turns app drawings into MP4 with music; behind our own
+interface, with an older package as plan B.
+
+**Rules kept:** Google's terms do not allow taking its map content out for use elsewhere, so the map is drawn from
+OpenStreetMap data in our own style, with its credit readable in a corner of the map. Music only with a licence that lets users publish it, plus "no sound". No ticket
+numbers, no exact home or stay. While the trip is running the app suggests posting a place after leaving it.
+
+---
+
+## 19. Photo ideas for every stop
+
+For each stop on the plan three to five ideas: what kind (wide, you, detail, food, people at work, night), where to
+stand, the best light **for the hour you will be there**, a small drawing of the framing, whether someone is needed to
+take it, fees or bans on cameras, and edges to keep away from.
+
+They follow the plan: move the viewpoint from 5 pm to noon and the ideas change from sunset to patterns and
+portraits; rain brings mist and reflections. Ideas come from the guide's facts, from where public Wikimedia Commons
+photos cluster, from the sun's position, and from patterns per kind of place.
+
+They feed Flex: "For your Route line story you still need one wide view and one of you." At the place the camera can
+show the framing as a faint outline.
+
+---
+
+## 20. Chat screen details
+
+- Header and switch are one solid block; messages slide under its lower edge.
+- Models, new chat and the menu become one small group of 36 px signs with full-size touch areas; the same in Messages.
+- Sources stack at most 8 px above the reply.
+- Offline: a slim strip joined to the top of the text bar, "No internet. Set up offline Saarthi", with a cross. It
+  hides while typing and returns after; the cross hides it for a week. If the model is there it says "Answering from
+  your phone".
+- "Your answer is ready" clears as soon as Saarthi is in front.
+
+---
+
+## 21. Developer section and scheduled jobs
+
+Only for accounts named in a server setting; the server decides, the app only shows. No number is written in the code.
+
+| Page | Shows | Controls |
+|---|---|---|
+| Overview | Health, queues, memory, model use today, errors | |
+| City guides | Each town: level, 12 sections, places, facts, next step, what it was made from, model and cost per step, **raw content** | Build now, pause, redo a section, hide, delete |
+| Jobs | Every job: next run, last result, duration, history | On/off, run now, change time |
+| Feedback | Groups, single cases with the whole flow | Fixed, make a test |
+| Understanding | My own state, claims, reasons, replay of a day | Correct |
+| Risk | Stories seen, which test they failed | Show, hide |
+| Best plans | Drafts, sources, prices | Publish, edit |
+| Switches | Unfinished features | On for developers only |
+
+**Jobs.** Today the timetable is fixed in the code, forgets its last runs on restart and has no history. New: one
+table of jobs and one of runs. A job declares itself in the code; a new one therefore appears in the list by itself.
+A small scheduler reads the table every 20 seconds. Ready packages keep the timetable but none has pause, run-now and
+history, so those are built.
+
+"All things I say to show to dev": one marker in code hides a feature from everyone else until it is ready.
+
+---
+
+## 22. Databases: the right store for each kind of data
+
+| Data | Store | Why | Change |
+|---|---|---|---|
+| Accounts, groups, messages, SOS | MySQL | Works; moving it now risks sign-ins for little gain | Stay |
+| Trips | Postgres, encrypted per person | Several trips, history, queries by date | Move from the profile |
+| State, claims, observations | Postgres, observations split by month | Dated facts, joins with places, easy deletion | New |
+| Positions, zones, places | PostGIS | Distance and area questions | Stay |
+| Meaning search (guide, chat, feedback groups) | pgvector | Already there | Stay |
+| Flows, job runs | Postgres JSON, split by month | Small, searchable | New |
+| Questions, decisions, imports | Postgres | **Today in a cache that may drop them** | Move |
+| Live positions, locks, counters | Second small Redis that never drops | Speed | New |
+| Cached results | Redis | May be dropped | Stay |
+| Personal photos | On the phone; shared ones in normal file storage | Must be deletable; IPFS copies are not made for that | Move |
+| Test blockchain | none | Keeps nothing of lasting use, takes memory | Retire later |
+| News history | BigQuery | Large, rare | Stay |
+| Phone | SQLite for state, claims, outbox, messages; guides as packs | Works offline | Extend |
+
+A time-series database and a separate vector or graph database were considered and are not needed at this size.
+Backups already run every night and go to a storage bucket outside the server; the developer section will show the age
+of the last one.
+
+---
+
+## 23. Models: which one does what
+
+| Job | Model | Runs on |
+|---|---|---|
+| Moving, vehicle, still | Android's activity detector (already there) plus our state model | Phone |
+| Stays, place, phase, chart | Rules and small probability models | Phone and server |
+| Reading chat, first look | Gemini 3.5 Flash-Lite with a fixed form | Server |
+| Names, dates, places in text, without internet | ML Kit (5.6 MB) | Phone |
+| Same in bulk on the server | GLiNER2 multilingual (tested first against Flash-Lite) | Server, no GPU |
+| Same event? Similar feedback? | Small multilingual embeddings; test Granite 97M and e5-small on Hindi, Tamil, English lines | Server |
+| Answers | Three lanes, section 8 | Server |
+| Day planning | Route solver (OR-Tools) | Server |
+| Taste | Counted signals with certainty | Both |
+| Best photos | NIMA (2 x 6.4 MB), ML Kit faces (0.8 MB) and labels (0.2 MB) | Phone |
+| Speech | As today | |
+| Offline answers | Phone's language model, chosen by the user as today | Phone |
+
+Small ones (about 20 MB together) download by themselves on Wi-Fi; larger ones still ask.
+
+---
+
+## 24. Privacy and India's data law
+
+The data law's main duties start about 13 May 2027. Built in from the beginning:
+
+- One plain question before learning starts, listing what is kept and why; off as easily as on.
+- Raw positions 30 days, coarse history until deleted. "Delete my history" removes observations, claims, taste and
+  flows within a day.
+- Under 18: no learning, no behaviour tracking.
+- Personal text goes only to the paid lane, which Google does not use for improving its products.
+- Encryption, access log kept one year, breach steps written down.
+- The type profile uses only what the person filled in and can be switched off.
+
+---
+
+## 25. Costs
+
+Rough sums at ₹90 to a dollar.
+
+| | One traveller (testing) | 100 a month | 1,000 a month |
+|---|---|---|---|
+| Answers (70 % quick, 25 % smart, 5 % best; about ₹0.50 each) | ₹500 for 1,000 questions | ₹7,500 | ₹75,000 |
+| Google Maps (places, routes, map) | Free | under ₹500 | ₹10,000 to 28,000; photos and opening hours are the costly part, daily limits hold it |
+| Train data (optional) | Free, 500 calls | ₹999 | ₹2,999 |
+| Backups and shared files | under ₹100 | ₹200 | ₹1,000 |
+| Server | as today | as today | larger one |
+
+One answer: about 9,000 tokens in (two thirds reused from cache) and 800 out; quick ₹0.27, smart ₹1.00 (after
+Google's price change on 1 January), best ₹1.90. Suggested limit to begin: **₹1,000 a month**. When it is reached,
+general questions go on in the free lane without personal details, and the rest is answered by the phone's model.
+
+---
+
+## 26. Sources
+
+Looked up on 22 December 2026. Pages marked (s) were seen through a search summary only, not read in full.
+
+**Trains.** Charts: [oneindia, 17 Dec 2025](https://www.oneindia.com/india/railways-brings-relief-to-passengers-reservation-charts-to-be-released-10-hours-early-7945009.html), [The Hitavada, 27 Dec 2025](https://www.thehitavada.com/Encyc/2025/12/27/now-railway-reservation-charts-to-be-ready-one-day-in-advance.html), [Republic World, Apr 2026](https://www.republicworld.com/india/indian-railways-reservation-chart-process-ticket-confirmation-timings). Refunds: [Business Today](https://www.businesstoday.in/india/story/indian-railways-revises-cancellation-charges-rules-heres-what-travellers-should-know-522104-2026-03-24), [ETV Bharat](https://www.etvbharat.com/en/bharat/indian-railways-revises-rules-for-refunds-on-cancellation-of-tickets-enn26032402810), [Upstox](https://upstox.com/news/business-news/latest-updates/new-refund-rules-no-tdr-for-e-tickets-flexible-train-boarding-what-passengers-should-know/article-191221). Waitlist: [DeshGujarat, 3 Dec 2026](https://deshgujarat.com/2026/12/03/still-waitlisted-after-chart-preparation-what-happens-to-your-e-ticket-and-money/). Late booking: [Business Today, Jul 2026](https://www.businesstoday.in/india/story/indian-railways-lets-you-book-vande-bharat-seats-up-to-15-minutes-before-departure-now-heres-how-to-do-it-540209-2026-07-01). New system and RailOne: [PIB, 6 Aug 2026](https://static.pib.gov.in/WriteReadData/specificdocs/documents/2026/aug/doc202686945401.pdf). Data: [RailRadar docs](https://railradar.in/docs), [prices](https://railradar.in/pricing), [terms](https://railradar.in/terms); [community timetable](https://mobilitydatabase.org/feeds/gtfs/mdb-2867); [PNR by SMS](https://www.ixigo.com/travel-stories/how-to-check-pnr-status-via-sms-story-1174741) (s).
+
+**Position and map.** [Current location](https://developer.android.com/training/location/retrieve-current) (s), [LocationRequest](https://developers.google.com/android/reference/com/google/android/gms/location/LocationRequest.Builder), [permissions](https://developer.android.com/develop/sensors-and-location/location/permissions/runtime), [Android 17 location](https://developer.android.com/blog/posts/redefining-location-privacy-new-tools-and-improvements-for-android-17), [activity transitions](https://developer.android.com/guide/topics/location/transitions) (s), [geofences](https://developer.android.com/training/location/geofencing) (s), [India prices](https://developers.google.com/maps/billing-and-pricing/pricing-india), [Places rules](https://developers.google.com/maps/documentation/places/web-service/policies), [map package changes](https://pub.dev/packages/google_maps_flutter/changelog), [Navigation billing](https://developers.google.com/maps/documentation/navigation/android-sdk/pricing), [Navigation package](https://github.com/googlemaps/flutter-navigation-sdk), [Ferrostar off-route check](https://docs.rs/crate/ferrostar/0.51.0/source/src/deviation_detection.rs) (s), [OpenCelliD limits](https://wiki.opencellid.org/docs/getting-started/access-and-limits).
+
+**Understanding and answers.** [Dated facts, Zep](https://arxiv.org/abs/2501.13956) (s), [stay points](https://arxiv.org/pdf/2507.09137) (s), [travel mode from speed](https://arxiv.org/abs/2603.00340) (s), [low-energy travel mode](https://arxiv.org/html/2404.15323v1) (s), [interruptions survey](https://arxiv.org/pdf/1711.10171) (s), [well-timed help](https://arxiv.org/pdf/2507.21378) (s), [claimed but not done](https://neurips.cc/virtual/2026/173318), [routing with a small classifier](https://arxiv.org/html/2604.23577) (s), [routing survey](https://arxiv.org/pdf/2502.00409) (s), [Gemini prices](https://ai.google.dev/gemini-api/docs/pricing), [GLiNER2](https://arxiv.org/abs/2507.18546) (s), [Granite embeddings](https://huggingface.co/blog/ibm-granite/granite-embedding-multilingual-r2) (s), [ML Kit entities](https://developers.google.com/ml-kit/language/entity-extraction/android), [NIMA for phones](https://huggingface.co/litert-community/NIMA-LiteRT) (s).
+
+**Preferences, feedback, law.** [Editable text profiles](https://aclanthology.org/2024.acl-long.753) (s), [starting values in learning systems](https://arxiv.org/abs/2602.00943) (s), [cold start in travel](https://arxiv.org/pdf/1607.07904) (s), [women travellers survey](https://www.outlooktraveller.com/celebrating-people/what-women-want-survey-decoding-the-woman-traveller), [gender guessed from ratings](https://arxiv.org/abs/2501.04420) (s), [feedback patterns](https://latitude.so/blog/feedback-collection-ux-patterns-for-llms) (s), [Langfuse needs](https://langfuse.com/self-hosting/deployment/docker-compose), [data law timeline](https://www.taxmann.com/post/blog/analysis-indias-dpdp-act-and-rules/).
+
+**Risk and plans.** [Joining news about one event](https://arxiv.org/pdf/2509.04523) (s), [news clustering](https://arxiv.org/abs/2406.10552) (s), [official alerts feed](https://sachet.ndma.gov.in/cap_public_website/rss/rss_india.xml) (s), [state tourism day tour](https://curlytales.com/ooty-in-ttdc-launches-one-day-tour-covering-botanical-gardens-chocolate-factory-more), [marketplace day tour](https://www.thrillophilia.com/tours/ooty-and-coonoor-day-tour), [planner with guarantees](https://ar5iv.labs.arxiv.org/html/2406.10196) (s), [planning test](https://arxiv.org/html/2510.09011v1) (s), [OR-Tools time windows](https://developers.google.com/optimization/routing/vrptw) (s), [Viator access](https://partnerresources.viator.com/travel-commerce/affiliate/), [Booking.com access](https://developers.booking.com/demand/docs/getting-started/prerequisites).
+
+**Sharing.** [Instagram stories](https://developers.facebook.com/docs/instagram-platform/sharing-to-stories/), [feed](https://developers.facebook.com/docs/instagram-platform/sharing-to-feed/), [sizes](https://buffer.com/resources/instagram-image-size/) (s), [popular travel templates](https://www.capcut.com/explore/travel), [clipforge](https://pub.dev/packages/clipforge), [quick video encoder](https://pub.dev/packages/flutter_quick_video_encoder), [Google map picture rules](https://developers.google.com/maps/documentation/tile/policies), [Protomaps](https://docs.protomaps.com/pmtiles/) (s), [Commons photo search](https://www.mediawiki.org/wiki/API:Geosearch), [reusing Commons photos](https://commons.wikimedia.org/wiki/Commons:Reusing_content_outside_Wikimedia), [Pexels](https://www.pexels.com/api/documentation/), [music in user videos](https://www.soundstripe.com/blogs/music-licensing-for-apps) (s).
+
+**Other apps.** [Stippl and Wanderlog](https://www.stippl.io/blog/stippl-vs-wanderlog) (s), [Wanderlog review](https://www.endlesstravelplans.com/guides/planning-tools/wanderlog-review) (s), [Polarsteps summer 2026](https://www.polarsteps.com/news/polarsteps-launches-summer-2026-release-new-tools-for-planning-privacy-and-sharing) (s), [Ask Maps in India](https://blog.google/intl/en-in/products/ask-maps-gets-more-helpful-in-india/), [Flighty at Apple](https://developer.apple.com/news/?id=970ncww4). The store screens you sent were the source for Tripadvisor, VoiceMap and Honge.
+
+---
+
+## 27. What cannot be promised
+
+- **Ticket status by itself** needs either a private data service or one tap from you; the railways offer no open one.
+- The chart times come from newspapers quoting the circular; the circular itself could not be opened.
+- **Position with everything switched off** cannot be known; then Saarthi asks once.
+- Prices and phone numbers from the web are as good as their date; they are always shown with it.
+- Instagram takes at most 20 seconds as a story from another app.
+- One music licence page could not be opened; each track's licence is read before it goes in.
+- Train against bus from speed alone is uncertain without a ticket or a railway line nearby.
+- Bluetooth, notifications, camera and video speed can only be tried on your phone.
+
+---
+
+## 28. Plugins and skills for the work
+
+Already there and enough for most of it: Flutter, Dart and Flutter, Superpowers, VectorLab UX, Design Superpowers, UX
+Superpowers, Firebase, Playwright, Context7, Figma.
+
+| Add | From | Why | How |
+|---|---|---|---|
+| **Sentry** (plugin and connector) | Sentry, official | I can see crashes and server errors from real phones myself instead of asking you for logs. Needs a free Sentry account | claude.ai, Plugins |
+| **Frontend Design** | Anthropic, official | One skill, no hooks; better mock screens and pages for you | claude.ai, Plugins |
+| **Design** | Anthropic, official | Critique, interface wording, accessibility check. Its extra connectors can stay off | claude.ai, Plugins |
+| **Google Maps Code Assist** | Google, official | Current Maps documentation while I build the map | claude.ai, Connectors, custom: `https://mapscodeassist.googleapis.com/mcp` |
+| **Android skills** | Google, official, Apache 2.0 | Performance, profiling, camera and build upgrades. Nothing for location or notifications | I can switch it on in the repository's settings if you agree |
+| Backend Performance Review | Community | One skill, no hooks; useful when many people use the server | claude.ai, Plugins, optional |
+
+Not worth it: Security Guidance (good, but works only through forced hooks, which you did not want; a security review
+is built in), Code Review (built in), Android Emulator QA (no emulator in the cloud), Google Cloud Storage (only if
+files move there), Kotlin language server (small gain).
+
+---
+
+## 29. What is needed from your side
+
+| What | For | Cost | When |
+|---|---|---|---|
+| Your word to start | Everything | | Now |
+| `GOOGLE_MAPS_SERVER_KEY` with Places (New) and Routes switched on | Near me, place card, directions | Free amounts are enough | R1 |
+| A Gemini key from a project with billing, as `GEMINI_PAID_KEY`, and the monthly limit | Good answers | Suggested ₹1,000 a month | R2 |
+| `DEV_ACCOUNTS` in the server settings | Developer section only for you | | R3 |
+| Yes or no to RailRadar, `RAILRADAR_KEY` | Automatic ticket and train status | Free for 500 calls a month (non-commercial use only), then ₹999 a month | R4 |
+| `YOUTUBE_API_KEY` | Videos in guides | Free | R7 |
+| 15 minutes: mark 50 zones and 60 answers right or wrong | Measuring instead of guessing | | R2, R7 |
+| Facebook App ID (from developers.facebook.com) | Opening Instagram stories directly; without it the normal share menu is used | Free | R10 |
+| `PEXELS_KEY`, `VIATOR_KEY` | Stock photos, bookable tours | Free | R9, R10, optional |
+| A few of your own trip photos | Judging the templates | | R10, optional |
+| The phone checks after each release | Bluetooth, camera, notifications, speed cannot be tested in the cloud | | Each release |
+
+All keys go into GitHub secrets and the `settings` workflow as before, never into chat or code.
+
+---
+
+## 30. Decisions taken by the owner (23 December 2026)
+
+1. **Order**: as listed.
+2. **Answers**: free models only. The three lanes stay, filled with the free models that do each job best; there is no
+   paid lane and no monthly limit.
+3. **RailRadar**: use the free 500 calls a month, then decide. The server counts them and stops before the limit.
+4. **Learning**: always on, without a question at the start. The page "What Saarthi thinks you like" with pause and
+   delete stays, and nothing is learned about anyone under 18, because the law forbids it.
+5. **Girl and boy profile**: different from the start, in taste as well. The first values are small steps, fade as the
+   person's own signals come in, and Saarthi never says "because you are a girl".
+6. **Raw positions**: 30 days on the server, then only places and times.
+7. No Facebook App ID: pictures and videos go through the phone's normal share menu.
+8. No Google Maps Code Assist connector.

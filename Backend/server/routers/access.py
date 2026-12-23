@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from web3 import Web3
 
 from ..dependencies import get_token_from_header, verify_access_token
+from .auth import get_current_admin, get_current_authority
 from ..utils.eth_signature import verify_ethereum_signature
 
 
@@ -192,6 +193,7 @@ def check_consent_permissions(consent: Dict[str, Any], authority_role: str, requ
 @router.post("/request", response_model=AccessResponse)
 async def request_data_access(
     request: AccessRequest, 
+    _: Authority = Depends(get_current_authority),
     db: AsyncSession = Depends(get_async_db),
     http_request: Request = None
 ):
@@ -691,6 +693,7 @@ async def emergency_access(
 @router.post("/authorities/register")
 async def register_authority(
     request: AuthorityRegistrationRequest,
+    admin: Authority = Depends(get_current_admin),
     db: AsyncSession = Depends(get_async_db)
 ):
     """
@@ -722,6 +725,7 @@ async def register_authority(
             contact_info=request.contact_info,
             permissions=request.permissions,
             status=AuthorityStatus.ACTIVE,  # Fixed: use enum value
+            added_by=admin.eth_address,
             added_at=int(time.time() * 1000),
             notes=request.notes
         )
@@ -757,6 +761,7 @@ async def list_authorities(
     status_param: Optional[str] = None,
     limit: int = 50,
     offset: int = 0,
+    _: Authority = Depends(get_current_authority),
     db: AsyncSession = Depends(get_async_db)
 ):
     try:
@@ -828,6 +833,7 @@ async def get_access_logs(
     token_id: str,
     limit: int = 50,
     offset: int = 0,
+    _: Authority = Depends(get_current_authority),
     db: AsyncSession = Depends(get_async_db)
 ):
     try:

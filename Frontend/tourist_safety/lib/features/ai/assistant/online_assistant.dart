@@ -8,6 +8,7 @@ import 'package:saarthi_core/saarthi_core.dart';
 import '../../../services/api_service.dart';
 import '../../../services/database_service.dart';
 import '../../guide/city_pack.dart';
+import '../../reminders/did_reminders.dart';
 import '../engine/active_model.dart';
 import 'assistant_language.dart';
 import 'assistant_privacy.dart';
@@ -223,15 +224,16 @@ class OnlineAssistant implements OnlineBackend {
     final profile = await _db.getUserProfile();
     final userId = profile?.id;
     final where = share.location == LocationDetail.none
-        ? (at: null, city: null, candidates: const <String>[])
-        : await CityContext.instance.current();
+        ? Whereabouts.unknown
+        // A question that needs the position ("near me", "what now") gets a fresh one.
+        : await CityContext.instance.current(refresh: share.location.index >= LocationDetail.approximate.index);
     final body = jsonEncode(
       chatRequest(
         message: question,
         userId: userId ?? 'anonymous',
         share: share,
         at: where.at,
-        city: where.city,
+        city: where.townNow(), // the older assistant takes a town for where they are
         itinerary: userId != null && share.itinerary
             ? _itinerary(await _db.getDestinations(userId))
             : const [],
@@ -258,6 +260,7 @@ class OnlineAssistant implements OnlineBackend {
             share: share,
             at: where.at,
             city: where.city,
+            citySeenAt: where.citySeenAt,
             trip: userId != null && share.itinerary
                 ? await UserContextService.instance.tripStops()
                 : const [],
@@ -409,7 +412,9 @@ class OnlineAssistant implements OnlineBackend {
         ToolActivity.instance.touch();
       case 'block':
         final b = (data['block'] as Map?)?.cast<String, Object?>();
-        if (b != null) turn.addCard(b);
+        if (b == null) return;
+        turn.addCard(b);
+        if (b['type'] == 'did') unawaited(DidReminders.instance.carryOut(b));
       case 'action':
         final a = (data['action'] as Map?)?.cast<String, Object?>();
         if (a != null) turn.addAction(ChatAction.fromJson(a));

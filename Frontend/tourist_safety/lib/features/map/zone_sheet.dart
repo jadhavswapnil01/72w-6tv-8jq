@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:iconsax/iconsax.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -130,7 +131,6 @@ class _ZoneDetailsState extends State<ZoneDetails> {
     final event = (_detail?['event'] as Map?)?.cast<String, Object?>();
     final sources = z.sources;
     final confidence = z.confidence ?? (z.checking ? 0.4 : 0.8);
-    final reports = event?['n_sources'] is num ? (event!['n_sources'] as num).toInt() : null;
     final glance = <Glance>[
       Glance(
         _levelIcon(level),
@@ -291,10 +291,7 @@ class _ZoneDetailsState extends State<ZoneDetails> {
               children: [
                 Icon(Iconsax.refresh, size: 14, color: AppColors.textSecondary),
                 Text(
-                  [
-                    z.updatedAt == null ? 'Kept up to date' : 'Updated ${_ago(z.updatedAt!)}',
-                    if (reports != null && reports > 1) '$reports reports',
-                  ].join('  ·  '),
+                  z.updatedAt == null ? 'Kept up to date' : 'Updated ${_ago(z.updatedAt!)}',
                   style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
                 ),
                 if (sources.isNotEmpty)
@@ -330,6 +327,8 @@ IconData _levelIcon(ZoneLevel? level) => switch (level) {
 /// An icon for a reason, from what it is about (news, traffic, police, weather, people).
 IconData _reasonIcon(String r) {
   final t = r.toLowerCase();
+  if (RegExp(r'^(since )?(mon|tue|wed|thu|fri|sat|sun) \d').hasMatch(t)) return Iconsax.calendar_1;
+  if (RegExp(r'^(reported by|only) ').hasMatch(t)) return Iconsax.document_text;
   if (RegExp(r'traffic|slower|road|jam|blocked').hasMatch(t)) return Iconsax.car;
   if (RegExp(r'police|official|government|collector|authority|alert from').hasMatch(t)) {
     return Iconsax.shield_security;
@@ -356,6 +355,18 @@ void _showAll(BuildContext context, String title, List<Widget> children) => unaw
   ),
 );
 
+/// Who said it and when: "The Hindu · 21 Dec". The site's name when the publisher is not known.
+@visibleForTesting
+String sourceLine(Map<String, Object?> source) {
+  final host = Uri.tryParse('${source['url'] ?? ''}')?.host.replaceFirst('www.', '') ?? '';
+  final outlet = '${source['outlet'] ?? ''}'.trim();
+  final at = DateTime.tryParse('${source['published_at'] ?? ''}')?.toLocal();
+  return [
+    if (outlet.isNotEmpty) outlet else if (host.isNotEmpty && host != 'news.google.com') host,
+    if (at != null) DateFormat('d MMM').format(at),
+  ].join('  ·  ');
+}
+
 class _SourceRow extends StatelessWidget {
   const _SourceRow(this.source);
 
@@ -365,6 +376,7 @@ class _SourceRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final uri = Uri.tryParse('${source['url'] ?? ''}');
     final open = uri != null && uri.hasScheme;
+    final by = sourceLine(source);
     return InkWell(
       borderRadius: AppRadii.smAll,
       onTap: open ? () => unawaited(launchUrl(uri, mode: LaunchMode.externalApplication)) : null,
@@ -384,11 +396,8 @@ class _SourceRow extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 13.5, color: AppColors.textPrimary),
                   ),
-                  if (open)
-                    Text(
-                      uri.host.replaceFirst('www.', ''),
-                      style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
-                    ),
+                  if (by.isNotEmpty)
+                    Text(by, style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
                 ],
               ),
             ),

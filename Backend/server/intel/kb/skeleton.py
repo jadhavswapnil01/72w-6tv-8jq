@@ -99,13 +99,35 @@ def _score_tags(tags: dict) -> float:
     return s
 
 
+class SourceDown(Exception):
+    """The map service did not answer: nothing is known about the town, which is not the same as nothing there."""
+
+
+def work_box(lat: float, lng: float, bbox: Optional[list[float]]) -> str:
+    """The town's box for the map service, at least 9 km across: sights lie around a small town, not in it."""
+    s, w, n, e = bbox or [lat - 0.12, lng - 0.12, lat + 0.12, lng + 0.12]
+    s, n = min(s, lat - 0.04), max(n, lat + 0.04)
+    w, e = min(w, lng - 0.04), max(e, lng + 0.04)
+    return f"({s},{w},{n},{e})"
+
+
+async def known_places(lat: float, lng: float, bbox: Optional[list[float]] = None) -> Optional[int]:
+    """How many places the map knows in and around a town; None when the map service did not answer."""
+    box = work_box(lat, lng, bbox)
+    q = "[out:json][timeout:25];(" + "".join(f"{f}{box};" for f in SIGHT_FILTERS + SERVICE_FILTERS) + ");out count;"
+    found = await osm.overpass_or_none(q, ttl=30 * 86400)
+    return None if found is None else sum(int((x.get("tags") or {}).get("total") or 0) for x in found)
+
+
 async def osm_places(city: City) -> list[dict]:
-    s, w, n, e = city.bbox or [city.lat - 0.12, city.lng - 0.12, city.lat + 0.12, city.lng + 0.12]
-    box = f"({s},{w},{n},{e})"
+    box = work_box(city.lat, city.lng, city.bbox)
     out: list[dict] = []
     for filters, kind in ((SIGHT_FILTERS, "sight"), (SERVICE_FILTERS, "service")):
         q = "[out:json][timeout:60];(" + "".join(f"{f}{box};" for f in filters) + ");out center tags;"
-        for el in await osm.overpass(q, ttl=7 * 86400):
+        found = await osm.overpass_or_none(q, ttl=7 * 86400)
+        if found is None:
+            raise SourceDown("the map service did not answer")
+        for el in found:
             tags = el.get("tags") or {}
             lat = el.get("lat") or (el.get("center") or {}).get("lat")
             lng = el.get("lon") or (el.get("center") or {}).get("lon")

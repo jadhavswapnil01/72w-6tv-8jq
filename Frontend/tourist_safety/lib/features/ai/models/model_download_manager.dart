@@ -122,6 +122,9 @@ class ModelDownloadManager {
   /// Variants downloaded, checked and installed.
   Set<String> get readyIds => Set.unmodifiable(_ready);
 
+  /// Downloads on their way now (waiting for the network included).
+  Iterable<ModelDownloadState> get activeDownloads => _states.values.where((s) => s.active);
+
   /// Every state change of every download (not a snapshot). `DownloadEvents` listens to this.
   Stream<ModelDownloadState> get changes => _changes.stream;
 

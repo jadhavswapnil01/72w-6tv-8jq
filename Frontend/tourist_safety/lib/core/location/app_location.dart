@@ -7,6 +7,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:saarthi_core/saarthi_core.dart';
 
 import 'location_capabilities.dart';
+import 'location_service.dart' show LocationService;
 
 /// What a feature needs from the position. Only [exact] may turn the GPS on.
 enum LocationNeed {
@@ -102,10 +103,11 @@ abstract final class AppLocation {
         final g = await _guardian();
         if (fresh(g) && (g!.accuracyM ?? double.infinity) <= 1500) return g;
         final p = await _platform(LocationAccuracy.medium, timeout);
-        return p ?? g; // a stale guess beats nothing
+        if (p == null) return g; // a stale guess beats nothing
+        unawaited(LocationCaps.injectFix(lat: p.lat, lon: p.lon, accuracyM: p.accuracyM, at: p.at, refresh: false));
+        return p;
       case LocationNeed.exact:
-        final p = await _platform(LocationAccuracy.high, timeout);
-        return p ?? await current(LocationNeed.approximate);
+        return await exactOnce(refreshScore: false) ?? await current(LocationNeed.approximate);
     }
   }
 
@@ -132,13 +134,11 @@ abstract final class AppLocation {
     return caps.fine;
   }
 
-  /// One GPS fix the user asked for: used for the position shown, and handed to the guardian so its
-  /// cell/Wi-Fi maps learn from it and the score is refreshed.
+  /// The exact position the user asked for: the best GPS reading of the next seconds
+  /// ([LocationService.precise]), kept by the guardian for every screen, with the score judged again.
   static Future<AppPosition?> exactOnce({bool refreshScore = true}) async {
     if (!await ensurePrecise()) return null;
-    final p = await _platform(LocationAccuracy.high, const Duration(seconds: 15));
-    if (p == null) return null;
-    await LocationCaps.injectFix(lat: p.lat, lon: p.lon, accuracyM: p.accuracyM, refresh: refreshScore);
-    return p;
+    final p = await LocationService.instance.precise(refreshScore: refreshScore);
+    return p == null ? null : AppPosition(lat: p.lat, lon: p.lon, accuracyM: p.accuracyM, at: p.at);
   }
 }

@@ -276,6 +276,19 @@ class GuardianEngineTest {
     }
 
     @Test
+    fun anExactPositionSurvivesATowerChange() = runBlocking {
+        val exact = LocationEstimate(LAT, LON, 12.0, EstimateSource.GPS, NOON_IST)
+        val tower = LocationEstimate(LAT + 0.003, LON, 800.0, EstimateSource.CELL, NOON_IST) // 330 m away
+        val io = FakeIo(cellEstimates = mapOf("lte:1" to tower))
+        val engine = GuardianEngine(io)
+        engine.onExternalFix(exact, refresh = true)
+        io.nowMs += 60_000
+        engine.onCellChanged("lte:1")
+        assertEquals(LAT, io.estimate!!.lat)
+        assertTrue(io.estimate!!.accuracyM < 150, "${io.estimate}")
+    }
+
+    @Test
     fun anUnknownCellAsksForAFix() = runBlocking {
         val moved = LocationEstimate(LAT + 0.02, LON, 50.0, EstimateSource.NETWORK, NOON_IST)
         val io = FakeIo(estimate = here)

@@ -17,6 +17,7 @@ HOW IT WORKS:
 3. Frontend polls for status OR receives SSE notification when complete
 """
 
+import json
 import os
 import logging
 from datetime import timedelta
@@ -70,17 +71,15 @@ celery_app.conf.update(
     worker_prefetch_multiplier=1,  # One task at a time per worker
     worker_concurrency=2,  # 2 worker threads (adjust based on CPU)
     
-    # Task routes (optional - for separating AI tasks to dedicated workers)
+    # Every queue named here must be read by the worker (-Q in the compose files): a job in any other queue
+    # is never run and nobody is told. ops/deploy/test_worker_queues.py checks it.
     task_routes={
-        "server.tasks.medical_tasks.*": {"queue": "medical"},
-        "server.tasks.face_tasks.*": {"queue": "face"},
-        "server.tasks.geofence_tasks.*": {"queue": "geofence"},
-        "server.tasks.notification_tasks.*": {"queue": "notifications"},
+        "tasks.face.*": {"queue": "face_tasks"},
         "intel.*": {"queue": "intel"},
     },
     
-    # Default queue for tasks without explicit route
-    task_default_queue="default",
+    # Queue for tasks without explicit route
+    task_default_queue="celery",
     
     # Retry settings
     task_acks_late=True,
@@ -120,27 +119,20 @@ celery_app.conf.beat_schedule = {
     "intel-desk": {"task": "intel.desk.tick", "schedule": timedelta(minutes=1), "options": INTEL},
     "intel-history": {"task": "intel.history.refresh", "schedule": crontab(hour=3, minute=41), "options": INTEL},
 
-    # Clean up expired geofences daily at midnight
-    "cleanup-expired-geofences": {
-        "task": "server.tasks.geofence_tasks.cleanup_expired",
-        "schedule": crontab(hour=0, minute=0),
-        "options": {"queue": "geofence"},
-    },
-    
-    # Check for inactive tourists (anomaly detection) every 5 minutes
-    "check-tourist-inactivity": {
-        "task": "server.tasks.notification_tasks.check_inactivity",
-        "schedule": timedelta(minutes=5),
-        "options": {"queue": "notifications"},
-    },
-    
-    # Clean up old cache entries every hour
+    # How many cache entries there are, for the log (Redis removes expired ones by itself).
     "cache-cleanup": {
         "task": "server.tasks.notification_tasks.cleanup_cache",
         "schedule": timedelta(hours=1),
-        "options": {"queue": "default"},
+        "options": {"queue": "celery"},
     },
 }
+
+# A job that had to wait longer than twice its own rhythm is not run any more: after an hour without a worker there
+# is one alert pass, not twenty.
+for _job in celery_app.conf.beat_schedule.values():
+    _at = _job["schedule"]
+    _every = _at.total_seconds() if isinstance(_at, timedelta) else 86400 / (len(_at.minute) * len(_at.hour))
+    _job["options"] = {**_job["options"], "expires": max(120, int(2 * _every))}
 
 
 # ============================================
@@ -230,7 +222,41 @@ def get_task_status(task_id: str) -> dict:
 # Celery Signals (Event Hooks)
 # ============================================
 
-from celery.signals import task_success, task_failure, task_prerun, task_postrun
+from celery.signals import task_success, task_failure, task_prerun, task_postrun, worker_ready
+
+# Until 3.1 these jobs were scheduled into queues that no worker read, so they piled up in Redis (one every five
+# minutes). Exactly they are taken out; anything else in those queues is left alone.
+_NEVER_READ = {
+    "geofence": "server.tasks.geofence_tasks.cleanup_expired",
+    "notifications": "server.tasks.notification_tasks.check_inactivity",
+    "default": "server.tasks.notification_tasks.cleanup_cache",
+}
+
+
+def drop_never_read(client) -> int:
+    dropped = 0
+    for queue, task in _NEVER_READ.items():
+        while True:
+            old = [raw for raw in client.lrange(queue, 0, 499)
+                   if (json.loads(raw).get("headers") or {}).get("task") == task]
+            if not old:
+                break
+            pipe = client.pipeline()
+            for raw in old:
+                pipe.lrem(queue, 1, raw)
+            dropped += sum(pipe.execute())
+    return dropped
+
+
+@worker_ready.connect
+def worker_ready_handler(**extra):
+    try:
+        import redis
+        n = drop_never_read(redis.from_url(CELERY_BROKER_URL))
+        if n:
+            logger.info("%d old jobs that no worker ever read were taken out of their queues", n)
+    except Exception as exc:  # noqa: BLE001 - tidying up never keeps the worker from starting
+        logger.info("old queues not tidied: %s", exc)
 
 
 @task_prerun.connect
