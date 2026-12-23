@@ -21,6 +21,10 @@ import '../utils/app_colors.dart';
 enum FeedbackKind { success, error, warning, info }
 
 abstract final class AppFeedback {
+  /// How much of the screen's bottom a card covers now (the map sets this): messages float above it instead of
+  /// hiding its buttons.
+  static double Function()? lift;
+
   static void show(
     BuildContext context,
     String message, {
@@ -60,10 +64,13 @@ abstract final class AppFeedback {
           unawaited(HapticFeedback.selectionClick());
       }
     }
+    final above = lift?.call() ?? 0;
     messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
+          behavior: above > 0 ? SnackBarBehavior.floating : null,
+          margin: above > 0 ? EdgeInsets.fromLTRB(AppSpacing.lg, 0, AppSpacing.lg, above) : null,
           content: Row(
             children: [
               Icon(icon, size: 20, color: color),

@@ -41,6 +41,7 @@ class PlacesClient {
 
   static const _base = 'https://places.googleapis.com/v1';
   static const _detailsFields = 'id,displayName,formattedAddress,location,addressComponents';
+  static const _nameFields = 'places.id,places.displayName,places.shortFormattedAddress,places.location,places.types';
   // rating moves a request to a pricier SKU than the other fields; drop it if you do not show stars.
   static const _summaryFields =
       'places.id,places.displayName,places.shortFormattedAddress,places.location,places.rating,places.types,places.photos';
@@ -125,20 +126,22 @@ class PlacesClient {
     return _summaries(_decode(response));
   }
 
-  /// Nearby search with Places (New) types, e.g. ['lodging'], ['restaurant'], ['hospital'].
+  /// Nearby search with Places (New) types, e.g. ['lodging'], ['restaurant'], ['hospital']; without types, everything.
+  /// [namesOnly] leaves out stars and photos (a cheaper request).
   Future<List<PlaceSummary>> searchNearby({
     required double latitude,
     required double longitude,
-    required List<String> includedTypes,
+    List<String> includedTypes = const [],
     double radiusMeters = 5000,
     int maxResults = 20,
+    bool namesOnly = false,
   }) async {
     final response = await _http
         .post(
           Uri.parse('$_base/places:searchNearby'),
-          headers: await _headers(fieldMask: _summaryFields),
+          headers: await _headers(fieldMask: namesOnly ? _nameFields : _summaryFields),
           body: jsonEncode({
-            'includedTypes': includedTypes,
+            if (includedTypes.isNotEmpty) 'includedTypes': includedTypes,
             'maxResultCount': maxResults.clamp(1, 20),
             'rankPreference': 'DISTANCE',
             'locationRestriction': {

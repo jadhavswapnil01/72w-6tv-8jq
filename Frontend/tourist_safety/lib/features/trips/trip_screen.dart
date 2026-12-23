@@ -239,7 +239,7 @@ class _TripScreenState extends State<TripScreen> {
 
   Future<void> _open(TripItem item) async {
     final sugg = _view?.forItem(item.id) ?? const <TripSuggestion>[];
-    final act = await showQuickCard<String>(context, builder: (ctx) => _ItemSheet(item: item, suggestions: sugg));
+    final act = await showQuickCard<String>(context, builder: (ctx) => TripItemSheet(item: item, suggestions: sugg));
     if (!mounted || act == null) return;
     if (act == 'edit') await _edit(item: item);
     if (act == 'remove') await _remove(item);
@@ -745,8 +745,8 @@ class _Message extends StatelessWidget {
 }
 
 /// An item's details, its suggestions and what can be done with it.
-class _ItemSheet extends StatelessWidget {
-  const _ItemSheet({required this.item, required this.suggestions});
+class TripItemSheet extends StatelessWidget {
+  const TripItemSheet({super.key, required this.item, required this.suggestions});
 
   final TripItem item;
   final List<TripSuggestion> suggestions;
