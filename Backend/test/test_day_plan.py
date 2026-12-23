@@ -135,6 +135,17 @@ def test_a_place_they_named_does_not_spoil_the_rest_of_the_day():
     assert max(lost) < 0.05 and sum(lost) / len(lost) < 0.01, sorted(lost)[-6:]
 
 
+def test_the_hours_before_a_booking_are_filled_as_well_as_they_can_be():
+    rnd, lost = random.Random(3), []
+    for _ in range(25):
+        places = [at(f"s{i}", rnd.uniform(-4, 4), rnd.uniform(-4, 4), value=rnd.uniform(0.3, 1.2), stay=rnd.choice((45, 60, 90)),
+                     open=(((o := rnd.choice((6, 9, 10))) * 60, (o + rnd.choice((6, 8, 11))) * 60),)) for i in range(7)]
+        booked = at("ride", rnd.uniform(-3, 3), stay=60, at=rnd.choice((14, 15, 17)) * 60, must=True, value=1.0)
+        found, every = (best([*places, booked], NINE, SIX, here=HOTEL, most=4, **more) for more in ({}, {"wide": 0}))
+        lost.append(every.score - found.score)
+    assert max(lost) < 0.05 and sum(lost) / len(lost) < 0.01, sorted(lost)[-6:]
+
+
 def test_their_own_order_is_kept_and_what_does_not_fit_is_said():
     a, b = at("a", 1), at("b", 2, open=((11 * 60, 17 * 60),))
     shut, late = at("c", 1, open=()), at("d", 3, open=((8 * 60, 13 * 60),), stay=90)

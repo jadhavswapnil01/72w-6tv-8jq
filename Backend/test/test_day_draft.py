@@ -68,6 +68,14 @@ def test_the_morning_is_not_left_empty():
             assert m.plan.visits[0].start <= 10 * 60 + 30 and m.plan.visits[0].stop.kind != "meal"
 
 
+def test_the_rainy_one_of_two_days_gets_the_places_under_a_roof():
+    wx = {"2026-12-25": {"min_c": 12, "max_c": 27, "rain_pct": 0}, "2026-12-26": {"min_c": 14, "max_c": 22, "rain_pct": 80}}
+    dry, wet = made((FRI, SAT), town(weather=wx))
+    assert (dry.day, wet.day) == (FRI, SAT)
+    assert "City Museum" in names(wet) and {"Hill Point", "Rose Garden"} <= set(names(dry))
+    assert not {"Hill Point", "Rose Garden", "Lake Garden"} & set(names(wet))
+
+
 def test_the_same_place_from_two_sources_is_one_stop():
     twice = [*PLACES, place(11, "Old  fort", "sight", 1.2, popularity=0.9)]
     assert sum(n.lower().split() == ["old", "fort"] for n in names(made(town_=town(twice))[0])) == 1

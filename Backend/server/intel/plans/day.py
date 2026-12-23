@@ -156,10 +156,13 @@ def best(stops: Iterable[Stop], start: int, end: int, *, here: Optional[Point] =
     ahead = sorted(((s.value + (NAMED if s.must else 0) + max([g for _, _, g in s.suits if g > 0] or [0]), 1 << i, s.stay + 12, last_call(s), i)
                     for i, s in enumerate(free)), reverse=True)
     pauses = [(s.value, 1 << after + i, s.stay, last_call(s)) for i, s in enumerate(items[after:])]
+    # What is booked comes for sure: whoever has it still ahead is no worse off than who went there early and waits.
+    owed = [(sum(s.value + (NAMED if s.must else 0) for s in booked[m:]), sum(s.stay for s in booked[m:])) for m in range(len(booked) + 1)]
+    wide = wide * 5 // 2 if booked else wide            # the hours before and after it are two days in one
 
-    def hope(score: float, t: int, seen: int, more: int, spot: int) -> float:
-        """What the day can still become from [spot] on: the best places left that the rest of it has room for."""
-        room = end - t
+    def hope(score: float, t: int, seen: int, more: int, spot: int, met: int) -> float:
+        """What the day can still become from [spot] on: what is booked, and the best places left that the rest of it has room for."""
+        score, room = score + owed[met][0], end - t - owed[met][1]
         for value, bit, takes, latest in pauses:
             if not seen & bit and t <= latest:
                 score += value
@@ -220,9 +223,10 @@ def best(stops: Iterable[Stop], start: int, end: int, *, here: Optional[Point] =
                              - lost - 1e-4 * (begin - start))
                     seen, met = d.seen | 1 << i, d.free + (i < first)
                     key = (seen, spot, done // 30) if wide else len(grown)
-                    h = hope(score, done, seen, most + spare - met, spot)
+                    had = d.met + (first <= i < after)
+                    h = hope(score, done, seen, most + spare - met, spot, had)
                     if key not in grown or h > grown[key][0]:
-                        grown[key] = (h, _Days(score, done, spot, seen, d.met + (first <= i < after), met, (d, i, begin, w, wait)))
+                        grown[key] = (h, _Days(score, done, spot, seen, had, met, (d, i, begin, w, wait)))
         days = [d for _, d in sorted(grown.values(), key=lambda x: -x[0])[:wide or None]]
 
     out, d = Day(left=left, score=top.score if top else 0.0), top

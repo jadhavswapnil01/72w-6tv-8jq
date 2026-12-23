@@ -311,6 +311,10 @@ def _window(ask: Ask, trip: _Trip, day: date, now: datetime) -> tuple[int, int]:
     return start, min(end, trip.end or 24 * 60)
 
 
+def _rainy(weather: Optional[dict]) -> bool:
+    return ((weather or {}).get("rain_pct") or 0) >= 60
+
+
 def _one_day(town: Town, ask: Ask, day: date, now: datetime, here: Optional[Point], plan: Optional[Plan], known: dict, used: set[str]) -> Made:
     city, light = town.city, hours.light_of(town.city.lat, town.city.lng, day)
     trip, wx = _trip_on(plan, day, city), town.weather.get(day.isoformat())
@@ -323,7 +327,7 @@ def _one_day(town: Town, ask: Ask, day: date, now: datetime, here: Optional[Poin
         out.notes.append({"icon": "schedule", "text": f"No time for a plan: {leaves.label()} leaves at {_clock(_minute(leaves.start))}" if leaves
                           else "The day is nearly over: tomorrow is free to plan"})
         return out
-    wet = bool(wx and (wx.get("rain_pct") or 0) >= 60) or ask.wet and day == now.date()
+    wet = _rainy(wx) or ask.wet and day == now.date()
     hot = bool(wx and (wx.get("max_c") or 0) >= 35)
     wished = _wished(_unnamed(ask.wishes, [p.name for p in town.places if p.id in town.named]))
     most, longer = PACE.get(ask.pace or "normal", PACE["normal"])
@@ -433,12 +437,11 @@ def work_out(town: Town, ask: Ask, *, now: datetime, here: Optional[Point] = Non
              known: Optional[dict] = None) -> list[Made]:
     """The days they asked for. [now]: their wall clock. [here]: where they are. [known]: road times by pair of points, and
     "slower": how much longer the roads take here than guessed."""
-    out, used = [], set()
-    for d in ask.when.days:
-        m = _one_day(town, ask, d, now.replace(tzinfo=None), here, plan, known or {}, used)
-        used |= {v.stop.key for v in m.plan.visits}
-        out.append(m)
-    return out
+    out, used = {}, set()
+    for d in sorted(ask.when.days, key=lambda d: not _rainy(town.weather.get(d.isoformat()))):         # what is under a roof belongs to a rainy day
+        out[d] = _one_day(town, ask, d, now.replace(tzinfo=None), here, plan, known or {}, used)
+        used |= {v.stop.key for v in out[d].plan.visits}
+    return [out[d] for d in ask.when.days]
 
 
 # ----------------------------------------------------------------------------------------- reading what is needed
