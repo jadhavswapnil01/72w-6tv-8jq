@@ -85,7 +85,7 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                   children: [
                     _ForThisPhone(stats: stats),
                     _HfSearch(stats: stats),
-                    CityGuidesTab(stats: stats),
+                    const CityGuidesTab(),
                   ],
                 );
               },

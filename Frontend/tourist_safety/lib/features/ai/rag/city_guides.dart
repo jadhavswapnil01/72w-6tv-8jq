@@ -364,6 +364,30 @@ class CityGuides {
     };
   }
 
+  /// The towns that have a guide or get one, with how full each is (`/v2/kb/guides`). Throws when it did not come.
+  Future<List<Map<String, Object?>>> listing() async {
+    final res = await _client
+        .get(Uri.parse('${_baseUrl()}/v2/kb/guides'), headers: await _headers())
+        .timeout(const Duration(seconds: 15));
+    if (res.statusCode == 404) return const []; // a server from before this list
+    if (res.statusCode != 200) throw http.ClientException('guides: ${res.statusCode}');
+    final body = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, Object?>;
+    return ((body['guides'] as List?) ?? const []).cast<Map<String, Object?>>();
+  }
+
+  /// Takes a city's offline pack off the phone.
+  Future<void> removePack(int cityId) async {
+    final file = await packFile(cityId);
+    if (await file.exists()) await file.delete();
+    final versions = await packVersions()
+      ..remove(cityId);
+    await (await SharedPreferences.getInstance()).setString(
+      _packsKey,
+      jsonEncode({for (final e in versions.entries) '${e.key}': e.value}),
+    );
+    packsChanged.value++;
+  }
+
   /// The file of a city's offline pack (sections, places with coordinates, hospitals, police, ATMs,
   /// toilets, facts with their sources), for the city guide screens.
   Future<File> packFile(int cityId) async {
