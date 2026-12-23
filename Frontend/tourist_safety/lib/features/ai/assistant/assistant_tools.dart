@@ -14,6 +14,8 @@ import '../../../core/location/app_location.dart';
 import '../../guide/city_pack.dart';
 import '../../guide/tour/tour.dart';
 import '../../location/share_location.dart';
+import '../../map/google_maps.dart';
+import '../../map/way_on_map.dart';
 import '../../reminders/time_reminders.dart' show reminderWords;
 import '../../trips/trip_api.dart';
 import '../rag/city_guides_service.dart';
@@ -144,8 +146,8 @@ class ToolHost {
   /// The app route of a screen name ("trip", "guide"), see [screenRoute].
   final Future<String?> Function(String screen, {String? city}) route;
 
-  /// Directions to a point in the maps app, in its default way of travel.
-  final Future<bool> Function(double lat, double lng) routeTo;
+  /// The way to a point on our own map.
+  final Future<bool> Function(double lat, double lng, String name) routeTo;
 
   /// Sets a reminder; with no [when], the traveller picks the time first. False when nothing was set.
   final Future<bool> Function(DateTime? when, String note) remind;
@@ -168,19 +170,12 @@ class ToolHost {
   static Future<bool> _dial(String number) =>
       launchUrl(Uri(scheme: 'tel', path: number));
 
-  static Future<bool> _openMap(String destination) => launchUrl(
-    Uri.https('www.google.com', '/maps/dir/', {
-      'api': '1',
-      'destination': destination,
-      'travelmode': 'walking',
-    }),
-    mode: LaunchMode.externalApplication,
-  );
+  static Future<bool> _openMap(String destination) async {
+    WayOnMap.show(null, destination, mode: 'WALK');
+    return true;
+  }
 
-  static Future<bool> _searchMap(String query) => launchUrl(
-    Uri.https('www.google.com', '/maps/search/', {'api': '1', 'query': query}),
-    mode: LaunchMode.externalApplication,
-  );
+  static Future<bool> _searchMap(String query) => searchGoogleMaps(query);
 
   static Future<bool> _shareLocation() async {
     final at = await AppLocation.current(LocationNeed.approximate, maxAge: const Duration(minutes: 2));
@@ -224,13 +219,10 @@ class ToolHost {
   static Future<String?> _route(String screen, {String? city}) =>
       screenRoute(screen, city: city);
 
-  static Future<bool> _routeTo(double lat, double lng) => launchUrl(
-    Uri.https('www.google.com', '/maps/dir/', {
-      'api': '1',
-      'destination': '$lat,$lng',
-    }),
-    mode: LaunchMode.externalApplication,
-  );
+  static Future<bool> _routeTo(double lat, double lng, String name) async {
+    WayOnMap.show(null, name, lat: lat, lng: lng);
+    return true;
+  }
 
   static Future<bool> _remind(DateTime? when, String note) async {
     final context = rootNavigatorKey.currentContext;
@@ -841,7 +833,7 @@ class AssistantTools {
                   ].join(' · '),
                   actionLabel: 'Go',
                   action: () async {
-                    await host.routeTo(h.s.lat, h.s.lng);
+                    await host.routeTo(h.s.lat, h.s.lng, h.s.name);
                   },
                   second: h.s.dial == null
                       ? null

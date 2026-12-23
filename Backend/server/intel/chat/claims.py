@@ -358,13 +358,13 @@ def without_steps(text: str, times: list[str]) -> str:
     return "\n".join(x for x in text.split("\n") if not ((m := _STEP.match(x)) and m.group(1) in times)).strip()
 
 
-def without(text: str, made_up: list[str]) -> str:
+def without(text: str, made_up: list[str], all_of_it: bool = True) -> str:
     """The answer without the sentences that hold them; in brackets, without the brackets only; when nothing else is left,
-    without the numbers only."""
+    without the numbers only. [all_of_it]: False for a part of the answer, of which nothing has to be left."""
     for x in made_up:
         text = re.sub(rf"\s?\([^()\n]*{re.escape(x)}[^()\n]*\)", "", text)
     kept = "".join(s + g for s, g in _sentences(text) if not any(x in s for x in made_up)).strip()
-    if kept:
+    if kept or not all_of_it:
         return kept
     for x in made_up:
         text = text.replace(x, "").replace("****", "")

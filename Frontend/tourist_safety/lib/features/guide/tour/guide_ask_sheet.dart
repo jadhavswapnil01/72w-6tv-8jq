@@ -16,7 +16,8 @@ import '../../ai/assistant/chat_v2.dart';
 import '../../ai/assistant/online_assistant.dart';
 import '../../ai/assistant/photo_picker.dart';
 import '../../../core/photos/photo_editor.dart';
-import '../../ai/assistant/think_filter.dart' show withPiece;
+import '../../ai/assistant/streaming_markdown.dart' show ChunkPump;
+import '../../ai/assistant/think_filter.dart' show takeBack, withPiece;
 import '../../ai/assistant/voice_io.dart';
 import 'tour.dart';
 
@@ -71,6 +72,7 @@ class _GuideAskState extends State<_GuideAsk> {
   late final _conversation = 'guide-${widget.place.id}-${DateTime.now().millisecondsSinceEpoch}';
   Uint8List? _photo;
   StreamSubscription<String>? _answer;
+  ChunkPump? _pump;
   bool _voice = false;
   int? _speakingTurn;
 
@@ -93,6 +95,7 @@ class _GuideAskState extends State<_GuideAsk> {
   @override
   void dispose() {
     unawaited(_answer?.cancel());
+    _pump?.dispose();
     VoiceIo.instance.speaking.removeListener(_onSpeaking);
     if (_speakingTurn != null) unawaited(VoiceIo.instance.stopSpeaking());
     unawaited(VoiceIo.instance.stopListening());
@@ -139,16 +142,24 @@ class _GuideAskState extends State<_GuideAsk> {
       };
     final spoken = _voice;
     _voice = false;
+    final pump = _pump = ChunkPump(
+      onFlush: (words) {
+        if (!mounted) return;
+        setState(() => answer.text += words);
+        _toEnd();
+      },
+    );
     _answer = _online
         .ask(q, history: history, share: ShareDecision.none, replyLanguage: AssistantLanguage.detect(q))
         .listen(
           (delta) {
-            if (!mounted) return;
-            setState(() => answer.text = withPiece(answer.text, delta));
-            _toEnd();
+            if (!delta.startsWith(takeBack)) return pump.add(delta);
+            pump.clear();
+            if (mounted) setState(() => answer.text = withPiece('', delta));
           },
           onError: (Object e) {
             debugPrint('[guide] ask failed: $e');
+            pump.dispose();
             if (!mounted) return;
             setState(() {
               answer
@@ -158,7 +169,8 @@ class _GuideAskState extends State<_GuideAsk> {
               _answer = null;
             });
           },
-          onDone: () {
+          onDone: () async {
+            await pump.drained();
             if (!mounted) return;
             setState(() {
               answer.done = true;

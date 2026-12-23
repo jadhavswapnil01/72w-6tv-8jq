@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:iconsax/iconsax.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -12,21 +14,29 @@ class TourCard extends StatelessWidget {
     required this.chapters,
     required this.chapter,
     required this.stop,
+    required this.time,
     required this.first,
     required this.last,
     required this.onNext,
     required this.onBack,
     required this.onSkip,
+    this.tip = false,
     this.tried = false,
   });
 
   final List<TourChapter> chapters;
   final TourChapter chapter;
   final TourStop stop;
+
+  /// How much of the stop's time has passed.
+  final Animation<double> time;
   final bool first;
   final bool last;
 
-  /// The swipe that was asked for just worked.
+  /// One thing by itself: nothing before it, nothing after it.
+  final bool tip;
+
+  /// They just did what the tip is about.
   final bool tried;
   final VoidCallback onNext;
   final VoidCallback onBack;
@@ -63,7 +73,7 @@ class TourCard extends StatelessWidget {
                     style: text.labelMedium?.copyWith(color: scheme.primary, fontWeight: FontWeight.w700),
                   ),
                   const Spacer(),
-                  if (last)
+                  if (last && !tip)
                     const SizedBox(height: 40)
                   else
                     TextButton(
@@ -73,7 +83,7 @@ class TourCard extends StatelessWidget {
                         visualDensity: VisualDensity.compact,
                       ),
                       onPressed: onSkip,
-                      child: const Text('Skip'),
+                      child: Text(tip ? 'No more tips' : 'Skip'),
                     ),
                 ],
               ),
@@ -95,26 +105,92 @@ class TourCard extends StatelessWidget {
                 ),
                 const SizedBox(height: AppSpacing.xs),
                 Text(stop.text, style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant, height: 1.4)),
+                for (final (icon, words) in stop.points)
+                  Padding(
+                    padding: const EdgeInsets.only(top: AppSpacing.sm),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 30,
+                          height: 30,
+                          decoration: BoxDecoration(
+                            color: scheme.primary.withValues(alpha: 0.12),
+                            borderRadius: AppRadii.smAll,
+                          ),
+                          child: Icon(icon, size: 17, color: scheme.primary),
+                        ),
+                        const SizedBox(width: AppSpacing.sm + 2),
+                        Expanded(
+                          child: Text(words, style: text.bodyMedium?.copyWith(fontWeight: FontWeight.w600, height: 1.3)),
+                        ),
+                      ],
+                    ),
+                  ),
               ],
               const SizedBox(height: AppSpacing.md),
               Row(
                 children: [
                   Expanded(
-                    child: _Progress(chapters: chapters, chapter: chapter, stop: stop),
+                    child: tip ? const SizedBox() : _Progress(chapters: chapters, chapter: chapter, stop: stop),
                   ),
                   if (!first)
                     IconButton(tooltip: 'Back', onPressed: onBack, icon: const Icon(Iconsax.arrow_left_2, size: 20)),
                   const SizedBox(width: AppSpacing.xs),
-                  FilledButton(
-                    style: FilledButton.styleFrom(minimumSize: const Size(92, 44)),
-                    onPressed: tried ? null : onNext,
-                    child: Text(last ? 'Done' : 'Next'),
-                  ),
+                  _OnButton(label: tip ? 'Got it' : (last ? 'Done' : 'Next'), time: time, onPressed: tried ? null : onNext),
                 ],
               ),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// The way on. It fills up while the stop's time passes, and at the end it goes down as if pressed.
+class _OnButton extends StatelessWidget {
+  const _OnButton({required this.label, required this.time, required this.onPressed});
+
+  final String label;
+  final Animation<double> time;
+  final VoidCallback? onPressed;
+
+  /// The last part of the time, in which the button goes down.
+  static const _press = 0.975;
+
+  @override
+  Widget build(BuildContext context) {
+    final fill = Theme.of(context).colorScheme.onPrimary.withValues(alpha: 0.26);
+    return AnimatedBuilder(
+      animation: time,
+      builder: (context, button) => Transform.scale(
+        scale: 1 - 0.08 * math.sin(math.pi / 2 * ((time.value - _press) / (1 - _press)).clamp(0.0, 1.0)),
+        child: button,
+      ),
+      child: FilledButton(
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(92, 44),
+          backgroundBuilder: (context, states, child) => Stack(
+            fit: StackFit.passthrough,
+            children: [
+              if (onPressed != null)
+                Positioned.fill(
+                  child: AnimatedBuilder(
+                    animation: time,
+                    builder: (context, fill) => FractionallySizedBox(
+                      alignment: AlignmentDirectional.centerStart,
+                      widthFactor: time.value,
+                      child: fill,
+                    ),
+                    child: ColoredBox(color: fill),
+                  ),
+                ),
+              ?child,
+            ],
+          ),
+        ),
+        onPressed: onPressed,
+        child: Text(label),
       ),
     );
   }
@@ -149,7 +225,9 @@ class _Progress extends StatelessWidget {
                   curve: AppMotion.standard,
                   alignment: AlignmentDirectional.centerStart,
                   heightFactor: 1,
-                  widthFactor: i < here ? 1 : (i > here ? 0 : (c.stops.indexOf(stop) + 1) / c.stops.length),
+                  widthFactor: i < here || stop == c.empty
+                      ? 1
+                      : (i > here ? 0 : (c.stops.indexOf(stop) + 1) / c.stops.length),
                   child: DecoratedBox(
                     decoration: BoxDecoration(color: color, borderRadius: AppRadii.pillAll),
                   ),

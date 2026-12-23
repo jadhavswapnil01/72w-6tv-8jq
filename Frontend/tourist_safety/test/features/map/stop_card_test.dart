@@ -54,7 +54,7 @@ void main() {
     expect(find.text('7.4 km'), findsOneWidget);
     await tester.tap(find.text('1 h 7 min'));
     expect(picked, 'WALK');
-    expect(find.text('Directions'), findsOneWidget);
+    expect(find.text('Google Maps'), findsOneWidget);
   });
 
   testWidgets('questions: a tap answers a choice, yes or no, and the answers are reported', (tester) async {

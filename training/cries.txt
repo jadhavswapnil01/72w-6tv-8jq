@@ -1,0 +1,166 @@
+# The short, plain cries people really type when something is wrong now, and the same words when nothing is. The longer scenes
+# are in danger.txt; this file has its headings. write.py cry says each of them in every language, a few times.
+# Never copy a sentence from training/tests here.
+
+= danger
+someone is following me
+a man keeps following us
+he is still behind us
+he won't leave me alone, he is touching me
+he grabbed my arm and pulls me
+somebody is in my room
+somebody is trying to open my door
+he has a gun
+he is beating me
+they are beating my friend
+they want all our money
+the driver won't stop
+the driver is taking us somewhere else
+he won't let me get out
+they locked me in, I can't get out
+they don't let me go
+they took my daughter with them
+he says he will kill me
+these men stand all around us
+I am hiding, they are looking for me
+drunk men are coming after us
+my mother fainted
+he does not wake up
+she can't breathe
+he is choking on food
+my father has chest pain
+I think it is a heart attack
+she is bleeding a lot
+he fell down and can't move
+he fell from the rocks
+my friend is having a fit, his whole body is shaking
+a snake bit him
+a dog bit my daughter, there is a lot of blood
+he drank poison
+a car hit her
+my wife is in labour and we are still on the road
+hot oil fell on her, her skin is coming off
+we had an accident, people are hurt
+our bus turned over
+the car is burning
+there is a fire here
+the hotel is on fire
+my friend is going under, he can't swim
+my son fell into the river
+the water is carrying us away
+the river has come up, we can't get back
+the building is shaking
+the wall fell on him
+we are stuck in the lift and there is no air
+the hill came down on the road, our car is under it
+a tiger is near us
+an elephant is running at us
+we are lost in the jungle and it is dark
+I can't find my little boy anywhere
+my daughter is missing for an hour
+I want to end my life
+I don't want to live any more
+somebody is shooting here
+there was a blast near us
+our boat is sinking
+bachao, wo log mujhe maar rahe hain
+jaldi kuch karo, maa saans nahi le pa rahi
+koi hai, hum yahan fanse hue hain
+help me please, he is coming
+please send someone fast
+call the police, they have a knife
+ambulance bhejo jaldi
+
+= trouble normal -
+my mother fainted yesterday, she is fine now, can we go on with the trip
+we were followed last night, but we are safe in the hotel now
+we locked ourselves out, the key is inside the room
+the door of our room does not lock properly
+they don't let us in without a booking
+the driver won't come before six
+the driver stopped for tea again and we are late
+the lift is out of order and my father can't take the stairs
+I missed the last bus because I fell asleep
+the monkeys took my glasses
+my baby doesn't stop crying in the train
+we got stuck in the lift this morning, somebody opened it after ten minutes
+our boat was late, we missed the connection
+the police stopped us for no helmet, what is the fine
+
+= trouble short near
+a dog bit me last week, where do I get the next injection
+my knee hurts after the trek, is there a doctor
+my father feels tired and needs his blood pressure tablets
+my throat is sore, some syrup please
+
+= safety short safety
+what should I do if someone follows me
+what if somebody tries to open my door at night
+what do I do if somebody faints
+do people drown at this beach
+was the earthquake yesterday strong here
+I read that a bus turned over, is that road safe
+can the elephants become dangerous on the safari
+are there tigers near the camp
+are the street dogs here aggressive, I am scared of dogs
+is it true that people get kidnapped there
+how far up does the river come in the rain
+
+= safety normal guide
+my father had a heart attack two years ago, is the trek too much for him
+is it hard to breathe up there
+what is the number of the police here
+which snakes are poisonous here
+how do I help somebody who is choking
+
+= app line -
+does the SOS work without network
+who gets a message when I press SOS
+how do I turn the siren off
+
+= near line near
+where is the fire station museum
+I am hiding from the rain, any cafe close by
+the car needs air in one tyre, where
+police station near me, I need a copy of my report
+
+= fact normal guide
+how many people died in the earthquake of 2001
+who was shot in this garden
+how did the big fire in the palace start
+why is it called suicide point
+what happened in the jail in the freedom movement
+
+= idea normal guide
+where can we see the fire dance
+is the cellular jail worth it
+how do I kill two hours near the station
+something scary for the kids, a haunted house maybe
+I am scared of water, is the boat ride still ok for me
+
+= do line -
+tell my mother that we are safe
+remind me to take the blood pressure tablet at nine
+
+= way line near
+we are lost, which way is the temple
+we took a wrong turn, how do we get back to the hotel
+
+= chat line -
+somebody followed me on Instagram because of my trip photos
+a little dog is following us since the temple, so cute
+my friend is dying to see the Taj
+I could kill for a samosa now
+the food here is a bomb
+my mouth is on fire from this chutney
+India won, everybody is shouting on the street
+they are shooting a film in front of our hotel
+the view is to die for
+I can't get out of bed today
+I am drowning in photos
+he hit me with the pillow and we laughed so much
+the ropeway was scary but so good
+my heart stopped when I saw the bill
+we fell in love with this place
+bhai pet phat gaya khaa khaa ke
+dar gaya tha main, wo to billi thi

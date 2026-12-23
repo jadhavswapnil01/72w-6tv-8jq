@@ -87,6 +87,16 @@ async def test_the_reader_understands_what_leans_on_the_message_before(monkeypat
     reads("fact", needs={"guide": 0.9}, marks={"town": ["Tirthan"]})
     assert await route.own_look("is Tirthan open?") is None, "a town that is not known here"
 
+    async def second(name, text):
+        return got["second"]
+    monkeypatch.setattr(heads, "read", second)
+    reads("fact", needs={"guide": 0.9})
+    got["second"] = [("trip line trip", 0.9), ("fact line guide", 0.1)]
+    assert await route.own_look("is it open on Monday?", said) is None, "two readings that differ are not sure"
+    got["second"] = [("follow line -", 0.8), ("fact line guide", 0.19), ("trip line trip", 0.01)]
+    assert (await route.own_look("is it open on Monday?", said)).intent == "fact", "with what was said before nothing stands alone"
+    got["second"] = []
+
     async def busy(*a, **kw):
         raise LLMError("busy")
     monkeypatch.setattr(route, "run_json", busy)
@@ -191,6 +201,18 @@ async def test_totals_are_worked_out_by_code(monkeypatch, question, answer, wron
     monkeypatch.setattr(grounded, "doubts", doubts)
     facts = '{"name": "City Palace", "ticket_adult": "300 rupees", "ticket_child": "150 rupees", "camera": "40 rupees", "opens": "09:30"}'
     assert await grounded.wrong(facts, question, answer) == wrong
+
+
+@pytest.mark.asyncio
+async def test_a_sentence_is_read_with_what_stands_before_it(monkeypatch):
+    """An answer is checked sentence by sentence: "₹900 in all" is right when the one before spoke of three people."""
+    async def doubts(f, q, a):
+        return [grounded.Doubt(a, 0, len(a), 0.99)]
+    monkeypatch.setattr(grounded, "doubts", doubts)
+    facts = '{"name": "City Palace", "ticket_adult": "300 rupees"}'
+    assert await grounded.wrong(facts, "total?", "That is ₹900 in all.") == ["₹900"]
+    assert await grounded.wrong(facts, "total?", "That is ₹900 in all.", before="**Three** of you go. ") == []
+    assert await grounded.wrong(facts, "total?", "It closes early.", before="It costs ₹777 and is open. ") == [], "judged before"
 
 
 def test_alike_questions_that_are_not_the_same():

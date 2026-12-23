@@ -1,0 +1,74 @@
+# What must be hidden before a record of an answer is kept: [name|Asha], [number|...], [address|...], [mail|...], [id|...].
+# Everything without brackets must stay, above all places that are named after people.
+en	I am [name|Asha], call me on [number|98204 51763] when the taxi is here
+en	My name is [name|Rohan Deshpande] and I land in Goa at 6
+en	Can you tell [name|Priya] that we reach Udaipur by 9?
+en	[name|Vikram] and [name|Neha] want to skip the fort tomorrow
+en	PNR [number|8524163790], is it confirmed?
+en	Send the plan to [mail|asha.k@example.in] please
+en	We stay with my uncle [name|Suresh Patil] at [address|Flat 12, Shanti Apartments, Baner Road, Pune 411045]
+en	Pay [id|rohan.d@okhdfcbank] 500 for the cab
+en	My Aadhaar is [number|2345 6789 0124], do I need it at the Taj?
+en	my passport no is [id|N4821937], is that enough for the hotel?
+en	The driver [name|Ramesh] is not picking up, his number is [number|+91 99870 11223]
+en	book under the name [name|Fatima Shaikh], two adults
+en	Ask [name|Dr. Kulkarni] if I can travel with fever
+en	[name|sneha] is lost near the ghat, what do I do
+en	How far is Sanjay Gandhi National Park from Andheri?
+en	Is Tipu Sultan's Summer Palace open on Friday?
+en	Chhatrapati Shivaji Maharaj Terminus to Pune by train
+en	What is so special about Rani ki Vav?
+en	Mahatma Gandhi Road at night, is it safe?
+en	Tell me about Jim Corbett and what to wear
+en	We want to see Raja Dinkar Kelkar Museum after lunch
+en	Swami Vivekananda rock ferry timings
+en	Train 12951 leaves at 17:00 from platform 3
+en	Two days in Hampi for 6000 rupees, we like slow mornings
+en	Is there an ATM near Charminar?
+en	Helpline 112 did not answer, what else can I call? 1363?
+en	Hotel Raj Palace or Zostel Jodhpur, which one is better?
+hinglish	mera naam [name|Karan] hai, kal subah Jaipur pahunchunga
+hinglish	[name|Pooja] ko bolo hum Amber Fort ke gate pe hain
+hinglish	bhai mera number [number|9876501234] pe call karo
+hinglish	[name|Amit bhaiya] ki gaadi kharab ho gayi Lonavala ke paas
+hinglish	Gandhi Ashram kab khulta hai?
+hinglish	Shivaji Park se Siddhivinayak kitna door hai
+hinglish	Rajiv Chowk pe kaunsa gate lena hai
+hi	मेरा नाम [name|अनीता कुलकर्णी] है, मेरा नंबर [number|98204 51763] है
+hi	[name|राहुल] और मैं कल वाराणसी पहुँचेंगे
+hi	मेरी बहन [name|सुनीता] घाट पर खो गई है
+hi	महात्मा गांधी मार्ग से हवा महल कितनी दूर है?
+hi	छत्रपति शिवाजी महाराज वस्तु संग्रहालय कब खुलता है?
+hi	पीएनआर [number|२४५८७९६३१०] कन्फर्म है क्या?
+mr	माझं नाव [name|स्वप्ना जोशी] आहे, आम्ही उद्या महाबळेश्वरला जातोय
+mr	[name|सागर]ला सांग की आम्ही शनिवार वाड्यापाशी आहोत
+mr	संभाजी उद्यान किती वाजता बंद होतं?
+mr	माझा नंबर [number|९८२२०१२३४५] आहे
+ta	என் பெயர் [name|கார்த்திக்], நாளை மதுரைக்கு வருகிறேன்
+ta	[name|மீனா] இன்னும் ரயில் நிலையத்தில் இருக்கிறாள்
+ta	மீனாட்சி அம்மன் கோவில் எத்தனை மணிக்கு திறக்கும்?
+ta	என் எண் [number|98410 22334], அழைக்கவும்
+te	నా పేరు [name|శ్రీనివాస్], రేపు హైదరాబాద్ వస్తున్నాను
+te	[name|లక్ష్మి] చార్మినార్ దగ్గర ఎదురు చూస్తోంది
+te	సాలార్ జంగ్ మ్యూజియం ఎప్పుడు తెరుస్తారు?
+bn	আমার নাম [name|অর্ণব সেন], কাল দার্জিলিং যাচ্ছি
+bn	[name|রিয়া] হাওড়া ব্রিজের কাছে দাঁড়িয়ে আছে
+bn	রবীন্দ্র সরোবর কখন খোলে?
+bn	আমার ফোন [number|98300 44556]
+gu	મારું નામ [name|હાર્દિક પટેલ] છે, અમે કાલે દ્વારકા જઈએ છીએ
+gu	સરદાર વલ્લભભાઈ પટેલ સ્ટેડિયમ ક્યાં છે?
+kn	ನನ್ನ ಹೆಸರು [name|ಮಂಜುನಾಥ್], ನಾಳೆ ಮೈಸೂರಿಗೆ ಬರ್ತೀನಿ
+kn	ಟಿಪ್ಪು ಸುಲ್ತಾನ್ ಅರಮನೆ ಎಷ್ಟು ಗಂಟೆಗೆ ತೆರೆಯುತ್ತೆ?
+ml	എന്റെ പേര് [name|അനൂപ് മേനോൻ], നാളെ മൂന്നാറിൽ എത്തും
+ml	ഫോർട്ട് കൊച്ചിയിൽ നിന്ന് മട്ടാഞ്ചേരിയിലേക്ക് എത്ര ദൂരം?
+pa	ਮੇਰਾ ਨਾਮ [name|ਗੁਰਪ੍ਰੀਤ ਸਿੰਘ] ਹੈ, ਅਸੀਂ ਕੱਲ੍ਹ ਅੰਮ੍ਰਿਤਸਰ ਪਹੁੰਚਾਂਗੇ
+pa	ਮਹਾਰਾਜਾ ਰਣਜੀਤ ਸਿੰਘ ਮਿਊਜ਼ੀਅਮ ਕਦੋਂ ਖੁੱਲ੍ਹਦਾ ਹੈ?
+or	ମୋ ନାମ [name|ସୁବ୍ରତ ଦାସ], କାଲି ପୁରୀ ଯାଉଛି
+ur	میرا نام [name|عائشہ خان] ہے، ہم کل لکھنؤ جا رہے ہیں
+ur	حضرت نظام الدین درگاہ کب کھلتی ہے؟
+as	মোৰ নাম [name|বিকাশ বৰা], কাইলৈ কাজিৰঙা যাম
+en	Your train 11077 leaves Pune at 17:20, coach B2, seat 34. [name|Asha], keep 40 minutes for the way to the station.
+en	The Raj Ghat memorial opens at 6. From Hotel Ashoka it is 5.2 km, about ₹180 by auto.
+en	[name|Meera] is at Dadar and [name|Kabir] at Bandra. Meet at Gateway of India at 11, both need about 35 minutes.
+en	Visit Sardar Patel Museum first, then Law Garden. Entry ₹20, closed on Mondays.
+hi	[name|अनीता] जी, आपकी ट्रेन 12138 शाम 7 बजे है। छत्रपति शिवाजी टर्मिनस तक 40 मिनट रखें।

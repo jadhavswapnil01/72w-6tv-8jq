@@ -15,6 +15,7 @@ import json
 import random
 import re
 import sys
+from functools import lru_cache
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -50,9 +51,9 @@ def in_its_script(text: str, lang: str) -> bool:
 
 def from_examples() -> list[dict]:
     out = []
-    for text, known in write.examples():
+    for text, known in write.examples() + write.risks() + write.risks("cries.txt"):
         row = {"text": text, "src": "examples", "asks": known["asks"], "length": known["length"], "needs": known["needs"],
-               "hard": int("hard" in known["flags"]), "danger": 0, "leans": int(known["asks"] == "follow")}
+               "hard": int("hard" in known["flags"]), "danger": int("danger" in known["flags"]), "group": f"risk:{text}", "leans": int(known["asks"] == "follow")}
         if known["kind"]:
             row["kind"] = known["kind"]
         out.append(row)
@@ -73,6 +74,38 @@ def town_spans(text: str) -> list[tuple[int, int]]:
     return out
 
 
+@lru_cache(maxsize=1)
+def _sights() -> dict[str, list[str]]:
+    """The names of sights with two words and more by their first word, longest first. One word alone may mean something else."""
+    out: dict[str, set[str]] = {}
+    for s in patterns.sights():
+        for lang, name in s.items():
+            name = name.lower()
+            if lang != "kind" and " " in name and len(name) >= 8 and _names().get(name, 1) > 0.5:      # not "bus stand"
+                out.setdefault(name.split()[0], set()).add(name)
+    return {k: sorted(v, key=len, reverse=True) for k, v in out.items()}
+
+
+def sight_spans(text: str) -> list[tuple[int, int]]:
+    low, out = text.lower(), []
+    if len(low) != len(text):
+        return []
+    for w in re.finditer(r"[^\s,.;:!?।()\"“”]+", low):
+        for name in _sights().get(w.group(), ()):
+            if low.startswith(name, w.start()) and not (name.isascii() and low[w.start() + len(name):][:1].isalnum()):
+                if not out or out[-1][1] <= w.start():
+                    out.append((w.start(), w.start() + len(name)))
+                break
+    return out
+
+
+@lru_cache(maxsize=1)
+def _names() -> dict[str, float]:
+    """How likely the words that were copied as a place are the name of one (write.names)."""
+    path = write.DATA / "names-gemma.jsonl"
+    return {r["place"]: r["name"] for r in map(json.loads, path.read_text(encoding="utf-8").splitlines())} if path.exists() else {}
+
+
 def without_list(message: dict) -> str:
     """The text without the list of the copied words that the writer now and then sets behind it: "... any blockades? Parli,
     market, afternoon, bus"."""
@@ -91,9 +124,13 @@ def marks_of(message: dict, text: str) -> tuple[list, bool]:
     The writer also copies what its message does not say: a town it was offered, "bus" for बस. In the same letters such a
     word is simply not there; in others, or when a part of it is there, the message may well say it in its own way, and then
     nothing is known about its other words."""
-    low, found, all_ = text.lower(), [], True
+    low, found, all_ = text.lower(), [[s, e, "place"] for s, e in sight_spans(text)], True
     for m in L.MARKS:
         word = (message.get(m) or "").strip()
+        if m == "place" and word and (name := _names().get(word.lower(), 0.5)) < 0.8:
+            if name > 0.2:                           # it may be a name: nothing is known about the other words
+                all_ = False
+            continue                                 # "the station": a kind of place
         at = low.find(word.lower()) if word else -1
         if at >= 0:
             if not any(s < at + len(word) and at < e for s, e, _ in found):
@@ -114,11 +151,18 @@ def taught(made: dict, read: dict) -> dict | None:
            "job": made["job"], "leans": int("leans" in (known.get("flags") or []) or known.get("asks") == "follow")}
     if made.get("before"):
         row["before"] = made["before"]
+    if row["src"] in ("risk", "after"):              # the same thought in every language: on one side only, see split
+        row["group"] = f"risk:{made['says']}" if row["src"] == "risk" else f"after:{row['job'].split('|')[1]}"
+    if row["src"] == "after":
+        row["leans"] = int((read.get("alone") or {}).get("no", 1) >= 0.5)
+    elif row["src"] == "talk":                       # many of these can well stand alone
+        del row["leans"]
     if not in_its_script(row["text"], row["lang"]):
         return None
+    risk, yes = row["src"] == "risk", read.get("danger", {}).get("yes", 0)
     if known.get("asks"):
         # Our own examples in another language keep their meaning unless the translation lost it altogether.
-        if asks.get(known["asks"], 0) < (0.02 if "says" in made else AGREES):
+        if asks.get(known["asks"], 0) < (0.02 if "says" in made else AGREES) and not (risk and "danger" in known["flags"]):
             return None
         row |= {"asks": known["asks"], "length": known["length"], "needs": known["needs"], "hard": int("hard" in known["flags"])}
     elif asks and max(asks.values()) >= CERTAIN:
@@ -128,9 +172,13 @@ def taught(made: dict, read: dict) -> dict | None:
     if known.get("kind"):
         row["kind"] = known["kind"]
     if "danger" in (known.get("flags") or []):
-        if read.get("danger", {}).get("yes", 0) < AGREES:
+        if yes < (0.1 if risk else AGREES):
             return None
         row |= {"danger": 1, "length": "short"}
+    elif risk:
+        if yes >= CERTAIN:
+            return None
+        row["danger"] = 0
     elif read.get("danger", {}).get("no", 1 if known.get("asks") else 0) >= CERTAIN:
         row["danger"] = 0
     for head in ("feels", "said", "likes"):
@@ -158,6 +206,10 @@ def from_written() -> list[dict]:
                 asked += 1
                 if (row := taught(made, reads[made["id"]])) is not None:
                     out.append(row)
+                    if row["src"] == "after" and (reads[made["id"]].get("alone") or {}).get("no", 0) >= 0.9:
+                        # And the same words when nothing was said before: they point to something that is not here.
+                        out.append({k: row[k] for k in ("text", "src", "lang", "job", "group")} | {
+                            "asks": "follow", "length": "line", "needs": [], "kind": "none", "hard": 0, "danger": 0, "leans": 1})
     print(f"written here: {len(out)} of {asked} kept; the rest was read otherwise or is in another script")
     return out
 
@@ -241,19 +293,27 @@ def fit_to_teach(rows: list[dict], tests: list[str]) -> list[dict]:
 
 
 def split(rows: list[dict]) -> tuple[list[dict], list[dict]]:
-    """(to teach, to check with): the sentences of one call are alike, so a call goes to one side as a whole. Our examples in
-    other languages are all taught: the same example would otherwise stand on both sides."""
-    jobs = sorted({r["job"] for r in rows if "job" in r and r["src"] != "say"})
-    random.Random(11).shuffle(jobs)
-    kept = set(jobs[:-(-len(jobs) // CHECKED)])
-    train = [r for r in rows if r.get("job") not in kept]
+    """(to teach, to check with): the sentences of one call are alike, so a call goes to one side as a whole, and so does
+    every message about danger and every conversation, with all its languages. Our examples in other languages are all
+    taught: the same example would otherwise stand on both sides."""
+    def group(r: dict) -> str:
+        return r["group"] if r.get("group", "").startswith(("risk:", "after:")) and r["group"] in several else (
+            r["job"] if "job" in r and r["src"] != "say" else "")
+
+    several = {r["group"] for r in rows if r["src"] in ("risk", "after")}
+    kept = set()
+    for one in (several, {r["job"] for r in rows if "job" in r and r["src"] not in ("say", "risk", "after")}):
+        some = sorted(one)
+        random.Random(11).shuffle(some)
+        kept |= set(some[:-(-len(some) // CHECKED)])
+    train = [r for r in rows if group(r) not in kept]
     random.Random(12).shuffle(train)
-    return train, [r for r in rows if r.get("job") in kept]
+    return train, [r for r in rows if group(r) in kept]
 
 
 def main() -> None:
     rows = from_examples() + patterns.rows() + from_public() + from_written()
-    fit = fit_to_teach(rows, [r["text"] for r in (*write.hand_labelled(), *write.hand_marks())])
+    fit = fit_to_teach(rows, [r["text"] for r in (*write.hand_labelled(), *write.hand_marks(), *write.hand_danger())])
     train, val = split(fit)
     folder = DATA / "reader"
     folder.mkdir(parents=True, exist_ok=True)

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -50,7 +51,7 @@ import 'online_assistant.dart';
 import 'photo_picker.dart';
 import '../../../core/photos/photo_editor.dart';
 import 'streaming_markdown.dart';
-import 'think_filter.dart' show takeBack, withPiece;
+import 'think_filter.dart' show sameStart, takeBack, withPiece;
 import 'user_context.dart';
 import 'voice_io.dart';
 
@@ -99,6 +100,9 @@ class _AssistantScreenState extends State<AssistantScreen>
     with WidgetsBindingObserver {
   final _input = TextEditingController();
   final _focus = FocusNode();
+
+  /// What the tour writes into the empty field, to show what can be asked.
+  final _shown = ValueNotifier<String?>(null);
   final _scroll = ScrollController();
   final _messages = <AssistantMessage>[];
   final _store = AssistantStore.instance;
@@ -209,13 +213,14 @@ class _AssistantScreenState extends State<AssistantScreen>
     _netSub?.cancel();
     _focusTimer?.cancel();
     _suggestTimer?.cancel();
-    _pump?.dispose();
+    _pump?.flush();
     _answer?.cancel();
     unawaited(VoiceIo.instance.stopListening());
     unawaited(VoiceIo.instance.stopSpeaking());
     _scroll.removeListener(_onScroll);
     _input.dispose();
     _focus.dispose();
+    _shown.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -399,6 +404,29 @@ class _AssistantScreenState extends State<AssistantScreen>
       // or Android brings the keyboard back on resume or when a screen on top closes.
       _intent.closedByUser();
       _focus.unfocus();
+    }
+  }
+
+  /// Writes a few questions and takes them back, as if somebody typed them.
+  Future<void> _typeForTour(TourStage tour) async {
+    if (_input.text.isNotEmpty) return; // their own words stay as they are
+    const asks = ['Is it safe to walk here tonight?', 'A good thali near me', 'When should I leave for my train?'];
+    try {
+      for (var i = 0; tour.on; i++) {
+        final ask = asks[i % asks.length];
+        for (var n = tour.still ? ask.length : 1; n <= ask.length; n++) {
+          _shown.value = ask.substring(0, n);
+          if (!await tour.wait(const Duration(milliseconds: 48))) return;
+        }
+        if (!await tour.wait(Duration(milliseconds: tour.still ? 2600 : 1200))) return;
+        for (var n = tour.still ? 0 : ask.length - 1; n >= 0; n--) {
+          _shown.value = ask.substring(0, n);
+          if (!await tour.wait(const Duration(milliseconds: 20))) return;
+        }
+        if (!await tour.wait(const Duration(milliseconds: 350))) return;
+      }
+    } finally {
+      if (mounted) _shown.value = null;
     }
   }
 
@@ -610,8 +638,11 @@ class _AssistantScreenState extends State<AssistantScreen>
                     ],
               );
             if (chunk.text.startsWith(takeBack)) {
+              // What stays the same does not move; the rest comes in like any other words.
+              final now = withPiece('', chunk.text), same = sameStart(answer.text, now);
               pump.clear();
-              answer.update(text: withPiece('', chunk.text));
+              answer.update(text: now.substring(0, same));
+              pump.add(now.substring(same));
             } else {
               pump.add(chunk.text);
             }
@@ -625,9 +656,9 @@ class _AssistantScreenState extends State<AssistantScreen>
             );
             _finish(answer);
           },
-          onDone: () {
-            pump.flush();
-            _finish(answer);
+          onDone: () async {
+            await pump.drained();
+            if (_running == answer) _finish(answer);
           },
           cancelOnError: true,
         );
@@ -1082,6 +1113,7 @@ class _AssistantScreenState extends State<AssistantScreen>
                               key: ValueKey(m.id),
                               message: m,
                               isLast: i == _messages.length - 1,
+                              lastAsked: m.fromUser && !_messages.skip(i + 1).any((x) => x.fromUser),
                               busy: _busy,
                               onCopy: () => _copy(m.text),
                               onEdit: m.fromUser ? () => _edit(m) : null,
@@ -1107,19 +1139,24 @@ class _AssistantScreenState extends State<AssistantScreen>
                   child: RouteCover(
                     onCovered: _covered,
                     onUncovered: _arrive,
-                    child: TourSpot(Spots.ask, child: _withStrip(_InputBar(
-                      controller: _input,
-                      focus: _focus,
-                      busy: _busy,
-                      onSend: _send,
-                      onStop: _stop,
-                      onMic: _mic,
-                      onMicLong: _pickVoiceLanguage,
-                      images: _images,
-                      onAttach: _canSee ? _attach : null,
-                      onRemoveImage: (i) => setState(() => _images.removeAt(i)),
-                      onEditImage: (i) => unawaited(_editImage(i)),
-                    ))),
+                    child: TourSpot(
+                      Spots.ask,
+                      show: _typeForTour,
+                      child: _withStrip(_InputBar(
+                        controller: _input,
+                        shown: _shown,
+                        focus: _focus,
+                        busy: _busy,
+                        onSend: _send,
+                        onStop: _stop,
+                        onMic: _mic,
+                        onMicLong: _pickVoiceLanguage,
+                        images: _images,
+                        onAttach: _canSee ? _attach : null,
+                        onRemoveImage: (i) => setState(() => _images.removeAt(i)),
+                        onEditImage: (i) => unawaited(_editImage(i)),
+                      )),
+                    ),
                   ),
                 ),
               ],
@@ -1245,6 +1282,7 @@ class _Bubble extends StatelessWidget {
     super.key,
     required this.message,
     required this.isLast,
+    required this.lastAsked,
     required this.busy,
     required this.onCopy,
     required this.onRegenerate,
@@ -1256,6 +1294,9 @@ class _Bubble extends StatelessWidget {
 
   final AssistantMessage message;
   final bool isLast;
+
+  /// The traveller's newest question.
+  final bool lastAsked;
   final bool busy;
   final VoidCallback onCopy;
   final VoidCallback onRegenerate;
@@ -1343,11 +1384,19 @@ class _Bubble extends StatelessWidget {
             ),
           if (!user) ...[
             if (_sources(message).isNotEmpty || message.steps.isNotEmpty)
-              ThinkingDeck(steps: message.steps, sources: _sources(message), working: message.streaming),
+              TourSpot(
+                Spots.sources,
+                ready: isLast && !busy && !message.streaming,
+                child: ThinkingDeck(steps: message.steps, sources: _sources(message), working: message.streaming),
+              ),
           ],
-          GestureDetector(
-            onLongPress: waiting ? null : () => _menu(context),
-            child: bubble,
+          TourSpot(
+            Spots.question,
+            ready: lastAsked && !busy,
+            child: GestureDetector(
+              onLongPress: waiting ? null : () => _menu(context),
+              child: bubble,
+            ),
           ),
           if (!user && message.steps.any((s) => s.cards.isNotEmpty)) _ToolCards(steps: message.steps),
           if (!user && (message.cards.isNotEmpty || message.actions.isNotEmpty))
@@ -1359,13 +1408,17 @@ class _Bubble extends StatelessWidget {
               showSources: false,
             ),
           if (!user && !message.streaming)
-            _Footer(
-              message: message,
-              isLast: isLast,
-              busy: busy,
-              onCopy: onCopy,
-              onRegenerate: onRegenerate,
-              onAgain: onAgain,
+            TourSpot(
+              Spots.answer,
+              ready: isLast && !busy && (canShorten(message.depth) || canSayMore(message.depth)),
+              child: _Footer(
+                message: message,
+                isLast: isLast,
+                busy: busy,
+                onCopy: onCopy,
+                onRegenerate: onRegenerate,
+                onAgain: onAgain,
+              ),
             ),
         ],
       ),
@@ -1705,6 +1758,7 @@ class _TypingState extends State<_Typing> with SingleTickerProviderStateMixin {
 class _InputBar extends StatelessWidget {
   const _InputBar({
     required this.controller,
+    required this.shown,
     required this.focus,
     required this.busy,
     required this.onSend,
@@ -1718,6 +1772,9 @@ class _InputBar extends StatelessWidget {
   });
 
   final TextEditingController controller;
+
+  /// Written into the empty field by the tour.
+  final ValueListenable<String?> shown;
   final FocusNode focus;
   final bool busy;
   final VoidCallback onSend;
@@ -1806,26 +1863,30 @@ class _InputBar extends StatelessWidget {
                 ),
               ),
             Expanded(
-              child: TextField(
-                controller: controller,
-                focusNode: focus,
-                minLines: 1,
-                maxLines: 5,
-                maxLength: 1000,
-                textCapitalization: TextCapitalization.sentences,
-                textInputAction: TextInputAction.send,
-                onSubmitted: (_) => onSend(),
-                style: TextStyle(fontSize: 15, color: AppColors.textPrimary),
-                decoration: InputDecoration(
-                  hintText: 'Ask Saarthi',
-                  counterText: '',
-                  filled: false,
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  hintStyle: TextStyle(color: AppColors.textSecondary),
-                  contentPadding: const EdgeInsets.symmetric(
-                    vertical: AppSpacing.md,
+              child: ValueListenableBuilder<String?>(
+                valueListenable: shown,
+                builder: (context, words, _) => TextField(
+                  controller: controller,
+                  focusNode: focus,
+                  minLines: 1,
+                  maxLines: 5,
+                  maxLength: 1000,
+                  textCapitalization: TextCapitalization.sentences,
+                  textInputAction: TextInputAction.send,
+                  onSubmitted: (_) => onSend(),
+                  style: TextStyle(fontSize: 15, color: AppColors.textPrimary),
+                  decoration: InputDecoration(
+                    hintText: words == null ? 'Ask Saarthi' : null,
+                    hint: words == null ? null : _Typed(words),
+                    counterText: '',
+                    filled: false,
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    hintStyle: TextStyle(color: AppColors.textSecondary),
+                    contentPadding: const EdgeInsets.symmetric(
+                      vertical: AppSpacing.md,
+                    ),
                   ),
                 ),
               ),
@@ -1872,6 +1933,30 @@ class _InputBar extends StatelessWidget {
         ),
       ],
     ),
+  );
+}
+
+/// Words being typed, with the caret behind them.
+class _Typed extends StatelessWidget {
+  const _Typed(this.words);
+
+  final String words;
+
+  @override
+  Widget build(BuildContext context) => Text.rich(
+    TextSpan(
+      text: words,
+      children: [
+        WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          child: Container(width: 2, height: 18, margin: const EdgeInsets.only(left: 1), color: AppColors.primary),
+        ),
+      ],
+    ),
+    maxLines: 1,
+    overflow: TextOverflow.clip,
+    softWrap: false,
+    style: TextStyle(fontSize: 15, color: AppColors.textPrimary),
   );
 }
 

@@ -109,7 +109,7 @@ T = [
     ("do", "line", "", "en", "call {who}"),
     ("do", "line", "", "en", "share my live location with {who}"),
     ("do", "line", "", "en", "set an alarm {when}"),
-    ("do", "line", "", "en", "add {place} to my trip"),
+    ("trip", "short", "trip", "en", "add {place} to my trip"),
     ("do", "line", "", "hing", "{who} ko call karo"),
     ("do", "line", "", "hing", "{when} ka alarm lagado"),
     ("do", "line", "", "hi", "{who} को फोन लगाओ"),
@@ -155,6 +155,69 @@ SAID = [
 ]
 TIMES = 40                                        # sentences from each pattern
 
+# With the real names of sights, stations, markets ... (towns/fetch_sights.py), 5,600 of them. What each sentence asks for:
+# (asks, length, needs, kind of place near it or "none", whether it only makes sense for a sight one visits)
+ABOUT = {
+    "atm": ("near", "line", "near", "atm", False), "food": ("near", "normal", "near,guide", "food", False),
+    "pharmacy": ("near", "line", "near", "pharmacy", False), "toilets": ("near", "line", "near", "toilets", False),
+    "way": ("way", "short", "guide", "none", False), "opens": ("fact", "line", "guide", "none", True),
+    "ticket": ("fact", "line", "guide", "none", True), "tell": ("fact", "normal", "guide", "none", True),
+    "add": ("trip", "short", "trip", "none", True), "taxi": ("way", "short", "guide", "none", False),
+}
+NAMED = {
+    "en": {"atm": "ATM near {place}|is there an atm close to {place}", "food": "good food around {place}|where to eat near {place}",
+           "pharmacy": "any medical shop next to {place}|medicines near {place}", "toilets": "washroom near {place}",
+           "way": "how do I get to {place}|which metro for {place}", "opens": "when does {place} open|is {place} closed on Mondays",
+           "ticket": "{place} ticket price|do kids pay at {place}", "tell": "tell me about {place}|why is {place} famous",
+           "add": "put {place} on Friday|add {place} for tomorrow", "taxi": "auto fare to {place} from here"},
+    "hing": {"atm": "{place} ke paas atm hai kya", "food": "{place} ke aas paas khana kahan milega|{place} ke paas accha dhaba batao",
+             "pharmacy": "{place} ke samne medical store hai kya", "toilets": "{place} ke paas washroom kidhar hai",
+             "way": "{place} kaise jaate hain|{place} kitna door hai", "opens": "{place} kab khulta hai|{place} somvar ko band hai kya",
+             "ticket": "{place} ki entry fee kitni hai", "tell": "{place} ke baare mein batao",
+             "add": "{place} ko kal ke plan mein daal do", "taxi": "yahan se {place} auto wala kitna lega"},
+    "hi": {"atm": "{place} के पास एटीएम है क्या", "food": "{place} के आसपास खाना कहाँ मिलेगा", "pharmacy": "{place} के सामने दवा की दुकान है?",
+           "toilets": "{place} के पास शौचालय कहाँ है", "way": "{place} कैसे पहुँचें|{place} यहाँ से कितनी दूर है", "opens": "{place} कितने बजे खुलता है",
+           "ticket": "{place} का टिकट कितने का है", "tell": "{place} के बारे में बताओ", "add": "{place} को कल के प्लान में जोड़ दो",
+           "taxi": "{place} तक ऑटो का किराया कितना है"},
+    "mr": {"atm": "{place} जवळ एटीएम आहे का", "food": "{place} च्या जवळ जेवण कुठे मिळेल", "pharmacy": "{place} समोर मेडिकल आहे का",
+           "way": "{place} ला कसं जायचं|{place} इथून किती लांब आहे", "opens": "{place} किती वाजता उघडतं", "ticket": "{place} चं तिकीट किती आहे",
+           "tell": "{place} बद्दल सांगा", "taxi": "{place} पर्यंत रिक्षाचं भाडं किती"},
+    "ta": {"atm": "{place} பக்கத்துல ஏடிஎம் இருக்கா", "food": "{place} அருகில் நல்ல சாப்பாடு எங்கே கிடைக்கும்",
+           "pharmacy": "{place} எதிரில் மெடிக்கல் ஷாப் இருக்கா", "way": "{place} எப்படி போறது|{place} இங்கிருந்து எவ்வளவு தூரம்",
+           "opens": "{place} எத்தனை மணிக்கு திறக்கும்", "ticket": "{place} நுழைவு கட்டணம் எவ்வளவு", "tell": "{place} பற்றி சொல்லுங்க",
+           "taxi": "{place} வரை ஆட்டோ எவ்வளவு கேட்பாங்க"},
+    "tanglish": {"atm": "{place} pakkathula atm irukka", "food": "{place} kitta nalla saapadu enga kidaikum",
+                 "pharmacy": "{place} ethirla medical shop irukka", "toilets": "{place} pakkathula bathroom enga iruku",
+                 "way": "{place} epdi porathu|{place} inga irundhu evlo dhooram", "opens": "{place} ethana manikku open aagum",
+                 "ticket": "{place} ticket evlo|{place} entry fee evlo", "tell": "{place} pathi sollunga", "taxi": "{place} varaikkum auto evlo"},
+    "te": {"atm": "{place} దగ్గర ఏటీఎం ఉందా", "food": "{place} పక్కన మంచి భోజనం ఎక్కడ దొరుకుతుంది", "pharmacy": "{place} ఎదురుగా మెడికల్ షాప్ ఉందా",
+           "way": "{place} కి ఎలా వెళ్ళాలి|{place} ఇక్కడి నుంచి ఎంత దూరం", "opens": "{place} ఎన్ని గంటలకు తెరుస్తారు", "ticket": "{place} టికెట్ ఎంత",
+           "tell": "{place} గురించి చెప్పండి", "taxi": "{place} వరకు ఆటో ఎంత తీసుకుంటారు"},
+    "kn": {"atm": "{place} ಹತ್ತಿರ ಎಟಿಎಂ ಇದೆಯಾ", "food": "{place} ಪಕ್ಕದಲ್ಲಿ ಒಳ್ಳೆ ಊಟ ಎಲ್ಲಿ ಸಿಗುತ್ತೆ", "pharmacy": "{place} ಎದುರು ಮೆಡಿಕಲ್ ಶಾಪ್ ಇದೆಯಾ",
+           "way": "{place} ಗೆ ಹೇಗೆ ಹೋಗೋದು|{place} ಇಲ್ಲಿಂದ ಎಷ್ಟು ದೂರ", "opens": "{place} ಎಷ್ಟು ಗಂಟೆಗೆ ತೆರೆಯುತ್ತೆ", "ticket": "{place} ಟಿಕೆಟ್ ಎಷ್ಟು",
+           "tell": "{place} ಬಗ್ಗೆ ಹೇಳಿ", "taxi": "{place} ವರೆಗೆ ಆಟೋ ಎಷ್ಟು ತಗೋತಾರೆ"},
+    "ml": {"atm": "{place} അടുത്ത് എടിഎം ഉണ്ടോ", "food": "{place} പരിസരത്ത് നല്ല ഭക്ഷണം എവിടെ കിട്ടും", "pharmacy": "{place} എതിർവശത്ത് മെഡിക്കൽ ഷോപ്പ് ഉണ്ടോ",
+           "way": "{place} എങ്ങനെ പോകാം|{place} ഇവിടെ നിന്ന് എത്ര ദൂരം", "opens": "{place} എത്ര മണിക്ക് തുറക്കും", "ticket": "{place} പ്രവേശന ഫീസ് എത്രയാണ്",
+           "tell": "{place} കുറിച്ച് പറയൂ", "taxi": "{place} വരെ ഓട്ടോ എത്രയാകും"},
+    "bn": {"atm": "{place} এর কাছে এটিএম আছে কি", "food": "{place} এর আশেপাশে ভালো খাবার কোথায় পাব", "pharmacy": "{place} এর সামনে ওষুধের দোকান আছে?",
+           "way": "{place} কীভাবে যাব|{place} এখান থেকে কত দূর", "opens": "{place} কটায় খোলে", "ticket": "{place} টিকিট কত", "tell": "{place} সম্পর্কে বলো",
+           "taxi": "{place} পর্যন্ত অটো ভাড়া কত"},
+    "gu": {"atm": "{place} પાસે એટીએમ છે", "food": "{place} ની આસપાસ સારું જમવાનું ક્યાં મળે", "pharmacy": "{place} સામે મેડિકલ સ્ટોર છે",
+           "way": "{place} કેવી રીતે જવાય|{place} અહીંથી કેટલું દૂર છે", "opens": "{place} કેટલા વાગે ખુલે છે", "ticket": "{place} ની ટિકિટ કેટલી છે",
+           "tell": "{place} વિશે કહો", "taxi": "{place} સુધી રિક્ષાનું ભાડું કેટલું"},
+    "pa": {"atm": "{place} ਦੇ ਕੋਲ ਏਟੀਐਮ ਹੈ", "food": "{place} ਦੇ ਨੇੜੇ ਵਧੀਆ ਖਾਣਾ ਕਿੱਥੇ ਮਿਲੇਗਾ", "pharmacy": "{place} ਦੇ ਸਾਹਮਣੇ ਦਵਾਈ ਦੀ ਦੁਕਾਨ ਹੈ",
+           "way": "{place} ਕਿਵੇਂ ਜਾਈਏ|{place} ਇੱਥੋਂ ਕਿੰਨੀ ਦੂਰ ਹੈ", "opens": "{place} ਕਿੰਨੇ ਵਜੇ ਖੁੱਲ੍ਹਦਾ ਹੈ", "ticket": "{place} ਦੀ ਟਿਕਟ ਕਿੰਨੀ ਹੈ",
+           "tell": "{place} ਬਾਰੇ ਦੱਸੋ", "taxi": "{place} ਤੱਕ ਆਟੋ ਦਾ ਕਿਰਾਇਆ ਕਿੰਨਾ ਹੈ"},
+    "or": {"atm": "{place} ପାଖରେ ଏଟିଏମ୍ ଅଛି କି", "food": "{place} ଆଖପାଖରେ ଭଲ ଖାଇବା କେଉଁଠି ମିଳିବ", "pharmacy": "{place} ସାମ୍ନାରେ ଔଷଧ ଦୋକାନ ଅଛି କି",
+           "way": "{place} କେମିତି ଯିବି|{place} ଏଠାରୁ କେତେ ଦୂର", "opens": "{place} କେତେଟା ବେଳେ ଖୋଲେ", "ticket": "{place} ଟିକେଟ କେତେ", "tell": "{place} ବିଷୟରେ କୁହ",
+           "taxi": "{place} ପର୍ଯ୍ୟନ୍ତ ଅଟୋ ଭଡ଼ା କେତେ"},
+    "ur": {"atm": "{place} کے پاس اے ٹی ایم ہے کیا", "food": "{place} کے آس پاس اچھا کھانا کہاں ملے گا", "pharmacy": "{place} کے سامنے میڈیکل اسٹور ہے",
+           "way": "{place} کیسے جائیں|{place} یہاں سے کتنی دور ہے", "opens": "{place} کتنے بجے کھلتا ہے", "ticket": "{place} کا ٹکٹ کتنے کا ہے",
+           "tell": "{place} کے بارے میں بتائیں", "taxi": "{place} تک آٹو کا کرایہ کتنا ہے"},
+}
+VISITED = {"temple", "mosque", "church", "monastery", "palace", "fort", "tomb", "monument", "old site", "museum", "beach", "waterfall", "lake",
+           "dam", "national park", "park", "zoo", "cave", "lighthouse", "attraction"}
+
 
 @lru_cache(maxsize=1)
 def towns() -> list[dict[str, str]]:
@@ -171,6 +234,38 @@ def towns() -> list[dict[str, str]]:
                 if other and lo <= ord(other[0]) <= hi:
                     names.setdefault(lang, other)
         out.append(names)
+    return out
+
+
+@lru_cache(maxsize=1)
+def sights() -> list[dict[str, str]]:
+    """What towns/fetch_sights.py found, best known first: {"kind": ..., "en": ..., "hi": ...}. A name that is also a town
+    of the town table ("Hampi") teaches nothing about places and is left out, unless it says what it is ("Ajanta Caves")."""
+    path = HERE / "out" / "data" / "sights.tsv"
+    if not path.exists():
+        return []
+    _, head, *lines = path.read_text(encoding="utf-8").splitlines()
+    known = {n.lower() for t in towns() for n in t.values()}
+    return [s for s in (dict(zip(head[2:].split("\t"), x.split("\t"))) for x in lines)
+            if s["en"].lower() not in known or " " in s["en"] and s["kind"] in VISITED]
+
+
+def named() -> list[dict]:
+    """The sentences of NAMED with names people really use: half of them from the best-known tenth."""
+    rng, out = random.Random(23), []
+    for lang, sentences in NAMED.items():
+        script = {"hing": "en", "tanglish": "en"}.get(lang, lang)
+        have = [s for s in sights() if s.get(script) and (script == "en" or not s[script].isascii())]
+        for about, patterns in sentences.items():
+            asks, length, needs, kind, visited = ABOUT[about]
+            fit = [s for s in have if not visited or s["kind"] in VISITED]
+            for pattern in patterns.split("|") if fit else []:
+                for i in range(TIMES * 2 // len(patterns.split("|")) if script == "en" else TIMES):
+                    name = rng.choice(fit[:max(20, len(fit) // 10)] if i % 2 else fit)[script]
+                    at = pattern.index("{place}")
+                    text, marks = vary(pattern.replace("{place}", name), [[at, at + len(name), "place"]], rng)
+                    out.append({"text": text, "src": "patterns", "lang": lang, "asks": asks, "length": length, "kind": kind, "marks": marks,
+                                "needs": [n for n in needs.split(",") if n], "hard": 0, "danger": 0, "feels": [], "likes": []})
     return out
 
 
@@ -235,4 +330,4 @@ def rows() -> list[dict]:
             if asks:
                 row["asks"] = asks
             out.append(row)
-    return out
+    return out + named()

@@ -26,9 +26,11 @@ import 'package:tourist_safety/core/places/places_client.dart';
 import 'package:tourist_safety/core/ui/glance.dart';
 import 'package:tourist_safety/core/ui/presentation.dart';
 import 'package:tourist_safety/features/ai/assistant/assistant_screen.dart';
+import 'package:tourist_safety/features/ai/assistant/chat_cards.dart' show cardIcon;
 import 'package:tourist_safety/features/guardian/zone_sync.dart';
 import 'package:tourist_safety/features/home/home_alerts.dart' show alertLevelOfRisk;
 import 'package:tourist_safety/features/map/geofence_repository.dart';
+import 'package:tourist_safety/features/map/google_maps.dart';
 import 'package:tourist_safety/features/map/journey_sheet.dart';
 import 'package:tourist_safety/features/map/map_camera.dart';
 import 'package:tourist_safety/features/map/map_pieces.dart';
@@ -38,6 +40,7 @@ import 'package:tourist_safety/features/map/spot_card.dart';
 import 'package:tourist_safety/features/map/stop_card.dart';
 import 'package:tourist_safety/features/map/trip_lines.dart';
 import 'package:tourist_safety/features/map/trip_roads.dart';
+import 'package:tourist_safety/features/map/way_on_map.dart';
 import 'package:tourist_safety/features/map/zone_sheet.dart';
 import 'package:tourist_safety/features/map/zones_v2.dart';
 import 'package:tourist_safety/features/near/near.dart';
@@ -117,6 +120,9 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
   /// The card was opened from the day list: closing it goes back there.
   bool _fromJourney = false;
 
+  /// The card shows a way that was asked for ([WayOnMap]): closing it goes back to where that was.
+  bool _forWay = false;
+
   /// Counts what was opened: an answer for something closed since is dropped.
   int _openGen = 0;
   GlobalKey _cardKey = GlobalKey();
@@ -140,6 +146,9 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
 
   /// Zones v2: real shapes, coloured by their level at [_zoneTime] (null: now).
   Set<Polygon> _zonePolygons = {};
+
+  /// What happened once and is over: a small grey mark each, to read, never an area.
+  Set<Marker> _pastMarks = {};
   DateTime? _zoneTime;
   bool _hasTimedZones = false;
   bool _isLoadingGeofences = false;
@@ -162,6 +171,12 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
   String _wayMode = 'DRIVE';
   Set<Polyline> _wayLines = {};
   int _wayGen = 0;
+
+  /// The strongest zone the way on the card leads through, kept for the way it was worked out for.
+  ({RoadLeg leg, int zones, ZoneV2? zone})? _wayRisk;
+
+  /// The numbered places of a day shown from the chat.
+  Set<Marker> _routeStops = {};
 
   /// Done, today or still to come, for every leg drawn.
   List<LegWhen> _legWhen = const [];
@@ -195,6 +210,7 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
     DatabaseService.profileChanges.addListener(_onTripChanged);
     TripApi.instance.changed.addListener(_onPlanChanged);
     NearOnMap.asked.addListener(_onNearAsked);
+    WayOnMap.asked.addListener(_onWayAsked);
     MainShell.back = _back;
     AppFeedback.lift = _lift;
 
@@ -217,6 +233,7 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
     DatabaseService.profileChanges.removeListener(_onTripChanged);
     TripApi.instance.changed.removeListener(_onPlanChanged);
     NearOnMap.asked.removeListener(_onNearAsked);
+    WayOnMap.asked.removeListener(_onWayAsked);
     _tripReload?.cancel();
     _zoneChanges?.cancel();
     _zoneReloadDebounce?.cancel();
@@ -268,13 +285,17 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
     Future.delayed(const Duration(milliseconds: 500), () {
       if (mounted && _viewMode == ViewMode.overview) _fitEverything();
     });
-    _onNearAsked(); // asked before the map was built
+    // Asked before the map was built.
+    _onNearAsked();
+    _onWayAsked();
+    unawaited(_drawRouteStops());
   }
 
   /// The map came on screen or left it (another tab, the app in the background).
   void _onActivity() {
     if (!mounted) return;
     if (_activity.value) {
+      MainShell.isNavBarVisible.value = _viewMode == ViewMode.overview && !_searchOpen;
       _startGeofenceAutoRefresh();
       _onPosition(); // where the traveller got to meanwhile
       unawaited(_loadItinerary().then((_) => _buildMapObjects())); // what the phone has: at once
@@ -289,8 +310,12 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
       _geofenceRefreshTimer?.cancel();
       _viewportDebounce?.cancel();
       _geofenceRefreshTimer = null;
-      // Leave no card (and no hidden bottom bar) behind another tab.
-      if (_viewMode != ViewMode.overview || _searchOpen) _show(ViewMode.overview);
+      // Leave no card (and no hidden bottom bar) behind another tab. It stays while the app is only in the background:
+      // somebody back from Google Maps finds the way as they left it.
+      if (MainShell.currentTab.value != ShellTabs.map) {
+        WayOnMap.forget();
+        if (_viewMode != ViewMode.overview || _searchOpen) _show(ViewMode.overview);
+      }
     }
     setState(() {}); // the location dot follows
   }
@@ -322,6 +347,7 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
       _closeCard();
       return true;
     }
+    if (WayOnMap.goBack()) return true; // to the chat a way was chosen in
     if (_near.isEmpty) return false;
     setState(_near.clear);
     unawaited(_drawNear());
@@ -480,7 +506,31 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
   void _onShownRoute() {
     if (!mounted) return;
     setState(() {});
+    unawaited(_drawRouteStops());
     _fitShownRoute();
+  }
+
+  /// The places of a day, numbered in their order; a tap opens the place's card.
+  Future<void> _drawRouteStops() async {
+    final r = ShownRoute.current.value;
+    final out = <Marker>{};
+    if (r != null && r.stops.length > 1) {
+      final dpr = MediaQuery.devicePixelRatioOf(context);
+      for (final (i, s) in r.stops.indexed) {
+        out.add(
+          Marker(
+            markerId: MarkerId('shown_route_$i'),
+            position: s.at,
+            icon: await MarkerIconCache.instance.numbered(i + 1, AppColors.success, dpr),
+            anchor: const Offset(0.5, 1),
+            zIndexInt: 5,
+            consumeTapEvents: true,
+            onTap: () => _openSpot(MapSpot(at: s.at, name: s.name)),
+          ),
+        );
+      }
+    }
+    if (mounted && identical(ShownRoute.current.value, r)) setState(() => _routeStops = out);
   }
 
   void _fitShownRoute() {
@@ -500,6 +550,7 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
   Set<Marker> _shownRouteMarkers() {
     final r = ShownRoute.current.value;
     if (r == null) return const {};
+    if (r.stops.length > 1) return _routeStops;
     return {
       Marker(
         markerId: const MarkerId('shown_route_dest'),
@@ -701,27 +752,52 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
 
   /// The way from where the traveller is to [to], by car and on foot: shown on its card, and the chosen one drawn on
   /// the map in blue.
-  Future<void> _loadWay(LatLng to) async {
+  /// Somebody who [asked] for the way sees all of it, on foot at first when it is close (or by the [mode] they named).
+  Future<void> _loadWay(LatLng to, {bool asked = false, String? mode}) async {
     final gen = ++_wayGen;
+    if (asked && _currentPosition == null) {
+      setState(() => _way = const StopWay(loading: true));
+      await _getCurrentLocation(); // the first position is worth waiting for
+      if (!mounted || gen != _wayGen) return;
+    }
     final here = _currentPosition;
     if (here == null) {
       setState(() => _way = const StopWay(noLocation: true));
       return;
     }
-    setState(() => _way = const StopWay(loading: true));
     final far = distanceM(here.latitude, here.longitude, to.latitude, to.longitude);
+    setState(() {
+      _way = const StopWay(loading: true);
+      if (asked) _wayMode = mode ?? (far < 1500 ? 'WALK' : 'DRIVE');
+    });
     final got = await Future.wait([
       TripRoads.instance.from(here, to),
       far <= 6000 ? TripRoads.instance.from(here, to, mode: 'WALK') : Future<RoadLeg?>.value(null),
     ]);
     if (!mounted || gen != _wayGen) return;
     setState(() {
-      _way = StopWay(drive: got[0], walk: got[1]);
+      _way = got[0] == null && got[1] == null
+          ? StopWay(
+              crow: '${metresText(far)} ${compassWord(here.latitude, here.longitude, to.latitude, to.longitude)}',
+            )
+          : StopWay(drive: got[0], walk: got[1]);
       if (_wayMode == 'WALK' && got[1] == null) _wayMode = 'DRIVE';
       _wayLines = _lines.way(_wayMode == 'WALK' ? got[1] : got[0]);
     });
     // Somebody planning from home looks at the place, not at half the country.
-    if (far <= 40000) _fit([here, to, ...?(_wayMode == 'WALK' ? got[1] : got[0])?.line]);
+    if (asked || far <= 40000) _fit([here, to, ...?(_wayMode == 'WALK' ? got[1] : got[0])?.line]);
+  }
+
+  /// The strongest zone the way on the card leads through now; [except] is told on the card already.
+  ZoneV2? _riskOnWay({ZoneV2? except}) {
+    final leg = _wayMode == 'WALK' ? _way.walk : _way.drive;
+    if (leg == null || !leg.onRoad) return null;
+    final store = ZonesV2Store.instance;
+    if (_wayRisk?.leg != leg || _wayRisk?.zones != store.revision.value) {
+      _wayRisk = (leg: leg, zones: store.revision.value, zone: zoneOnWay(leg.line, store.zones));
+    }
+    final zone = _wayRisk!.zone;
+    return zone?.id == except?.id ? null : zone;
   }
 
   void _pickWayMode(String mode) => setState(() {
@@ -738,6 +814,7 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
     MapSpot? spot,
     Map<String, dynamic>? alert,
     bool fromJourney = false,
+    bool forWay = false,
     bool search = false,
   }) {
     setState(() {
@@ -751,6 +828,7 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
       _spotMarker = null;
       _alert = alert;
       _fromJourney = fromJourney;
+      _forWay = forWay;
       _searchOpen = search;
       _isSearching = false;
       _searchSuggestions = [];
@@ -763,8 +841,14 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
     MainShell.isNavBarVisible.value = mode == ViewMode.overview && !search;
   }
 
-  /// Closes the open card: back to the day list when it was opened there. The map stays where it was moved.
-  void _closeCard() => _fromJourney ? _openJourney() : _show(ViewMode.overview);
+  /// Closes the open card: back to the day list when it was opened there, or to the screen the way was asked on. The map
+  /// stays where it was moved.
+  void _closeCard() {
+    if (_fromJourney) return _openJourney();
+    final asked = _forWay;
+    _show(ViewMode.overview);
+    if (asked) WayOnMap.goBack();
+  }
 
   void _openJourney() {
     _show(ViewMode.journey);
@@ -840,12 +924,78 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
 
   // ----------------------------------------------------------------------------------------------- any other place
 
-  /// Opens the card of [s] with its pin. [around]: what should be in sight with it.
-  void _openSpot(MapSpot s, {List<LatLng> around = const [], double zoom = 16}) {
-    _show(ViewMode.spot, spot: s);
+  /// Opens the card of [s] with its pin. [around]: what should be in sight with it. [forWay]: the traveller asked for the
+  /// way there, by [mode].
+  void _openSpot(
+    MapSpot s, {
+    List<LatLng> around = const [],
+    double zoom = 16,
+    bool forWay = false,
+    String? mode,
+  }) {
+    _show(ViewMode.spot, spot: s, forWay: forWay);
     unawaited(_pin(s));
     _fitUnderCard([s.at, ...around], zoom: zoom);
-    unawaited(_loadWay(s.at));
+    unawaited(_loadWay(s.at, asked: forWay, mode: mode));
+  }
+
+  /// "Directions" was pressed somewhere in the app.
+  void _onWayAsked() {
+    final way = WayOnMap.asked.value;
+    if (way == null || !mounted || _isLoading) return;
+    WayOnMap.asked.value = null;
+    // The tab is still sliding in: a camera move on a map that is not laid out yet is lost.
+    Future<void>.delayed(const Duration(milliseconds: 450), () {
+      if (mounted) unawaited(_showWay(way));
+    });
+  }
+
+  Future<void> _showWay(WayAsked way) async {
+    if (way.spot case final s?) return _openSpot(s, forWay: true, mode: way.mode);
+    // Known by name only: found first.
+    _show(
+      ViewMode.spot,
+      spot: MapSpot(at: _camTarget ?? _currentPosition ?? const LatLng(0, 0)),
+      forWay: true,
+    );
+    setState(() => _way = const StopWay(loading: true));
+    final gen = _openGen;
+    MapSpot? found;
+    try {
+      if (way.googleId case final id?) {
+        final p = await _places.details(id);
+        if (p != null) {
+          found = MapSpot(
+            at: LatLng(p.latitude, p.longitude),
+            name: p.name.isEmpty ? way.name : p.name,
+            address: p.formattedAddress,
+            city: p.city,
+            googleId: id,
+          );
+        }
+      } else {
+        final near = _currentPosition ?? _camTarget;
+        final p = (await _places.searchText(
+          way.name,
+          maxResults: 1,
+          nearLat: near?.latitude,
+          nearLng: near?.longitude,
+        )).firstOrNull;
+        if (p != null) {
+          found = MapSpot(at: LatLng(p.latitude, p.longitude), name: p.name, address: p.address, googleId: p.id);
+        }
+      }
+    } catch (e) {
+      debugPrint('[map] no way to a name: $e');
+    }
+    if (!mounted || gen != _openGen) return;
+    if (found != null) return _openSpot(found, forWay: true, mode: way.mode);
+    _show(ViewMode.overview);
+    AppFeedback.error(
+      context,
+      'Could not find ${way.name} on the map.',
+      action: SnackBarAction(label: 'Google Maps', onPressed: () => unawaited(searchGoogleMaps(way.name))),
+    );
   }
 
   Future<void> _pin(MapSpot s) async {
@@ -865,6 +1015,35 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
         consumeTapEvents: true,
       ),
     );
+  }
+
+  /// The tour holds the map by itself: a pin drops under its finger, the card opens, and a little later both go again.
+  Future<void> _holdForTour(TourStage tour) async {
+    if (!await tour.finger(TourHand.hold) || !mounted) return;
+    final map = _mapController, from = _camTarget, zoom = _camZoom, tip = tour.tip;
+    if (map == null || tip == null || _viewMode != ViewMode.overview) return;
+    LatLng? at;
+    try {
+      // The map counts in the screen's own dots, from its own corner.
+      final here = (context.findRenderObject()! as RenderBox).globalToLocal(tip) * MediaQuery.devicePixelRatioOf(context);
+      at = await map.getLatLng(ScreenCoordinate(x: here.dx.round(), y: here.dy.round()));
+    } catch (e) {
+      debugPrint('[map] the point under the finger is not known: $e');
+    }
+    at ??= from;
+    if (at == null || !tour.on || !mounted) return;
+    unawaited(_holdMap(at));
+    final gen = _openGen;
+    try {
+      if (!await tour.wait(const Duration(milliseconds: 900))) return;
+      tour.look(Spots.mapCard);
+      if (await tour.wait(const Duration(milliseconds: 4200))) tour.look(null);
+    } finally {
+      if (mounted && gen == _openGen) {
+        _closeCard();
+        if (from != null) unawaited(map.animateCamera(CameraUpdate.newLatLngZoom(from, zoom)));
+      }
+    }
   }
 
   /// A finger was held on the map: a pin drops there, and its card says what stands at that point.
@@ -1189,11 +1368,12 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
     if (!mounted) return;
     final store = ZonesV2Store.instance;
     final now = DateTime.now();
+    if (_zoneTime?.isBefore(now) ?? false) _zoneTime = null; // chosen long ago: that hour has passed
     final at = _zoneTime ?? now;
     final out = <Polygon>{};
     for (final z in store.zones) {
       final until = z.validUntil;
-      if (until != null && until.isBefore(now)) continue;
+      if (z.past || (until != null && until.isBefore(now))) continue;
       final level = z.levelAt(at);
       final color = zoneColor(level);
       for (final (i, p) in z.polygons.indexed) {
@@ -1221,13 +1401,35 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
       _hasTimedZones = store.zones.any((z) => z.timed);
       _geofenceCircles = _buildCircles(_activeGeofences);
     });
+    unawaited(_markPast([
+      for (final z in store.zones)
+        if (z.past && (z.validUntil?.isAfter(now) ?? true)) z,
+    ]));
+  }
+
+  Future<void> _markPast(List<ZoneV2> past) async {
+    if (past.isEmpty && _pastMarks.isEmpty) return;
+    final seen = ZonesV2Store.instance.revision.value;
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final marks = <Marker>{
+      for (final z in past)
+        Marker(
+          markerId: MarkerId('past_${z.id}'),
+          position: z.center,
+          icon: await MarkerIconCache.instance.disc(cardIcon(z.icon), pastColor, dpr, d: 26),
+          anchor: const Offset(0.5, 0.5),
+          consumeTapEvents: true,
+          onTap: () => showZoneSheet(context, z),
+        ),
+    };
+    if (mounted && seen == ZonesV2Store.instance.revision.value) setState(() => _pastMarks = marks);
   }
 
   Set<Circle> _buildCircles(List<Map<String, dynamic>> rows) {
     final out = <Circle>{};
     final v2 = {for (final z in ZonesV2Store.instance.zones) z.id + legacyZoneIdOffset};
     for (final g in rows) {
-      if (v2.contains(int.tryParse('${g['id']}'))) continue; // drawn as its real shape
+      if (v2.contains(int.tryParse('${g['id']}')) || g['category'] == 'past') continue; // drawn as its real shape
       final center = _zoneCenter(g);
       final radius = (g['radius'] as num?)?.toDouble();
       if (center == null || radius == null || radius <= 0) continue;
@@ -1295,7 +1497,9 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
               bottom: 230,
               left: AppSpacing.lg,
               right: 84,
-              child: const IgnorePointer(child: TourSpot(Spots.mapPage, child: SizedBox.expand())),
+              child: IgnorePointer(
+                child: TourSpot(Spots.mapPage, show: _holdForTour, child: const SizedBox.expand()),
+              ),
             ),
 
           // While searching the map steps back.
@@ -1376,7 +1580,7 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
       _fitShownRoute();
     },
     initialCameraPosition: CameraPosition(target: _currentPosition ?? const LatLng(28.6139, 77.2090), zoom: 14),
-    markers: {..._markers, ..._nearMarkers, ?_spotMarker, ..._shownRouteMarkers(), if (_showOwnDot) _ownMarker()},
+    markers: {..._pastMarks, ..._markers, ..._nearMarkers, ?_spotMarker, ..._shownRouteMarkers(), if (_showOwnDot) _ownMarker()},
     polylines: {..._polylines, ..._wayLines, ..._shownRouteLines()},
     circles: {..._geofenceCircles, if (_showOwnDot) _ownAccuracyCircle()},
     polygons: _zonePolygons,
@@ -1455,13 +1659,15 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
         LocationAccuracyPill(onGetExact: _centerOnMe),
         if (_hasTimedZones) ...[
           const SizedBox(height: AppSpacing.sm),
-          ZoneTimeChips(
-            selected: _zoneTime,
-            onSelected: (t) {
-              HapticFeedback.selectionClick();
-              _zoneTime = t;
-              _onZonesV2();
-            },
+          TourSpot(
+            Spots.mapTime,
+            child: ZoneTimeButton(
+              selected: _zoneTime,
+              onSelected: (t) {
+                _zoneTime = t;
+                _onZonesV2();
+              },
+            ),
           ),
         ],
       ],
@@ -1506,6 +1712,7 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
         excludeSemantics: true,
         child: TourSpot(
           Spots.journey,
+          ready: _itinerary.isNotEmpty,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: () {
@@ -1654,28 +1861,37 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
         final on = _onTrip(s);
         final stop = on == null ? null : _itinerary.where((d) => '${d['id']}' == on.id).firstOrNull;
         final zone = s.name == null ? null : zoneAt(s.at, ZonesV2Store.instance.zones);
+        final risk = _riskOnWay(except: zone);
         return card(
-          SpotCard(
-            spot: s,
-            way: _way,
-            mode: _wayMode,
-            onMode: _pickWayMode,
-            onClose: _closeCard,
-            adding: _adding,
-            onAdd: () => unawaited(_addSpot(s)),
-            onRemind: () => unawaited(_remindAt(s)),
-            onAsk: () => AssistantScreen.ask(context, 'Tell me about ${[?s.name, ?s.city].join(', ')}'),
-            onRename: () => unawaited(_renameSpot(s)),
-            zone: zone,
-            onZone: zone == null ? null : () => showZoneSheet(context, zone, at: _zoneTime),
-            onTrip: on,
-            onSeeStop: stop == null ? _openJourney : () => _openStop(stop),
+          TourSpot(
+            Spots.mapCard,
+            child: SpotCard(
+              spot: s,
+              way: _way,
+              mode: _wayMode,
+              onMode: _pickWayMode,
+              onClose: _closeCard,
+              adding: _adding,
+              onAdd: () => unawaited(_addSpot(s)),
+              onRemind: () => unawaited(_remindAt(s)),
+              onAsk: () => AssistantScreen.ask(context, 'Tell me about ${[?s.name, ?s.city].join(', ')}'),
+              onRename: () => unawaited(_renameSpot(s)),
+              zone: zone,
+              onZone: zone == null ? null : () => showZoneSheet(context, zone, at: _zoneTime),
+              onTrip: on,
+              onSeeStop: stop == null ? _openJourney : () => _openStop(stop),
+              risk: risk,
+              onRisk: risk == null ? null : () => showZoneSheet(context, risk),
+              forWay: _forWay,
+              back: _forWay && WayOnMap.canGoBack,
+            ),
           ),
         );
       case ViewMode.stop:
         final i = _itinerary.indexWhere((d) => '${d['id']}' == _stopId);
         if (i < 0) return const SizedBox.shrink();
         final stop = _itinerary[i];
+        final risk = _riskOnWay();
         return card(
           StopCard(
             index: i,
@@ -1690,6 +1906,8 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
             onDelete: () => unawaited(_removeStop(_itemOf(_stopId))),
             onRefreshScores: _refreshSafetyScores,
             refreshing: _refreshingScores,
+            risk: risk,
+            onRisk: risk == null ? null : () => showZoneSheet(context, risk),
           ),
         );
     }

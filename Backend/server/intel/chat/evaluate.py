@@ -73,6 +73,7 @@ class Result:
     first: float = 0.0                              # seconds until the first sentence was on the screen
     looked: float = 0.0                             # seconds until it was clear what the message asks for
     changed: bool = False                           # what was shown while it was written had to be replaced
+    put_right: int = 0                              # sentences that were corrected before they were shown
     hard: bool = False                              # said something untrue: the case is lost
     next: list = field(default_factory=list)        # what it proposes to ask next
     refused: list = field(default_factory=list)     # why no model answered at first
@@ -241,7 +242,7 @@ async def one(case: dict, models: Optional[list[str]], judged: bool) -> Result:
             async for ev in agent.think(ctx, list(contents), system, look, case["q"], facts=facts, models=models, live=True):
                 if "answer" in ev:
                     r.text, raw, r.model, r.next, shown = (ev["answer"][k] for k in ("text", "raw", "model", "next", "shown"))
-                    r.changed = rest(r.text.strip(), shown) is None
+                    r.changed, r.put_right = rest(r.text.strip(), shown) is None, ev["answer"]["put_right"]
                 elif first is None and "delta" in ev:
                     first = time.monotonic()
             break
@@ -293,7 +294,8 @@ def show(rep: Report, n: int) -> str:
            f"  answered by {dict(Counter(r.model for r in rs))}",
            f"  seconds: middle {sorted(r.seconds for r in rs)[len(rs) // 2]:.1f}, longest {max(r.seconds for r in rs):.1f}; "
            f"first words: middle {sorted(r.first for r in rs)[len(rs) // 2]:.1f}, longest {max(r.first for r in rs):.1f}; "
-           f"changed after they were shown: {sum(r.changed for r in rs)}",
+           f"changed after they were shown: {sum(r.changed for r in rs)}; "
+           f"{sum(r.put_right for r in rs)} sentences put right in {sum(bool(r.put_right) for r in rs)} answers",
            "  what the message asks for was clear: " + "; ".join(
                f"{name} {len(v)} times, middle {sorted(v)[len(v) // 2]:.1f} s, longest {max(v):.1f}" for name, v in (
                    ("by rules or our own model", [r.looked for r in rs if r.look and (r.look.own or r.look.talk or r.look.emergency)]),

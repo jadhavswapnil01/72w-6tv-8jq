@@ -9,6 +9,7 @@ import '../../app/routes.dart';
 import '../../app/theme/tokens.dart';
 import '../../utils/app_colors.dart';
 import '../../widgets/app_page.dart';
+import '../map/way_on_map.dart';
 import '../mesh/mesh_source.dart';
 import '../mesh/mesh_text.dart';
 
@@ -113,7 +114,7 @@ class _MeshSosDetailScreenState extends State<MeshSosDetailScreen> {
         const SizedBox(height: AppSpacing.xxl),
         if (lat != null && lon != null && !over) ...[
           FilledButton.icon(
-            onPressed: () => unawaited(widget.launch(Uri.parse('geo:$lat,$lon?q=$lat,$lon'))),
+            onPressed: () => WayOnMap.show(context, MeshText.headline(s), lat: lat, lng: lon, person: true),
             style: FilledButton.styleFrom(
               minimumSize: const Size.fromHeight(52),
               shape: const RoundedRectangleBorder(borderRadius: AppRadii.lgAll),

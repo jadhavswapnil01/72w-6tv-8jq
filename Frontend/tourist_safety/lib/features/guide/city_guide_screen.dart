@@ -13,8 +13,7 @@ import '../../core/ui/presentation.dart';
 import '../../utils/app_colors.dart';
 import '../../widgets/app_page.dart';
 import '../ai/assistant/chat_cards.dart' show cardIcon;
-import '../ai/rag/city_guides_service.dart';
-import '../ai/rag/guide_sync.dart' show PackProblem;
+import '../map/way_on_map.dart';
 import 'city_pack.dart';
 import 'essentials_row.dart';
 import 'guide_list.dart';
@@ -555,7 +554,7 @@ class _ServiceRow extends StatelessWidget {
           IconButton(
             tooltip: 'Directions to ${s.name}',
             icon: Icon(Iconsax.routing_2, size: 20, color: AppColors.primary),
-            onPressed: () => openDirections(context, name: s.name, lat: s.lat, lng: s.lng),
+            onPressed: () => WayOnMap.show(context, s.name, lat: s.lat, lng: s.lng),
           ),
         ],
       ),

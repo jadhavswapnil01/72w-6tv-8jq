@@ -111,6 +111,11 @@ class _ChatTabState extends State<ChatTab> with SingleTickerProviderStateMixin {
     ChatSections.current.value = s;
   }
 
+  /// The tour's finger swipes, and the page goes along.
+  Future<void> _swipeForTour(TourStage tour) async {
+    if (await tour.finger(TourHand.swipe)) _select(ChatSection.messages);
+  }
+
   @override
   Widget build(BuildContext context) {
     final pages = [
@@ -159,7 +164,9 @@ class _ChatTabState extends State<ChatTab> with SingleTickerProviderStateMixin {
                 AppBars.gap +
                 AppBars.bottomHeight +
                 SaarthiBottomBar.sosOverhang,
-            child: const IgnorePointer(child: TourSpot(Spots.chatPage, child: SizedBox.expand())),
+            child: IgnorePointer(
+              child: TourSpot(Spots.chatPage, show: _swipeForTour, child: const SizedBox.expand()),
+            ),
           ),
         ],
       ),

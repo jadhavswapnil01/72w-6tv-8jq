@@ -56,7 +56,13 @@ GROUNDED = Weights(
     (("onnx/model_quantized.onnx", 268341773, "53a08d434543d79180556b515feb31f0f7c1142c60adf51841253966aeb47422"),
      ("onnx/tokenizer.json", 34363284, "ba4907b8b4792f0aa5bb4108976e98cafc6b52bbc60128982b28027d5add2e5a")),
     480, "Apache-2.0", "Finds words of an answer that its facts do not support")
-ALL = (MEANING, GROUNDED)
+PEOPLE = Weights(
+    "kavach", "unintellect/kavach-v1", "7ba1de3c84c221b117619b5cf21891c51446239f",
+    (("onnx/model_int8.onnx", 278392967, "6896de28f39bf334541f8f54ab7c5ef68ca32d4b389ce54baa9cf28f4ded8dda"),
+     ("onnx/tokenizer.json", 7749482, "6af22a5c4bc890322c365fcb77dd77c06cbb9b088ffa50db1892d5220313c495"),
+     ("config.json", 4091, "8c3fa32032b32131f913bd96e7cf315175428f0483342c4e9e6a389aea3d8f0c")),
+    400, "Apache-2.0", "Finds names, addresses and numbers of people, so that they can be hidden")
+ALL = (MEANING, GROUNDED, PEOPLE)
 
 
 def enabled() -> bool:
@@ -98,7 +104,7 @@ def open_model(onnx: Path | str, tokenizer: Path | str):
     return (ort.InferenceSession(str(onnx), options, providers=["CPUExecutionProvider"]), Tokenizer.from_file(str(tokenizer)))
 
 
-def _load(w: Weights, onnx: str, tokenizer: str):
+def load(w: Weights, onnx: str, tokenizer: str):
     if not w.ready():
         raise NotNow(f"{w.name}: files not here yet")
     _room_for(w.name, w.memory_mb)
@@ -107,7 +113,7 @@ def _load(w: Weights, onnx: str, tokenizer: str):
 
 def model(w: Weights, onnx: str, tokenizer: str = "tokenizer.json") -> LazyModel:
     """(session, tokenizer), loaded at the first use and freed after an idle hour."""
-    return LazyModel(lambda: _load(w, onnx, tokenizer), idle_s=IDLE_S, name=w.name)
+    return LazyModel(lambda: load(w, onnx, tokenizer), idle_s=IDLE_S, name=w.name)
 
 
 # ---- our own: taught on our own computer (training/), brought to the server as a pack --------------------------------

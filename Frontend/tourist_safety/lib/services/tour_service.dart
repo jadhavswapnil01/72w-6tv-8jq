@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../app/prompt_coordinator.dart';
+import '../app/tour/tour_later.dart';
 
 /// Whether the guided tour is due: once, after signing up or in, and again when asked for in Settings.
 class TourService {
@@ -27,14 +28,24 @@ class TourService {
     }
   }
 
+  Future<bool> wasSeen() async {
+    try {
+      return (await SharedPreferences.getInstance()).getBool(_seen) ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> markSeen() async {
     try {
       await (await SharedPreferences.getInstance()).setBool(_seen, true);
     } catch (_) {}
   }
 
-  /// Settings > "Replay the tour".
+  /// Settings > "Replay the tour": the small tips come again too.
   Future<void> replay() async {
+    TourLater.instance.stop();
+    await TourLater.instance.again();
     try {
       await (await SharedPreferences.getInstance()).remove(_seen);
     } catch (_) {}

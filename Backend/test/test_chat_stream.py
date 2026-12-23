@@ -11,53 +11,83 @@ ASKED = "where does my train leave"
 FACTS = "Marudhar Express 14854, leaves Jaipur Junction at 17:15"
 
 
-def _shown(text, fine=lambda s: True, size=5, restart_after=None):
-    """What a gate lets through when [text] arrives in small pieces."""
-    async def check(sentence):
+def _shown(text, settle=lambda s: s, size=5, restart_after=None, may_look=False, calls=None):
+    """What a gate lets through when [text] arrives in small pieces, and what is left."""
+    async def judge(sentence):
         await asyncio.sleep(0)
-        return fine(sentence)
+        return settle(sentence)
 
     async def run():
-        door = gate.Gate(check)
+        door = gate.Gate(judge)
+        door.begin(may_look)
 
         async def write():
             for i in range(0, len(text), size):
                 await asyncio.sleep(0)
                 if restart_after is not None and i >= restart_after > i - size:
-                    await asyncio.sleep(0.01)
-                    door.restart()
+                    await asyncio.sleep(0.05)
+                    told.append(door.restart())
                 door.feed(text[i:i + size])
+            return LLMResult(data=calls, text=text, model="m", raw={})
         writing = asyncio.create_task(write())
-        return [s async for s in door.until(writing)], door.shown
-    return asyncio.run(run())
+        return [s async for s in door.until(writing)], door
+    told = []
+    pieces, door = asyncio.run(run())
+    assert "".join(pieces) == door.shown
+    return pieces, door.unshown(), told
 
 
 def test_whole_sentences_as_they_come():
-    text = "Take the metro. It costs Rs. 40 from St. Thomas Mount!\n\n1. Get off at Egmore.\n2. Walk five minutes"
-    pieces, shown = _shown(text)
+    text = "Take the metro. It costs Rs. 40 from St. Thomas Mount!\n\n\n1. Get off at Egmore.\n2. Walk five minutes"
+    pieces, left, _ = _shown(text)
     assert pieces == ["Take the metro. ", "It costs Rs. 40 from St. Thomas Mount!\n\n", "1. Get off at Egmore.\n"]
-    assert gate.rest(text, shown) == "2. Walk five minutes"
+    assert left == "2. Walk five minutes"
     assert _shown("किला खुला है। टिकट ५० रुपये का है। आइए")[0] == ["किला खुला है। ", "टिकट ५० रुपये का है। "]
 
 
-def test_nothing_after_a_doubt_and_no_proposals():
-    text = "It is near. Platform 4 it is. Have fun. Bye now "
-    assert _shown(text, fine=lambda s: "4" not in s)[0] == ["It is near. "]
+def test_what_is_wrong_is_put_right_where_it_stands():
+    text = "It is near.\n\n1. Go to platform 4.\n2. Have fun.\nBye now "
+    assert _shown(text, lambda s: s.replace("platform 4", "the board"))[0] == [
+        "It is near.\n\n", "1. Go to the board.\n", "2. Have fun.\n"], "the number and the line stay"
+    assert _shown(text, lambda s: "" if "4" in s else s)[0] == ["It is near.\n\n", "2. Have fun.\n"], "left out"
+    pieces, left, _ = _shown("It is near. I set a reminder. Have fun. Bye", lambda s: None if "I set" in s else s)
+    assert (pieces, left) == (["It is near. "], "I set a reminder. Have fun. Bye"), "judged when the model is through"
     assert _shown("Go early.\nNEXT: How far is it? | Any food? | Is it open?\n")[0] == ["Go early.\n"]
 
 
-def test_another_model_starts_over():
-    assert _shown("Half of a sent|Go by bus. It is cheap. Really", restart_after=15, size=15)[0] == ["Go by bus. ", "It is cheap. "]
-    pieces, shown = _shown("Go by bus. It is |Take a cab. It is quick. Really", restart_after=18, size=9)
-    assert pieces == ["Go by bus. "] and gate.rest("Take a cab. It is quick.", shown) is None
+def test_an_item_goes_with_its_beginning():
+    """"10:00 Visit the fort" cannot be, so "It is lovely there" has nothing to stand on."""
+    text = "Your day:\n- **10:00** Visit the fort. It is lovely there.\n- **11:00** Eat. Take your time.\n12:00 The fort. Lovely. Go"
+    out = lambda s: "" if "fort" in s else s  # noqa: E731
+    pieces, left, _ = _shown(text, out)
+    assert pieces == ["Your day:\n", "- **11:00** Eat. ", "Take your time.\n"] and left == ""
+    assert _shown("See the fort. Bring water. Go", out)[:2] == (["Bring water. "], "Go"), "in a paragraph the others stay"
 
 
-def _think(monkeypatch, *answers, live=True, look=None):
-    """The events of one answer; [answers]: what the model writes at each call, a str or an LLMResult with calls."""
+def test_let_me_look_is_no_answer():
+    assert _shown("Let me look that up. ", may_look=True, calls=[{"name": "x"}])[0] == []
+    assert _shown("It opens at 9. Bring water. Then", may_look=True)[0] == ["It opens at 9. ", "Bring water. "]
+    assert _shown("It opens at 9. ", may_look=True)[0] == ["It opens at 9. "]
+
+
+def test_another_model_goes_on_from_what_they_have_read():
+    assert _shown("Half of a sent|Go by bus. It is cheap. Really", restart_after=15, size=15) == (
+        ["Go by bus. ", "It is cheap. "], "Really", [None]), "nothing was read yet: it starts anew"
+    pieces, left, told = _shown("Go by bus. It is |It is a short ride. Go by bus... Really", restart_after=18, size=9)
+    assert pieces[0] == "Go by bus. " and "It is a short ride. " in pieces and "Go by bus." in told[0]
+    text = "Take the blue line to Egmore. It Take the blue line to Egmore. Then walk. Bye"
+    assert _shown(text, restart_after=33, size=33)[0] == ["Take the blue line to Egmore. ", "Then walk. "], "not twice"
+
+
+def _think(monkeypatch, *answers, live=True, look=None, told=None):
+    """The events of one answer; [answers]: what the model writes at each call, a str or an LLMResult with calls. [told]:
+    takes the instructions of each call."""
     left = list(answers)
 
-    async def model(task, contents, on_text=None, on_restart=None, **kw):
+    async def model(task, contents, on_text=None, on_restart=None, system=None, **kw):
         said = left.pop(0)
+        if told is not None:
+            told.append(system)
         res = said if isinstance(said, LLMResult) else LLMResult(data=None, text=said.strip(), model="m", raw={})
         for i in range(0, len(res.text), 7):
             await asyncio.sleep(0)
@@ -79,19 +109,28 @@ def _think(monkeypatch, *answers, live=True, look=None):
     return events[:-1], events[-1]["answer"]
 
 
-def test_a_number_nobody_gave_is_not_shown_before_it_is_checked(monkeypatch):
-    events, answer = _think(monkeypatch, "Your train leaves at 5:15 pm. It goes from platform 4. Safe travels!",
-                            "Your train leaves at 5:15 pm. The board at the station shows the platform. Safe travels!")
-    assert events == [{"delta": "Your train leaves at 5:15 pm. "}]
-    assert "platform 4" not in answer["text"]
-    assert gate.rest(answer["text"], answer["shown"]) == "The board at the station shows the platform. Safe travels!"
+def test_only_the_sentence_with_the_mistake_changes_and_before_it_is_shown(monkeypatch):
+    """The first words stood there after 2 s; ten seconds later all of it was replaced because of one number."""
+    events, answer = _think(monkeypatch, "Your train leaves at 5:15 pm. It goes from platform 4. Be there early. Safe travels!",
+                            "The board at the station shows the platform.")
+    assert events == [{"delta": "Your train leaves at 5:15 pm. "}, {"delta": "The board at the station shows the platform. "},
+                      {"delta": "Be there early. "}]
+    assert answer["text"] == "".join(e["delta"] for e in events) + "Safe travels!" and answer["put_right"] == 1
+    assert gate.rest(answer["text"], answer["shown"]) == "Safe travels!"
+
+
+def test_a_sentence_that_cannot_be_put_right_is_left_out(monkeypatch):
+    long = "It goes from platform 4, and here is a lot more that nobody asked for. " * 6
+    for again in ("It goes from platform 4.", long):
+        events, answer = _think(monkeypatch, "Your train leaves at 5:15 pm. It goes from platform 4. Be there early. Bye", again)
+        assert answer["text"] == "Your train leaves at 5:15 pm. Be there early. Bye"
 
 
 def test_what_stays_doubtful_after_the_second_look_is_not_shown(monkeypatch):
     """Four of six prices nobody gave were shown to the writer, two of them stayed, and the traveller read those."""
     told = []
 
-    async def wrong(facts, question, answer):
+    async def wrong(facts, question, answer, before=""):
         return [p for p in ("₹150", "₹260", "₹370", "₹480", "₹590", "₹700") if p in answer]
 
     async def model(task, contents, **kw):
@@ -126,6 +165,7 @@ def test_a_question_about_the_app_gets_the_button_too(monkeypatch):
         return [e async for e in agent.think(ctx, [], "be kind", Look(intent="app", depth="line"), "how do I add my ticket", live=True)]
     events = asyncio.run(run())
     assert events[0] == {"delta": "Share the ticket and Saarthi reads it. "}       # the words did not wait for the button
+    assert events[-1]["answer"]["text"] == "Share the ticket and Saarthi reads it."
     assert asked[1] == {"mode": "ANY", "allowedFunctionNames": ["app_action"]} and ctx.actions == [{"kind": "open_screen"}]
 
 
@@ -167,13 +207,22 @@ def test_the_railway_rules_come_along_when_the_plan_holds_a_train(message, look,
     assert ("INDIAN RAILWAYS" in prompt.system(look, "Today: train 12399 from Jaipur", message=message)) == rules
 
 
-def test_words_before_a_lookup_are_taken_back(monkeypatch):
-    look_up = LLMResult(data=[{"name": "trip_read", "args": {}}], text="Let me look. ", model="m",
-                        raw={"parts": [{"text": "Let me look. "}, {"functionCall": {"name": "trip_read", "args": {}}}]})
-    events, answer = _think(monkeypatch, look_up, "It leaves from platform 4. Go now")
-    kinds = [next(iter(e)) for e in events]
-    assert kinds == ["delta", "tool", "tool", "replace", "delta"] and events[3] == {"replace": ""}
+def _lookup(text):
+    return LLMResult(data=[{"name": "trip_read", "args": {}}], text=text, model="m",
+                     raw={"parts": [{"text": text}, {"functionCall": {"name": "trip_read", "args": {}}}]})
+
+
+def test_the_answer_goes_on_after_a_lookup(monkeypatch):
+    told = []
+    events, answer = _think(monkeypatch, _lookup("Let me look. "), "It leaves from platform 4. Go now", told=told)
+    assert [next(iter(e)) for e in events] == ["tool", "tool", "delta"] and "NOT SHOWN" in told[1]
     assert (answer["shown"], answer["text"]) == ("It leaves from platform 4. ", "It leaves from platform 4. Go now")
+    told.clear()
+    events, answer = _think(monkeypatch, _lookup("Your train leaves at 5:15 pm. I look for the platform. "),
+                            "It leaves from platform 4. Go now", told=told)
+    assert [next(iter(e)) for e in events] == ["delta", "tool", "tool", "delta"]
+    assert answer["text"].startswith("Your train leaves at 5:15 pm. ") and answer["text"].endswith("It leaves from platform 4. Go now")
+    assert "Your train leaves at 5:15 pm." in told[1] and "Repeat none of it" in told[1] and told[0] == "be kind"
 
 
 def test_an_old_app_gets_the_answer_as_before(monkeypatch):

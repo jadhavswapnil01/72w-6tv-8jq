@@ -25,7 +25,7 @@ from ..signals import zones as zone_mod
 from ..signals.taxonomy import CATEGORIES
 from ..trips.plan import Plan
 from ..web.search import web_search
-from .. import near
+from .. import near, trace
 from . import blocks, live, memory, whereabouts
 
 logger = logging.getLogger(__name__)
@@ -473,9 +473,12 @@ async def t_safety_check(ctx: Ctx, place: Optional[str] = None, city: Optional[s
     at_traveller = ctx.lat is not None and (lat, lng) == (ctx.lat, ctx.lng)
     radius = 2500 if (p or at_traveller) else 6000
     rows = await zone_mod.zones_at(ctx.s, lat, lng, at=datetime.now(timezone.utc), radius_m=radius)
-    zones_out, top = [], "clear"
-    for z, lvl, d in sorted(rows, key=lambda r: r[2])[:8]:
-        if not lvl:
+    zones_out, lately, top = [], [], "clear"
+    for z, lvl, d in sorted(rows, key=lambda r: r[2])[:12]:
+        if z.kind == "past" and len(lately) < 3:
+            lately.append({"title": z.title, "when": zone_mod.days_ago(z.valid_from, datetime.now(timezone.utc)), "distance_m": int(d),
+                           "summary": z.summary})
+        if not lvl or len(zones_out) >= 8:
             continue
         cat = CATEGORIES.get(z.category)
         zones_out.append({"id": z.id, "level": lvl, "title": z.title, "distance_m": int(d), "whole_town": z.kind == "town",
@@ -499,14 +502,16 @@ async def t_safety_check(ctx: Ctx, place: Optional[str] = None, city: Optional[s
                 "danger": f"Stay away from the marked area near {label}"}[top]
     points = [{"icon": z["icon"], "text": f"{z['title']}" + (f" ({z['when']})" if z.get("when") else "")}
               for z in zones_out[:4]]
+    points += [{"icon": "info", "text": f"{x['title']}, {x['when']}: happened once"} for x in lately[:2]]
     if not points:
         points = [{"icon": "verified_user", "text": "Usual care: keep valuables close, use registered taxis at night."}]
     ctx.add_block(blocks.safety_brief(top, headline, points, zones_out))
     if zones_out:
         ctx.add_block(blocks.map_preview((lat, lng), [{"lat": lat, "lng": lng, "label": label, "icon": "place"}],
                                          zone_ids=[z["id"] for z in zones_out if not z["whole_town"]], title=f"Zones near {label}"))
-    return {"where": label, "overall": top, "zones": zones_out, "recent_incidents": events,
-            "note": "Zones come from news, official alerts and authorities; 'checking' ones are not confirmed."}
+    return {"where": label, "overall": top, "zones": zones_out, "recent_incidents": events, "happened_once": lately,
+            "note": "Zones come from news, official alerts and authorities; 'checking' ones are not confirmed. What is in "
+                    "happened_once is over: tell it as information, not as a danger."}
 
 
 async def t_weather(ctx: Ctx, place: Optional[str] = None) -> dict:
@@ -1037,9 +1042,18 @@ async def t_trip_change(ctx: Ctx, summary: str, changes: list) -> dict:
     ctx.offered.add("add_to_trip")
     ctx.add_block(blocks.trip_change(summary.strip()[:80] or "Change to your trip", base.rev, diff,
                                      plan_mod.dump(new), notes))
-    return {"preview_shown": True, "changes": [f"{c['op']} {c['title']}" for c in diff],
-            "not_found_on_map": missing, "problems": errors,
-            "note": "Nothing is changed until the traveller taps Keep on the preview."}
+    opening = {}
+    for it in new.items:                             # "at 5 pm" where the last jeep goes up at 5 pm
+        if it.id in changed and it.kind == "visit" and it.place and it.place.place_id:
+            p = await ctx.s.get(Place, it.place.place_id)
+            d = (p.details or {}) if p else {}
+            if hours := (d.get("card") or {}).get("hours") or d.get("opening_hours"):
+                opening[p.name] = str(hours)[:200]
+    out = {"preview_shown": True, "changes": [f"{c['op']} {c['title']}" for c in diff],
+           "not_found_on_map": missing, "problems": errors, "clashes": [f"{x['title']}. {x['line']}" for x in found if x["item"] in changed][:4],
+           "opening_times": opening, "note": "Nothing is changed until the traveller taps Keep on the preview. If a clash or the opening "
+                                             "times do not fit the hour, say that first."}
+    return {k: v for k, v in out.items() if v}
 
 
 async def t_start_tour(ctx: Ctx, place: str, city: Optional[str] = None) -> dict:
@@ -1129,7 +1143,17 @@ LABELS = {
 }
 
 
+# What these bring comes from maps, guides and the web; the others speak of the traveller.
+OF_THE_WORLD = {"search_guide", "place_info", "nearby", "safety_check", "weather", "web_search", "fare_check", "safe_route", "price_check"}
+
+
 async def call(ctx: Ctx, name: str, args: dict[str, Any]) -> dict:
+    result = await _run(ctx, name, args)
+    trace.step("tool", {"name": name, "args": args, "result": result}, private=[args, None if name in OF_THE_WORLD else result])
+    return result
+
+
+async def _run(ctx: Ctx, name: str, args: dict[str, Any]) -> dict:
     fn = RUN.get(name)
     if fn is None:
         return {"error": f"no tool {name}"}

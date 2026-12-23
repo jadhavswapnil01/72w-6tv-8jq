@@ -80,6 +80,9 @@ class HomeAlert {
     );
   }
 
+  /// Happened once and is over: told as information, not as a warning.
+  bool get past => category == 'past';
+
   bool activeAt(DateTime now) => expires == null || expires!.isAfter(now);
 
   /// Km from ([fromLat],[fromLng]) to the EDGE of this alert's area (0 inside it); null when the
@@ -97,7 +100,7 @@ class HomeAlert {
 }
 
 /// The alerts home shows: active ones near the user, authority first, then the more serious, then
-/// the newest. With an origin, alerts further than [withinKm] are dropped; an alert without a
+/// the newest; what is over comes last. With an origin, alerts further than [withinKm] are dropped; an alert without a
 /// position is kept only when an authority issued it (it cannot be placed, but it is official).
 List<HomeAlert> pickHomeAlerts(
   Iterable<Map<String, Object?>> rows, {
@@ -112,6 +115,7 @@ List<HomeAlert> pickHomeAlerts(
       if (HomeAlert.fromRow(r) case final a? when a.activeAt(now) && _near(a, originLat, originLng, withinKm)) a,
   ];
   alerts.sort((a, b) {
+    if (a.past != b.past) return a.past ? 1 : -1;
     if (a.fromAuthority != b.fromAuthority) return a.fromAuthority ? -1 : 1;
     if (a.level != b.level) return a.level.index - b.level.index;
     final at = a.issued?.millisecondsSinceEpoch ?? 0, bt = b.issued?.millisecondsSinceEpoch ?? 0;

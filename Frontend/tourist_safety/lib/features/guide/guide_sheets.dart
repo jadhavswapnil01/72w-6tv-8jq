@@ -8,11 +8,15 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/routes.dart';
 import '../../app/theme/tokens.dart';
+import '../../app/tour/spots.dart';
+import '../../app/tour/tour.dart' show TourSpot;
 import '../../core/ui/glance.dart';
+import '../../core/ui/place_picture.dart';
 import '../../core/ui/presentation.dart';
 import '../../utils/app_colors.dart';
 import '../../widgets/app_feedback.dart';
 import '../ai/assistant/chat_v2_api.dart';
+import '../map/way_on_map.dart';
 import 'city_pack.dart';
 import 'tour/tour.dart' show Tour, tourKinds;
 
@@ -41,30 +45,33 @@ IconData placeIcon(String category) => switch (category) {
   _ => Icons.place_outlined,
 };
 
-/// Opens Google Maps with directions to a point (or the place itself when it has a Google id).
-Future<void> openDirections(
-  BuildContext context, {
-  required String name,
-  double? lat,
-  double? lng,
-  String? googlePlaceId,
-}) async {
-  final Uri uri;
-  if (lat != null && lng != null) {
-    uri = Uri.https('www.google.com', '/maps/dir/', {
-      'api': '1',
-      'destination': '$lat,$lng',
-      'destination_place_id': ?googlePlaceId,
-    });
-  } else {
-    uri = Uri.https('www.google.com', '/maps/search/', {
-      'api': '1',
-      'query': name,
-      'query_place_id': ?googlePlaceId,
-    });
+/// Where a photo of a place could be: its kind in a soft colour.
+class CategoryBand extends StatelessWidget {
+  const CategoryBand(this.category, {super.key});
+
+  final String category;
+
+  static Color _color(String c) => switch (c) {
+    'park' || 'nature' || 'viewpoint' || 'zoo' => AppColors.success,
+    'heritage' || 'museum' || 'religious' => AppColors.warning,
+    'food' || 'market' || 'shopping' || 'nightlife' => const Color(0xFFF97316),
+    _ => AppColors.info,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final color = _color(category);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [color.withValues(alpha: 0.28), color.withValues(alpha: 0.08)],
+        ),
+      ),
+      child: Center(child: Icon(placeIcon(category), color: color, size: 32)),
+    );
   }
-  final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
-  if (!ok && context.mounted) AppFeedback.error(context, 'Could not open the map.');
 }
 
 Future<void> callNumber(BuildContext context, String name, String dial) async {
@@ -209,6 +216,7 @@ class _PlaceSheetState extends State<_PlaceSheet> {
       controller: widget.scroll,
       padding: const EdgeInsets.fromLTRB(AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.xl),
       children: [
+        PlaceGallery(p.photos, meanwhile: CategoryBand(p.category)),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -273,13 +281,7 @@ class _PlaceSheetState extends State<_PlaceSheet> {
           children: [
             Expanded(
               child: FilledButton.icon(
-                onPressed: () => openDirections(
-                  context,
-                  name: p.name,
-                  lat: p.lat,
-                  lng: p.lng,
-                  googlePlaceId: p.googlePlaceId,
-                ),
+                onPressed: () => WayOnMap.show(context, p.name, lat: p.lat, lng: p.lng, googleId: p.googlePlaceId),
                 icon: const Icon(Iconsax.routing_2, size: 18),
                 label: const Text('Directions'),
               ),
@@ -367,34 +369,37 @@ class _TourBanner extends StatelessWidget {
     final line = tour == null
         ? 'Saarthi shows you around, stop by stop'
         : '${tour.stops.length} stops${tour.timeNeeded == null ? '' : ', ${tour.timeNeeded}'}, works offline';
-    return Material(
-      color: AppColors.primary.withValues(alpha: 0.08),
-      borderRadius: AppRadii.mdAll,
-      child: InkWell(
+    return TourSpot(
+      Spots.placeTour,
+      child: Material(
+        color: AppColors.primary.withValues(alpha: 0.08),
         borderRadius: AppRadii.mdAll,
-        onTap: () => unawaited(
-          context.push(Routes.tour(place.id), extra: (place: place, city: pack.name, cityId: pack.id)),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.md),
-          child: Row(
-            children: [
-              const IconDisc(Iconsax.headphone, size: 40),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Guided tour',
-                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
-                    ),
-                    Text(line, style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
-                  ],
+        child: InkWell(
+          borderRadius: AppRadii.mdAll,
+          onTap: () => unawaited(
+            context.push(Routes.tour(place.id), extra: (place: place, city: pack.name, cityId: pack.id)),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            child: Row(
+              children: [
+                const IconDisc(Iconsax.headphone, size: 40),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Guided tour',
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+                      ),
+                      Text(line, style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+                    ],
+                  ),
                 ),
-              ),
-              Icon(Iconsax.arrow_right_3, size: 16, color: AppColors.primary),
-            ],
+                Icon(Iconsax.arrow_right_3, size: 16, color: AppColors.primary),
+              ],
+            ),
           ),
         ),
       ),

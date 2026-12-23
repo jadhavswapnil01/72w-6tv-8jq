@@ -5,13 +5,11 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:go_router/go_router.dart';
-
-import '../../../app/routes.dart';
 import '../../../app/theme/tokens.dart';
 import '../../../utils/app_colors.dart';
 import '../../../utils/theme_manager.dart';
 import '../../map/shown_route.dart';
+import '../../map/way_on_map.dart';
 import '../../map/zone_sheet.dart' show zoneColor;
 import '../../map/zones_v2.dart' show ZoneLevel;
 
@@ -147,15 +145,12 @@ class _RouteCompareCardState extends State<RouteCompareCard> {
     );
   }
 
-  Future<void> _go() async => _shown()?.openInMaps();
-
-  /// Draws the chosen way on the main map (with a chip to start it), and goes there.
+  /// Draws the chosen way on the main map (Google Maps is one tap further there), and goes there.
   void _onMap() {
     final r = _shown();
     if (r == null) return;
     HapticFeedback.selectionClick();
-    ShownRoute.current.value = r;
-    GoRouter.of(context).go(Routes.map);
+    WayOnMap.route(context, r);
   }
 
   @override
@@ -252,26 +247,17 @@ class _RouteCompareCardState extends State<RouteCompareCard> {
               AppSpacing.md,
               AppSpacing.md,
             ),
-            child: Row(
-              children: [
-                OutlinedButton.icon(
-                  onPressed: _onMap,
-                  icon: const Icon(Iconsax.map_1, size: 18),
-                  label: const Text('On map'),
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: _onMap,
+                icon: const Icon(Iconsax.routing_2, size: 18),
+                label: Text(
+                  'Go: ${_routes[_chosen].label.toLowerCase()}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: _go,
-                    icon: const Icon(Iconsax.routing_2, size: 18),
-                    label: Text(
-                      'Go: ${_routes[_chosen].label.toLowerCase()}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ],

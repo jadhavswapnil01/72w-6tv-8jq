@@ -175,7 +175,7 @@ def score(z: Zone, w: dict, now: datetime, weight: float = 1.0) -> Optional[dict
     if peak is None:
         return None
     sev = LEVEL_W[peak]
-    if z.kind == "checking":
+    if z.kind in ("checking", "past"):
         sev *= 0.75
     space, why, dist = 0.0, None, None
     if w.get("lat") is not None and _day(w.get("pos_at")) and \
@@ -207,12 +207,15 @@ def score(z: Zone, w: dict, now: datetime, weight: float = 1.0) -> Optional[dict
     critical = peak == "danger" and inside and lead <= 0.25 and z.kind not in ("checking", "town")
     if z.kind == "official" and peak == "danger" and why == "near" and (dist or 0) <= 1.0:
         critical = True
+    if z.kind == "past":
+        rel = min(rel, PUSH_AT / 2)          # over and done: it waits in the inbox and never rings
     return {"relevance": rel, "peak": peak, "why": why, "km": dist, "critical": critical,
             "stop": w.get("_stop")}
 
 
 def message(z: Zone, s: dict, now: datetime) -> tuple[str, str]:
-    title = f"{LEVEL_LABEL[s['peak']]}: {z.title}"
+    past = z.kind == "past"
+    title = z.title if past else f"{LEVEL_LABEL[s['peak']]}: {z.title}"
     if len(title) > 72:
         title = title[:71].rsplit(" ", 1)[0] + "..."
     where = ""
@@ -221,7 +224,10 @@ def message(z: Zone, s: dict, now: datetime) -> tuple[str, str]:
     elif s["why"] == "trip":
         where = f"Near {s['stop']} on your trip." if s.get("stop") else "Near a stop on your trip."
     check = " Not confirmed yet." if z.kind == "checking" else ""
-    body = " ".join(x for x in [_when_text(z, now), where + check, z.advice or ""] if x).strip()
+    if past:
+        where = where.replace("You are in this area.", "Close to where you are.")
+    when = f"{(z.reasons or ['Happened once'])[0]}." if past else _when_text(z, now)
+    body = " ".join(x for x in [when, where + check, z.advice or ""] if x).strip()
     return title, body[:230]
 
 
@@ -316,7 +322,8 @@ async def _deliver(z: Zone, now: datetime, stats: dict) -> None:
                 pushed = await _push(uid, title, body, z.id, False)
         cat = CATEGORIES.get(z.category)
         await _inbox(uid, {"zone_id": z.id, "version": z.version, "title": title, "body": body,
-                           "level": s["peak"], "category": z.category, "icon": cat.icon if cat else "warning",
+                           "level": s["peak"], "category": z.category,
+                           "icon": "info" if z.kind == "past" else cat.icon if cat else "warning",
                            "why": s["why"], "critical": s["critical"], "pushed": pushed, "at": now.isoformat()})
         await r.hset(f"intel:told:{uid}", str(z.id), json.dumps({"level": s["peak"], "pushed": pushed,
                                                                 "critical": s["critical"], "at": now.isoformat()}))
@@ -329,6 +336,9 @@ async def _deliver(z: Zone, now: datetime, stats: dict) -> None:
 async def _cleared(z: Zone, now: datetime, stats: dict) -> None:
     """A zone was refuted or ended: whoever was pushed about it in the last 12 hours sees it cleared."""
     r = cache.redis()
+    if z.kind == "past":                         # it was told as over already
+        await r.delete(f"intel:zone_told:{z.id}")
+        return
     for m in await r.smembers(f"intel:zone_told:{z.id}"):
         uid = m.decode() if isinstance(m, bytes) else m
         raw = await r.hget(f"intel:told:{uid}", str(z.id))

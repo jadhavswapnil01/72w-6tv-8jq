@@ -923,14 +923,14 @@ async def delete_account(
             await db.execute(delete(model).where(col == tid))
         except Exception as e:
             logger.warning(f"[delete_account] cleanup on {model.__tablename__} skipped: {e}")
-    # Saarthi chat history and memory (kept in the intelligence database under a hash of the id).
+    # Saarthi chat history, memory and how its answers came about (kept in the intelligence database under a hash of the id).
     try:
         from sqlalchemy import delete as sa_delete
         from ..intel import db as intel_db
-        from ..intel.models import ChatTurn, UserMemory
+        from ..intel.models import ChatTurn, Trace, UserMemory
         from .intel_v2 import _uid
         async with intel_db.session() as s:
-            for m in (ChatTurn, UserMemory):
+            for m in (ChatTurn, UserMemory, Trace):
                 await s.execute(sa_delete(m).where(m.user_id == _uid(current_user)))
             await s.commit()
     except Exception as e:

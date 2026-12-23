@@ -11,18 +11,8 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../app/theme/tokens.dart';
 import '../../core/ui/glance.dart';
 import '../../utils/app_colors.dart';
+import '../map/way_on_map.dart';
 import 'near.dart';
-
-/// The way to [p] in the maps app: to the very place when Google knows it, on foot when it is close.
-Future<bool> openWay(NearPlace p) => launchUrl(
-  Uri.https('www.google.com', '/maps/dir/', {
-    'api': '1',
-    'destination': '${p.lat},${p.lng}',
-    'destination_place_id': ?p.googleId,
-    if ((p.metres ?? 5000) < 1500) 'travelmode': 'walking',
-  }),
-  mode: LaunchMode.externalApplication,
-);
 
 /// The dialer with the number filled in; nothing is called before the traveller presses the green button there.
 Future<bool> openDialer(String number) => launchUrl(Uri(scheme: 'tel', path: number));
@@ -101,7 +91,8 @@ class _Fact extends StatelessWidget {
   );
 }
 
-/// One place in a list. The row and its arrow open the way there; the phone, when there is one, opens the dialer.
+/// One place in a list. The row and its arrow show the way there on our map; the phone, when there is one, opens the
+/// dialer.
 class NearRow extends StatelessWidget {
   const NearRow({super.key, required this.place, required this.icon, this.color, this.onTap});
 
@@ -116,7 +107,7 @@ class NearRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = place;
     return InkWell(
-      onTap: onTap ?? () => unawaited(openWay(p)),
+      onTap: onTap ?? () => WayOnMap.near(context, p),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.sm + 2, AppSpacing.xs, AppSpacing.sm + 2),
         child: Row(
@@ -155,7 +146,7 @@ class NearRow extends StatelessWidget {
               visualDensity: VisualDensity.compact,
               onPressed: () {
                 HapticFeedback.selectionClick();
-                unawaited(openWay(p));
+                WayOnMap.near(context, p);
               },
               icon: Icon(Iconsax.direct_right, size: 19, color: AppColors.primary),
             ),

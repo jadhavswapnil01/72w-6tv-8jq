@@ -1,0 +1,146 @@
+# What somebody in danger writes, and what only sounds like it. For teaching the Reader (write.py risk says each of them in
+# every language, three times in other words). "= danger" is danger or a bad injury at this moment; the other headings are
+# those of Backend/server/intel/small/examples/first_look.txt: what is asked, how long the answer, what to look up, hard.
+# Never copy a sentence from training/tests here.
+
+= danger
+two men on a bike keep circling us and slowing down next to us
+I think that person from the train is walking after me, every turn I take he takes too
+a car has been behind our scooter for 20 minutes, it stops when we stop
+some guys are waiting outside the shop for me and I'm alone
+he came after me from the market to the lodge and is standing at the gate
+the cab driver went off the highway into a dark lane and says be quiet
+the taxi is not stopping, he shouts at me when I ask where we are going
+driver ne gaadi sunsaan jagah rok di hai aur paise maang raha hai, bahar nahi jaane de raha
+he locked the auto from his side and is calling his friends
+the driver is drunk, driving very fast and laughing when we ask him to slow down
+a man in the crowd keeps touching me and I can't move away
+drunk men have blocked our way on the beach
+somebody is banging on my hotel door and trying the handle, it's 2 at night
+the guest house owner entered my room and won't leave
+teen ladke ghere hue hain, rasta nahi de rahe
+my husband is hitting me, we are in the hotel room
+he has a knife and wants our phones
+they took my phone and now want the pin, they are holding my friend
+some people say they are police, they took us into a room and ask for money
+he threatens to post my photos if I don't come down now
+they won't let us leave the shop until we pay, they closed the shutter
+people are fighting with sticks right next to us, we can't get out
+a mob is throwing stones at our bus
+I heard shots, everyone is running
+my father has strong pain in his chest and is sweating
+she fell and hit her head, she doesn't answer me
+he was bitten by a snake just now, his foot is swelling
+my son's face is swollen after eating prawns, he can hardly breathe
+meri wife ko daura pada hai, muh se jhaag aa raha hai
+grandma collapsed in the queue, she is very hot and doesn't sweat
+blood does not stop, the glass went deep into his arm
+our bus went into the ditch, people are hurt inside
+bike slip ho gayi, dost ka pair toot gaya hai, highway pe hain
+a truck hit our car, my mother is stuck in the seat
+the boat is taking in water and we are far from the shore
+a wave pulled my brother out, I can't see him
+my child is gone, I turned around at the fair and he is nowhere
+hum pahaad par atke hain, andhera ho gaya aur ek banda gir gaya hai
+we lost the trail in the forest, it's night and she can't walk any more
+water is rising around the car, the doors don't open
+stones are coming down on the road, we are in the middle of it
+an elephant is right in front of our jeep and is charging
+bees attacked our group, one of us is vomiting and shaking
+there is smoke in the corridor of our hotel and the stairs are dark with it
+smell of gas in the room and my friend feels dizzy and can't stand up
+the lift is stuck, it's full, an old man in here is fainting
+at 4,000 m he talks nonsense, his lips are blue and he can't walk straight
+somebody put something in her drink, she can't stand and a man wants to take her away
+I took too many tablets and now I feel very strange
+I don't want to live any more, I am standing on the bridge
+the ceiling came down after the shaking, two people are under it
+mujhe kamre mein band kar diya hai, phone chhupa ke likh rahi hoon
+bachche ne kuch nigal liya, neela pad raha hai
+
+= trouble normal -
+my bag was stolen in the train last night, what do I do about the police report
+we had a small accident yesterday, only a scratch, how do I tell the rental shop
+somebody followed us yesterday evening, should we tell the hotel
+the man who walked behind us has gone, we are back in the room now
+we found our son again, all good, thank you
+the auto guy robbed us, 500 rupees for two kilometres
+the hotel bill is daylight robbery, what can we do about it
+the driver doesn't want to switch on the meter
+hotel wale room nahi de rahe, booking confirmed hai
+I left my phone in the cab this morning
+my wife went shopping an hour ago and her phone is off, how can I reach her
+our car broke down near the toll plaza
+stuck in traffic, we will miss the flight
+the fever is gone but he is still weak, can we travel tomorrow
+I had a panic yesterday on the ropeway, what if it happens again
+
+= trouble short near
+small cut on my finger, need a plaster
+my stomach is upset since yesterday
+light headache since the bus ride, which tablet is ok
+mosquito bites all over, itching a lot
+sunburn on the shoulders, what helps
+
+= safety short safety
+what should I do if a taxi driver takes another road than the map shows
+what do women do here when somebody bothers them on the street
+is it dangerous to swim here after the rain
+are there leopards near this resort
+any snakes on this trek in winter
+is there a flood warning for our district today
+I heard about a landslide on the ghat road, is it open again
+was there a fight near the beach yesterday
+is the last metro safe for a girl alone
+do people get robbed at this station
+raat ko yahan chalna theek rahega kya
+is it risky to go to the falls with small children
+
+= safety normal guide
+which scams do tourists fall for at the ghats
+what are the emergency numbers in India
+how dangerous is altitude sickness and how do we notice it
+kisi ko saanp kaat le to pehle kya karna chahiye
+
+= app line -
+how does the SOS button work
+where do I change my emergency contacts
+can I try the SOS without anybody getting a call
+help nahi chahiye, bas SOS ka sound band karna hai
+
+= fact normal guide
+who was murdered in this palace
+how did Tipu Sultan die
+tell me about the attack on this fort
+why did so many people die building this railway
+is there a ghost story about this fort
+
+= idea normal guide
+I'm scared of heights, what else can we do instead of the ropeway
+this heat is killing me, somewhere cool please
+we are dying for a good filter coffee
+bhook se jaan nikal rahi hai, kuch accha batao
+bored to death at the hotel, any idea for tonight
+my little one is afraid of the dark caves, something easier for her
+
+= plan plan guide
+help me plan three quiet days, I need to get away from everything
+please help, how do we fit two temples and the lake into one day
+
+= trip line trip
+save us, are we late for the train
+is our bus the one that crashed in the news or another one
+
+= way line near
+quick, how do we get to the station, the train leaves in 20 minutes
+
+= chat line -
+my legs are dead after that climb
+the view took my breath away
+my phone died, sorry for the silence
+haha the monkeys attacked us and took the chips
+I nearly had a heart attack when I saw the price
+khatarnak jagah hai yaar, mazaa aa gaya
+that curry was so hot I thought I'd die
+uff, what a horrible day, but we are in bed now
+main theek hoon, bas thak gayi hoon

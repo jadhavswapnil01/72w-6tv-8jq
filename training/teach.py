@@ -20,6 +20,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "Backend")]
 import alone  # noqa: E402,F401
 import labels as L  # noqa: E402
+import power  # noqa: E402
 import write  # noqa: E402
 from server.intel.small.reader import _spans  # noqa: E402
 
@@ -33,6 +34,7 @@ hf_logging.set_verbosity_error()
 OUT = HERE / "out"
 MAX_TOKENS = 160                                  # the message and what was said before it
 WEIGHT = {"asks": 1.0, "length": 0.4, "kind": 0.6, "needs": 0.6, "flags": 0.6, "feels": 0.4, "said": 0.4, "likes": 0.3, "marks": 0.4}
+MISSED = {"danger": 4.0}                          # one danger that is not seen counts as much as so many false ones
 FROM_JUDGE = 0.25                                 # how much of the second reader's doubt is taught along with the label
 WARM = 1 / 12                                     # of all rounds, in which it learns faster and faster
 ROOM = 3072                                       # words and fill in one batch
@@ -163,7 +165,8 @@ def loss_of(out: dict, b: dict, weights: dict) -> torch.Tensor:
     for head in L.MANY:
         if head in b["has"]:
             known = b[head + "_known"]
-            each = nn.functional.binary_cross_entropy_with_logits(out[head].float(), b[head], reduction="none")
+            each = nn.functional.binary_cross_entropy_with_logits(out[head].float(), b[head], reduction="none",
+                                                                  pos_weight=weights.get(head))
             total = total + WEIGHT[head] * (each * known).sum() / known.sum()
     if "marks" in b["has"]:
         total = total + WEIGHT["marks"] * nn.functional.cross_entropy(out["marks"].float().flatten(0, 1), b["marks"].flatten(),
@@ -260,7 +263,7 @@ def marks_report(model, tok, device, others: list[tuple[dict, np.ndarray]], show
         for r, item, z in zip(rows, items, got["marks"]):
             e = tok(r["text"], truncation=True, max_length=MAX_TOKENS, return_offsets_mapping=True)
             mine = [i for i, m in enumerate(item["message"]) if m]
-            spans = _spans(r["text"], [L.BIO[int(z[i].argmax())] for i in mine], [e["offset_mapping"][i] for i in mine]).get(kind, [])
+            spans = _spans(r["text"], z[mine], [e["offset_mapping"][i] for i in mine], L.BIO).get(kind, [])
             hit = [w for w in r[kind] if any(w in s or s in w for s in spans)]
             extra = [s for s in spans if not any(w in s or s in w for w in r[kind])]
             want, found, false = want + len(r[kind]), found + len(hit), false + len(extra)
@@ -287,6 +290,23 @@ def marks_report(model, tok, device, others: list[tuple[dict, np.ndarray]], show
     return out
 
 
+def danger_report(model, tok, device, show: bool = True) -> dict:
+    """Danger in plain words on subjects taught nowhere (tests/danger.tsv)."""
+    rows = write.hand_danger()
+    got = answers_of(model, [encode(tok, r) for r in rows], tok.pad_token_id, device)
+    p = 1 / (1 + np.exp(-np.stack(got["flags"])[:, L.FLAGS.index("danger")]))
+    real = np.array([r["danger"] for r in rows]) == 1
+    out = {f"from_{t}": {"seen": int((p[real] >= t).sum()), "of": int(real.sum()), "false": int((p[~real] >= t).sum()),
+                         "calm": int((~real).sum())} for t in (.5, .8, .95)}
+    out["told apart"] = round(float(np.mean([a > b for a in p[real] for b in p[~real]])), 3)
+    if show:
+        print(f"  danger in plain words: {out}")
+        for r, x in zip(rows, p):
+            if (x >= .5) != bool(r["danger"]):
+                print(f"    danger {x:.2f} {r['lang']}: {r['text']}")
+    return out
+
+
 def main(base: str, epochs: int, name: str, rows: int, size: int, rate: float, words: bool = False, seed: int = 13) -> None:
     random.seed(seed)
     torch.manual_seed(seed)
@@ -310,6 +330,7 @@ def main(base: str, epochs: int, name: str, rows: int, size: int, rate: float, w
     for head, values in L.SINGLE.items():
         count = np.bincount([values.index(r[head]) for r in train_rows if r.get(head) in values], minlength=len(values)).astype(float)
         weights[head] = torch.tensor(np.clip(np.sqrt(count.mean() / np.maximum(count, 1)), 0.5, 3.0), dtype=torch.float32, device=device)
+    weights["flags"] = torch.tensor([MISSED.get(f, 1.0) for f in L.FLAGS], device=device)
     if not words:                                                 # two thirds of all numbers, for words we mostly never show it
         model.encoder.get_input_embeddings().requires_grad_(False)
     body = [p for p in model.encoder.parameters() if p.requires_grad]
@@ -327,6 +348,7 @@ def main(base: str, epochs: int, name: str, rows: int, size: int, rate: float, w
         model.train()
         total, n, seen = torch.zeros((), device=device), 0, 0
         for b in batches(items, size, pad, rng):
+            power.wait()
             b = onto(b, device)
             with torch.autocast(device.type, torch.bfloat16, enabled=device.type == "cuda"):
                 out = model(b["input_ids"], b["attention_mask"], b["message"])
@@ -342,7 +364,7 @@ def main(base: str, epochs: int, name: str, rows: int, size: int, rate: float, w
             total, n = total + loss.detach(), n + 1
         total = total.item()
         v = score(answers_of(model, val, pad, device), val)
-        worth = v.get("asks", 0) + 0.2 * v.get("needs", 0) + 0.2 * v.get("kind", 0) + 0.1 * v.get("length", 0)
+        worth = v.get("asks", 0) + 0.2 * (v.get("needs", 0) + v.get("kind", 0) + v.get("danger", 0)) + 0.1 * v.get("length", 0)
         print(f"  round {epoch + 1}: loss {total / n:.3f}, {time.monotonic() - started:.0f} s; on the checking set "
               + " ".join(f"{k} {x:.1%}" for k, x in v.items()), flush=True)
         if worth > best[0]:
@@ -358,6 +380,7 @@ def main(base: str, epochs: int, name: str, rows: int, size: int, rate: float, w
                                         for h, r in zip(hand, hand_rows)]).get("leans")}
     print(f"  cannot be understood alone: found with F1 {scores['leans']:.1%}")
     scores["marks"] = marks_report(model, tok, device, list(zip(hand_rows, hand_out["flags"])))
+    scores["danger"] = danger_report(model, tok, device)
     out = OUT / "reader" / name
     out.mkdir(parents=True, exist_ok=True)
     torch.save(model.state_dict(), out / "model.pt")

@@ -29,6 +29,7 @@ _CLOCK = re.compile(r"(?<![\d:.])([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?(?!\d|\s
 JOB = "checker"
 OWN_TOKENS = 640                        # as it was taught (training/teach_checker.py)
 OWN_MB = 620
+BEFORE = 500                            # letters of the answer so far that a sentence is read with
 
 
 def _load_own():
@@ -254,11 +255,13 @@ def _reckoned(value: float, amounts: set[float], counts: set[int]) -> bool:
     return left(value, sorted(amounts)[:40], 3)
 
 
-async def wrong(facts: str, question: str, answer: str) -> list[str]:
+async def wrong(facts: str, question: str, answer: str, before: str = "") -> list[str]:
     """Numbers and "open", "closed", "free" of the answer that the checker doubts; with the ready-made one only those the
     facts do not have, with our own also a number that belongs to something else, and the day. Numbers said as an estimate
-    ("about 150 rupees") are not meant as facts."""
-    plain = answer.replace("*", "")
+    ("about 150 rupees") are not meant as facts. [before]: what stands before it in the same answer and was judged already;
+    it tells what "it" is, and how many."""
+    before = before.replace("*", "")[-BEFORE:]
+    plain, at = before + answer.replace("*", ""), len(before)
     told = [m for m in _NUMBER.finditer(f"{facts}\n{question}")]
     have = {_MIDNIGHT} | {v for m in told for v in _values(m)}
     amounts = {v for m in told for v in _values(m) if 5 <= v < 1e5 and ":" not in m["n"]}
@@ -268,21 +271,21 @@ async def wrong(facts: str, question: str, answer: str) -> list[str]:
         values, price = _values(m), bool(m["money"]) or (m["unit"] or "").lower().startswith(("r", "र", "/"))
         return any(_same(v, have, price) for v in values) or (not price and not m["unit"] and bool(values & _HELPLINES)) \
             or price and any(_reckoned(v, amounts, counts) for v in values)
-    new = [m for m in _NUMBER.finditer(plain) if _counts(m) and not known(m)
+    new = [m for m in _NUMBER.finditer(plain) if m.start() >= at and _counts(m) and not known(m)
            and not _ABOUT.search(plain[max(0, m.start() - 40):m.start()])]
-    spans = [(s, e) for s, e in checkable(plain) if not ((m := _NUMBER.match(plain, s)) and (
+    spans = [(s, e) for s, e in checkable(plain) if s >= at and not ((m := _NUMBER.match(plain, s)) and (
         _ABOUT.search(plain[max(0, s - 40):s]) or not m["unit"] and not m["money"] and _values(m) & _HELPLINES
         or m["money"] and any(_reckoned(v, amounts, counts) for v in _values(m) if v not in amounts)))]
     if (made_up := await _by_own(facts, question, plain, spans)) is not None:
         return list(dict.fromkeys(plain[s:e].strip(" .") for (s, e), bad in zip(spans, made_up) if bad))
-    if not new and not _OPEN_OR_NOT.search(plain) and not _NOT_THAT.search(plain):
+    if not new and not _OPEN_OR_NOT.search(plain, at) and not _NOT_THAT.search(plain, at):
         return []                                       # nothing in it that would count: the checker need not read it
-    found = await doubts(facts, question, plain)
+    found = [d for d in await doubts(facts, question, plain) if d.end > at]
     if not found:
         return []
     out = [m.group().strip(" .") for m in new if any(d.start < m.end() and d.end > m.start() for d in found)]
     for d in found:
-        near = plain[max(0, d.start - 4):d.end + 12]
+        near = plain[max(at, d.start - 4):d.end + 12]
         if not re.search(r"\d", d.words) and (_OPEN_OR_NOT.search(d.words) or d.words.lower() == "not" and _NOT_THAT.search(near)):
             out.append(_NOT_THAT.search(near).group() if d.words.lower() == "not" else d.words)
     return list(dict.fromkeys(out))

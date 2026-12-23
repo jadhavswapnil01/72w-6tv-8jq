@@ -72,7 +72,7 @@ class _Body extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final a = alert;
-    final color = a.level.color(scheme);
+    final color = a.color(scheme);
     final when = DateFormat('d MMM, HH:mm');
     return ListView(
       padding: EdgeInsets.fromLTRB(AppSpacing.xl, top, AppSpacing.xl, AppSpacing.xxxl),
@@ -83,9 +83,9 @@ class _Body extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.xs),
               decoration: BoxDecoration(color: color.withValues(alpha: 0.15), borderRadius: AppRadii.pillAll),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Icon(a.level.icon, size: 16, color: color),
+                Icon(a.icon, size: 16, color: color),
                 const SizedBox(width: AppSpacing.xs),
-                Text(a.level.label, style: theme.textTheme.labelMedium?.copyWith(color: color, fontWeight: FontWeight.w700)),
+                Text(a.label, style: theme.textTheme.labelMedium?.copyWith(color: color, fontWeight: FontWeight.w700)),
               ]),
             ),
           ],
@@ -101,10 +101,14 @@ class _Body extends StatelessWidget {
         ],
         const SizedBox(height: AppSpacing.xl),
         if (a.city != null && a.city!.isNotEmpty) _Fact(icon: Iconsax.location, label: 'Place', value: placeName(a.city!)),
-        if (a.radius != null && a.radius! > 0)
-          _Fact(icon: Iconsax.radar_2, label: 'Area', value: 'About ${a.radius} m around the spot'),
-        if (a.issued != null) _Fact(icon: Iconsax.clock, label: 'Issued', value: when.format(a.issued!.toLocal())),
-        if (a.expires != null) _Fact(icon: Iconsax.timer_1, label: 'Until', value: when.format(a.expires!.toLocal())),
+        if (a.past)
+          const _Fact(icon: Iconsax.tick_circle, label: 'Now', value: 'It is over; usual care is enough')
+        else ...[
+          if (a.radius != null && a.radius! > 0)
+            _Fact(icon: Iconsax.radar_2, label: 'Area', value: 'About ${a.radius} m around the spot'),
+          if (a.issued != null) _Fact(icon: Iconsax.clock, label: 'Issued', value: when.format(a.issued!.toLocal())),
+          if (a.expires != null) _Fact(icon: Iconsax.timer_1, label: 'Until', value: when.format(a.expires!.toLocal())),
+        ],
         const SizedBox(height: AppSpacing.xl),
         FilledButton.icon(
           onPressed: () => context.go(Routes.map),

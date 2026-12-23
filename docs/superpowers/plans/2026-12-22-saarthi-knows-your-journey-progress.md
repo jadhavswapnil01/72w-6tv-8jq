@@ -9,8 +9,9 @@
 | Release | State |
 |---|---|
 | R1 Repairs (3.1.0) | Merged and live since 23 December 2026, pull request 22 |
-| R2 Answers you can trust (3.2.0) | Under way on `saarthi-3.2`, see below |
-| R3 to R10 | Not started; each task is read again against the code before it begins |
+| R2 Answers you can trust (3.2.0) | Merged and live since 23 December 2026, pull request 23; our own taught models (2.14) follow without a deploy |
+| R3 Foundations (3.3) | Under way on `saarthi-3.3`, see below. 3.3.0 carries flows and what the owner asked for on the way |
+| R4 to R10 | Not started; each task is read again against the code before it begins |
 
 R2, task by task:
 
@@ -29,7 +30,19 @@ R2, task by task:
 | 2.15 Fixes from the second measurement | Done | `4b1d78e` to `8cac788` |
 | 2.16 Words as they are written | Done | the commit "Answers appear while they are written" |
 | 2.17 The right passage first | Measured, not needed (design 23.5) | |
-| Release 3.2.0 | Draft pull request 23; version and notes are in | `a240fe1` |
+| Release 3.2.0 | Merged as pull request 23 | `a240fe1` |
+
+R3, task by task:
+
+| Task | State | Commit |
+|---|---|---|
+| 3.1 Flows | Done for chat, places nearby and plan import | `4701efa` |
+| 3.2 to 3.7 | Open: thumbs, jobs with history, developer section, guides in it, safer storage, switches | |
+| Asked for: words that were shown stay | Done | `4701efa` |
+| Asked for: Home with photos, more to swipe, folding time button | Done | `8182ed5` |
+| Asked for: directions on our own map first | Done | `74e70e7` |
+| Asked for: the tour shows things by itself, tips later | Done | `0415940` |
+| Asked for: a crime that happened once is information (first part of 7.1) | Done | `c3a4d20` |
 
 Answers measured: 85 of 100 (3.1), 93 (first run of R2), 95 (second, all situations), 96 on the twenty plans and places nearby.
 
@@ -118,6 +131,26 @@ Each line: what was decided, why, and what it costs if it was wrong.
 - Our own Checker is asked about each number, day and "open" by itself, also when the number stands in the facts.
 - Alike questions share an answer only when towns, their order, days, numbers and people are the same.
 
+### R3
+
+- Flows are kept for what people see answered: chat, places nearby, plan import. Replanning, score and zones follow when a
+  thumb can point at them (3.2). What the phone alone shows comes along with the thumb.
+- One table, emptied every night of what is older than 30 days. Names and numbers are taken out by a small model on our
+  server before anything is stored; while that model is not there, a flow keeps no words at all. Exact positions stay for the
+  30 days. The server does not know anybody's age: leaving out travellers under 18 comes with R4.
+- A flow names the conversation instead of repeating what was said before.
+- Directions: the map tab draws the way, "Open in Google Maps" is one button further, SOS keeps its direct button. Areas
+  drawn from years of old news are not told as lying on the way. A day plan is drawn with numbered stops.
+- The tour does the swipe and the long press itself, touches are held back meanwhile; only the safety card can be used under
+  the light. What was empty comes back as a single tip: three a day at most, three minutes apart, "No more tips" ends them,
+  and nothing is explained that the traveller has already done.
+- Zones: a crime counts as a pattern from three different ones of a kind within 500 m in 90 days. The hours right after
+  violence are an area for 6 h, 24 h when it was grave; a crash for 24 h. A crime is red only with an official word. If the
+  hours are too short, somebody walks into a place that is still unsafe; if the pattern is too strict, a bad corner is told
+  too late.
+- Photos of places come from Google through the app and are shown with their author; a phone loads one place's photo once a
+  day and at most 60 a day. When the free amount is used up the coloured band is shown.
+
 ## Small things left for later
 
 - "I will keep an eye on the weather" is not caught as a promise.
@@ -133,6 +166,22 @@ Each line: what was decided, why, and what it costs if it was wrong.
 94.4 % of 179 (99.3 % where it is sure, 82 % of messages), kind of place 90 %, guide search 84 % first and 89 % among
 three, checker 9 of 10 planted mistakes without a false alarm. Weak: ideas asked in few words, "we missed it" said in
 Hindi and Tamil, loneliness taken for trouble.
+
+**Second round, evening of 23 December.** Both small models read a message together with the deciding parts on the server;
+their chances are averaged. Right on the hand-labelled first messages (179), the harder ones (124) and the follow-ups (62):
+
+| | first | harder | follow-up | plain danger seen, of 19 (false, of 36) |
+|---|---|---|---|---|
+| deciding parts alone (they never see what was said before) | 94.4 % | 79.8 % | 66.1 % | |
+| mmBERT-small, first round | 93.9 % | 90.3 % | 90.3 % | 7 at 0.5, 6 at 0.95 |
+| MuRIL, first round | 94.4 % | 89.5 % | 88.7 % | 8 at 0.5, 0 at 0.95 |
+| mmBERT-small, with cries for help | 92.7 % | 94.4 % | 90.3 % | 16 at 0.5, 16 at 0.95 (1, 0) |
+| MuRIL, with cries for help | 92.7 % | 90.3 % | 88.7 % | 18 at 0.5, 16 at 0.95 (2, 1) |
+| both new ones and the deciding parts | 96.1 % | 93.5 % | 93.5 % | |
+
+Today the server uses the deciding parts where they are sure and asks Google's free model about the rest. Where all three
+together are sure (0.8 and more: 82, 60 and 50 % of the messages) every one was right. (The message of
+`060d9ab` says 17 of 19 for MuRIL at the strict level; it is 16.) Still weak: being alone or lonely is taken for danger.
 
 **Computer:** Windows laptop, RTX 4050 with 6 GB, 16 GB memory, 50 GB free. Own environment in `training/out/env` (git
 ignores `training/out`). Versions on 23 December: torch 2.16 with CUDA 13.2 or 13.4 (`download.pytorch.org/whl/cu132`),
@@ -180,7 +229,7 @@ know only some of them; what it does not know is left out of the loss, so public
 The scratch files of the cloud session do not move. What was worth keeping is here: `training/measure.py` and its tests,
 `training/towns` (how the table of towns was made), `Frontend/tourist_safety/tool/shots` (pictures without a phone).
 
-1. Check out `saarthi-3.2`.
+1. Check out the branch named in the table above.
 2. App: `cd Frontend/tourist_safety && flutter pub get && flutter analyze lib test && flutter test`. Pictures of any screen
    without a phone: `python tool/shots/run.py tool/shots/example_chat.dart`, results in `build/shots`.
 3. Server: `cd Backend`, `docker compose up -d --build db redis postgres ganache backend`, then the tests as in `CLAUDE.md`.

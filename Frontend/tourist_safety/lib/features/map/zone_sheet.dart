@@ -22,6 +22,19 @@ Color zoneColor(ZoneLevel? level) => switch (level) {
   null => const Color(0xFF94A3B8),
 };
 
+/// What happened once and is over: a small mark to read, in no warning colour.
+const pastColor = Color(0xFF64748B);
+
+String _day(DateTime t) {
+  final now = DateTime.now();
+  final days = DateTime(now.year, now.month, now.day).difference(DateTime(t.year, t.month, t.day)).inDays;
+  return switch (days) {
+    <= 0 => 'Today',
+    1 => 'Yesterday',
+    _ => '$days days ago',
+  };
+}
+
 String _time(BuildContext context, DateTime t) {
   final now = DateTime.now();
   final hm = MaterialLocalizations.of(
@@ -126,18 +139,22 @@ class _ZoneDetailsState extends State<ZoneDetails> {
     final now = DateTime.now();
     final at = widget.at ?? now;
     final level = z.levelAt(at);
-    final color = zoneColor(level ?? z.level);
-    final next = z.nextChange(at);
+    final color = z.past ? pastColor : zoneColor(level ?? z.level);
+    final next = z.past ? null : z.nextChange(at);
     final event = (_detail?['event'] as Map?)?.cast<String, Object?>();
     final sources = z.sources;
     final confidence = z.confidence ?? (z.checking ? 0.4 : 0.8);
     final glance = <Glance>[
-      Glance(
-        _levelIcon(level),
-        widget.at == null ? 'Now' : 'At that time',
-        level?.label ?? 'Not in force',
-        color: zoneColor(level),
-      ),
+      if (z.past) ...[
+        if (z.validFrom case final from?) Glance(Iconsax.calendar_1, 'Happened', _day(from), color: pastColor),
+        Glance(Iconsax.tick_circle, 'Now', 'It is over', color: AppColors.successText),
+      ] else
+        Glance(
+          _levelIcon(level),
+          widget.at == null ? 'Now' : 'At that time',
+          level?.label ?? 'Not in force',
+          color: zoneColor(level),
+        ),
       if (next != null)
         Glance(
           Iconsax.clock,
@@ -188,7 +205,9 @@ class _ZoneDetailsState extends State<ZoneDetails> {
                             child: Text(
                               [
                                 z.categoryLabel,
-                                z.checking
+                                z.past
+                                    ? 'good to know'
+                                    : z.checking
                                     ? 'being checked'
                                     : (z.history ? 'from past news' : 'confirmed'),
                               ].join('  ·  '),

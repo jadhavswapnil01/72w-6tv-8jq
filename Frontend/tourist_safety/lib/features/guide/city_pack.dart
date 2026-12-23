@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
+import '../../core/places/place_photos.dart' show PhotoPlace;
 import '../ai/rag/city_guides.dart';
 import '../ai/rag/city_guides_service.dart';
 
@@ -421,6 +422,9 @@ class PackPlace {
   ];
 
   String get categoryLabel => placeCategoryLabel(category);
+
+  /// How Google's photos of it are found.
+  PhotoPlace get photos => (googleId: googlePlaceId, name: name, lat: lat, lng: lng);
 }
 
 @immutable

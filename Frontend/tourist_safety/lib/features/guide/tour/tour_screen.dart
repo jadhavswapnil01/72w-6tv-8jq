@@ -14,9 +14,9 @@ import '../../../widgets/app_page.dart';
 import '../../ai/assistant/assistant_language.dart';
 import '../../ai/assistant/chat_cards.dart' show cardIcon;
 import '../../ai/assistant/voice_io.dart';
+import '../../map/way_on_map.dart';
 import '../../trips/trip_line.dart';
 import '../city_pack.dart';
-import '../guide_sheets.dart' show openDirections;
 import 'guide_ask_sheet.dart';
 import 'tour.dart';
 
@@ -306,14 +306,12 @@ class _TourScreenState extends State<TourScreen> {
                     DetailsLink(
                       label: 'Directions',
                       icon: Iconsax.routing,
-                      onTap: () => unawaited(
-                        openDirections(
-                          context,
-                          name: place.name,
-                          lat: place.lat,
-                          lng: place.lng,
-                          googlePlaceId: place.googlePlaceId,
-                        ),
+                      onTap: () => WayOnMap.show(
+                        context,
+                        place.name,
+                        lat: place.lat,
+                        lng: place.lng,
+                        googleId: place.googlePlaceId,
                       ),
                     ),
                   if (tour.sources.isNotEmpty)

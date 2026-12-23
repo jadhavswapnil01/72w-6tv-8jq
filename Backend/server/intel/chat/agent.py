@@ -27,6 +27,7 @@ from ..llm.run import generate, image_part, quota_hit, run_text
 from ..models import ChatTurn
 from ..small import grounded
 from ..trips import plan as plan_mod
+from .. import trace
 from . import answers, cards, claims, gate, memory, prompt, route, tools, whereabouts
 
 logger = logging.getLogger(__name__)
@@ -259,13 +260,13 @@ def _tappable(ctx: tools.Ctx) -> bool:
 
 
 async def _keep_word(ctx: tools.Ctx, text: str, contents: list[dict], system: str, decl: list[dict], left: float,
-                     about_app: bool = False) -> str:
-    """The answer with its word kept. What it says was done but was not, is done or offered now: the model gets one
+                     about_app: bool = False, read: str = "") -> str:
+    """[text], what they have not [read] yet of the answer, with its word kept. What it says was done but was not, is done or offered now: the model gets one
     more call in which it may only use the tool it spoke of. What is still not true after that is said as it is.
     [about_app]: they asked how to do something in the app, so the button that opens the screen belongs to the answer."""
     missing = claims.unsupported(text, ctx.did)
     ready = ctx.did | ctx.offered
-    if ctx.wants and not ready & claims.REMINDERS and not text.rstrip().endswith("?"):
+    if ctx.wants and not ready & claims.REMINDERS and not (read + text).rstrip().endswith("?"):
         missing |= ctx.wants                               # asked for, and the answer passed over it
     if "share_location" in missing and "share_location" not in ready:
         await tools.t_app_action(ctx, "share_location", "Share location")
@@ -281,7 +282,7 @@ async def _keep_word(ctx: tools.Ctx, text: str, contents: list[dict], system: st
             "(Your answer says this is taken care of, but no tool ran. Call the tool now, with the details from "
             "this conversation" + ("; for the reminder: kind place_reminder or reminder.)" if reminder else ".)"))
         try:
-            res = await generate("chat_quick", [*contents, {"role": "model", "parts": [{"text": text}]},
+            res = await generate("chat_quick", [*contents, {"role": "model", "parts": [{"text": read + text}]},
                                                 {"role": "user", "parts": [{"text": ask}]}], system=system, tools=decl,
                                  tool_config={"functionCallingConfig": {"mode": "ANY", "allowedFunctionNames": names}},
                                  deadline_s=min(25.0, left - 4))
@@ -291,6 +292,7 @@ async def _keep_word(ctx: tools.Ctx, text: str, contents: list[dict], system: st
         except LLMError as exc:
             logger.info("chat: a promise could not be carried out: %s", exc)
     if missing:
+        trace.step("said but not done", sorted(missing))
         logger.info("chat: said but not done: %s; now done %s, offered %s", sorted(missing), sorted(ctx.did),
                     sorted(ctx.offered))
     text = claims.settle(text, ctx.did, ctx.offered, ctx.language)
@@ -343,14 +345,17 @@ def _step(name: str, state: str, result: Optional[dict] = None) -> dict:
     return {"tool": out if result is None else {**out, "ok": "error" not in result}}
 
 
+_UNREAD = "WHAT YOU WROTE BEFORE LOOKING THIS UP WAS NOT SHOWN TO THEM. Write the whole answer now."
+
+
 async def think(ctx: tools.Ctx, contents: list[dict], system: str, look: route.Look, message: str, *, facts: str = "",
                 image: bool = False, started: Optional[float] = None, models: Optional[list[str]] = None,
                 live: bool = False) -> AsyncIterator[dict]:
     """The lookups, the rounds of tools, the answer. Events: {"tool"} as each one starts and ends (cards and buttons it made
-    are on [ctx] by then), last {"answer": {"text", "raw", "model", "next", "shown"}}: raw is what the model wrote before it
-    was checked. [live]: checked sentences go out as {"delta"} while the model writes (gate.py), and {"replace": ""} takes
-    them back; "shown" is what then stands on the screen. Raises LLMError when no model answers. Needs no database of its
-    own, so it can be measured alone."""
+    are on [ctx] by then), last {"answer": {"text", "raw", "model", "next", "shown", "put_right"}}: raw is what the model wrote before it
+    was checked. Every sentence is checked, and put right where it has to be, as it is written (gate.py). [live]: it goes out
+    at once as {"delta"} and stays; "shown" is what then stands on the screen, the beginning of the text. Raises LLMError when
+    no model answers. Needs no database of its own, so it can be measured alone."""
     started = started or time.monotonic()
     task = "chat_vision" if image else TASK_OF[look.lane]
     whole, looking, words = LIMITS["best" if image else look.lane]
@@ -370,7 +375,7 @@ async def think(ctx: tools.Ctx, contents: list[dict], system: str, look: route.L
             {"functionCall": {"id": f"look{i}", "name": n, "args": a}} for i, (n, a) in enumerate(first)])})
         contents.append({"role": "user", "parts": [
             {"functionResponse": {"id": f"look{i}", "name": n, "response": r}} for i, ((n, _), r) in enumerate(zip(first, results))]})
-    raw, model, shown = "", None, ""
+    raw, model, note = "", None, None
     planned: list[str] = []                             # the steps plan_day worked out, with their times
     small_talk = image or look.talk or look.intent in ("chat", "other", "app")      # nothing in it that facts could support
 
@@ -379,32 +384,38 @@ async def think(ctx: tools.Ctx, contents: list[dict], system: str, look: route.L
         return [*(claims.strangers(text, "\n".join(known)) if look.intent == "near" else []),
                 *claims.off_plan(text, planned, "\n".join([facts, message, *said[given:]]))]
 
-    async def fine(sentence: str) -> bool:
-        """May this sentence be shown before the whole answer is checked? The same questions as below, one sentence long."""
-        if claims.unsupported(sentence, ctx.did) or claims.invented(sentence, "\n".join(known)) or odd(sentence) \
-                or (claims.points_down(sentence) and not _tappable(ctx)):
-            return False
-        return small_talk or not await grounded.wrong("\n".join(said), message, sentence)
+    def left() -> float:
+        return whole - (time.monotonic() - started)
 
+    async def right(text: str, part: bool = False) -> str:
+        """[text], a sentence or more of the answer, without what nobody said."""
+        text = await _keep_facts(text, "\n".join(known), contents, system, left(), part)
+        return text if small_talk or not text else await _second_look(text, "\n".join(said), message, contents, system, left(),
+                                                                      odd, part, door.shown)
+
+    async def settle(sentence: str) -> Optional[str]:
+        """What a sentence says was done, and a button it speaks of, can only be judged when the model is through."""
+        if claims.unsupported(sentence, ctx.did) or (claims.points_down(sentence) and not _tappable(ctx)):
+            return None
+        return await right(sentence, part=True)
+
+    door = gate.Gate(settle)
     for round_ in range(MAX_ROUNDS + 1):
         spent = time.monotonic() - started
         last = round_ == MAX_ROUNDS or spent > looking or look.talk or look.emergency
-        ask = dict(system=system, tools=decl, tool_config={"functionCallingConfig": {"mode": "NONE" if last else "AUTO"}},
-                   deadline_s=max(10.0, whole - spent), words_s=max(3.0, words - spent), models=models)
-        if live:
-            if shown:                                   # said before a lookup ("Let me see"): not part of the answer
-                yield {"replace": ""}
-            door = gate.Gate(fine)
-            writing = asyncio.create_task(generate(task, contents, on_text=door.feed, on_restart=door.restart, **ask))
-            try:
-                async for piece in door.until(writing):
+        door.begin(may_look=not last)
+        writing = asyncio.create_task(generate(
+            task, contents, system=f"{system}\n\n{note}" if note else system, tools=decl, on_text=door.feed, on_restart=door.restart,
+            tool_config={"functionCallingConfig": {"mode": "NONE" if last else "AUTO"}}, deadline_s=max(10.0, whole - spent),
+            words_s=max(3.0, words - spent), models=models))
+        try:
+            async for piece in door.until(writing):
+                if live:
                     yield {"delta": piece}
-                res = await writing
-            finally:
-                writing.cancel()                        # they closed the chat: nobody waits for the rest
-            shown = door.shown
-        else:
-            res = await generate(task, contents, **ask)
+            res = await writing
+        finally:
+            writing.cancel()                            # they closed the chat: nobody waits for the rest
+        door.end(res.text)
         model = res.model
         calls = res.data or []
         if not calls or last:
@@ -426,73 +437,76 @@ async def think(ctx: tools.Ctx, contents: list[dict], system: str, look: route.L
             said.append(told)
             replies.append({"functionResponse": {"name": name, "response": result, **({"id": c["id"]} if c.get("id") else {})}})
         contents.append({"role": "user", "parts": replies})
+        note = door.goes_on() or (_UNREAD if res.text.strip() else None)
     raw, nexts = prompt.split_next(prompt.tidy(raw))
-    if not raw:                                         # it wanted to look up still more, or wrote only what to ask next
+    rest, _ = prompt.split_next(prompt.tidy(door.unshown()))
+    if not (door.shown or rest):                        # it wanted to look up still more, or wrote only what to ask next
         contents.append({"role": "user", "parts": [{"text": "(No more lookups. Write your answer to my message now from what "
                                                     "you have, and say in a few words what you could not find.)"}]})
         res = await generate("chat_quick", contents, system=system, tools=decl,
                              tool_config={"functionCallingConfig": {"mode": "NONE"}},
                              deadline_s=max(15.0, whole - (time.monotonic() - started)))
-        raw, more = prompt.split_next(prompt.tidy(res.text))
-        model, nexts = res.model, more or nexts
-    answer = raw
-
-    def left() -> float:
-        return whole - (time.monotonic() - started)
-
-    if answer:
-        answer = await _keep_word(ctx, answer, contents, system, decl, left(), look.intent == "app")
-        answer = await _keep_facts(answer, "\n".join(known), contents, system, left())
-        if not small_talk:
-            answer = await _second_look(answer, "\n".join(said), message, contents, system, left(), odd)
-    yield {"answer": {"text": answer, "raw": raw, "model": model, "next": nexts, "shown": shown}}
+        rest, more = prompt.split_next(prompt.tidy(res.text))
+        raw, model, nexts = rest, res.model, more or nexts
+    if door.shown or rest:
+        trace.step("written", raw)
+        rest = await _keep_word(ctx, rest, contents, system, decl, left(), look.intent == "app", door.shown)
+        rest = await right(rest, part=bool(door.shown)) if rest else ""
+    yield {"answer": {"text": (door.shown + rest).strip(), "raw": raw, "model": model, "next": nexts,
+                      "shown": door.shown if live else "", "put_right": door.put_right}}
 
 
-async def _keep_facts(text: str, known: str, contents: list[dict], system: str, left: float) -> str:
-    """A platform, seat or phone number nobody gave is taken out: written again without it, else cut."""
+async def _again(text: str, wrong: str, contents: list[dict], system: str, left: float) -> str:
+    """[text], a sentence or more of the answer, as the model writes it when it hears what is [wrong]; "" when it does not."""
+    if left <= 12:
+        return ""
+    try:
+        res = await generate("chat_quick", [*contents, {"role": "model", "parts": [{"text": text}]}, {"role": "user", "parts": [
+            {"text": f"({wrong} Write only this text again: nothing before it, nothing after it, nothing new.)"}]}],
+            system=system, deadline_s=min(7 + len(text) / 100, 18.0, left - 4))
+    except LLMError as exc:
+        logger.info("chat: could not be written again: %s", exc)
+        return ""
+    again, _ = prompt.split_next(prompt.tidy(res.text))
+    return again if len(again) <= len(text) * 1.5 + 80 else ""
+
+
+async def _keep_facts(text: str, known: str, contents: list[dict], system: str, left: float, part: bool = False) -> str:
+    """A platform, seat or phone number nobody gave is taken out: written again without it, else cut. [part]: only a sentence
+    of the answer, which may go as a whole."""
     made_up = claims.invented(text, known)
     if not made_up:
         return text
     logger.info("chat: %d number(s) without a source taken out", len(made_up))
-    if left > 12:
-        ask = ("(Nobody told you " + ", ".join(made_up) + ". Write your answer again without it, and say in a few words where "
-               "to find it. Change nothing else.)")
-        try:
-            res = await generate("chat_quick", [*contents, {"role": "model", "parts": [{"text": text}]},
-                                                {"role": "user", "parts": [{"text": ask}]}], system=system,
-                                 deadline_s=min(20.0, left - 4))
-            again, _ = prompt.split_next(prompt.tidy(res.text))
-            if again and not claims.invented(again, known):
-                return again
-        except LLMError as exc:
-            logger.info("chat: could not be written again: %s", exc)
-    return claims.without(text, made_up)
+    again = await _again(text, f"Nobody told you {', '.join(made_up)}. Leave it out and say in a few words where to find it.",
+                         contents, system, left)
+    if not again or claims.invented(again, known):
+        again = claims.without(text, made_up, all_of_it=not part)
+    trace.step("nobody said", {"what": made_up, "was": text, "is": again})
+    return again
 
 
 async def _second_look(text: str, facts: str, message: str, contents: list[dict], system: str, left: float,
-                       odd: Callable[[str], list[str]] = lambda text: []) -> str:
+                       odd: Callable[[str], list[str]] = lambda text: [], part: bool = False, before: str = "") -> str:
     """Prices, times and "open" or "closed" that the facts do not support (small/grounded.py), and what [odd] finds: the
-    model checks them once more, and what stays without a source is taken out."""
+    model checks them once more, and what stays without a source is taken out. [part]: only a sentence of the answer, with
+    what stands [before] it."""
     async def doubts(t: str) -> list[str]:
-        return list(dict.fromkeys([*odd(t), *await grounded.wrong(facts, message, t)]))
+        return list(dict.fromkeys([*odd(t), *await grounded.wrong(facts, message, t, before)]))
     doubtful = await doubts(text)
     if not doubtful:
         return text
     logger.info("chat: %d fact(s) checked again", len(doubtful))
-    if left > 12:
-        ask = ("(Check this against what you were given: " + ", ".join(f'"{d}"' for d in doubtful[:12]) + ". Where it is wrong, "
-               "or nobody told you, correct it or leave it out. Keep every other word of your answer. Write only the answer.)")
-        try:
-            res = await generate("chat_quick", [*contents, {"role": "model", "parts": [{"text": text}]},
-                                                {"role": "user", "parts": [{"text": ask}]}], system=system,
-                                 deadline_s=min(18.0, left - 4))
-            again, _ = prompt.split_next(prompt.tidy(res.text))
-            if len(again) >= len(text) * 0.4 and len(still := await doubts(again)) < len(doubtful):
-                text, doubtful = again, still
-        except LLMError as exc:
-            logger.info("chat: not checked again: %s", exc)
-    out = [d for d in doubtful if any(c.isdigit() for c in d) or d in odd(text)]
-    return claims.without(claims.without_steps(text, out), out) if out else text
+    first, was = doubtful, text
+    again = await _again(text, "Check this against what you were given: " + ", ".join(f'"{d}"' for d in doubtful[:12])
+                         + ". Where it is wrong, or nobody told you, correct it or leave it out. Keep every other word.",
+                         contents, system, left)
+    if len(again) >= len(text) * 0.4 and len(still := await doubts(again)) < len(doubtful):
+        text, doubtful = again, still
+    if out := [d for d in doubtful if any(c.isdigit() for c in d) or d in odd(text)]:
+        text = claims.without(claims.without_steps(text, out), out, all_of_it=not part)
+    trace.step("doubtful", {"what": first, "was": was, "is": text})
+    return text
 
 
 SHORTER = """This is an answer Saarthi, a travel companion app, gave a traveller. They want it shorter. Say it again in at most
@@ -606,8 +620,10 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
     plan = await tools.my_plan(ctx)
     contents = await history(s, user_id, conv, client_history or [], [r.id for r in again])
     earlier = await _earlier(s, user_id, conv, message, talk) if conversation_id else ""
-    look = sure or await route.look(message, moment=prompt.moment_text(ctx, plan, city_hint), before=[
-        ("assistant" if c["role"] == "model" else "user", p["text"]) for c in contents for p in c["parts"] if "text" in p])
+    said = [("assistant" if c["role"] == "model" else "user", p["text"]) for c in contents for p in c["parts"] if "text" in p]
+    moment = prompt.moment_text(ctx, plan, city_hint)
+    look = sure or await route.look(message, moment=moment, before=said)
+    trace.knew(conversation=conv, moment=moment)
     if look.emergency and not emergency:             # only clear with what was said before
         emergency = True
         for a in await _sos(ctx):
@@ -618,6 +634,7 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
     if want == "more":
         look.depth = route.step(depth or look.depth, "more")
         look.lane = route.lane_of(look)
+    trace.step("look", look.model_dump())
     facts = prompt.facts(ctx, look, mem=mem, city_hint=city_hint, plan=plan, earlier=earlier)
     system = prompt.system(look, facts, code, message=message, can_ask=ctx.can_ask, photo=bool(images))
     parts: list[dict] = [{"text": message.strip()[:2000]}]
@@ -630,13 +647,13 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
         contents += [{"role": "model", "parts": [{"text": previous.strip()[:4000]}]}, {"role": "user", "parts": [{"text":
                      "(They tapped More: go deeper than that answer, with what it left out. Do not repeat it.)"}]}]
 
-    answer, model, nexts, seen, first = "", None, [], "", None      # seen: what stands on their screen already
+    answer, model, nexts, seen, mended, first = "", None, [], "", 0, None      # seen: what stands on their screen already
     try:
         async for ev in think(ctx, contents, system, look, message, facts=facts, image=bool(images), started=started,
                               models=None if images else await route.models_for(user_id, TASK_OF[look.lane]),
                               live="replace" in (can_render or ())):
             if "answer" in ev:
-                answer, model, nexts, seen = (ev["answer"][k] for k in ("text", "model", "next", "shown"))
+                answer, model, nexts, seen, mended = (ev["answer"][k] for k in ("text", "model", "next", "shown", "put_right"))
             else:
                 if first is None and "delta" in ev:
                     first = time.monotonic() - started
@@ -666,8 +683,9 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
         yield {"replace": answer}
     for piece in _chunks(more or ""):
         yield {"delta": piece}
-    logger.info("chat: first words after %.1f s, all after %.1f s (%s)", first if first is not None else time.monotonic() - started,
-                time.monotonic() - started, "replaced" if more is None else "as written" if seen else "at once")
+    logger.info("chat: first words after %.1f s, all after %.1f s (%s, %d put right)", first if first is not None else
+                time.monotonic() - started, time.monotonic() - started, "replaced" if more is None else "as written" if seen
+                else "at once", mended)
     for b in shown:
         yield {"block": b}
     # The way there is on the card already: no second button for it.

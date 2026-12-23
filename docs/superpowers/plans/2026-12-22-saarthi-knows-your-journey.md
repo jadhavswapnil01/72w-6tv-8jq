@@ -489,11 +489,12 @@ they are written; any other app gets the answer as before.
 `model`, `version`, `app_version`, `kept_until`; `async with flow(uid, feature, input) as f: f.step(name, data)`; `f.id`
 is returned to the app as `flow_id`.
 
-- [ ] Tests: `steps keep order and time`; `keys, tokens and phone numbers are masked`; `a flow never breaks the request
+- [x] Tests: `steps keep order and time`; `keys, tokens and phone numbers are masked`; `a flow never breaks the request
   when storing fails`; `kept 30 days`.
-- [ ] Names and numbers a person wrote are hidden by the personal-data model before a flow is stored (design 23.2); the
+- [x] Names and numbers a person wrote are hidden by the personal-data model before a flow is stored (design 23.2); the
   masks above stay as the first net. Test: `"I am Asha, call me on ..." is stored without both`.
-- [ ] Used by chat, near, questions, import, replan, safety score, zones. Commit.
+- [x] Used by chat, near, import.
+- [ ] Used by questions, replan, safety score, zones: with 3.2, when a thumb can point at them.
 
 ### Task 3.2: Thumbs everywhere
 
@@ -806,6 +807,12 @@ with 50 invented stories.
 **Interfaces:** `class Worth(BaseModel): happened, place_ok, still_true, meets_visitor, can_act, who: list[str], outcome:
 zone|town_note|trip_note|nothing, why`; `def decide(story, now) -> Worth`; `LIMITS_H: dict[str, int]`.
 
+- [x] In 3.3 already, as plain rules without a model: `judge(event, now, by_authority, others)` with `zone | past |
+  nothing`. `a stabbing two days ago: information, never an area`; `the same two hours later: an area until six hours
+  after`; `a spate of thefts, or the third in one place: an area, never red`; `a crash 30 hours ago: nothing`. Zone kind
+  `past`: a grey mark on the map, "Good to know" on Home, not in fences, routes, score, pushes.
+- [ ] The model's reading replaces the word lists of `worth.py` (does it come back, is it over, can a visitor meet it), and
+  crimes near each other in kind count together. Compare with the rules on 50 stories before the switch.
 - [ ] Tests: `card fraud against a resident: nothing or town note`; `fake taxi touts at the station: zone`; `crash 30 hours
   ago: nothing`; `known only by its town: never a zone`; `three thefts in one market in 90 days: zone as a pattern`; `New
   Year traffic order for tonight: zone until its end`; `article of today about an event of last year: nothing`. Commit.

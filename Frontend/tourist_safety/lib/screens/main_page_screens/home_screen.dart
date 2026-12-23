@@ -322,12 +322,9 @@ Future<void> _refreshAll() async {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const SizedBox(height: AppSpacing.sm),
-                    TourSpot(
-                      Spots.safety,
-                      // Scrolls away like the rest (fading it left a blank gap); the header
-                      // shows the score once the ring is under it.
-                      child: Entrance(child: _buildSafetyCard()),
-                    ),
+                    // Scrolls away like the rest (fading it left a blank gap); the header
+                    // shows the score once the ring is under it.
+                    Entrance(child: _buildSafetyCard()),
                     // A running "Walk me home" check-in (time left, I'm safe), or at night an invitation to start one.
                     const CheckInCard(),
                     // What Saarthi wants to change (Yes / No) and what it changed lately (Undo).
@@ -346,6 +343,8 @@ Future<void> _refreshAll() async {
                         ),
                       ),
                     ),
+                    // Ideas for this hour and places nearby: Home is for exploring as much as for staying safe.
+                    const Entrance(order: 3, child: ExploreCard()),
                     // Only while there are alerts: an empty "no alerts" card is noise.
                     AnimatedSize(
                       duration: AppLayout.motion(context, AppMotion.medium),
@@ -355,17 +354,19 @@ Future<void> _refreshAll() async {
                           ? Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                _sectionTitle('Live alerts', Iconsax.notification_bing),
-                                AlertsCarousel(
-                                  alerts: _homeAlerts,
-                                  onOpen: (id) => context.push(Routes.alert(id)),
+                                _sectionTitle('Live alerts', Iconsax.notification_bing, count: _homeAlerts!.length),
+                                TourSpot(
+                                  Spots.alerts,
+                                  ready: _homeAlerts!.length > 1,
+                                  child: AlertsCarousel(
+                                    alerts: _homeAlerts,
+                                    onOpen: (id) => context.push(Routes.alert(id)),
+                                  ),
                                 ),
                               ],
                             )
                           : const SizedBox(width: double.infinity),
                     ),
-                    // Ideas for this hour and places nearby: Home is for exploring as much as for staying safe.
-                    const Entrance(order: 3, child: ExploreCard()),
                     Entrance(order: 3, child: _sectionTitle('Your trip', Iconsax.routing_2)),
                     Entrance(
                       order: 4,
@@ -426,8 +427,9 @@ Future<void> _refreshAll() async {
   }
 
 /// A section heading: more room above than below, so it reads with what follows.
-/// One heading style for every Home section: a small tinted icon tile, then the title.
-Widget _sectionTitle(String text, IconData icon) {
+/// One heading style for every Home section: a small tinted icon tile, then the title, and how many there are when it is
+/// more than one.
+Widget _sectionTitle(String text, IconData icon, {int count = 1}) {
   final scheme = Theme.of(context).colorScheme;
   return Padding(
     padding: const EdgeInsets.only(top: AppSpacing.xl, bottom: AppSpacing.md),
@@ -441,6 +443,16 @@ Widget _sectionTitle(String text, IconData icon) {
         ),
         const SizedBox(width: AppSpacing.sm),
         Text(text, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+        if (count > 1)
+          Container(
+            margin: const EdgeInsets.only(left: AppSpacing.sm),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            decoration: BoxDecoration(color: scheme.primary, borderRadius: AppRadii.pillAll),
+            child: Text(
+              '$count',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: scheme.onPrimary, height: 1.2),
+            ),
+          ),
       ],
     ),
   );
@@ -452,24 +464,28 @@ Widget _buildSafetyCard() => Consumer(
         final score = scoreAsync.value;
         final status = ref.watch(guardianStatusProvider).value;
         final area = score == null ? null : ref.watch(areaNameProvider(areaKey(score.lat, score.lon))).value;
-        return SafetyCard(
-          score: score,
-          status: status,
-          now: DateTime.now(),
-          loading: scoreAsync.isLoading && !scoreAsync.hasValue,
-          refreshing: _refreshingScore,
-          areaName: area,
-          onUseGps: _useGpsOnce,
-          onRefresh: _refreshSafetyScore,
-          onProtection: (on) => _setProtection(on, scanner: status?.scannerEnabled ?? true),
-          loadDetails: () => score == null
-              ? Future.value(const <String, dynamic>{})
-              : _apiService.calculateSafetyScore(latitude: score.lat, longitude: score.lon),
-          onFix: (fix) => switch (fix) {
-            ScoreFix.location => _onHomeAction(const HomeAction(HomeActionKind.turnOnLocation, '')),
-            ScoreFix.permissions => context.push(Routes.settingsPermissions),
-            ScoreFix.restart => _setProtection(true, scanner: status?.scannerEnabled ?? true),
-          },
+        return TourSpot(
+          Spots.safety,
+          ready: score != null,
+          child: SafetyCard(
+            score: score,
+            status: status,
+            now: DateTime.now(),
+            loading: scoreAsync.isLoading && !scoreAsync.hasValue,
+            refreshing: _refreshingScore,
+            areaName: area,
+            onUseGps: _useGpsOnce,
+            onRefresh: _refreshSafetyScore,
+            onProtection: (on) => _setProtection(on, scanner: status?.scannerEnabled ?? true),
+            loadDetails: () => score == null
+                ? Future.value(const <String, dynamic>{})
+                : _apiService.calculateSafetyScore(latitude: score.lat, longitude: score.lon),
+            onFix: (fix) => switch (fix) {
+              ScoreFix.location => _onHomeAction(const HomeAction(HomeActionKind.turnOnLocation, '')),
+              ScoreFix.permissions => context.push(Routes.settingsPermissions),
+              ScoreFix.restart => _setProtection(true, scanner: status?.scannerEnabled ?? true),
+            },
+          ),
         );
       },
     );

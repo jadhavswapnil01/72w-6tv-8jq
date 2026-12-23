@@ -148,7 +148,7 @@ class Zone(IntelBase):
     id = Column(BigInteger, primary_key=True)
     city_id = Column(Integer, ForeignKey("cities.id", ondelete="CASCADE"), index=True)
     event_id = Column(BigInteger, ForeignKey("events.id", ondelete="SET NULL"), index=True)
-    kind = Column(String(16), nullable=False)          # explicit | diffuse | checking | official | authority | town
+    kind = Column(String(16), nullable=False)          # explicit | diffuse | checking | official | authority | town | past
     level = Column(String(10), nullable=False)          # caution | avoid | danger
     category = Column(String(32), nullable=False)
     title = Column(Text, nullable=False)
@@ -385,6 +385,28 @@ class ChatCache(IntelBase):
     hits = Column(Integer, nullable=False, default=0)
     created_at = Column(DateTime(timezone=True), server_default=_now())
     expires_at = Column(DateTime(timezone=True), nullable=False, index=True)
+
+
+class Trace(IntelBase):
+    """The flow of one smart answer: what was asked, what was known, each step, what was shown (trace.py). Names and numbers
+    are hidden before it is stored; it goes after 30 days."""
+    __tablename__ = "traces"
+    __table_args__ = (Index("ix_traces_user", "user_id", "at"),)
+
+    id = Column(String(24), primary_key=True)
+    user_id = Column(String(64), nullable=False)                     # the same hash as in chat rows
+    feature = Column(String(24), nullable=False)                     # chat | near | import | question | score
+    at = Column(DateTime(timezone=True), nullable=False)
+    took_s = Column(Float, nullable=False, default=0)
+    input = Column(JSONB)
+    state = Column(JSONB)
+    steps = Column(JSONB, nullable=False, default=list)              # [{name, at, data}]
+    models = Column(JSONB, nullable=False, default=list)             # [{for, model, at, took, how}]
+    output = Column(JSONB)
+    model = Column(String(60))                                       # the one whose answer was shown
+    version = Column(String(16), nullable=False)                     # of the server
+    app_version = Column(String(24))
+    kept_until = Column(DateTime(timezone=True), nullable=False, index=True)
 
 
 # Statements create_all cannot express; all idempotent.

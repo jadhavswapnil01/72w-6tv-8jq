@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:go_router/go_router.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/routes.dart';
 import '../../app/shell/saarthi_top_bar.dart';
@@ -14,6 +13,7 @@ import '../../core/ui/glance.dart';
 import '../../core/ui/presentation.dart';
 import '../../utils/app_colors.dart';
 import '../ai/assistant/chat_cards.dart' show cardIcon;
+import '../map/way_on_map.dart';
 import 'day_groups.dart';
 import 'trip_api.dart';
 import 'trip_editor.dart';
@@ -292,6 +292,7 @@ class _TripScreenState extends State<TripScreen> {
                     const Padding(padding: EdgeInsets.all(14), child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))),
                   TourSpot(
                     Spots.tickets,
+                    ready: v != null && !v.plan.isEmpty,
                     child: IconButton(
                       tooltip: 'Import tickets and plans',
                       onPressed: () => context.push(Routes.tripImport),
@@ -378,17 +379,21 @@ class _TripScreenState extends State<TripScreen> {
   List<Widget> _day(TripView v, DateTime? day, List<TripItem> items, {DateTime? now}) => [
     const SizedBox(height: AppSpacing.lg),
     _DayHeader(day: day, items: items),
-    for (final it in items)
+    for (final (i, it) in items.indexed)
       Padding(
         padding: const EdgeInsets.only(top: AppSpacing.sm),
         child: Opacity(
           // What is already behind today steps back.
           opacity: now != null && (itemEnd(it)?.isBefore(now) ?? false) ? 0.55 : 1,
-          child: TripItemCard(
-            item: it,
-            suggestions: [for (final x in v.forItem(it.id)) if (!x.warn) x],
-            onTap: () => _open(it),
-            onSuggestion: _onSuggestion,
+          child: TourSpot(
+            Spots.tripItem,
+            ready: widget.tab && i == 0,
+            child: TripItemCard(
+              item: it,
+              suggestions: [for (final x in v.forItem(it.id)) if (!x.warn) x],
+              onTap: () => _open(it),
+              onSuggestion: _onSuggestion,
+            ),
           ),
         ),
       ),
@@ -644,15 +649,20 @@ class _Empty extends StatelessWidget {
     padding: EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.lg + top, AppSpacing.lg, 120),
     children: [
       const SizedBox(height: AppSpacing.lg),
-      const Center(child: IconDisc(Iconsax.routing_2, size: 64)),
-      const SizedBox(height: AppSpacing.md),
-      const Center(child: Text('Plan your trip', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700))),
-      const SizedBox(height: AppSpacing.xs),
-      Center(
-        child: Text(
-          'Share your tickets and plans, or add by hand',
-          textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 14, color: AppColors.textSecondary),
+      TourSpot(
+        Spots.noTrip,
+        child: Column(
+          children: [
+            const IconDisc(Iconsax.routing_2, size: 64),
+            const SizedBox(height: AppSpacing.md),
+            const Text('Plan your trip', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              'Share your tickets and plans, or add by hand',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 14, color: AppColors.textSecondary),
+            ),
+          ],
         ),
       ),
       const SizedBox(height: AppSpacing.xl),
@@ -819,9 +829,14 @@ class TripItemSheet extends StatelessWidget {
               ),
             if (spot != null && spot.placed)
               OutlinedButton.icon(
-                onPressed: () => launchUrl(
-                  Uri.parse('https://www.google.com/maps/dir/?api=1&destination=${spot.lat},${spot.lng}'),
-                  mode: LaunchMode.externalApplication,
+                onPressed: () => WayOnMap.show(
+                  context,
+                  spot.name,
+                  lat: spot.lat,
+                  lng: spot.lng,
+                  googleId: spot.gplace,
+                  address: spot.address,
+                  city: spot.city,
                 ),
                 icon: const Icon(Iconsax.direct_right, size: 16),
                 label: const Text('Directions'),

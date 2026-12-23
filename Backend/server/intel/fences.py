@@ -28,6 +28,7 @@ from .cities import km
 from .geo import shapes
 from .models import City, Fact, Place, Zone
 from .signals.taxonomy import CATEGORIES
+from .signals.zones import NOTICES
 
 MAX_FENCES = 99
 SEARCH_KM = 40.0
@@ -207,7 +208,7 @@ async def pick(s: AsyncSession, uid: str, lat: float, lng: float, limit: int = M
     found: dict[int, Zone] = {}
     for p_lat, p_lng, radius_km in [(lat, lng, SEARCH_KM)] + [(a, b, TRIP_KM) for a, b, _ in stops]:
         rows = (await s.execute(select(Zone).where(
-            Zone.deleted.is_(False), Zone.valid_until > now, Zone.kind != "town",
+            Zone.deleted.is_(False), Zone.valid_until > now, Zone.kind.notin_(NOTICES),
             func.ST_DWithin(func.Geography(Zone.geom), func.Geography(_point(p_lng, p_lat)), radius_km * 1000.0))
             .order_by(func.ST_Distance(func.Geography(Zone.geom), func.Geography(_point(p_lng, p_lat))))
             .limit(400))).scalars().all()

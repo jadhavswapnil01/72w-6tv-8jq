@@ -189,6 +189,7 @@ build_failed() {
 
 if [ "$stack" = 1 ] || [ "$backend" != none ]; then
   say "Building the images"
+  echo "${NEW:0:7}" > "$REPO/Backend/server/VERSION"     # stands beside every answer the server records (intel/trace.py)
   compose build backend worker || build_failed
 fi
 if [ "$stack" = 1 ]; then

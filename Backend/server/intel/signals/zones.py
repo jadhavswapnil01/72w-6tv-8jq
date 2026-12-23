@@ -6,6 +6,8 @@ score(t) = severity x confidence x traveller weight x intensity(t) x hour weight
 An event known only by its town makes no zone: a whole town in red helps nobody. What does concern a whole town (a
 bandh, a transport strike) becomes a notice of kind "town" once it is confirmed: alerts, the score, the arrival brief
 and Saarthi's answers use it, the map, the fences and the directions do not.
+A crime that happened once and is over is of kind "past" (worth.py): it is told as information, never as an area to keep
+away from, and changes neither the score nor a route.
 Levels: danger >= 0.55, avoid >= 0.32, caution >= the category's minimum. A schedule in 30-minute steps covers
 60 hours from the last 12-hour mark (00:00 or 12:00 IST), so it always reaches 48 hours ahead and only changes
 twice a day unless the event itself changes (phones download a zone again only when its seq moves). After the
@@ -28,6 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..geo import shapes
 from ..models import City, Event, Signal, Zone
 from . import events as ev_mod
+from . import worth
 from .taxonomy import CATEGORIES, LASTING, TOWNWIDE, Category
 
 logger = logging.getLogger(__name__)
@@ -39,7 +42,9 @@ HORIZON = timedelta(hours=48)
 TOWN_M2 = 8e6                  # a named area larger than this (about 3 km across) is a town, not a place in one
 LEVELS = ("caution", "avoid", "danger")
 RANK = {None: 0, "caution": 1, "avoid": 2, "danger": 3}
-LEGACY = {"caution": "MEDIUM", "avoid": "HIGH", "danger": "CRITICAL", "checking": "LOW"}
+LEGACY = {"caution": "MEDIUM", "avoid": "HIGH", "danger": "CRITICAL", "checking": "LOW", "past": "LOW"}
+NOTICES = ("town", "past")     # told in words: never an area on the map, a fence or a reason for a detour
+PAST_ADVICE = "It is over; usual care is enough."
 
 
 def level_for(score: float, cat: Category) -> Optional[str]:
@@ -86,9 +91,9 @@ def cap_level(lvl: Optional[str], checking: bool, may_be_danger: bool) -> Option
     return lvl
 
 
-def schedule(ev: Event, cat: Category, now: datetime, checking: bool, lasting: bool = True,
-             may_be_danger: bool = True) -> tuple[list[dict], float, Optional[datetime]]:
-    """([{from, to, level}], best score in the span, when the zone stops mattering)."""
+def schedule(ev: Event, cat: Category, now: datetime, checking: bool, lasting: bool = True, may_be_danger: bool = True,
+             stop: Optional[datetime] = None) -> tuple[list[dict], float, Optional[datetime]]:
+    """([{from, to, level}], best score in the span, when the zone stops mattering). [stop]: over by then for sure."""
     base = peak_score(ev, cat)
     planned = bool((ev.recurrence or {}).get("planned"))
     t0 = anchor(now)
@@ -96,7 +101,7 @@ def schedule(ev: Event, cat: Category, now: datetime, checking: bool, lasting: b
     t = t0
     while t < t0 + SPAN:
         sc = base * intensity(ev, t + STEP / 2, planned) * hour_weight(cat, t + STEP / 2, lasting)
-        lvl = cap_level(level_for(sc, cat), checking, may_be_danger)
+        lvl = cap_level(level_for(sc, cat), checking, may_be_danger) if stop is None or t < stop else None
         best = max(best, sc)
         steps.append((t, lvl))
         t += STEP
@@ -114,6 +119,8 @@ def schedule(ev: Event, cat: Category, now: datetime, checking: bool, lasting: b
         ratio = base * (hour_cap(cat) if lasting else 1.0) / max(1e-6, cat.min_level_score)
         hours_after = math.log2(ratio) * max(0.5, ev.half_life_h) if ratio > 1 else 0
         until = ev.time_end + timedelta(hours=max(0.0, hours_after))
+    if stop is not None:
+        until = min(until or stop, stop)
     return out, best, until
 
 
@@ -201,11 +208,25 @@ def _date_line(ev: Event) -> Optional[str]:
     return f"{day(a)}, {a:%H:%M} to {b:%H:%M}" if a.date() == b.date() else f"{day(a)} {a:%H:%M} to {day(b)} {b:%H:%M}"
 
 
-def _reasons(ev: Event, cat: Category) -> list[str]:
+def _happened(ev: Event) -> str:
+    t = ev.time_start.astimezone(IST) if ev.time_start else None
+    return f"Happened once, on {t:%a} {t.day} {t:%b}" if t else "Happened once"
+
+
+def days_ago(t: Optional[datetime], now: datetime) -> str:
+    days = (now.astimezone(IST).date() - (t or now).astimezone(IST).date()).days
+    return "today" if days <= 0 else "yesterday" if days == 1 else f"{days} days ago"
+
+
+def _reasons(ev: Event, cat: Category, past: bool = False, others: int = 0) -> list[str]:
     reasons = []
     if any(x.get("r", 0) >= 0.95 for x in ev.sources or []):
         reasons.append("Official alert")
     papers = _papers(ev)
+    if past:
+        return [_happened(ev), *([f"Reported by {' and '.join(papers[:2])}"] if papers else [])]
+    if others + 1 >= worth.PATTERN:
+        reasons.append(f"{others + 1} different cases here in three months")
     if len(papers) > 2:
         reasons.append(f"Reported by {papers[0]}, {papers[1]} and {len(papers) - 2} more")
     elif len(papers) == 2:
@@ -272,13 +293,21 @@ async def build_for_events(s: AsyncSession, events: list[Event], now: Optional[d
                 z.deleted, z.seq, z.version = True, await next_seq(s), z.version + 1
                 stats["retired"] += 1
             continue
-        # "Stay away" needs an event that is dangerous in itself (or an official / authority word for it).
-        may_be_danger = official or ev.severity >= 0.6
-        sched, best, until = schedule(ev, cat, now, checking, lasting=not feed, may_be_danger=may_be_danger)
-        pattern = hourly_pattern(ev, cat, checking, lasting=not feed, may_be_danger=may_be_danger)
+        by_authority = official or feed or authority
+        others = 0 if by_authority else await worth.others_near(s, ev, now)
+        value = worth.judge(ev, now, by_authority, others)
+        past = value.outcome == "past"
+        # "Stay away" needs an event that is dangerous in itself, or an official word for it; a crime needs that word.
+        may_be_danger = official or (ev.severity >= 0.6 and cat.key not in worth.CRIME)
+        sched, best, until, pattern = [], 0.0, value.until or now, None
+        if value.outcome == "zone":
+            sched, best, until = schedule(ev, cat, now, checking, lasting=not feed, may_be_danger=may_be_danger,
+                                          stop=value.until)
+            if value.until is None:
+                pattern = hourly_pattern(ev, cat, checking, lasting=not feed, may_be_danger=may_be_danger)
         future = [x for x in sched if datetime.fromisoformat(x["to"]) > now]
-        if not future and not (pattern and until and until > now + HORIZON):
-            if until is not None and until < now:
+        if not past and not future and not (pattern and until and until > now + HORIZON):
+            if until is not None and until <= now:
                 ev.status = "over" if ev.status != "refuted" else ev.status
             if z:
                 z.deleted, z.seq, z.version = True, await next_seq(s), z.version + 1
@@ -289,16 +318,16 @@ async def build_for_events(s: AsyncSession, events: list[Event], now: Optional[d
         poly = shapes.simplify_m(poly, 6)
         lat, lng, radius = shapes.bounding_circle(poly)
         top_level = max((x["level"] for x in sched), key=lambda l: RANK[l], default="caution")
-        kind = ("official" if feed else "authority" if authority else "town" if wide else
+        kind = ("past" if past else "official" if feed else "authority" if authority else "town" if wide else
                 "checking" if checking else "explicit")
         payload = {
             "kind": kind, "level": top_level, "category": cat.key, "title": _title(ev, cat)[:200],
-            "summary": ev.summary, "advice": advice.get(ev.id) or cat.advice,
+            "summary": ev.summary, "advice": PAST_ADVICE if past else advice.get(ev.id) or cat.advice,
             "shape": shape, "center_lat": round(lat, 6), "center_lng": round(lng, 6), "radius_m": round(radius),
             "score": round(best, 3), "confidence": round(ev.confidence, 3), "schedule": sched,
             "recurrence": pattern, "valid_from": ev.time_start,
             "valid_until": max([t for t in (until, last_to) if t] or [now + HORIZON]),
-            "reasons": _reasons(ev, cat),
+            "reasons": _reasons(ev, cat, past, others),
             "sources": [{**{k: x.get(k) for k in ("url", "title", "published_at", "kind")},
                          "outlet": ev_mod.paper_name(x.get("outlet"), x.get("url"))}
                         for x in (ev.sources or [])][-6:],
@@ -353,7 +382,7 @@ def zone_json(z: Zone, detail: bool = False, at: Optional[datetime] = None) -> d
     out = {
         "id": z.id, "version": z.version, "seq": z.seq, "kind": z.kind, "level": z.level,
         "level_now": level_now(z, at),
-        "legacy_level": LEGACY["checking" if z.kind == "checking" else z.level],
+        "legacy_level": LEGACY[z.kind if z.kind in ("checking", "past") else z.level],
         "category": z.category, "category_label": cat.label if cat else z.category,
         "icon": cat.icon if cat else "warning", "title": z.title, "summary": z.summary, "advice": z.advice,
         "shape": z.shape, "center": {"lat": z.center_lat, "lng": z.center_lng}, "radius_m": z.radius_m,
@@ -373,6 +402,8 @@ def zone_json(z: Zone, detail: bool = False, at: Optional[datetime] = None) -> d
 
 def level_now(z: Zone, at: datetime) -> Optional[str]:
     """The level a zone has at a moment (schedule first, then the hourly pattern until valid_until)."""
+    if z.kind == "past":
+        return None
     for step in z.schedule or []:
         if datetime.fromisoformat(step["from"]) <= at < datetime.fromisoformat(step["to"]):
             return step["level"]
@@ -399,8 +430,9 @@ async def zones_at(s: AsyncSession, lat: float, lng: float, at: Optional[datetim
 LEGACY_ID_OFFSET = 10_000_000
 
 
-async def legacy_nearby(points: list[tuple[float, float, float]], limit: int = 300) -> list[dict]:
-    """v2 zones active now near any (lat, lng, radius_km), as v1 circles, for app versions before zones v2."""
+async def legacy_nearby(points: list[tuple[float, float, float]], limit: int = 300, past: bool = False) -> list[dict]:
+    """v2 zones active now near any (lat, lng, radius_km), as v1 circles, for app versions before zones v2 and for the
+    list on Home. [past]: also what happened once and is over; an app that does not know it would draw it as an area."""
     from .. import db
     if not db.FEATURES["postgis"] or not points:
         return []
@@ -409,13 +441,16 @@ async def legacy_nearby(points: list[tuple[float, float, float]], limit: int = 3
     async with db.session() as s:
         for lat, lng, radius_km in points[:25]:
             for z, lvl, dist in await zones_at(s, lat, lng, now, radius_km * 1000):
-                if z.id in out or lvl is None or z.radius_m > 25_000 or z.kind == "town":
+                over = z.kind == "past"
+                if z.id in out or (not past if over else lvl is None) or z.radius_m > 25_000 or z.kind == "town":
                     continue              # old apps draw circles only: a district-wide ring would mislead
+                about = z.summary or z.advice
                 out[z.id] = {
-                    "id": LEGACY_ID_OFFSET + z.id, "title": z.title, "description": z.summary or z.advice,
+                    "id": LEGACY_ID_OFFSET + z.id, "title": z.title,
+                    "description": f"{(z.reasons or ['Happened once'])[0]}. {about}" if over else about,
                     "lat": z.center_lat, "lng": z.center_lng, "radius": int(max(50, z.radius_m)),
-                    "risk_level": LEGACY["checking" if z.kind == "checking" else lvl],
-                    "severity_score": round(min(1.0, z.score), 3), "category": z.category,
+                    "risk_level": LEGACY[z.kind if z.kind in ("checking", "past") else lvl],
+                    "severity_score": round(min(1.0, z.score), 3), "category": "past" if over else z.category,
                     "source": "saarthi_v2", "city": None, "reasoning": "; ".join(z.reasons or []) or None,
                     "created_at": z.created_at.isoformat() if z.created_at else None,
                     "expires_at": z.valid_until.isoformat() if z.valid_until else None,

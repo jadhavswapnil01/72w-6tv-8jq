@@ -2,23 +2,28 @@ import 'package:flutter/services.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/theme/tokens.dart';
 import '../../core/ui/glance.dart';
 import '../../utils/app_colors.dart';
 import '../../utils/trip_dates.dart';
+import 'google_maps.dart';
 import 'trip_roads.dart';
+import 'zone_line.dart';
+import 'zones_v2.dart';
 
 /// How far and how long from where the traveller is to a stop, by car and on foot.
 @immutable
 class StopWay {
-  const StopWay({this.drive, this.walk, this.loading = false, this.noLocation = false});
+  const StopWay({this.drive, this.walk, this.loading = false, this.noLocation = false, this.crow});
 
   final RoadLeg? drive;
   final RoadLeg? walk;
   final bool loading;
   final bool noLocation;
+
+  /// "1.2 km north-east": all that is known when the road could not be asked for.
+  final String? crow;
 
   static const StopWay none = StopWay();
 }
@@ -41,6 +46,8 @@ class StopCard extends StatefulWidget {
     required this.onRefreshScores,
     this.refreshing = false,
     this.back = false,
+    this.risk,
+    this.onRisk,
   });
 
   final int index;
@@ -60,6 +67,10 @@ class StopCard extends StatefulWidget {
   /// Closing goes back to the list it was opened from.
   final bool back;
 
+  /// The strongest zone the way leads through now.
+  final ZoneV2? risk;
+  final VoidCallback? onRisk;
+
   @override
   State<StopCard> createState() => _StopCardState();
 }
@@ -77,14 +88,7 @@ class _StopCardState extends State<StopCard> {
     final at = _at;
     if (at == null) return;
     await HapticFeedback.selectionClick();
-    await launchUrl(
-      Uri.https('www.google.com', '/maps/dir/', {
-        'api': '1',
-        'destination': '${at.latitude},${at.longitude}',
-        'travelmode': widget.mode == 'WALK' ? 'walking' : 'driving',
-      }),
-      mode: LaunchMode.externalApplication,
-    );
+    await openGoogleMaps(at, mode: widget.mode);
   }
 
   Color _scoreColor(int s) => s >= 85
@@ -176,6 +180,10 @@ class _StopCardState extends State<StopCard> {
             ),
             const SizedBox(height: AppSpacing.md),
             WayRow(way: widget.way, mode: widget.mode, onMode: widget.onMode),
+            if (widget.risk case final z?) ...[
+              const SizedBox(height: AppSpacing.md),
+              ZoneLine(zone: z, onTheWay: true, onTap: widget.onRisk),
+            ],
             const SizedBox(height: AppSpacing.md),
             Row(
               children: [
@@ -212,8 +220,8 @@ class _StopCardState extends State<StopCard> {
                   flex: 3,
                   child: FilledButton.icon(
                     onPressed: _at == null ? null : _directions,
-                    icon: const Icon(Iconsax.routing_2, size: 18),
-                    label: const Text('Directions'),
+                    icon: const Icon(Iconsax.export_3, size: 18),
+                    label: const Text('Google Maps'),
                     style: FilledButton.styleFrom(
                       minimumSize: const Size.fromHeight(46),
                       shape: RoundedRectangleBorder(borderRadius: AppRadii.mdAll),
@@ -353,6 +361,9 @@ class WayRow extends StatelessWidget {
   Widget build(BuildContext context) {
     if (way.noLocation) {
       return const _Strip(icon: Iconsax.location_slash, text: 'Turn on Location to see the way from here', color: Color(0xFFEA7A12));
+    }
+    if (way.crow case final far?) {
+      return _Strip(icon: Iconsax.cloud_cross, text: 'No connection for the road. It lies $far of you', color: const Color(0xFFEA7A12));
     }
     final chosen = mode == 'WALK' ? way.walk : way.drive;
     return AnimatedSwitcher(
