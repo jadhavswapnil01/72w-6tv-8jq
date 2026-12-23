@@ -33,7 +33,9 @@ import 'package:tourist_safety/features/map/geofence_repository.dart';
 import 'package:tourist_safety/features/map/google_maps.dart';
 import 'package:tourist_safety/features/map/journey_sheet.dart';
 import 'package:tourist_safety/features/map/map_camera.dart';
+import 'package:tourist_safety/features/map/map_loading.dart';
 import 'package:tourist_safety/features/map/map_pieces.dart';
+import 'package:tourist_safety/features/map/map_warmup.dart';
 import 'package:tourist_safety/features/map/marker_icon_cache.dart';
 import 'package:tourist_safety/features/map/shown_route.dart';
 import 'package:tourist_safety/features/map/spot_card.dart';
@@ -88,6 +90,9 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
   GoogleMapController? _mapController;
   String? _mapStyle;
   bool _isLoading = true;
+
+  /// The map itself is on screen; until then a sketch of one says that it is coming.
+  bool _drawn = false;
 
   /// The plan and danger zones are still being read (the map itself is already showing).
   bool _loadingLayers = false;
@@ -251,8 +256,15 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
   /// The map shows as soon as there is somewhere to centre it (the phone's last known position);
   /// a fresh fix, the plan and the danger zones fill in after, each as it arrives.
   Future<void> _initialize() async {
-    await _updateMapStyle();
-    await _lastKnownLocation(); // no radio wake-up
+    unawaited(MapWarmup.used());
+    if (LocationService.instance.lastFix.value case final fix?) {
+      _fix = fix;
+      _currentPosition = LatLng(fix.lat, fix.lon);
+      unawaited(_lastKnownLocation()); // whether the phone may show it
+      await _updateMapStyle();
+    } else {
+      await Future.wait([_updateMapStyle(), _lastKnownLocation()]); // no radio wake-up
+    }
     if (!mounted) return;
     final hadPosition = _currentPosition != null;
     setState(() {
@@ -1488,7 +1500,14 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
       body: Stack(
         fit: StackFit.expand,
         children: [
-          if (_isLoading) Center(child: CircularProgressIndicator(color: AppColors.primary)) else _map(),
+          if (!_isLoading) _map(),
+          IgnorePointer(
+            ignoring: _drawn,
+            child: AnimatedSwitcher(
+              duration: AppMotion.long,
+              child: _drawn ? const SizedBox.shrink() : const MapLoading(),
+            ),
+          ),
 
           // The open map between its buttons: what the tour lights to show how a place is added.
           if (!_isLoading)
@@ -1498,7 +1517,7 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
               left: AppSpacing.lg,
               right: 84,
               child: IgnorePointer(
-                child: TourSpot(Spots.mapPage, show: _holdForTour, child: const SizedBox.expand()),
+                child: TourSpot(Spots.mapPage, ready: _drawn, show: _holdForTour, child: const SizedBox.expand()),
               ),
             ),
 
@@ -1578,6 +1597,10 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
     onMapCreated: (controller) {
       _mapController = controller;
       _fitShownRoute();
+      // Its first tiles are drawn a moment after it is there.
+      Future.delayed(AppMotion.medium, () {
+        if (mounted) setState(() => _drawn = true);
+      });
     },
     initialCameraPosition: CameraPosition(target: _currentPosition ?? const LatLng(28.6139, 77.2090), zoom: 14),
     markers: {..._pastMarks, ..._markers, ..._nearMarkers, ?_spotMarker, ..._shownRouteMarkers(), if (_showOwnDot) _ownMarker()},
@@ -1613,7 +1636,7 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        TourSpot(Spots.near, child: button('near', 'Find near here', Iconsax.category, _pickNear)),
+        TourSpot(Spots.near, ready: _drawn, child: button('near', 'Find near here', Iconsax.category, _pickNear)),
         const SizedBox(height: AppSpacing.md),
         button('location', 'My location', Icons.my_location, _centerOnMe),
         const SizedBox(height: AppSpacing.md),
@@ -1712,7 +1735,7 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
         excludeSemantics: true,
         child: TourSpot(
           Spots.journey,
-          ready: _itinerary.isNotEmpty,
+          ready: _drawn && _itinerary.isNotEmpty,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: () {

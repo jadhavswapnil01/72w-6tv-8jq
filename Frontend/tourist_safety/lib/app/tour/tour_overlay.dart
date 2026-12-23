@@ -7,6 +7,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../shell/saarthi_bottom_bar.dart';
 import '../theme/tokens.dart';
 import 'tour.dart';
 import 'tour_card.dart';
@@ -68,6 +69,9 @@ class _TourOverlayState extends State<TourOverlay> with TickerProviderStateMixin
   late final _open = AnimationController(vsync: this, duration: AppMotion.long, reverseDuration: AppMotion.short);
   late final _move = AnimationController(vsync: this, duration: AppMotion.long, value: 1);
 
+  /// The card on its way to the foot of the screen, out of the way of an item that is open.
+  late final _foot = AnimationController(vsync: this, duration: AppMotion.long);
+
   /// The time of the stop on screen: when it is up, the tour goes on by itself.
   late final _time = AnimationController(vsync: this)
     ..addStatusListener((s) {
@@ -93,11 +97,19 @@ class _TourOverlayState extends State<TourOverlay> with TickerProviderStateMixin
   (TourHand, int)? _finger;
   Object? _elsewhere;
 
-  /// The item's own shape: what is drawn as large as the item, and its corners.
+  /// Whether the item in the light is open, for one that opens in place, and whether the card has made room for it.
+  ValueNotifier<bool>? _opens;
+  bool _folded = false;
+
+  /// The item's own shape: what is drawn as large as the item, and its corners; and the list it lies in.
   RenderBox? _shape;
   double _corner = 0;
+  ScrollableState? _list;
   RRect? _from;
   PointerDownEvent? _down;
+
+  /// Since when the item cannot be seen as it should.
+  Duration? _astray;
 
   bool get _still => MediaQuery.disableAnimationsOf(context);
 
@@ -110,7 +122,7 @@ class _TourOverlayState extends State<TourOverlay> with TickerProviderStateMixin
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (_still) {
-        for (final c in [_shade, _open, _move]) {
+        for (final c in [_shade, _open, _move, _foot]) {
           c
             ..duration = Duration.zero
             ..reverseDuration = Duration.zero;
@@ -125,6 +137,7 @@ class _TourOverlayState extends State<TourOverlay> with TickerProviderStateMixin
   void dispose() {
     _turn++;
     _stage?.leave();
+    _opens?.removeListener(_onOpens);
     // Taken down together with the app around it (a sign-out): nobody may think it is still showing.
     final end = widget.onEnd;
     scheduleMicrotask(() => end(TourEnd.gaveWay));
@@ -133,6 +146,7 @@ class _TourOverlayState extends State<TourOverlay> with TickerProviderStateMixin
     _shade.dispose();
     _open.dispose();
     _move.dispose();
+    _foot.dispose();
     super.dispose();
   }
 
@@ -145,6 +159,22 @@ class _TourOverlayState extends State<TourOverlay> with TickerProviderStateMixin
 
   Rect get _screen => Offset.zero & MediaQuery.sizeOf(context);
 
+  /// Where what lies in a list can be seen: between the app's bars, which float over it.
+  Rect get _free {
+    final pad = MediaQuery.paddingOf(context);
+    return Rect.fromLTRB(
+      4,
+      pad.top + AppBars.gap + AppBars.topHeight,
+      _screen.right - 4,
+      _screen.bottom - pad.bottom - AppBars.gap - AppBars.bottomHeight - SaarthiBottomBar.sosOverhang,
+    );
+  }
+
+  static ScrollableState? _listOf(Object spot) {
+    final item = TourSpot.find(spot);
+    return item == null || !item.mounted ? null : Scrollable.maybeOf(item, axis: Axis.vertical);
+  }
+
   bool _onScreen(Rect r) {
     final seen = r.intersect(_screen);
     if (seen.width <= 0 || seen.height <= 0) return false;
@@ -152,18 +182,27 @@ class _TourOverlayState extends State<TourOverlay> with TickerProviderStateMixin
     return seen.width * seen.height >= 0.5 * math.min(r.width * r.height, _screen.width * _screen.height);
   }
 
-  /// Clear of the bars at the top and the bottom, as far as the item can be scrolled.
-  bool _clear(Rect r, BuildContext item) {
-    if (Scrollable.maybeOf(item) == null) return true;
-    final pad = MediaQuery.paddingOf(context);
-    final top = pad.top + AppBars.topHeight + AppBars.gap;
-    final bottom = _screen.bottom - pad.bottom - AppBars.bottomHeight - AppBars.gap;
-    return r.top >= top && (r.bottom <= bottom || r.height > bottom - top);
+  /// Clear of the bars at the top and the bottom.
+  bool _clear(Rect r) {
+    final free = _free;
+    return r.top >= free.top && (r.bottom <= free.bottom || r.height > free.height);
+  }
+
+  static Future<void> _scrollTo(Object spot, ScrollableState list, {required bool still}) async {
+    final item = TourSpot.boxOf(spot);
+    if (item == null || !item.attached) return;
+    await list.position.ensureVisible(
+      item,
+      alignment: _restAt,
+      duration: still ? Duration.zero : AppMotion.long,
+      curve: AppMotion.standard,
+    );
   }
 
   /// Looks for what gives the item its shape: the first thing inside it, nearly as large, that has corners.
-  void _learnShape(RenderBox item) {
+  void _learnShape(Object spot, RenderBox item) {
     _shape = item;
+    _list = _listOf(spot);
     final size = item.size;
     final round = size.shortestSide <= 72 && size.longestSide / size.shortestSide < 1.25;
     _corner = round ? size.shortestSide / 2 : (size.longestSide > 480 ? AppRadii.xl : AppRadii.md + 2);
@@ -214,14 +253,15 @@ class _TourOverlayState extends State<TourOverlay> with TickerProviderStateMixin
   RRect? _around() {
     if (_at < 0) return null;
     if (!(_shape?.attached ?? false)) {
-      final item = TourSpot.boxOf(_elsewhere ?? _stops[_at].$2.spot); // built anew
+      final spot = _elsewhere ?? _stops[_at].$2.spot;
+      final item = TourSpot.boxOf(spot); // built anew
       if (item == null || !item.attached || !item.hasSize) return null;
-      _learnShape(item);
+      _learnShape(spot, item);
     }
     final r = TourSpot.placeOf(_shape!);
     if (r == null) return null;
-    final lit = r.inflate(_air).intersect(_screen.deflate(4));
-    return lit.isEmpty ? null : RRect.fromRectAndRadius(lit, Radius.circular(math.min(_corner + _air, lit.shortestSide / 2)));
+    final lit = r.inflate(_air).intersect(_list == null ? _screen.deflate(4) : _free);
+    return lit.width <= 0 || lit.height <= 0 ? null : RRect.fromRectAndRadius(lit, Radius.circular(math.min(_corner + _air, lit.shortestSide / 2)));
   }
 
   /// Every frame: the light goes where its item is.
@@ -231,10 +271,41 @@ class _TourOverlayState extends State<TourOverlay> with TickerProviderStateMixin
       widget.onEnd(_tried ? TourEnd.done : TourEnd.gaveWay); // what they tried may have opened a page
       return;
     }
+    _keepInSight();
     final to = _around();
     if (to == null) return;
     final t = AppMotion.standard.transform(_move.value);
     widget.light.value = _from == null || t >= 1 ? to : RRect.lerp(_from, to, t);
+  }
+
+  /// The item was scrolled away, or something came in above it: once the page rests, it is brought back. One that is
+  /// gone altogether ends its stop, and so does a tip whose item they scrolled away.
+  void _keepInSight() {
+    if (_at < 0 || _between || _tried || _elsewhere != null || _down != null) {
+      _astray = null;
+      return;
+    }
+    final spot = _stops[_at].$2.spot;
+    final item = TourSpot.boxOf(spot);
+    final r = item == null ? null : TourSpot.placeOf(item);
+    final list = _list;
+    if (r != null) {
+      final seen = math.min(r.bottom, _free.bottom) - math.max(r.top, _free.top);
+      final fine = list == null || (widget.tip || _folded ? seen >= math.min(120, r.height / 2) : _clear(r));
+      if (fine || !list.mounted || list.position.isScrollingNotifier.value) {
+        _astray = null;
+        return;
+      }
+    }
+    final since = _now - (_astray ??= _now);
+    if (r != null && list != null && !widget.tip) {
+      if (since < const Duration(milliseconds: 300)) return;
+      _astray = null;
+      unawaited(_scrollTo(spot, list, still: _still));
+    } else if (since > const Duration(milliseconds: 1200)) {
+      _astray = null;
+      widget.tip ? widget.onEnd(TourEnd.done) : unawaited(_go(_at + 1));
+    }
   }
 
   // ------------------------------------------------------------------------------------------ going on
@@ -252,12 +323,19 @@ class _TourOverlayState extends State<TourOverlay> with TickerProviderStateMixin
     return false;
   }
 
-  /// Waits until the item of [spot] is on screen and at rest. One that never rests counts as there: the light follows it.
-  Future<bool> _arrives(Object spot, {required Duration patience, required bool Function() gone}) async {
+  /// Waits until the item of [stop] is on screen and at rest. One that never rests counts as there: the light follows
+  /// it. One that is still missing a while after [others] of its tab are there is not coming.
+  Future<bool> _arrives(
+    TourStop stop, {
+    required Duration patience,
+    required bool Function() gone,
+    required bool Function() others,
+  }) async {
+    final spot = stop.spot;
     final since = _now;
     Rect? last;
-    var still = 0;
-    var scrolled = false;
+    Duration? alone;
+    var still = 0, scrolls = 0;
     while (_now - since < patience) {
       await SchedulerBinding.instance.endOfFrame;
       if (gone()) return false;
@@ -266,22 +344,26 @@ class _TourOverlayState extends State<TourOverlay> with TickerProviderStateMixin
       if (r == null) {
         still = 0;
         last = null;
-        continue;
-      }
-      final where = TourSpot.find(spot)!;
-      if (!widget.tip && !scrolled && !_clear(r, where)) {
-        scrolled = true;
-        await Scrollable.ensureVisible(
-          where,
-          alignment: _restAt,
-          duration: _still ? Duration.zero : AppMotion.long,
-          curve: AppMotion.standard,
-        );
-        if (gone()) return false;
+        if (!others()) {
+          alone = null;
+        } else if (_now - (alone ??= _now) > stop.grace) {
+          return false;
+        }
         continue;
       }
       still = last != null && (r.topLeft - last.topLeft).distance < 0.5 && r.size == last.size ? still + 1 : 0;
       last = r;
+      // Scrolled when the page lies still: something above the item may just be opening or closing.
+      final rests = still >= 3 || _now - since > const Duration(milliseconds: 600);
+      final list = !widget.tip && rests && scrolls < 3 && !_clear(r) ? _listOf(spot) : null;
+      if (list != null) {
+        scrolls++;
+        await _scrollTo(spot, list, still: _still);
+        if (gone()) return false;
+        still = 0;
+        last = null;
+        continue;
+      }
       if (still >= 3 && _onScreen(r)) return true;
     }
     return last != null && _onScreen(last);
@@ -294,7 +376,9 @@ class _TourOverlayState extends State<TourOverlay> with TickerProviderStateMixin
     _stage?.leave();
     _stage = null;
     _time.stop();
+    _letGo();
     var tab = _at >= 0 ? _stops[_at].$1 : null;
+    var opened = _now;
     for (var i = to; i >= 0 && i < _stops.length; i += step) {
       final (chapter, stop) = _stops[i];
       final sameTab = _at >= 0 && _stops[_at].$1 == chapter;
@@ -311,20 +395,29 @@ class _TourOverlayState extends State<TourOverlay> with TickerProviderStateMixin
       }
       widget.openTab(chapter.tab);
       stop.before?.call();
-      // What a tab brings first may still be loading, unless something else of it is there already.
-      final fresh = tab != chapter && !chapter.stops.any((s) => s != stop && _isThere(s));
-      final patience = Duration(milliseconds: fresh ? 4000 : 1200);
+      if (tab != chapter) opened = _now;
       tab = chapter;
+      // A tab that comes up for the first time may take a while: all its stops share that time.
+      Duration patience() => Duration(milliseconds: math.max(1200, 8000 - (_now - opened).inMilliseconds));
       if (chapter.empty case final empty?) {
-        final nothing = await _hasNothing(chapter, patience: patience, gone: gone);
+        final nothing = await _hasNothing(chapter, patience: patience(), gone: gone);
         if (gone()) return;
         if (nothing != (stop == empty)) continue;
       }
-      final there = await _arrives(stop.spot, patience: patience, gone: gone);
+      _shut(stop);
+      final there = await _arrives(
+        stop,
+        patience: patience(),
+        gone: gone,
+        others: () => chapter.stops.any((s) => s != stop && _isThere(s)),
+      );
       if (gone()) return;
       if (!there) continue;
-      _learnShape(TourSpot.boxOf(stop.spot)!);
+      _learnShape(stop.spot, TourSpot.boxOf(stop.spot)!);
+      _foot.value = 0;
+      if (stop.live && !widget.tip) _opens = TourSpot.openOf(stop.spot)?..addListener(_onOpens);
       setState(() {
+        _folded = false;
         _from = _open.value > 0 ? widget.light.value : null;
         _at = i;
         _between = false;
@@ -354,10 +447,34 @@ class _TourOverlayState extends State<TourOverlay> with TickerProviderStateMixin
     unawaited(_go(_at + 1));
   }
 
-  /// Gives the stop its whole time (again). A screen reader takes the time it needs.
+  /// They opened the item, or closed it again: what it shows comes first, the card steps aside.
+  void _onOpens() {
+    final open = _opens?.value ?? false;
+    if (!mounted || open == _folded) return;
+    setState(() => _folded = open);
+    unawaited(open ? _foot.forward() : _foot.reverse());
+    _count();
+  }
+
+  /// The light leaves the item as it was found: closed.
+  void _letGo() {
+    final item = _opens;
+    _opens = null;
+    item?.removeListener(_onOpens);
+    if (item?.value ?? false) item!.value = false;
+  }
+
+  void _shut(TourStop stop) {
+    if (widget.tip) return;
+    final item = TourSpot.openOf(stop.spot);
+    if (item?.value ?? false) item!.value = false;
+  }
+
+  /// Gives the stop its whole time (again), and more to an item that is open: there is more to read in it. A screen
+  /// reader takes the time it needs.
   void _count() {
     if (_at < 0 || _between || _tried || MediaQuery.accessibleNavigationOf(context)) return;
-    _time.duration = _stops[_at].$2.time;
+    _time.duration = _folded ? const Duration(seconds: 25) : _stops[_at].$2.time;
     unawaited(_time.forward(from: 0));
   }
 
@@ -456,6 +573,7 @@ class _TourOverlayState extends State<TourOverlay> with TickerProviderStateMixin
               behavior: HitTestBehavior.translucent,
               onPointerDown: _onDown,
               onPointerUp: _onUp,
+              onPointerCancel: (_) => _down = null,
               child: _Gate(
                 light: widget.light,
                 open: live,
@@ -477,16 +595,26 @@ class _TourOverlayState extends State<TourOverlay> with TickerProviderStateMixin
               IgnorePointer(
                 child: TourFinger(key: ValueKey((_at, _finger?.$2)), hand: hand, light: widget.light, once: shows),
               ),
-            if (_coming case final chapter?)
-              IgnorePointer(
-                child: FadeTransition(opacity: _shade, child: TourChapterTitle(chapter: chapter)),
+            IgnorePointer(
+              child: FadeTransition(
+                opacity: _shade,
+                child: AnimatedSwitcher(
+                  duration: _still ? Duration.zero : AppMotion.short,
+                  child: switch (_coming) {
+                    null => const SizedBox.shrink(),
+                    final chapter => TourChapterTitle(key: ObjectKey(chapter), chapter: chapter),
+                  },
+                ),
               ),
+            ),
             if (stop != null)
               CustomSingleChildLayout(
                 delegate: _CardPlace(
                   widget.light,
                   EdgeInsets.fromLTRB(AppSpacing.lg, pad.top + AppSpacing.sm, AppSpacing.lg, pad.bottom + AppSpacing.lg),
                   finger: !_still && stop.hand != TourHand.none && _elsewhere == null,
+                  foot: _foot,
+                  low: pad.bottom + AppBars.gap,
                 ),
                 child: IgnorePointer(
                   ignoring: _between,
@@ -502,6 +630,7 @@ class _TourOverlayState extends State<TourOverlay> with TickerProviderStateMixin
                         tip: widget.tip,
                         time: _time,
                         tried: _tried,
+                        folded: _folded,
                         first: _at == 0,
                         last: _at == _stops.length - 1,
                         onNext: _next,
@@ -551,10 +680,15 @@ class _RenderGate extends RenderProxyBox {
 
 /// Puts the card under the light, or above it, or at the foot of the screen when the light leaves no room.
 class _CardPlace extends SingleChildLayoutDelegate {
-  _CardPlace(this.light, this.edge, {required this.finger}) : super(relayout: light);
+  _CardPlace(this.light, this.edge, {required this.finger, required this.foot, required this.low})
+    : super(relayout: Listenable.merge([light, foot]));
 
   final ValueListenable<RRect?> light;
   final EdgeInsets edge;
+
+  /// On its way to the foot of the screen, [low] above its edge: 1 is there.
+  final Animation<double> foot;
+  final double low;
 
   /// A finger is shown: on a small item it hangs out below, so the card leaves it room.
   final bool finger;
@@ -574,12 +708,14 @@ class _CardPlace extends SingleChildLayoutDelegate {
     final l = light.value?.outerRect;
     final below = (l?.bottom ?? 0) + (finger && l != null && TourFinger.hangsOut(l) ? TourFinger.below : _gap);
     final above = (l?.top ?? 0) - _gap - card.height;
-    final y = l == null ? bottom : (below <= bottom ? below : (above >= top ? above : bottom));
-    return Offset((size.width - card.width) / 2, math.max(top, y));
+    final y = math.max(top, l == null ? bottom : (below <= bottom ? below : (above >= top ? above : bottom)));
+    final down = AppMotion.standard.transform(foot.value);
+    return Offset((size.width - card.width) / 2, y + (size.height - low - card.height - y) * down);
   }
 
   @override
-  bool shouldRelayout(_CardPlace old) => old.light != light || old.edge != edge || old.finger != finger;
+  bool shouldRelayout(_CardPlace old) =>
+      old.light != light || old.edge != edge || old.finger != finger || old.foot != foot || old.low != low;
 }
 
 class _ShadePainter extends CustomPainter {

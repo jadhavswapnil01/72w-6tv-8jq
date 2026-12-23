@@ -10,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../app/routes.dart';
 import '../../../app/theme/tokens.dart';
+import '../../../core/ui/fold.dart';
 import '../../../core/ui/presentation.dart' show InlineExpand;
 import '../../../utils/app_colors.dart';
 import '../../../utils/theme_manager.dart';
@@ -2541,7 +2542,10 @@ class _PriceCheckCardState extends State<PriceCheckCard> {
               Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton(
-                  onPressed: () => setState(() => _all = !_all),
+                  onPressed: () {
+                    if (_all) foldIntoView(context);
+                    setState(() => _all = !_all);
+                  },
                   child: Text(_all ? 'Show less' : 'Show all ${rows.length}'),
                 ),
               ),

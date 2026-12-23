@@ -43,6 +43,7 @@ dependencies:
 
   # Maps & location
   google_maps_flutter: ^2.20.0
+  google_maps_flutter_android: ^2.21.0
   geolocator: ^14.1.2
   geocoding: ^5.1.0
 

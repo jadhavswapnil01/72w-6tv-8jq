@@ -26,13 +26,14 @@ GuardianStatus status({bool enabled = true, bool? running, String? blocked}) => 
 late Completer<Map<String, dynamic>> details;
 
 Future<List<String>> pump(WidgetTester t,
-    {SafetyScoreSnapshot? s, GuardianStatus? g, bool refreshing = false, bool loading = false}) async {
+    {SafetyScoreSnapshot? s, GuardianStatus? g, bool refreshing = false, bool loading = false, double below = 0}) async {
   final calls = <String>[];
   details = Completer();
   await t.pumpWidget(MaterialApp(
     theme: buildTheme(Brightness.dark),
     home: Scaffold(
       body: SingleChildScrollView(
+        padding: EdgeInsets.only(bottom: below),
         child: SafetyCard(
           score: s,
           status: g,
@@ -136,6 +137,21 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('Keep to the main road after dark'), findsNothing);
       expect(find.text('Clear'), findsOneWidget, reason: 'closed: the tiles are back');
+    });
+
+    testWidgets('read to its end and closed, it is in view again, not above the screen', (t) async {
+      await pump(t, s: score(), g: status(), below: 3000);
+      await t.pumpAndSettle();
+      await t.tap(find.text('Why this score'));
+      details.complete(serverDetails);
+      await t.pumpAndSettle();
+      await t.drag(find.byType(SafetyCard), const Offset(0, -400));
+      await t.pumpAndSettle();
+      expect(t.getRect(find.byType(SafetyCard)).top, lessThan(-300));
+      await t.tap(find.text('Show less'));
+      await t.pumpAndSettle();
+      expect(t.getRect(find.byType(SafetyCard)).top, greaterThanOrEqualTo(0));
+      expect(find.text('82').hitTestable(), findsOneWidget);
     });
 
     testWidgets('a tap beside the buttons at the bottom opens and closes it too', (t) async {

@@ -8,6 +8,7 @@
 //   a real task with its own back stack                   -> a routed page
 import 'package:material_ui/material_ui.dart';
 import 'package:tourist_safety/app/theme/tokens.dart';
+import 'package:tourist_safety/core/ui/fold.dart';
 
 /// A floating, rounded card from the bottom: for information needed only for a moment.
 /// Dismissed by dragging, tapping outside or the back gesture. Pop a value to return it.
@@ -230,7 +231,10 @@ class _InlineExpandState extends State<InlineExpand> {
                         padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
                         visualDensity: VisualDensity.compact,
                       ),
-                onPressed: () => setState(() => _open = !_open),
+                onPressed: () {
+                  if (_open) foldIntoView(this.context, duration: duration);
+                  setState(() => _open = !_open);
+                },
                 child: Text(_open ? 'Show less' : 'Read more'),
               ),
           ],

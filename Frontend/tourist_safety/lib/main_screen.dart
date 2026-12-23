@@ -24,6 +24,7 @@ import 'package:tourist_safety/screens/main_page_screens/enhanced_map_view_scree
 import 'package:tourist_safety/features/trips/trip_screen.dart';
 import 'package:tourist_safety/features/chat/ui/chat_tab.dart';
 import 'package:tourist_safety/features/guardian/protection_health.dart';
+import 'package:tourist_safety/features/map/map_warmup.dart';
 import 'package:tourist_safety/features/mesh/mesh_radio_status.dart';
 import 'package:tourist_safety/features/sos/sos_controller.dart';
 import 'package:tourist_safety/services/tour_service.dart';
@@ -189,7 +190,11 @@ class MainShellState extends ConsumerState<MainShell>
         final end = await Tour.play(
           context,
           appTour(),
-          openTab: _selectTab,
+          openTab: (tab) {
+            // The map is next: while the title of this tab stands still, nobody sees the app wait for it.
+            if (tab == ShellTabs.trip) unawaited(MapWarmup.now());
+            _selectTab(tab);
+          },
           onStop: (stop) => TourLater.instance.knows(stop.spot),
         );
         if (end == TourEnd.gaveWay) {
