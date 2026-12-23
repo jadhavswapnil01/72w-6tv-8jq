@@ -108,7 +108,9 @@ _ABOUT = re.compile(r"(?:\b(?:about|around|roughly|approximately|approx\.?|usual
                     r"between|lagbhag|karib|kareeb|say)|लगभग|क़रीब|करीब|~)\s*(?:₹|rs\.?|\d[\d,.:]*\s*(?:to|-|–|and)\s*)?\s*$", re.I)
 _OPEN_OR_NOT = re.compile(r"\b(?:closed|shut|open|free|allowed|banned|prohibited|forbidden)\b|बंद|खुला|खुली|मुफ़्त|मना", re.I)
 _NOT_THAT = re.compile(r"\bnot (?:allowed|open|permitted|needed|required|closed|free)\b", re.I)
-_TOLD = {1e6} | {float(n) for n in (100, 101, 102, 103, 108, 112, 139, 181, 1033, 1070, 1077, 1078, 1091, 1098, 1363, 1930)}   # helplines
+# Numbers everybody may be told, only as they are and never as a price.
+_HELPLINES = {float(n) for n in (100, 101, 102, 103, 108, 112, 139, 181, 1033, 1070, 1077, 1078, 1091, 1098, 1363, 1930)}
+_MIDNIGHT = 1e6
 
 
 def _values(m: re.Match) -> set[float]:
@@ -142,17 +144,60 @@ def _counts(m: re.Match) -> bool:
     return bool(m["money"] or unit or ":" in m["n"]) or len(m["n"].replace(",", "")) >= 3
 
 
-def _same(a: float, have: set[float]) -> bool:
-    """Times exactly, everything else as people round it."""
-    return any(a == b if a >= 1e6 or b >= 1e6 else abs(a - b) <= 0.08 * max(abs(b), 1) for b in have)
+def _same(a: float, have: set[float], price: bool = False) -> bool:
+    """Times exactly, a price nearly so (1,199 is said as 1,200), everything else as people round it."""
+    return any(a == b if a >= 1e6 or b >= 1e6 else abs(a - b) <= (0.02 if price else 0.08) * max(abs(b), 1) for b in have)
+
+
+# How many, said in words: the beginnings of the number words, with what may follow ("இரண்டு", "ముగ్గురికి", "তিনজন").
+_MANY = {w: n for n, words in {
+    2: "two both couple दो दोन दोघ இரண்டு ரெண்டு இருவ రెండు ఇద్ద ಎರಡು ಇಬ್ಬ രണ്ട দুই দুটি দুজন બે ਦੋ ଦୁଇ دو do",
+    3: "three तीन तिघ மூன்று மூணு மூவ మూడు ముగ్గు ಮೂರು ಮೂವ മൂന്ന তিন ત્રણ ਤਿੰਨ ତିନି تین teen",
+    4: "four चार चौघ நான்கு நாலு நால்வ నాలుగు నలుగు ನಾಲ್ಕು ನಾಲ್ವ നാല চার ચાર ਚਾਰ ଚାରି چار chaar char",
+    5: "five पाँच पांच पाच ஐந்து அஞ்சு ఐదు ಐದು ಐವ അഞ്ച পাঁচ પાંચ ਪੰਜ ପାଞ୍ଚ پانچ paanch panch",
+    6: "six छह छः सहा ஆறு ఆరు ಆರು ആറ ছয় છ ਛੇ ଛଅ چھ chhe",
+    7: "seven सात ஏழு ఏడు ಏಳು ഏഴ সাত સાત ਸੱਤ ସାତ سات saat", 8: "eight आठ எட்டு ఎనిమిది ಎಂಟು എട്ട আট આઠ ਅੱਠ ଆଠ آٹھ aath",
+    10: "ten दस दहा பத்து పది ಹತ್ತು പത്ത দশ દસ ਦਸ ଦଶ دس das"}.items() for w in words.split()}
+_LONGEST = max(map(len, _MANY))
+_TOKEN = re.compile(r"[^\s.,;:!?।()\[\]\"'₹/*+=-]+")
+
+
+def _counts_said(text: str) -> set[int]:
+    """The numbers of people, tickets, nights ... a text speaks of: "4 adults", "two nights", "तीन लोग"."""
+    out = {int(m["n"]) for m in _NUMBER.finditer(text) if not m["money"] and m["n"].isdigit() and 2 <= int(m["n"]) <= 60
+           and (m["unit"] or "").lower() not in ("am", "pm", "km", "m", "%", "baje", "बजे")}
+    for token in _TOKEN.findall(text.lower()):
+        # Latin words must be whole ("do", not "door"); in Indian scripts endings are glued on.
+        n = _MANY.get(token) if token.isascii() else next((_MANY[token[:k]] for k in range(min(len(token), _LONGEST), 1, -1)
+                                                          if token[:k] in _MANY), None)
+        if n:
+            out.add(n)
+    return out
+
+
+def _reckoned(value: float, amounts: set[float], counts: set[int]) -> bool:
+    """A total that follows from what was told: four times 300, or two times 300 and two times 150. Up to three prices,
+    each of them once."""
+    def left(rest: float, prices: list[float], most: int) -> bool:
+        return any(rest == n * a or (most > 1 and rest > n * a and left(rest - n * a, prices[i + 1:], most - 1))
+                   for i, a in enumerate(prices) for n in counts | {1})
+    return left(value, sorted(amounts)[:40], 3)
 
 
 async def wrong(facts: str, question: str, answer: str) -> list[str]:
     """Numbers and "open", "closed", "free" of the answer that the checker doubts and the facts do not have. Numbers said
     as an estimate ("about 150 rupees") are not meant as facts."""
     plain = answer.replace("*", "")
-    have = _TOLD | {v for m in _NUMBER.finditer(f"{facts}\n{question}") for v in _values(m)}
-    new = [m for m in _NUMBER.finditer(plain) if _counts(m) and not any(_same(v, have) for v in _values(m))
+    told = [m for m in _NUMBER.finditer(f"{facts}\n{question}")]
+    have = {_MIDNIGHT} | {v for m in told for v in _values(m)}
+    amounts = {v for m in told for v in _values(m) if 5 <= v < 1e5 and ":" not in m["n"]}
+    counts = _counts_said(f"{question}\n{plain}")
+
+    def known(m: re.Match) -> bool:
+        values, price = _values(m), bool(m["money"]) or (m["unit"] or "").lower().startswith(("r", "र", "/"))
+        return any(_same(v, have, price) for v in values) or (not price and not m["unit"] and bool(values & _HELPLINES)) \
+            or price and any(_reckoned(v, amounts, counts) for v in values)
+    new = [m for m in _NUMBER.finditer(plain) if _counts(m) and not known(m)
            and not _ABOUT.search(plain[max(0, m.start() - 40):m.start()])]
     if not new and not _OPEN_OR_NOT.search(plain) and not _NOT_THAT.search(plain):
         return []                                       # nothing in it that would count: the checker need not read it

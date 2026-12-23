@@ -58,6 +58,24 @@ async def test_only_numbers_and_open_or_closed_without_a_source_are_doubted(monk
         assert await grounded.wrong(facts, "City Palace?", right) == [], right
     assert await grounded.wrong(facts, "City Palace?", "A ticket is **300 rupees**.") == ["300 rupees"]
     assert await grounded.wrong(facts, "City Palace?", "It is open until 6:30 pm.") == ["6:30 pm"]
+    # A price that only happens to be near a helpline, or is one, is still a price.
+    for price in ("₹135", "₹100", "₹1,100", "₹1,900"):
+        assert await grounded.wrong(facts, "City Palace?", f"A ticket is {price}.") == [price]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("question,answer,wrong", [
+    ("we are 4 adults", "That is ₹1,200 in all.", []), ("we are 4 adults", "That is ₹1,500 in all.", ["₹1,500"]),
+    ("2 adults and 2 kids", "It comes to ₹900.", []), ("total?", "Two adults and a child pay ₹750.", []),
+    ("total?", "₹340 with a camera.", []), ("नाम बताओ", "तीन बड़ों के ₹900 होंगे।", []), ("எவ்வளவு", "இரண்டு பேருக்கு ₹600 ஆகும்.", []),
+    ("ఎంత", "ముగ్గురికి ₹900 అవుతుంది.", []), ("কত", "তিনজনের ₹1,000 লাগবে।", ["₹1,000"]),
+])
+async def test_totals_are_worked_out_by_code(monkeypatch, question, answer, wrong):
+    async def doubts(f, q, a):
+        return [grounded.Doubt(a, 0, len(a), 0.99)]
+    monkeypatch.setattr(grounded, "doubts", doubts)
+    facts = '{"name": "City Palace", "ticket_adult": "300 rupees", "ticket_child": "150 rupees", "camera": "40 rupees", "opens": "09:30"}'
+    assert await grounded.wrong(facts, question, answer) == wrong
 
 
 def test_alike_questions_that_are_not_the_same():

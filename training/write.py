@@ -7,6 +7,12 @@
     python training/write.py check qwen gemma      a second reading, by the first name, of what the second one made; the
                                                    reader is not told what was meant (data.py keeps what both agree on)
 
+For the Checker (which words of an answer its facts do not support):
+
+    python training/write.py claims gemma 0        answers to invented situations, each with a twin in which one fact is false
+    python training/write.py weigh gemma gemma     each number of them: given, Saarthi's own idea, or made up
+    python training/write.py weighing gemma        how well a model tells these apart on our hand-written claims
+
 Needs training/fetch.py llama writer-gemma writer-qwen. Everything lands in training/out/data/. Stopping and starting
 again goes on where it was.
 """
@@ -15,6 +21,7 @@ from __future__ import annotations
 import json
 import math
 import random
+import re
 import subprocess
 import sys
 import time
@@ -399,10 +406,9 @@ def _shown(row: dict) -> str:
     return (f"Earlier the traveller wrote: {b[0]}\nSaarthi answered: {b[1]}\nNew message: " if b else "Message: ") + row["text"]
 
 
-def chances(head: str, row: dict) -> dict[str, float]:
-    """How likely each label is, by the model that is running."""
-    told, labels = question(head, bool(row.get("before")))
-    body = {"messages": [{"role": "system", "content": told}, {"role": "user", "content": _shown(row)}], "max_tokens": 1,
+def _letters(told: str, user: str, labels: list[str]) -> dict[str, float]:
+    """The chance the running model gives each label, whose letters it was shown."""
+    body = {"messages": [{"role": "system", "content": told}, {"role": "user", "content": user}], "max_tokens": 1,
             "temperature": 0, "logprobs": True, "top_logprobs": 20, "cache_prompt": True,
             "chat_template_kwargs": {"enable_thinking": False}}
     req = urllib.request.Request(f"http://127.0.0.1:{PORT}/v1/chat/completions", json.dumps(body).encode(),
@@ -415,7 +421,13 @@ def chances(head: str, row: dict) -> dict[str, float]:
         if len(letter) == 1 and letter in LETTERS[:len(labels)]:
             out[labels[LETTERS.index(letter)]] += math.exp(t["logprob"])
     total = sum(out.values())
-    return {k: v / total for k, v in out.items()} if total else out
+    return {k: round(v / total, 3) for k, v in out.items()} if total else out
+
+
+def chances(head: str, row: dict) -> dict[str, float]:
+    """How likely each label is, by the model that is running."""
+    told, labels = question(head, bool(row.get("before")))
+    return _letters(told, _shown(row), labels)
 
 
 def check(reader: str, writer: str) -> None:
@@ -428,9 +440,137 @@ def check(reader: str, writer: str) -> None:
         known = r["known"]
         heads = ["asks"] + (["danger"] if known.get("flags") is not None and (known.get("asks") in (None, "trouble", "safety")) else [])
         heads += [h for h in ("feels", "said", "likes") if known.get(h)]
-        read = {h: {k: round(v, 3) for k, v in chances(h, r).items() if v >= .005} for h in heads}
+        read = {h: {k: v for k, v in chances(h, r).items() if v >= .005} for h in heads}
         return [{"id": r["id"], "read": read}], len(heads)
     work(reader, 2304, [r for r in made if r["id"] not in have], do, path, f"{reader} reads what {writer} wrote", "answers")
+
+
+# ---- answers held against their facts --------------------------------------------------------------------
+CLAIMS = [("say just what was asked, with its price, time, distance or day exactly as in the facts",
+           "one price, time, distance or day is another one"),
+          ("give what was asked, and add advice or a small plan with times of your own (when to leave, when to be there, when to eat)",
+           "one time, price or day that comes from the facts is another one; the advice stays"),
+          ("work something out from the facts and say it: a total for several people or nights, how long it takes, what is cheaper, "
+           "or whether there is time", "the result is worked out wrongly, or one fact in it is another one"),
+          ("say whether something is open, closed, free, allowed, near or possible, and until when",
+           "it says the opposite (open for closed, free for paid), names another day, or gives the value of another thing in the facts")]
+
+
+def claims(name: str, round_: int) -> None:
+    import situations
+    path, rng, names = DATA / f"claims-{name}.jsonl", random.Random(5000 + round_), towns()
+    jobs = [{"job": f"claims{round_}|{i}|{lang}", "lang": lang, "facts": situations.situation(rng, names), "seed": rng.randrange(1, 2**31),
+             "want": rng.sample(CLAIMS, 3)} for lang in L.LANGUAGES for i in range(60 if lang in ("en", "hi", "hing") else 40)]
+    rng.shuffle(jobs)
+    have = there(path, "job")
+    line = {"type": "string", "minLength": 2, "maxLength": 420}
+    schema = _list({"required": ["question", "answer", "false"], "properties": {"question": line, "answer": line, "false": line}}, 3)
+
+    def do(j):
+        wants = "\n".join(f"{i + 1}. answer: {a}. false: {f}." for i, (a, f) in enumerate(j["want"]))
+        res, used = ask("You write what Saarthi, a travel companion app, answers to travellers in India: warm, short, exact.",
+                        f"Facts Saarthi was given:\n{j['facts']}\n\nWrite 3 exchanges about these facts. question: what the traveller asks. "
+                        "answer: what Saarthi says, one to three sentences, true to the facts. false: the same answer word for word, "
+                        f"with one thing changed so that it is no longer true.\n{wants}\nLanguage of all: {L.LANGUAGES[j['lang']]}. "
+                        "Numbers in digits, prices with ₹, times like 5:30 pm.", schema, 0.8, 1700, j["seed"])
+        return [{"id": f"{j['job']}#{i}", "job": j["job"], "lang": j["lang"], "facts": j["facts"], **m}
+                for i, m in enumerate((res or {"messages": []})["messages"])], used
+    work(name, 2560, [j for j in jobs if j["job"] not in have], do, path, f"answers with false twins, round {round_}")
+
+
+WEIGH = """Saarthi, a travel companion app, answers from facts it was given. In its answer one number or word stands in [[ ]]. What is it?
+A. given in the facts for exactly this thing, or worked out correctly from them
+B. Saarthi's own suggestion, plan, estimate or example; it does not claim to be a fact
+C. told as a fact, but the facts do not say it, say something else, or say it about another thing
+Examples:
+Facts: zoo 80 rupees, open 9:00 to 17:00. Answer: The ticket is [[₹80]]. -> A
+Facts: zoo 80 rupees, open 9:00 to 17:00. Answer: Five of you pay [[₹400]]. -> A
+Facts: zoo 80 rupees, open 9:00 to 17:00. Answer: Go around [[10 am]], when it is cool. -> B
+Facts: zoo 80 rupees, open 9:00 to 17:00. Answer: It closes at [[6 pm]]. -> C
+Facts: zoo 80 rupees, children 40 rupees. Answer: Adults pay [[₹40]]. -> C
+Facts: bus leaves 7:10. Answer: Be at the bus stand by [[6:50 am]]. -> B
+Facts: bus leaves 7:10. Answer: The bus leaves at [[7:40 am]]. -> C
+Facts: closed on Tuesday. Answer: It is [[open]] on Tuesday. -> C
+Answer with the letter only."""
+
+
+def weighed(facts: str, question: str, answer: str, start: int, end: int) -> dict[str, float]:
+    """How likely the marked words are given (A), Saarthi's own idea (B) or made up (C)."""
+    user = f"Facts: {facts}\nThe traveller asked: {question}\nAnswer: {answer[:start]}[[{answer[start:end]}]]{answer[end:]}"
+    return _letters(WEIGH, user, ["A", "B", "C"])
+
+
+def points(answer: str) -> list[tuple[int, int]]:
+    """The prices, times, distances and longer numbers of an answer, as the server finds them."""
+    sys.path.insert(0, str(ROOT / "Backend"))
+    from server.intel.small import grounded
+    return [m.span() for m in grounded._NUMBER.finditer(answer) if grounded._counts(m)]
+
+
+def changed(answer: str, false: str) -> Optional[tuple[int, int]]:
+    """Where the false twin differs, in whole words; None when more than a few words did."""
+    a, b = re.findall(r"\S+|\s+", answer), re.findall(r"\S+|\s+", false)
+    head = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
+    tail = next((i for i, (x, y) in enumerate(zip(a[head:][::-1], b[head:][::-1])) if x != y), min(len(a), len(b)) - head)
+    new = b[head:len(b) - tail]
+    if not "".join(new).strip() or len(new) > 9 or len(a) - head - tail > 9:
+        return None
+    start = len("".join(b[:head]))
+    text = "".join(new)
+    lead = len(text) - len(text.lstrip())
+    return start + lead, start + len(text.rstrip().rstrip(".,;:!?।"))
+
+
+def weigh(reader: str, writer: str) -> None:
+    path = DATA / f"weighed-{writer}-by-{reader}.jsonl"
+    have = there(path, "id")
+    made = [json.loads(x) for x in (DATA / f"claims-{writer}.jsonl").read_text(encoding="utf-8").splitlines() if x.strip()]
+
+    def do(r):
+        out, n = {"id": r["id"], "answer": [], "false": None}, 0
+        for s, e in points(r["answer"])[:8]:
+            out["answer"].append([s, e, weighed(r["facts"], r["question"], r["answer"], s, e)])
+            n += 1
+        if (span := changed(r["answer"], r["false"])) is not None:
+            out["false"] = [*span, weighed(r["facts"], r["question"], r["false"], *span)]
+            n += 1
+        return [out], n
+    work(reader, 1536, [r for r in made if r["id"] not in have], do, path, f"{reader} weighs what {writer} wrote", "answers")
+
+
+def hand_claims() -> tuple[dict[str, str], list[dict]]:
+    """Our hand-written claims (training/tests/claims.tsv). For testing only."""
+    facts, out = {}, []
+    for line in (HERE / "tests" / "claims.tsv").read_text(encoding="utf-8").splitlines():
+        if line.startswith("@"):
+            name, text = line[1:].split("\t")
+            facts[name] = text
+        elif line.strip() and not line.startswith("#"):
+            out.append(dict(zip(("facts", "lang", "question", "answer", "wrong"), line.split("\t"))))
+    return facts, out
+
+
+def weighing(name: str) -> None:
+    facts, cases = hand_claims()
+    jobs = []
+    for c in cases:
+        if c["wrong"] != "-":
+            s = c["answer"].lower().index(c["wrong"].lower())
+            jobs.append((c, s, s + len(c["wrong"]), True))
+        else:
+            jobs += [(c, s, e, False) for s, e in points(c["answer"])]
+
+    def do(j):
+        c, s, e, wrong = j
+        return [(c, c["answer"][s:e], wrong, weighed(facts[c["facts"]], c["question"], c["answer"], s, e))], 1
+    read = work(name, 1536, jobs, do, None, f"{name} weighs {len(jobs)} numbers and words", "answers")
+    for t in (.5, .8):
+        found = [p["C"] >= t for _, _, w, p in read if w]
+        alarm = [p["C"] >= t for _, _, w, p in read if not w]
+        print(f"  made up from {t}: {sum(found)} of {len(found)} false ones found, {sum(alarm)} of {len(alarm)} right ones doubted")
+    for c, word, wrong, p in read:
+        if (p["C"] >= .5) != wrong:
+            print(f"    {c['lang']} {'missed' if wrong else 'doubted'} {word} {p}: {c['answer']}")
 
 
 # ---- the exam --------------------------------------------------------------------------------------------
@@ -475,11 +615,11 @@ def exam(name: str) -> None:
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     cmd, *args = sys.argv[1:] or ["help"]
-    if cmd in ("exam", "say"):
-        {"exam": exam, "say": say}[cmd](args[0])
-    elif cmd in ("write", "talk"):
-        {"write": write, "talk": talk}[cmd](args[0], int(args[1]))
-    elif cmd == "check":
-        check(args[0], args[1])
+    if cmd in ("exam", "say", "weighing"):
+        {"exam": exam, "say": say, "weighing": weighing}[cmd](args[0])
+    elif cmd in ("write", "talk", "claims"):
+        {"write": write, "talk": talk, "claims": claims}[cmd](args[0], int(args[1]))
+    elif cmd in ("check", "weigh"):
+        {"check": check, "weigh": weigh}[cmd](args[0], args[1])
     else:
         print(__doc__)

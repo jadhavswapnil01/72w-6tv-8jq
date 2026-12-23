@@ -1,7 +1,7 @@
 """How good the small models are today, on sentences they were never taught.
 
   python training/measure.py                 everything
-  python training/measure.py look checker    only these: look, kind, guide, same, checker
+  python training/measure.py look checker    only these: look, kind, guide, same, checker, claims
 
 It uses the server's own code (Backend/server/intel/small) and the model files in SMALL_MODELS_DIR (training/out/models
 unless set; they are fetched there, about 510 MB). Needs only: pip install onnxruntime tokenizers numpy httpx pydantic
@@ -125,7 +125,37 @@ def checker() -> dict:
     return {"found": found / (found + missed), "alarms": alarm / (alarm + quiet)}
 
 
-JOBS = {"look": look, "kind": kind, "guide": guide, "same": same, "checker": checker}
+def claims() -> dict:
+    """Answers held against their facts, in eleven languages: false claims that must be found; advice, plans, estimates and
+    totals that must be left alone."""
+    facts, cases = {}, []
+    for line in (TESTS / "claims.tsv").read_text(encoding="utf-8").splitlines():
+        if line.startswith("@"):
+            name, text = line[1:].split("\t")
+            facts[name] = text
+        elif line.strip() and not line.startswith("#"):
+            cases.append(line.split("\t"))
+    by = collections.defaultdict(lambda: [0, 0, 0, 0])              # false found, false, right doubted, right
+    shown = []
+    for name, lang, question, answer, wrong in cases:
+        got = asyncio.run(grounded.wrong(facts[name], question, answer))
+        for key in ("all", lang):
+            if wrong == "-":
+                by[key][2] += bool(got)
+                by[key][3] += 1
+            else:
+                by[key][0] += any(wrong.lower() in g.lower() or g.lower() in wrong.lower() for g in got)
+                by[key][1] += 1
+        if bool(got) != (wrong != "-"):
+            shown.append(f"  {'doubted' if got else 'missed '}: {lang} {answer}  {got or wrong}")
+    a = by["all"]
+    print("\n".join(shown))
+    print(f"\nClaims: {a[0]} of {a[1]} false ones found, {a[2]} of {a[3]} right ones doubted")
+    print("  " + "  ".join(f"{k} {v[0]}/{v[1]} {v[2]}/{v[3]}" for k, v in sorted(by.items()) if k != "all"))
+    return {"found": a[0] / a[1], "alarms": a[2] / a[3]}
+
+
+JOBS = {"look": look, "kind": kind, "guide": guide, "same": same, "checker": checker, "claims": claims}
 
 if __name__ == "__main__":
     wanted = sys.argv[1:] or list(JOBS)

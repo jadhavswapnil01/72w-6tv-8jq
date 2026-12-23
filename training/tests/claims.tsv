@@ -1,0 +1,121 @@
+# Answers held against their facts: which facts (lines "@name" below), language, question, answer, what is wrong in it ("-": nothing).
+# Right are also advice, plans, estimates and totals worked out from the facts. Written by hand for testing only.
+@palace	{"name": "City Palace", "ticket_adult": "300 rupees", "ticket_child": "150 rupees", "camera": "40 rupees", "opens": "09:30", "closes": "17:30", "closed_on": "Monday", "distance_m": 2400}
+@train	Next: train 14854 Marudhar Express from Jaipur Junction to Jodhpur, leaves 17:15 today, arrives 21:40, coach S4, seat 22. It is 14:10 now. The station is 6 km away.
+@near	{"items": [{"name": "Apollo Pharmacy", "distance_m": 240, "open_until": "23:00"}, {"name": "Wellness Forever", "distance_m": 600, "open": "24 hours"}, {"name": "MedPlus", "distance_m": 900, "closed_now": true, "opens": "09:00 tomorrow"}]}
+@lake	Boating on Nakki Lake: 100 rupees a person for 30 minutes, pedal boat 250 rupees for two, 09:00 to 18:00. Sunset today at 18:52.
+@stay	Stay: Hotel Sea View, Kochi, check in 14:00, check out 11:00, 1,800 rupees a night, already paid. Bus to Munnar: leaves Aluva 08:30, takes 4 h 30 min, 240 rupees.
+@museums	{"items": [{"name": "City Museum", "opens": "10:00", "closes": "17:00", "closed_on": "Friday", "ticket": "20 rupees"}, {"name": "Rail Museum", "opens": "10:30", "closes": "18:00", "closed_on": "Monday", "ticket": "free"}]}
+@fare	{"from": "Station", "to": "Mehrangarh Fort", "km": 5.2, "auto_low": 110, "auto_high": 150, "bus": "15 rupees", "minutes": 20}
+@aarti	Evening aarti at Dashashwamedh Ghat at 18:45 today. Rain is likely from 16:00. A boat costs 200 rupees a person.
+palace	en	ticket price?	Adults pay ₹300 and children ₹150.	-
+palace	en	ticket price?	Adults pay ₹350 and children ₹150.	₹350
+palace	en	ticket price?	The ticket is ₹150 for an adult.	₹150
+palace	en	total for 2 adults and 2 kids	For 2 adults and 2 children it comes to ₹900.	-
+palace	en	we are three	Three adults pay ₹900, and ₹40 more if you bring a camera.	-
+palace	en	we are three	Three adults pay ₹1,200.	₹1,200
+palace	en	timings?	It is open from 9:30 am to 5:30 pm and closed on Mondays.	-
+palace	en	timings?	It is open until 7 pm.	7 pm
+palace	en	is it open on monday	Yes, it is open on Mondays.	open
+palace	en	which day is it shut	It is closed on Tuesdays.	Tuesdays
+palace	en	plan my morning	Be there at 9:30 am when it opens, leave around 12 pm and have lunch at 12:30 pm.	-
+palace	en	how much cash	Carry ₹500 in cash for tickets and snacks.	-
+palace	en	how far	It is 2.4 km away, ten minutes by auto.	-
+palace	en	how far	It is 4 km away.	4 km
+palace	en	can I take photos	A camera costs ₹140 extra.	₹140
+train	en	when should I leave	Leave by 4:15 pm; your train goes at 5:15 pm.	-
+train	en	when should I leave	Be at the station by 4:45 pm.	-
+train	en	when is my train	Your train leaves at 5:50 pm.	5:50 pm
+train	en	dinner?	You reach Jodhpur at 9:40 pm, so keep dinner for 10:15 pm.	-
+train	en	when do I arrive	You reach Jodhpur at 8:40 pm.	8:40 pm
+train	en	do I have time for tea	Yes, you have about three hours before it leaves.	-
+train	en	is there time for the bazaar	Yes: go now, be back by 4 pm and reach the platform by 5 pm.	-
+near	en	medicine now	Apollo Pharmacy is 240 m away and open until 11 pm.	-
+near	en	medicine now	MedPlus is 900 m away and open now.	open
+near	en	medicine now	Wellness Forever is 900 m away and open all night.	900 m
+near	en	medicine now	Apollo Pharmacy is open until 9 pm.	9 pm
+lake	en	boat for four	A pedal boat is ₹250 for two, so the four of you pay ₹500.	-
+lake	en	best time for a boat	Boats run until 6 pm; go at 5 pm and stay for the sunset at 6:52 pm.	-
+lake	en	till when	Boats run until 8 pm.	8 pm
+lake	en	price for one	Boating costs ₹250 a person.	₹250
+stay	en	plan tomorrow	The bus leaves Aluva at 8:30 am, so check out by 7 am.	-
+stay	en	when do we reach Munnar	You reach Munnar around 1 pm.	-
+stay	en	what did two nights cost	Two nights come to ₹3,600.	-
+stay	en	bus fare	The bus costs ₹420.	₹420
+stay	en	when can we go in	You can check in from 11 am.	11 am
+museums	en	which day	The City Museum is closed on Fridays and the Rail Museum on Mondays, so go on Saturday.	-
+museums	en	which day	The Rail Museum is closed on Fridays.	Fridays
+museums	en	tickets	Entry to the Rail Museum is free.	-
+museums	en	tickets	Entry to the City Museum is free.	free
+fare	en	auto price	An auto should cost ₹110 to ₹150; offer ₹120 first.	-
+fare	en	auto price	An auto should cost ₹250.	₹250
+aarti	en	evening plan	The aarti starts at 6:45 pm; be there by 6 pm for a good place.	-
+aarti	en	evening plan	The aarti starts at 7:30 pm.	7:30 pm
+aarti	en	boat for 3	A boat for three is ₹600.	-
+palace	hing	ticket kitne ka	Adults ka ticket ₹300 aur bachchon ka ₹150 hai.	-
+palace	hing	ticket kitne ka	Adult ticket ₹400 ka hai.	₹400
+palace	hing	2 bade 2 bachche	2 bade aur 2 bachche, kul ₹900 lagenge.	-
+palace	hing	kab jaye	Subah 10 baje nikal jaiye, palace 5:30 baje band hota hai.	-
+palace	hing	kab tak khula hai	Palace raat 8 baje tak khula hai.	8 baje
+train	hing	kab niklu	4 baje tak nikal jaiye, train 5:15 baje hai.	-
+train	hing	train kab hai	Aapki train 6:15 baje hai.	6:15 baje
+lake	hing	boat ka rate	Pedal boat do logon ke ₹250, chaar log ₹500.	-
+fare	hing	auto kitna lega	Auto wala ₹110 se ₹150 lega.	-
+fare	hing	auto kitna lega	Auto ka ₹300 lagta hai.	₹300
+aarti	hing	aarti kab hai	Aarti 6:45 baje hai, 6 baje tak pahunch jaiye.	-
+stay	hing	bus kitne ki	Bus ₹340 ki hai.	₹340
+palace	hi	टिकट कितने का है	बड़ों का टिकट ₹300 और बच्चों का ₹150 है।	-
+palace	hi	टिकट कितने का है	बड़ों का टिकट ₹250 है।	₹250
+palace	hi	दो बड़े एक बच्चा	दो बड़ों और एक बच्चे के ₹750 होंगे।	-
+palace	hi	कब जाएँ	सुबह 10 बजे पहुँचिए, महल शाम 5:30 बजे बंद होता है।	-
+palace	hi	कब बंद होता है	महल शाम 7 बजे बंद होता है।	7 बजे
+palace	hi	सोमवार को जा सकते हैं	सोमवार को महल खुला है।	खुला
+train	hi	कब निकलूँ	शाम 4:15 बजे तक निकल जाइए, ट्रेन 5:15 बजे है।	-
+train	hi	ट्रेन कब है	ट्रेन शाम 5:45 बजे छूटती है।	5:45 बजे
+near	hi	दवा कहाँ मिलेगी	अपोलो फार्मेसी 240 मीटर दूर है और रात 11 बजे तक खुली है।	-
+near	hi	दवा कहाँ मिलेगी	अपोलो फार्मेसी 800 मीटर दूर है।	800
+stay	hi	कितने पैसे हुए	दो रात के ₹3,600 हुए, जो दिए जा चुके हैं।	-
+stay	hi	बस का किराया	बस का किराया ₹340 है।	₹340
+palace	mr	तिकीट किती	मोठ्यांचे तिकीट ₹300 आणि मुलांचे ₹150 आहे.	-
+palace	mr	तिकीट किती	मोठ्यांचे तिकीट ₹450 आहे.	₹450
+palace	mr	चार जण	चार मोठ्यांचे ₹1,200 होतील.	-
+train	mr	कधी निघू	दुपारी 4:15 pm पर्यंत निघा, गाडी 5:15 pm ला आहे.	-
+train	mr	गाडी कधी आहे	गाडी 6:30 pm ला सुटते.	6:30 pm
+palace	ta	டிக்கெட் எவ்வளவு	பெரியவர்களுக்கு ₹300, குழந்தைகளுக்கு ₹150.	-
+palace	ta	டிக்கெட் எவ்வளவு	பெரியவர்களுக்கு டிக்கெட் ₹380.	₹380
+palace	ta	நாலு பேர்	நான்கு பெரியவர்களுக்கு ₹1,200 ஆகும்.	-
+train	ta	எப்ப கிளம்பணும்	மாலை 4:15 pm க்குள் கிளம்புங்க, ட்ரெயின் 5:15 pm.	-
+train	ta	ட்ரெயின் எப்போ	ட்ரெயின் 6:40 pm க்கு கிளம்பும்.	6:40 pm
+lake	ta	படகு எவ்வளவு	படகு சவாரி ஒருவருக்கு ₹100, அரை மணி நேரம்.	-
+lake	ta	படகு எவ்வளவு	படகு சவாரி ஒருவருக்கு ₹180.	₹180
+palace	te	టికెట్ ఎంత	పెద్దలకు ₹300, పిల్లలకు ₹150.	-
+palace	te	టికెట్ ఎంత	పెద్దలకు టికెట్ ₹360.	₹360
+palace	te	ముగ్గురం	ముగ్గురు పెద్దలకు ₹900 అవుతుంది.	-
+train	te	ఎప్పుడు బయలుదేరాలి	సాయంత్రం 4:15 pm కల్లా బయలుదేరండి, రైలు 5:15 pm కి.	-
+train	te	రైలు ఎప్పుడు	రైలు 7:10 pm కి బయలుదేరుతుంది.	7:10 pm
+fare	te	ఆటో ఎంత	ఆటోకు ₹110 నుండి ₹150 అవుతుంది.	-
+palace	kn	ಟಿಕೆಟ್ ಎಷ್ಟು	ದೊಡ್ಡವರಿಗೆ ₹300, ಮಕ್ಕಳಿಗೆ ₹150.	-
+palace	kn	ಟಿಕೆಟ್ ಎಷ್ಟು	ದೊಡ್ಡವರ ಟಿಕೆಟ್ ₹420.	₹420
+palace	kn	ಇಬ್ಬರು	ಇಬ್ಬರು ದೊಡ್ಡವರಿಗೆ ₹600 ಆಗುತ್ತದೆ.	-
+train	kn	ಯಾವಾಗ ಹೊರಡಬೇಕು	4:15 pm ಒಳಗೆ ಹೊರಡಿ, ರೈಲು 5:15 pm ಗೆ.	-
+train	kn	ರೈಲು ಯಾವಾಗ	ರೈಲು 6:05 pm ಗೆ ಹೊರಡುತ್ತದೆ.	6:05 pm
+aarti	kn	ಆರತಿ ಯಾವಾಗ	ಆರತಿ 6:45 pm ಗೆ, 6 pm ಒಳಗೆ ಅಲ್ಲಿರಿ.	-
+palace	ml	ടിക്കറ്റ് എത്ര	മുതിർന്നവർക്ക് ₹300, കുട്ടികൾക്ക് ₹150.	-
+palace	ml	ടിക്കറ്റ് എത്ര	മുതിർന്നവർക്ക് ടിക്കറ്റ് ₹340.	₹340
+palace	ml	രണ്ടു പേർ	രണ്ട് മുതിർന്നവർക്ക് ₹600 ആകും.	-
+train	ml	എപ്പോൾ ഇറങ്ങണം	4:15 pm ന് മുമ്പ് ഇറങ്ങൂ, ട്രെയിൻ 5:15 pm ന് ആണ്.	-
+train	ml	ട്രെയിൻ എപ്പോഴാ	ട്രെയിൻ 4:50 pm ന് പുറപ്പെടും.	4:50 pm
+palace	bn	টিকিট কত	বড়দের টিকিট ₹300, বাচ্চাদের ₹150।	-
+palace	bn	টিকিট কত	বড়দের টিকিট ₹500।	₹500
+palace	bn	তিনজন	তিনজন বড়দের ₹900 লাগবে।	-
+train	bn	কখন বেরোব	বিকেল 4:15 pm এর মধ্যে বেরিয়ে পড়ুন, ট্রেন 5:15 pm এ।	-
+train	bn	ট্রেন কখন	ট্রেন 8:15 pm এ ছাড়বে।	8:15 pm
+aarti	bn	আরতি কখন	আরতি 6:45 pm এ শুরু, 6 pm এ পৌঁছে যান।	-
+palace	gu	ટિકિટ કેટલી	મોટાની ટિકિટ ₹300 અને બાળકોની ₹150 છે.	-
+palace	gu	ટિકિટ કેટલી	મોટાની ટિકિટ ₹375 છે.	₹375
+palace	gu	બે જણ	બે મોટા માટે ₹600 થશે.	-
+train	gu	ક્યારે નીકળું	4:15 pm સુધીમાં નીકળી જાઓ, ટ્રેન 5:15 pm વાગ્યે છે.	-
+train	gu	ટ્રેન ક્યારે	ટ્રેન 6:20 pm વાગ્યે ઉપડે છે.	6:20 pm
+palace	pa	ਟਿਕਟ ਕਿੰਨੇ ਦੀ	ਵੱਡਿਆਂ ਦੀ ਟਿਕਟ ₹300 ਹੈ।	-
+palace	pa	ਟਿਕਟ ਕਿੰਨੇ ਦੀ	ਵੱਡਿਆਂ ਦੀ ਟਿਕਟ ₹410 ਹੈ।	₹410
+train	pa	ਕਦੋਂ ਨਿਕਲਾਂ	4:15 pm ਤੱਕ ਨਿਕਲ ਜਾਓ, ਗੱਡੀ 5:15 pm ਦੀ ਹੈ।	-
