@@ -57,7 +57,7 @@ def _load():
     return session, tokenizer, json.loads((folder / "labels.json").read_text(encoding="utf-8"))
 
 
-_model = shelf.LazyModel(_load, idle_s=shelf.IDLE_S, name="reader")
+_model = shelf.lazy(_load, "reader", wanted=lambda: ready())
 
 
 def ready() -> bool:

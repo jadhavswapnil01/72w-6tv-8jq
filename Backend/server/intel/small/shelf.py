@@ -1,4 +1,7 @@
-"""The shelf of small models: exact files, fetched once into the storage volume, loaded when needed, freed when idle."""
+"""The shelf of small models: exact files, fetched once into the storage volume, loaded when needed, freed when idle.
+
+Loading one takes seconds, and in most of them the whole server stands still. So where people are answered they are loaded when
+the server starts, and stay as long as the machine has memory enough."""
 from __future__ import annotations
 
 import asyncio
@@ -8,9 +11,10 @@ import logging
 import os
 import shutil
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 from ...lazy_model import LazyModel
 
@@ -21,6 +25,7 @@ HUB = "https://huggingface.co"
 THREADS = 2                     # of the server's four: an answer never waits for a model to finish something else
 IDLE_S = int(os.getenv("SMALL_MODELS_IDLE_S", "3600"))
 SPARE_MB = 900                  # memory that stays free for everything else
+ENOUGH_MB = 3000                # with so much still free, a model that nobody uses at the moment is in nobody's way
 
 
 @dataclass(frozen=True)
@@ -111,9 +116,33 @@ def load(w: Weights, onnx: str, tokenizer: str):
     return open_model(w.path(onnx), w.path(tokenizer))
 
 
-def model(w: Weights, onnx: str, tokenizer: str = "tokenizer.json") -> LazyModel:
-    """(session, tokenizer), loaded at the first use and freed after an idle hour."""
-    return LazyModel(lambda: load(w, onnx, tokenizer), idle_s=IDLE_S, name=w.name)
+_all: list[tuple[LazyModel, Callable[[], bool]]] = []
+_answers_here = False           # people are answered by this process: the server, not a worker
+_LOADER = ThreadPoolExecutor(1, "models")
+
+
+def lazy(load: Callable, name: str, wanted: Callable[[], bool]) -> LazyModel:
+    """A model, loaded at its first use or by [warm] when it is [wanted], and freed after an idle hour if memory is short."""
+    m = LazyModel(load, idle_s=IDLE_S, name=name, stays=lambda: _answers_here and (free_mb() or 0) >= ENOUGH_MB)
+    _all.append((m, wanted))
+    return m
+
+
+def warm() -> None:
+    """Loads, beside everything else, what answers need and is not in memory: not when the first words are out already."""
+    def ahead(m: LazyModel) -> None:
+        try:
+            m.get()
+        except Exception as exc:  # noqa: BLE001 - tried again when it is needed; an answer works without it
+            logger.info("small models: not loaded ahead: %s", str(exc)[:200])
+    for m, wanted in _all:
+        if not m.loaded and wanted():
+            _LOADER.submit(ahead, m)
+
+
+def model(w: Weights, onnx: str, tokenizer: str = "tokenizer.json", wanted: Optional[Callable[[], bool]] = None) -> LazyModel:
+    """(session, tokenizer) of [w]; see [lazy]."""
+    return lazy(lambda: load(w, onnx, tokenizer), w.name, wanted or (lambda: enabled() and w.ready()))
 
 
 # ---- our own: taught on our own computer (training/), brought to the server as a pack --------------------------------
@@ -212,8 +241,13 @@ def prepare() -> None:
 
 
 async def prefetch(delay_s: float = 45) -> None:
+    """For a process that answers people, once at its start."""
+    global _answers_here
+    _answers_here = True
+    warm()                                                      # what is here already, before the first one asks
     await asyncio.sleep(delay_s)
     await asyncio.to_thread(prepare)
+    warm()
 
 
 def state() -> list[dict]:
