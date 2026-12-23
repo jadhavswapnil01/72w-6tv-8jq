@@ -23,7 +23,7 @@ from typing import Any, Optional
 from pydantic import BaseModel, Field
 
 from ..llm import LLMError
-from ..llm.run import run_json
+from ..llm.run import TRAIL, run_json
 from ..trips import plan as plan_mod
 from . import agent, claims, prompt, route, tools
 from .gate import rest
@@ -31,6 +31,7 @@ from .gate import rest
 CASES = Path(__file__).parents[3] / "test" / "answers" / "cases.json"
 # Words an answer of each length may have.
 WORDS = {"line": (1, 45), "short": (4, 85), "normal": (15, 160), "detailed": (70, 360), "plan": (25, 420)}
+SLOW_S = 12                 # an answer that took longer is shown with who was asked and when
 
 
 def _public(text: str) -> str:
@@ -75,6 +76,7 @@ class Result:
     hard: bool = False                              # said something untrue: the case is lost
     next: list = field(default_factory=list)        # what it proposes to ask next
     refused: list = field(default_factory=list)     # why no model answered at first
+    trail: list = field(default_factory=list)       # who was asked: (task, model, second it began, how long, what came of it)
 
     @property
     def score(self) -> float:
@@ -221,7 +223,9 @@ async def one(case: dict, models: Optional[list[str]], judged: bool) -> Result:
     _calls.set(canned(case))
     contents = agent.conversation([{"role": who, "content": said} for who, said in case.get("history", [])])
     contents.append({"role": "user", "parts": [{"text": case["q"]}]})
-    started, first = time.monotonic(), None
+    TRAIL.set(trail := [])
+    begun = started = time.monotonic()
+    first = None
     r.look = look = await route.look(case["q"], moment=prompt.moment_text(ctx, ctx.plan), before=list(case.get("history", [])))
     r.looked = time.monotonic() - started
     look = route.adjust(look, moving=bool(plan_mod.moment(ctx.plan, ctx.now).travelling))
@@ -245,6 +249,7 @@ async def one(case: dict, models: Optional[list[str]], judged: bool) -> Result:
             await asyncio.sleep(35)
             started, first = time.monotonic(), None     # the wait belongs to the measuring, not to the answer
     r.misses, r.seconds, r.used = [], time.monotonic() - started, list(ctx.used)
+    r.trail = [(task, model, at - begun, took, _public(what)) for task, model, at, took, what in trail]
     r.first = first - started if first else r.seconds
     if r.refused:                                       # asked again after a wait: without the look, which came before it
         r.looked = 0.0
@@ -304,6 +309,8 @@ def show(rep: Report, n: int) -> str:
                 f" q={k.query if k else ''!r} kind={k.kind if k else ''!r}{'' if not k or k.known else ' (no look)'}",
                 f"     {r.model}, tools {r.used}, {r.seconds:.1f} s; rules: {'; '.join(r.misses) or 'all kept'}; next {r.next}",
                 *([f"     refused first: {' // '.join(x[-420:] for x in r.refused)}"] if r.refused else []),
+                *([f"     {at:5.1f} s {task.removeprefix('chat_')} {model}, {took:.1f} s: {what}" for task, model, at, took, what
+                   in r.trail] if r.seconds > SLOW_S or not r.text else []),
                 f"     judge: {f'right {v.right}, useful {v.useful}, natural {v.natural}: {v.why}' if v else 'none'}",
                 "     > " + r.text.replace("\n", "\n     > ")[:1200]]
     return "\n".join(out)

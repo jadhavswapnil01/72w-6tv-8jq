@@ -18,6 +18,7 @@ import time
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Optional
 from zoneinfo import ZoneInfo
 
 from ..common import cache
@@ -135,14 +136,38 @@ async def key_cooling(slot: str) -> bool:
     return bool(slot) and await _exists(f"keycool:{slot}")
 
 
+OVERLOAD_REST_S = 40       # how long a model rests that Google has no room for; twice as long each time it happens again
+OVERLOAD_MOST_S = 600
+
+
+async def tired(model: str) -> bool:
+    """It was overloaded or silent a moment ago: the others are asked first, it only when nobody else can answer."""
+    return await _exists(f"tired:{model}")
+
+
+async def tire(model: str, seconds: float, reason: str = "") -> None:
+    await _set_cool(f"tired:{model}", seconds, reason)
+
+
+async def overloaded(model: str, slot: Optional[str] = None) -> None:
+    """Google has no room for [model] just now ("switch to another model", say its docs, and come back later each time).
+    A refused call does not count in the day of the key ([slot]) it was made with."""
+    times = await _incr(f"intel:llm:over:{model}", 1, 900)
+    await tire(model, min(OVERLOAD_MOST_S, OVERLOAD_REST_S * 2 ** (int(times) - 1)), "overloaded")
+    if slot is not None:
+        await _incr(f"intel:llm:rpd:{_p(slot)}{model}:{pacific_day()}", -1, seconds_to_pacific_midnight() + 60)
+
+
 SCARCE = 50                # calls a day under which a model is kept for the questions that need it
 
 
-async def acquire(model: str, est_tokens: int, priority: str = "batch", slot: str = "", day_share: float = 1.0) -> bool:
+async def acquire(model: str, est_tokens: int, priority: str = "batch", slot: str = "", day_share: float = 1.0,
+                  tired_too: bool = False) -> bool:
     """Reserves one call and its tokens in this minute and today on one key. False (nothing reserved) if over.
-    [day_share]: how much of a scarce model's day this task may use, the rest waits for harder questions."""
+    [day_share]: how much of a scarce model's day this task may use, the rest waits for harder questions.
+    [tired_too]: nobody else is left, so a model that was overloaded a moment ago may be asked again."""
     q = quotas().get(model)
-    if q is None or await cooling(model, slot):
+    if q is None or await cooling(model, slot) or not tired_too and await tired(model):
         return False
     share = dict(BATCH_SHARE) if priority == "batch" else {"rpm": 1.0, "tpm": 1.0, "rpd": 1.0}
     if q.rpd <= SCARCE:
@@ -219,7 +244,8 @@ async def usage_report(day: str | None = None, slots: list[str] | None = None) -
                 used = int(await cache.redis().get(f"intel:llm:rpd:{_p(slot)}{m}:{pacific_day()}") or 0)
             except Exception:  # noqa: BLE001
                 used = 0
-            per_key.append({"key": i + 1, "used_today": min(used, q.rpd), "cooling": await cooling(m, slot)})
+            per_key.append({"key": i + 1, "used_today": min(used, q.rpd),
+                            "cooling": await cooling(m, slot) or await tired(m)})
         models[m] = {"used_today": sum(k["used_today"] for k in per_key), "limit_per_day": q.rpd * len(per_key),
                      "keys": per_key}
     keys = [{"key": i + 1, "resting": await key_cooling(slot)} for i, slot in enumerate(slots or [])]

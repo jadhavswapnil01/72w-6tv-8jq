@@ -26,7 +26,11 @@ class TaskSpec:
     escalate_below: Optional[float] = None   # confidence under which the next model checks once
     daily_limit: int = 0                # calls a day for this task (0 = only the model quotas)
     timeout_s: float = 45.0
-    hedge_s: float = 0                  # interactive: after this long without an answer the next model is asked beside
+    # Interactive: a model that shows no sign of life for [hedge_s] gets the next one beside it; when nobody has written a
+    # word after [words_s], one of the [sure] models, quick and seldom full, is asked too.
+    hedge_s: float = 0
+    words_s: float = 0
+    sure: tuple[str, ...] = tuple(LITE[:2])
     media_resolution: Optional[str] = None
     safety_off: bool = False            # news about crime and violence must not be blocked as "harmful"
     version: str = "1"
@@ -85,11 +89,12 @@ TASKS: dict[str, TaskSpec] = {
     "chat_look": TaskSpec(["gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemma-4-26b-a4b-it"], max_tokens=300,
                           temperature=0.0, priority="interactive", timeout_s=6, hedge_s=2.5),
     "chat_quick": TaskSpec(LITE[:2] + ["gemma-4-31b-it", "gemma-4-26b-a4b-it"], max_tokens=1500, temperature=0.5,
-                           priority="interactive", timeout_s=25, hedge_s=5),
+                           priority="interactive", timeout_s=25, hedge_s=3, words_s=6),
     "chat_smart": TaskSpec(FLASH + LITE[:2] + ["gemma-4-31b-it", "gemma-4-26b-a4b-it"], max_tokens=2500,
-                           temperature=0.5, priority="interactive", thinking="low", day_share=0.7, timeout_s=40, hedge_s=8),
+                           temperature=0.5, priority="interactive", thinking="low", day_share=0.7, timeout_s=40, hedge_s=4,
+                           words_s=11),
     "chat_best": TaskSpec(FLASH + LITE[:2] + ["gemma-4-31b-it"], max_tokens=4500, temperature=0.5,
-                          priority="interactive", thinking="medium", timeout_s=60, hedge_s=16),
+                          priority="interactive", thinking="medium", timeout_s=60, hedge_s=5, words_s=20),
     "chat_vision": TaskSpec(LITE + SMALL, max_tokens=1200, priority="interactive", timeout_s=40,
                             media_resolution="MEDIA_RESOLUTION_MEDIUM"),
     # A number plate in a photo (ride check): a few short fields, the cheapest model that sees.

@@ -111,6 +111,37 @@ def test_a_question_about_the_app_gets_the_button_too(monkeypatch):
     assert asked[1] == {"mode": "ANY", "allowedFunctionNames": ["app_action"]} and ctx.actions == [{"kind": "open_screen"}]
 
 
+def test_proposals_without_an_answer_are_no_answer(monkeypatch):
+    """"How do I add my ticket here?" got a button, two proposals and not a word."""
+    events, answer = _think(monkeypatch, "NEXT: View my trip | Plan my day", "Your train leaves at 5:15 pm.")
+    assert answer["text"] == "Your train leaves at 5:15 pm." and answer["next"] == ["View my trip", "Plan my day"]
+
+
+def test_the_wait_for_first_words_gets_shorter_with_every_round(monkeypatch):
+    asked, clock = [], [100.0]
+
+    async def model(task, contents, words_s=None, deadline_s=None, tool_config=None, **kw):
+        asked.append((round(words_s, 1), tool_config["functionCallingConfig"]["mode"]))
+        clock[0] += 9
+        call = {"name": "trip_read", "args": {}}
+        return LLMResult(data=[call] if len(asked) < 3 else None, text="" if len(asked) < 3 else "At 5:15 pm.", model="m",
+                         raw={"parts": [{"functionCall": call}]})
+
+    async def call(ctx, name, args):
+        return {}
+    monkeypatch.setattr(agent, "generate", model)
+    monkeypatch.setattr(tools, "call", call)
+    monkeypatch.setattr(agent.time, "monotonic", lambda: clock[0])
+
+    async def run():
+        return [e async for e in agent.think(tools.Ctx(s=None, user_id="u"), [], "be kind", Look(intent="trip", depth="normal"),
+                                             ASKED, facts=FACTS)]
+    asyncio.run(run())
+    whole, looking, words = agent.LIMITS["smart"]
+    assert [m for _, m in asked] == ["AUTO", "AUTO", "NONE"], "after a while it writes from what it has"
+    assert [w for w, _ in asked] == [words, 3.0, 3.0]
+
+
 @pytest.mark.parametrize("message,look,rules", [
     ("Can I get on at Sawai Madhopur instead of Jaipur?", Look(intent="fact"), True), ("what is the lake like", Look(intent="fact"), False),
     ("instead of Jaipur?", Look(known=False), True)])

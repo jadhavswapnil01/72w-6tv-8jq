@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextvars
 import hashlib
 import json
 import logging
@@ -174,7 +175,8 @@ def _estimate_tokens(contents: list[dict], system: Optional[str], tools: Optiona
 
 async def _payload(model: str, contents: list[dict], system: Optional[str], spec: TaskSpec,
                    schema: Optional[dict], tools: Optional[list], tool_config: Optional[dict],
-                   max_tokens: Optional[int], thinking: Optional[str], strict: bool = True) -> dict:
+                   max_tokens: Optional[int], thinking: Optional[str], strict: bool = True,
+                   show_thoughts: bool = False) -> dict:
     level = thinking or spec.thinking
     gen: dict = {"maxOutputTokens": (max_tokens or spec.max_tokens) + _room_to_think(model, level)}
     if _family(model) != "gemini3":                # Gemini 3 and newer: its own settings are the best, others are refused
@@ -186,7 +188,10 @@ async def _payload(model: str, contents: list[dict], system: Optional[str], spec
             gen["responseJsonSchema"] = schema
     th = _thinking(model, level)
     if th and await _cap_on(model, "thinking"):
-        gen["thinkingConfig"] = th
+        # A summary of its thoughts comes while it thinks: the sign that it is at work and does not hang.
+        thinks = th.get("thinkingBudget") or th.get("thinkingLevel", "minimal") != "minimal"
+        shown = show_thoughts and thinks and _family(model) != "gemma4" and await _cap_on(model, "thoughts")
+        gen["thinkingConfig"] = {**th, "includeThoughts": True} if shown else th
     if spec.media_resolution and _family(model) in ("gemini3", "gemini2"):
         gen["mediaResolution"] = spec.media_resolution
     payload: dict = {"contents": contents, "generationConfig": gen}
@@ -299,7 +304,8 @@ async def _feature_rejected(model: str, message: str) -> bool:
             await _cap_off(model, "tools")
             logger.info("LLM: %s does not take tools; skipped for tool calls", model)
         return False
-    for feature, words in (("schema", ("response_json_schema", "responsejsonschema", "json schema")),
+    for feature, words in (("thoughts", ("include_thoughts", "includethoughts", "include thoughts")),
+                           ("schema", ("response_json_schema", "responsejsonschema", "json schema")),
                            ("json", ("json mode", "response_mime_type", "responsemimetype", "mime type")),
                            ("thinking", ("thinking",)),
                            ("system", ("system instruction", "developer instruction", "systeminstruction"))):
@@ -313,11 +319,23 @@ async def _feature_rejected(model: str, message: str) -> bool:
 SECOND_WALK_S = 5               # how long someone who waits is made to wait for room
 _FULL = " (full)"
 AT_ONCE = 3                     # models asked beside each other, when the first one is silent
-SLOW_REST_S = 90                # how long a model that was overtaken is left alone
+SLOW_REST_S = 90                # how long a model that stayed silent and was overtaken is left alone
+
+# When set to a list: who was asked, when, for how long and what came of it (the measuring in chat/evaluate.py).
+TRAIL: contextvars.ContextVar[Optional[list]] = contextvars.ContextVar("llm_trail", default=None)
 
 
-async def _stream(model: str, payload: dict, timeout: float, key: str, sink: Callable[[str], None]) -> tuple[int, dict]:
-    """Like _call, with every piece of the answer handed to [sink] as it arrives. The body returned is the whole answer."""
+@dataclass
+class _Racer:
+    model: str
+    since: float
+    alive: bool = False         # something came from it: thoughts, words or a call. It is at work, not hanging
+
+
+async def _stream(model: str, payload: dict, timeout: float, key: str, sink: Callable[[str], None],
+                  alive: Callable[[], None]) -> tuple[int, dict]:
+    """Like _call, with every piece of the answer handed to [sink] as it arrives, and [alive] called at the first sign that
+    the model is at work. The body returned is the whole answer."""
     if not key:
         return 401, {"error": {"message": "GEMINI_API_KEY is not set"}}
 
@@ -332,7 +350,7 @@ async def _stream(model: str, payload: dict, timeout: float, key: str, sink: Cal
                     return resp.status_code, body[0] if isinstance(body, list) else body
                 except (ValueError, IndexError):
                     return resp.status_code, {"error": {"message": raw[:300].decode("utf-8", "replace")}}
-            parts, usage, finish, grounding, feedback = [], {}, None, None, None
+            parts, usage, finish, grounding, feedback, begun = [], {}, None, None, None, False
             async for line in resp.aiter_lines():
                 if not line.startswith("data:"):
                     continue
@@ -343,7 +361,11 @@ async def _stream(model: str, payload: dict, timeout: float, key: str, sink: Cal
                 feedback = chunk.get("promptFeedback") or feedback
                 cand = (chunk.get("candidates") or [{}])[0]
                 got = (cand.get("content") or {}).get("parts") or []
-                parts += got                    # as sent: thought signatures go back unchanged in the next round
+                if got and not begun:
+                    begun = True
+                    alive()
+                # As sent: thought signatures go back unchanged in the next round. Summaries of thoughts do not.
+                parts += [p for p in got if not p.get("thought") or p.get("thoughtSignature")]
                 finish = cand.get("finishReason") or finish
                 grounding = cand.get("groundingMetadata") or grounding
                 for p in got:
@@ -369,13 +391,14 @@ async def generate(task: str, contents: list[dict], *, system: Optional[str] = N
                    max_tokens: Optional[int] = None, thinking: Optional[str] = None,
                    models: Optional[list[str]] = None, deadline_s: Optional[float] = None,
                    skip: tuple[str, ...] = (), on_text: Optional[Callable[[str], None]] = None,
-                   on_restart: Optional[Callable[[], None]] = None) -> LLMResult:
+                   on_restart: Optional[Callable[[], None]] = None, words_s: Optional[float] = None) -> LLMResult:
     """Raw generation for a task (text or function calls), walking its model chain. Someone who waits for the answer
     ([deadline_s], interactive) gets a second walk after a few seconds when every model was full.
 
     A task with [hedge_s] does not wait for a silent model: the next one is asked beside it, and the first to answer
-    counts. [on_text] gets the answer piece by piece, from one model only; when that model breaks off and another takes
-    over, [on_restart] is called first. Raises LLMError."""
+    counts. One that is seen thinking is waited for, until [words_s] (else the task's own) are over without a word: then a
+    sure model is asked too. [on_text] gets the answer piece by piece, from one model only; when that model breaks off and
+    another takes over, [on_restart] is called first. Raises LLMError."""
     spec = TASKS[task]
     prio = priority or spec.priority
     keys = api_keys()
@@ -393,16 +416,17 @@ async def generate(task: str, contents: list[dict], *, system: Optional[str] = N
     chain = [m for m in models or spec.models if m not in skip]
     waits = prio == "interactive" and deadline_s is not None
     hedge = spec.hedge_s if prio == "interactive" else 0
+    words = (spec.words_s if words_s is None else words_s) if prio == "interactive" else 0
     used: set[tuple[str, str]] = set()      # (model, key slot) asked already in this walk
     dropped: set[str] = set()               # models another key would not help
-    walk = 0
+    walk, asked = 0, False
 
-    async def pick(busy: set[str]):
+    async def pick(busy: set[str], among: tuple[str, ...] = ()):
         """The next model and key to ask: the same model on the next key before a weaker model (quality first, the keys
-        only add room). [busy]: models being waited for now, so one beside them must be another one."""
+        only add room). [busy]: models being waited for now, so one beside them must be another one. [among]: only these."""
         nonlocal walk
         while True:
-            for model in chain:
+            for model in [m for m in chain if not among or m in among]:
                 if model in dropped or model in busy or (tools and not await _cap_on(model, "tools")):
                     continue
                 for n, (slot, key) in enumerate(keys, 1):
@@ -414,7 +438,7 @@ async def generate(task: str, contents: list[dict], *, system: Optional[str] = N
                         errors.append("out of time")
                         raise LLMError(f"{task}: " + "; ".join(errors))
                     used.add((model, slot))
-                    if not await quota.acquire(model, est, prio, slot, spec.day_share):
+                    if not await quota.acquire(model, est, prio, slot, spec.day_share, tired_too=walk > 0):
                         errors.append(f"{model} (key {n}): busy" + _FULL)
                         continue
                     return model, n, slot, key
@@ -425,17 +449,18 @@ async def generate(task: str, contents: list[dict], *, system: Optional[str] = N
             walk = 1
             used.clear()
             dropped.clear()
-            await asyncio.sleep(SECOND_WALK_S)
+            if asked or not [m for m in chain if await quota.tired(m)]:     # else those who rest are asked at once
+                await asyncio.sleep(SECOND_WALK_S)
 
-    async def attempt(model: str, n: int, slot: str, key: str, sink) -> tuple[str, Optional[LLMResult]]:
+    async def attempt(model: str, n: int, slot: str, key: str, sink, alive) -> tuple[str, Optional[LLMResult]]:
         """("ok", the answer), ("model", None) when this model is done with, or ("key", None): try its next key."""
         for tries in range(3):                 # feature-rejection retries on the same model
             payload = await _payload(model, contents, system, spec, schema, tools, tool_config, max_tokens,
-                                     thinking, strict=(task, model) not in _LOOSE)
+                                     thinking, strict=(task, model) not in _LOOSE, show_thoughts=sink is not None)
             timeout = spec.timeout_s
             if deadline_s is not None:
                 timeout = max(4.0, min(timeout, deadline_s - (time.monotonic() - started)))
-            status, body = await (_stream(model, payload, timeout, key, sink) if sink else
+            status, body = await (_stream(model, payload, timeout, key, sink, alive) if sink else
                                   _call(model, payload, timeout, key))
             if status == 400 and tries < 2 and schema is not None and (task, model) not in _LOOSE and \
                     _schema_too_big(str((body.get("error") or {}).get("message", ""))):
@@ -493,32 +518,38 @@ async def generate(task: str, contents: list[dict], *, system: Optional[str] = N
             await quota.cool_down(model, 7 * 86400 if gone else 6 * 3600, "model retired" if gone
                                   else "model not found", slot)
         elif status >= 500:
-            await quota.cool_down(model, SECOND_WALK_S - 1 if waits else 20, "server error")
+            await quota.overloaded(model, slot if status < 599 else None)     # 599: ours, it broke off or never answered
             verdict = "model"
         else:
             verdict = "model"                  # a 400 about the request: another key would say the same
         logger.info("LLM %s: %s on key %s failed (%s %s)", task, model, n, status, msg[:120])
         return verdict, None
 
-    running: dict[asyncio.Task, tuple[str, float]] = {}          # task -> (model, since)
+    running: dict[asyncio.Task, _Racer] = {}
     writer: Optional[asyncio.Task] = None                        # the one whose words are being passed on
     slow: list[str] = []                                         # models that were overtaken by one asked later
 
     def stop_others(winner: asyncio.Task) -> None:
-        mine = running[winner][1] if winner in running else float("inf")
-        for other, (model, since) in list(running.items()):
+        mine = running[winner].since if winner in running else float("inf")
+        for other, racer in list(running.items()):
             if other is not winner:
                 other.cancel()
                 running.pop(other)
-                if since < mine:
-                    slow.append(model)
+                if racer.since < mine and not racer.alive:
+                    slow.append(racer.model)
 
     async def rest_the_slow() -> None:
         while slow:                             # on every key: a model that hangs does so at Google, not on our side
-            await quota.cool_down(slow.pop(), SLOW_REST_S, "slow")
+            await quota.tire(slow.pop(), SLOW_REST_S, "slow")
 
     def start(choice) -> None:
+        nonlocal asked
+        asked = True
         model, n, slot, key = choice
+        racer = _Racer(model, time.monotonic())
+
+        def alive() -> None:
+            racer.alive = True
 
         def sink(piece: str) -> None:
             nonlocal writer
@@ -529,7 +560,18 @@ async def generate(task: str, contents: list[dict], *, system: Optional[str] = N
             if writer is me:
                 on_text(piece)
 
-        running[asyncio.create_task(attempt(model, n, slot, key, sink if on_text else None))] = (model, time.monotonic())
+        async def timed() -> tuple[str, Optional[LLMResult]]:
+            what = "stopped"
+            try:
+                verdict, result = await attempt(model, n, slot, key, sink if on_text else None, alive)
+                what = "answered" if verdict == "ok" else errors[-1][-90:]
+                return verdict, result
+            finally:
+                if (trail := TRAIL.get()) is not None:
+                    trail.append((task, model, racer.since, time.monotonic() - racer.since,
+                                  what + (", was thinking" if what == "stopped" and racer.alive else "")))
+
+        running[asyncio.create_task(timed())] = racer
 
     try:
         while True:
@@ -538,12 +580,28 @@ async def generate(task: str, contents: list[dict], *, system: Optional[str] = N
                 if choice is None:
                     break
                 start(choice)
-            patience = hedge if hedge and writer is None and len(running) < AT_ONCE else None
+            now, patience, for_words = time.monotonic(), None, False
+            if writer is None:
+                if hedge and len(running) < AT_ONCE and not any(r.alive for r in running.values()):
+                    patience = max(0.0, max(r.since for r in running.values()) + hedge - now)
+                if words and (patience is None or started + words - now < patience):
+                    patience, for_words = max(0.0, started + words - now), True
             done, _ = await asyncio.wait(set(running), timeout=patience, return_when=asyncio.FIRST_COMPLETED)
             await rest_the_slow()
             if not done:
-                if writer is None and (choice := await pick({m for m, _ in running.values()})):
-                    logger.info("LLM %s: silent for %.0f s, asking %s beside", task, patience, choice[0])
+                if writer is not None:
+                    continue
+                busy, choice = {r.model for r in running.values()}, None
+                if for_words:
+                    words = 0
+                    if not busy & set(spec.sure):
+                        choice = await pick(busy, spec.sure) or await pick(busy)
+                elif not any(r.alive for r in running.values()):
+                    if (choice := await pick(busy)) is None:
+                        hedge = 0                       # nobody is left to be asked beside them
+                if choice:
+                    logger.info("LLM %s: %s after %.0f s, asking %s beside", task, "no word" if for_words else "silence",
+                                time.monotonic() - started, choice[0])
                     start(choice)
                 continue
             for task_done in done:
@@ -555,9 +613,9 @@ async def generate(task: str, contents: list[dict], *, system: Optional[str] = N
                     running.pop(task_done)
                     await rest_the_slow()
                     return result
-                model, _ = running.pop(task_done)
+                racer = running.pop(task_done)
                 if verdict == "model":
-                    dropped.add(model)
+                    dropped.add(racer.model)
                 if writer is task_done:           # the one being shown broke off
                     writer = None
                     if on_restart:

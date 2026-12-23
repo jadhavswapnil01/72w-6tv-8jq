@@ -32,8 +32,9 @@ from . import answers, cards, claims, gate, memory, prompt, route, tools, wherea
 logger = logging.getLogger(__name__)
 IST = timezone(timedelta(hours=5, minutes=30))
 MAX_ROUNDS = 3
-TURN_SECONDS = 75
-LOOK_UP_SECONDS = 30            # after that the answer is written from what is there
+# What an answer may take in each lane, in seconds since the question: all of it, looking things up (after that it is written
+# from what is there), and the first words (after that a quick model writes beside the one that is still thinking).
+LIMITS = {"quick": (40, 9, 6), "smart": (55, 16, 12), "best": (70, 28, 24)}
 MOST = {"web_search": 2, "weather": 2, "search_guide": 3, "plan_day": 3, "nearby": 3}   # how often one tool may run in a turn
 _ENOUGH = {"note": "Looked up often enough. Write the answer from what you have and say in a few words what was not found."}
 HISTORY_TURNS = 6               # messages kept word for word (older ones come back through recall and the gist)
@@ -349,6 +350,7 @@ async def think(ctx: tools.Ctx, contents: list[dict], system: str, look: route.L
     own, so it can be measured alone."""
     started = started or time.monotonic()
     task = "chat_vision" if image else TASK_OF[look.lane]
+    whole, looking, words = LIMITS["best" if image else look.lane]
     decl = [{"functionDeclarations": tools.declared(ctx, look, message, image=image)}]
     said = [facts, *(p["text"] for c in contents for p in c["parts"] if "text" in p)]
     known = [system, message, *said]
@@ -377,9 +379,9 @@ async def think(ctx: tools.Ctx, contents: list[dict], system: str, look: route.L
 
     for round_ in range(MAX_ROUNDS + 1):
         spent = time.monotonic() - started
-        left, last = TURN_SECONDS - spent, round_ == MAX_ROUNDS or spent > LOOK_UP_SECONDS or look.talk or look.emergency
+        last = round_ == MAX_ROUNDS or spent > looking or look.talk or look.emergency
         ask = dict(system=system, tools=decl, tool_config={"functionCallingConfig": {"mode": "NONE" if last else "AUTO"}},
-                   deadline_s=max(10.0, left), models=models)
+                   deadline_s=max(10.0, whole - spent), words_s=max(3.0, words - spent), models=models)
         if live:
             if shown:                                   # said before a lookup ("Let me see"): not part of the answer
                 yield {"replace": ""}
@@ -414,21 +416,25 @@ async def think(ctx: tools.Ctx, contents: list[dict], system: str, look: route.L
             said.append(told)
             replies.append({"functionResponse": {"name": name, "response": result, **({"id": c["id"]} if c.get("id") else {})}})
         contents.append({"role": "user", "parts": replies})
-    if not raw.strip():                                 # it wanted to look up still more instead of answering
+    raw, nexts = prompt.split_next(prompt.tidy(raw))
+    if not raw:                                         # it wanted to look up still more, or wrote only what to ask next
         contents.append({"role": "user", "parts": [{"text": "(No more lookups. Write your answer to my message now from what "
                                                     "you have, and say in a few words what you could not find.)"}]})
         res = await generate("chat_quick", contents, system=system, tools=decl,
                              tool_config={"functionCallingConfig": {"mode": "NONE"}},
-                             deadline_s=max(15.0, TURN_SECONDS - (time.monotonic() - started)))
-        raw, model = res.text, res.model
-    raw, nexts = prompt.split_next(prompt.tidy(raw))
+                             deadline_s=max(15.0, whole - (time.monotonic() - started)))
+        raw, more = prompt.split_next(prompt.tidy(res.text))
+        model, nexts = res.model, more or nexts
     answer = raw
+
+    def left() -> float:
+        return whole - (time.monotonic() - started)
+
     if answer:
-        answer = await _keep_word(ctx, answer, contents, system, decl, TURN_SECONDS - (time.monotonic() - started),
-                                  look.intent == "app")
-        answer = await _keep_facts(answer, "\n".join(known), contents, system, TURN_SECONDS - (time.monotonic() - started))
+        answer = await _keep_word(ctx, answer, contents, system, decl, left(), look.intent == "app")
+        answer = await _keep_facts(answer, "\n".join(known), contents, system, left())
         if not small_talk:
-            answer = await _second_look(answer, "\n".join(said), message, contents, system, TURN_SECONDS - (time.monotonic() - started))
+            answer = await _second_look(answer, "\n".join(said), message, contents, system, left())
     yield {"answer": {"text": answer, "raw": raw, "model": model, "next": nexts, "shown": shown}}
 
 
@@ -638,7 +644,8 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
     shown = [b for b in cards.pick(ctx.blocks, look, answer, message=message, shown=old, at=at)
              if can_render is None or b["type"] in can_render]
     if not answer.strip():
-        answer = "Here is what I found." if shown else "I could not find an answer to that. Could you say it another way?"
+        answer = "Here is what I found." if shown else "This button takes you there." if ctx.actions[sent_actions:] else \
+            "I could not find an answer to that. Could you say it another way?"
     answer = answer.strip()
     if (more := gate.rest(answer, seen)) is None:        # what they see had to be changed
         yield {"replace": answer}

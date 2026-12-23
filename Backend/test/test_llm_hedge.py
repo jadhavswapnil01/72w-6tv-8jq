@@ -17,13 +17,16 @@ def _good(text):
 
 @pytest.fixture
 def world(monkeypatch):
-    """[plan]: model -> (seconds until its first word, its words, what the call returns). What happened is in the rest."""
+    """[plan]: model -> (seconds until its first word, its words, what the call returns). What happened is in the rest.
+    A model in plan["thinking"] shows at once that it is at work."""
     plan, asked, stopped, rests = {}, [], [], []
 
-    async def answer(model, sink=None):
+    async def answer(model, sink=None, alive=None):
         asked.append(model)
         wait, words, result = plan[model]
         try:
+            if alive and model in plan.get("thinking", ()):
+                alive()
             await asyncio.sleep(wait)
             for w in words:
                 if sink:
@@ -37,8 +40,8 @@ def world(monkeypatch):
     async def call(model, payload, timeout, key):
         return await answer(model)
 
-    async def stream(model, payload, timeout, key, sink):
-        return await answer(model, sink)
+    async def stream(model, payload, timeout, key, sink, alive):
+        return await answer(model, sink, alive)
 
     async def room(*a, **k):
         return True
@@ -49,6 +52,9 @@ def world(monkeypatch):
     async def rest(model, seconds, why="", slot=""):
         rests.append((model, seconds, why, slot))
 
+    async def tire(model, seconds, why=""):
+        rests.append((model, seconds, why, ""))
+
     async def payload(*a, **k):
         return {}
     monkeypatch.setattr(run, "api_keys", lambda: [("", "k")])
@@ -58,6 +64,7 @@ def world(monkeypatch):
     monkeypatch.setitem(run.TASKS, "chat_quick", run.TaskSpec(CHAIN, priority="interactive", hedge_s=0.05))
     monkeypatch.setattr(quota, "acquire", room)
     monkeypatch.setattr(quota, "cool_down", rest)
+    monkeypatch.setattr(quota, "tire", tire)
     for f in ("settle_tokens", "record_usage", "exhaust_day"):
         monkeypatch.setattr(quota, f, nothing)
     return plan, asked, stopped, rests
@@ -81,9 +88,23 @@ def test_a_quick_model_is_asked_alone_and_a_later_loser_is_not_punished(world):
     plan |= {"first": (0.01, [], _good("Hi")), "second": (20, [], _good("late"))}
     assert _ask().model == "first" and asked == ["first"]
     asked.clear()
-    plan["first"] = (0.1, [], _good("Hi"))
+    plan["first"] = (0.075, [], _good("Hi"))
     assert _ask().model == "first"
     assert asked == ["first", "second"] and stopped == ["second"] and rests == []
+
+
+def test_a_model_that_is_seen_thinking_is_waited_for(world):
+    plan, asked, stopped, rests = world
+    plan |= {"thinking": ["first"], "first": (0.3, ["Hi"], _good("Hi")), "second": (0.0, ["x"], _good("x"))}
+    assert _ask(on_text=lambda w: None).model == "first" and asked == ["first"]
+
+
+def test_when_the_time_for_first_words_is_up_a_sure_model_is_asked_and_the_thinker_is_not_punished(world, monkeypatch):
+    plan, asked, stopped, rests = world
+    monkeypatch.setitem(run.TASKS, "chat_quick", run.TaskSpec(CHAIN, priority="interactive", hedge_s=0.05, sure=("third",)))
+    plan |= {"thinking": ["first"], "first": (20, [], _good("late")), "third": (0.01, ["Hi"], _good("Hi"))}
+    assert _ask(on_text=lambda w: None, words_s=0.15).model == "third"
+    assert asked == ["first", "third"] and stopped == ["first"] and rests == []
 
 
 def test_never_more_than_three_at_once(world, monkeypatch):
@@ -121,7 +142,7 @@ def test_a_model_that_breaks_off_is_taken_over_after_a_restart(world):
     assert words == ["half ", "|", "whole"] and got.model == "second" and asked == ["first", "second"]
 
 
-def _streamed(monkeypatch, response):
+def _streamed(monkeypatch, response, alive=lambda: None):
     async def same(name, key):
         return name
 
@@ -134,7 +155,7 @@ def _streamed(monkeypatch, response):
     async def ask():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
             monkeypatch.setattr(run, "client", lambda: c)
-            return await run._stream("m", {}, 5, "k", words.append)
+            return await run._stream("m", {}, 5, "k", words.append, alive)
     return (*asyncio.run(ask()), words)
 
 
@@ -144,8 +165,11 @@ def test_a_stream_shows_the_words_and_keeps_the_rest_as_sent(monkeypatch):
               {"candidates": [{"content": {"parts": [{"text": "Hel"}]}}]},
               {"candidates": [{"content": {"parts": [{"text": "lo"}, call]}, "finishReason": "STOP"}],
                "usageMetadata": {"promptTokenCount": 5, "candidatesTokenCount": 2}}]
-    status, body, words = _streamed(monkeypatch, httpx.Response(200, text="".join(f"data: {json.dumps(c)}\r\n\r\n" for c in chunks)))
-    assert status == 200 and words == ["Hel", "lo"]
+    signs = []
+    status, body, words = _streamed(monkeypatch, httpx.Response(200, text="".join(f"data: {json.dumps(c)}\r\n\r\n" for c in chunks)),
+                                    lambda: signs.append(1))
+    assert status == 200 and words == ["Hel", "lo"] and signs == [1]
+    assert not any(p.get("text") == "hmm" for p in body["candidates"][0]["content"]["parts"]), "a summary of thoughts is not sent back"
     assert run._text_of(body) == ("Hello", [{"name": "nearby", "args": {}}], "STOP")
     assert body["candidates"][0]["content"]["parts"][-1] == call and body["usageMetadata"]["promptTokenCount"] == 5
 
