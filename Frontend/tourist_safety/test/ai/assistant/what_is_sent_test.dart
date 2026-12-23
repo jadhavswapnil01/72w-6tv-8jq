@@ -63,6 +63,28 @@ void main() {
     }
   });
 
+  test('a question about their own journey or day may use the trip, and the server is told whether it may', () {
+    for (final q in [
+      'which coach and seat am I in?',
+      'when does my train leave',
+      'is my PNR confirmed',
+      'what should we do tomorrow',
+      'I missed the train, what now?',
+      'add Hampi to my trip',
+      'meri train kab hai',
+    ]) {
+      expect(classify(q), contains(ShareCategory.itinerary), reason: q);
+    }
+    for (final q in ['who built the Taj Mahal', 'medical shop near me', 'thanks', 'is tap water safe here']) {
+      expect(classify(q), isNot(contains(ShareCategory.itinerary)), reason: q);
+    }
+    expect(chatV2Request(message: 'q', now: now)['use_trip'], isFalse);
+    expect(
+      chatV2Request(message: 'q', share: const ShareDecision(categories: {ShareCategory.itinerary}), now: now)['use_trip'],
+      isTrue,
+    );
+  });
+
   test('a question that failed is not sent with the next one', () {
     AssistantMessage m(String id, AssistantRole role, String text, {bool failed = false}) => AssistantMessage(
       id: id,

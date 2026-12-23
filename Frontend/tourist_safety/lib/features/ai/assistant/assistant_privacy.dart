@@ -181,7 +181,11 @@ class AssistantPrivacy {
 
   /// What [question] needs and which of it is already allowed, still to ask, or refused.
   PrivacyPlan plan(String question) {
-    final needed = classify(question);
+    final needed = {
+      ...classify(question),
+      // Allowed for good: every answer may fit the trip ("what now?", "I'm bored", "is it far?").
+      if (modeOf(ShareCategory.itinerary) == ShareMode.always) ShareCategory.itinerary,
+    };
     final allowed = <ShareCategory>{};
     final toAsk = <ShareCategory>{};
     for (final c in needed) {
@@ -229,9 +233,16 @@ final _findsPlace = RegExp(
   caseSensitive: false,
 );
 
+/// About their own journey, stay or day: right only with the plan at hand.
 final _needsItinerary = RegExp(
-  r"\b(my (trip|itinerary|plan|plans|schedule|route|stay|hotel)|tomorrow|tonight|today'?s plan|next (stop|destination|city)|"
-  r"what should i (do|see|visit)|after (this|that)|on my way|weather (there|at my))\b|मेरी यात्रा|कल",
+  r"\b(my (trip|itinerary|plans?|schedule|route|stay|hotel|hostel|room|train|flight|bus|cab|ticket|seat|coach|berth|booking|"
+  r"journey|check[ -]?(in|out))|our (trip|itinerary|plans?|hotel|train|flight|bus|tickets?)|tomorrow|tonight|"
+  r"today'?s plan|next (stop|destination|city|train|bus|flight)|what('?s| is) next|(what|and) now|"
+  r"what (should|can|could|do) (i|we) (do|see|visit|skip|pack|wear|carry)|plan (my|our|the|a|for) (day|trip|evening|morning|afternoon)|"
+  r"after (this|that)|on (my|our|the) way|weather (there|at my)|pnr|wait(ing)?[ -]?list(ed)?|rac|platform|coach|seat|berth|"
+  r"boarding|miss(ed)?|cancell?ed|running late|delayed|add .{2,40} (to|in) (my|our|the) (trip|plan|itinerary)|"
+  r"(where|when) (am|are|is|do|does) (i|we|my|our)|meri (trip|train|flight|bus|seat)|mera (ticket|hotel|plan)|kal|aage kya)\b|"
+  r"मेरी (यात्रा|ट्रेन|ट्रिप|फ्लाइट|बस|सीट)|मेरा (टिकट|होटल)|कल",
   caseSensitive: false,
 );
 

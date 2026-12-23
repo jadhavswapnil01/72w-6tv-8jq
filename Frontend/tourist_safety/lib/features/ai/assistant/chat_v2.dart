@@ -180,6 +180,8 @@ Map<String, Object?> chatV2Request({
       'city': city,
       if (citySeenAt != null) 'city_age_s': _age(t, citySeenAt),
     },
+    // Whether this answer may use the trip kept in their account, and change it (always with a preview).
+    'use_trip': share.itinerary,
     // Names and dates only: the stops' coordinates stay on the phone.
     if (share.itinerary && trip.isNotEmpty)
       'trip': [

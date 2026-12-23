@@ -23,6 +23,7 @@ from ..kb.guide import SERVICE
 from ..models import City, Event, Fact, Place
 from ..signals import zones as zone_mod
 from ..signals.taxonomy import CATEGORIES
+from ..trips.plan import Plan
 from ..web.search import web_search
 from . import blocks, live, memory, whereabouts
 
@@ -72,7 +73,10 @@ TRIP_MODES = ["flight", "train", "bus", "cab", "own_car", "own_bike", "rental", 
 @dataclass
 class Ctx:
     s: AsyncSession
-    user_id: str
+    user_id: str                           # a hash: whose chat rows and memory these are
+    account_id: str = ""                   # the account itself: whose trip it is
+    use_trip: bool = True                  # the traveller lets the chat use their trip plans
+    plan: Optional[Plan] = None            # their trip, once read (my_plan)
     lat: Optional[float] = None
     lng: Optional[float] = None
     accuracy_m: Optional[int] = None
@@ -262,6 +266,22 @@ async def find_place(ctx: Ctx, name: str, city: Optional[City] = None) -> Option
     p = places[0]
     ctx.places[p.id] = p
     return p
+
+
+async def my_plan(ctx: Ctx) -> Optional[Plan]:
+    """The traveller's trip, read once a turn. None when they keep it out of the chat, or it cannot be read."""
+    if not ctx.use_trip:
+        return None
+    if ctx.plan is None:
+        from ...routers.trip_v2 import load_for
+        try:
+            ctx.plan = await load_for(ctx.account_id)
+        except Exception as exc:  # noqa: BLE001 - an answer without the plan is better than none
+            logger.warning("chat: the plan could not be read: %s", exc)
+    return ctx.plan
+
+
+NOT_SHARED = "They have not let Saarthi's chat use their trip plans. They can allow it in Saarthi settings (saarthi_settings)."
 
 
 async def _facts(ctx: Ctx, place_id: Optional[int] = None, city_id: Optional[int] = None, limit: int = 15) -> list[Fact]:
@@ -811,15 +831,10 @@ def _same_place(said: str, found: str, *towns: Optional[str]) -> bool:
 async def _plan_point(ctx: Ctx, place: str) -> Optional[tuple[float, float, str]]:
     """A place of their own plan: "my hotel" is the stay they are at or go to next, "the station" the one their next
     train leaves from (or arrives at, once under way), and any name on the plan is that place."""
-    from ...routers.trip_v2 import load_for
     from ..trips.plan import at
 
-    try:
-        plan = await load_for(ctx.user_id)
-    except Exception as exc:  # noqa: BLE001 - without the plan the name is looked up as before
-        logger.info("chat: plan not read for a reminder: %s", exc)
-        return None
-    if plan is None or not plan.items:
+    plan = await my_plan(ctx)
+    if plan is None or not plan.items:                    # without the plan the name is looked up as before
         return None
     here = [(it, sp) for it in plan.items for sp in (it.origin, it.to, it.place) if sp and sp.lat is not None]
     for it, sp in here:
@@ -866,13 +881,16 @@ async def _reminder_point(ctx: Ctx, place: Optional[str], city: Optional[str]):
 
 
 async def t_trip_read(ctx: Ctx) -> dict:
-    from ...routers.trip_v2 import load_for
     from ..trips import advice
     from ..trips import plan as plan_mod
 
-    plan = await load_for(ctx.user_id)
-    if plan is None or not plan.items:
-        return {"plan": "The trip is empty.", "rev": plan.rev if plan else 0}
+    if not ctx.use_trip:
+        return {"error": NOT_SHARED}
+    plan = await my_plan(ctx)
+    if plan is None:
+        return {"error": "The trip could not be read just now. Say so; do not say it is empty."}
+    if not plan.items:
+        return {"plan": "The trip is empty.", "rev": plan.rev}
     found = await advice.checks(ctx.s, plan)
     return {"rev": plan.rev, "summary": plan_mod.summary(plan), "plan": plan_mod.brief(plan, 60),
             "to_sort_out": [f"{x['title']} ({x['line']})" for x in found[:8]]}
@@ -885,12 +903,13 @@ def _trip_spot(name: Optional[str], city: Optional[str]):
 
 
 async def t_trip_change(ctx: Ctx, summary: str, changes: list) -> dict:
-    from ...routers.trip_v2 import load_for
     from ..trips import advice, places
     from ..trips import plan as plan_mod
     from ..trips.plan import Item
 
-    base = await load_for(ctx.user_id)
+    if not ctx.use_trip:
+        return {"error": NOT_SHARED}
+    base = await my_plan(ctx)
     if base is None:
         return {"error": "The trip could not be read."}
     new = base.model_copy(deep=True)

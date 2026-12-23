@@ -367,6 +367,8 @@ class ChatIn(BaseModel):
     city: Optional[str] = Field(None, max_length=120, description="the last town the phone was in")
     city_age_s: Optional[int] = Field(None, ge=0, le=31_536_000, description="seconds since it was there")
     trip: list[ChatStop] = Field(default_factory=list, max_length=10)
+    use_trip: Optional[bool] = Field(None, description="whether the traveller lets this answer use their trip plans; an app "
+                                     "that does not say is taken at its word by the stops it shared")
     health: list[str] = Field(default_factory=list, max_length=10)
     history: list[dict] = Field(default_factory=list, max_length=12, description="used when the server has none")
     language: Optional[str] = Field(None, max_length=10)
@@ -415,7 +417,8 @@ async def chat_stream(body: ChatIn, user: Tourist = Depends(get_current_user)):
         from ..intel.kb import prefetch
         try:
             async with intel_db.session() as s:
-                ctx = tools.Ctx(s=s, user_id=uid, trip=[t.model_dump() for t in body.trip],
+                ctx = tools.Ctx(s=s, user_id=uid, account_id=user.id, trip=[t.model_dump() for t in body.trip],
+                                use_trip=bool(body.trip) if body.use_trip is None else body.use_trip,
                                 health=[h.strip()[:80] for h in body.health if h.strip()],
                                 language=body.language or "en",
                                 can_do=set(body.can_do) if "did" in (body.can_render or []) else set(),

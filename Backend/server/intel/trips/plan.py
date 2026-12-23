@@ -459,7 +459,7 @@ def brief(plan: Plan, limit: int = 40) -> str:
         if it.kind == "travel":
             frm = it.origin.name if it.origin else "?"
             to = it.to.name if it.to else "?"
-            extra = ", ".join(x for x in (it.carrier, it.number, it.status) if x)
+            extra = ", ".join(x for x in (it.carrier, it.number, f"seat {it.seat}" if it.seat else None, it.status) if x)
             lines.append(f"[{it.id}] travel {it.mode}: {frm} -> {to}, {when} to {it.end or '?'}"
                          + (f" ({extra})" if extra else ""))
         else:
