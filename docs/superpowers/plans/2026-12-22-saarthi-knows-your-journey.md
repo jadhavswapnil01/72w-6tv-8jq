@@ -7,6 +7,9 @@
 > already), 4.8 (RailRadar within 500 free calls a month), 8.1 (girl and boy start different in taste too), 8.4 (learning
 > on without a question; pause and delete stay), 10.2 (normal share menu, no Facebook App ID).
 
+> Where the work stands and every decision taken on the way: `2026-12-22-saarthi-knows-your-journey-progress.md` next to
+> this file. A new session, or another computer, starts there.
+
 **Goal:** one dated, explained record of where the traveller is and what is happening, read by every screen, answer
 and question, and on top of it a readable trip page, better answers, a live map, honest risk zones, ready trip plans
 and things worth posting.
@@ -383,6 +386,77 @@ source)`; `GET /v2/near?lat&lng&kind&limit`; Dart `String distanceText(int m, in
   unsupported claim" as a hard fail. Tests: 20 sentences in English, 6 in Hindi written in Latin letters.
 - [ ] Commit "Claim check covers all actions".
 
+### Task 2.9: The itinerary on the map, long press, Clear trip
+
+**Files:** `lib/features/map/` (`journey_sheet.dart`, `spot_card.dart`, `stop_card.dart`, `map_camera.dart`),
+`lib/features/trips/` (`trip_changes.dart`, `add_place_card.dart`); tests `test/features/map/map_camera_test.dart`,
+`journey_line_test.dart`.
+
+- [x] The sheet reads by day: now, next, times, the way between two stops with its own minutes. Holding the map anywhere
+  opens that point with its nearest place name, "Add to trip" asks for the day. "Clear trip" with Undo for 8 seconds.
+
+### Task 2.10: Home buttons do what they say
+
+- [x] "Find breakfast" opens a card with places near you, sorted, with the minutes on foot; "Remind me at a place" opens a
+  new reminder.
+
+### Task 2.11: City guides: one list, filled
+
+**Files:** `routers/intel_v2.py` (`GET /v2/kb/guides`), `intel/kb/{facts,guide,build}.py`;
+`lib/features/ai/rag/city_guides.dart`, `features/ai/ui/city_guides_tab.dart`, `features/guide/city_guide_screen.dart`;
+tests `Backend/test/test_kb_guides_list.py`, `test/features/guide/guides_list_test.dart`.
+**Interfaces:** `GuideRow {city_id, name, state, status: ready|part|writing, sections, of: 12, places, help, bytes, version,
+refreshed_at, legacy}`; Dart `class GuideListing` shared by both pages.
+
+- [ ] Find out why sections stay empty although hundreds of places are known, and fix that first.
+- [ ] Tests: `a guide with nothing in it is not offered as a download, it is shown as being written`; `one Get button
+  fetches the guide and its passages for offline answers`; `a refused sign-in says "Sign in again"`; `both pages show the
+  same towns in the same order: on this phone, your trip, near you, others`. Commit.
+
+### Task 2.12: A new tour of the app
+
+**Files:** `lib/app/tour/` (`tour.dart` the engine, `tour_overlay.dart`, `tour_card.dart`, `tour_hand.dart` the moving
+finger, `chapters.dart`); replaces `lib/app/screen_tour.dart` and the package `tutorial_coach_mark`; test
+`test/app/tour_test.dart`.
+**Interfaces:** `TourStop {GlobalKey target, TourHand hand: tap|swipe|hold|none, String title, String text, bool tryIt}`;
+`Tour.play(List<TourChapter>)`; `TourChapter {tab, stops}`.
+
+- [ ] The light follows its item every frame, with the item's own shape. One run through Home, Chat, Trip and Map; the
+  swipe between Saarthi and Messages is shown by a moving finger and can be tried. A title and at most twelve words.
+- [ ] Tests: `the light stays on an item that moves`; `an item that is not there is skipped`; `a swipe on the page goes
+  through and moves the tour on`; `Skip ends all chapters`; `less motion: no moving finger`. Commit.
+
+### Task 2.13: Small models on our own server
+
+**Files:** `intel/small/` (`shelf.py` files, `meaning.py`, `heads.py`, `grounded.py`, `examples/`), `intel/geo/towns.*`;
+used by `chat/route.py`, `chat/agent.py`, `chat/answers.py`, `kb/guide.py`, `near.py`; test
+`Backend/test/test_small_models.py`, labelled messages `Backend/test/small/first_look.tsv`.
+
+- [x] First look without a Google call when it is sure; towns found in ten languages; guides searched by meaning; numbers
+  and open or closed without a source are looked at once more; the server works as before while a model is not there.
+- [ ] The measuring pipeline (`answers`) fetches the same models.
+
+### Task 2.14: Teach our own models
+
+**Files:** `training/` (own `requirements.txt`; nothing in it is used by the server).
+**Interfaces:** `python training/run.py <check|data|teach|test|pack> [--job reader|checker|news|eyes] [--tiny]`; a pack is a
+folder `model.onnx`, `tokenizer.json`, `labels.json`, `card.json` (version, data, licences, scores); the server takes a
+pack from `storage/models/small/own/<job>/` when its scores beat what runs now.
+
+- [ ] Data builders run without a graphics card and are tested in the cloud; teaching runs on the owner's laptop.
+- [ ] Tests: `no test sentence is in the teaching data`; `every heading and language has examples`; `a pack that is worse is
+  not taken`. The report compares with today's numbers, per language and per question kind. Commit.
+
+### Task 2.15: What the second measurement showed
+
+**Files:** `llm/run.py`, `llm/tasks.py`, `chat/route.py`, `chat/agent.py`, `chat/prompt.py`; test
+`Backend/test/test_llm_hedge.py`.
+
+- [ ] When a model hangs, the next one starts beside it and the first good answer counts; a model that hung rests for 90
+  seconds. A one-line answer never uses the best lane. Live train facts are not searched on the web. Tests: `the second
+  model answers when the first hangs`; `the slower one is stopped`; `one that hung is not asked again for 90 s`.
+- [ ] Run the 60 situations again: at least 90 of 100, none under 60. Commit.
+
 ---
 
 # R3. Foundations (3.3)
@@ -396,6 +470,8 @@ is returned to the app as `flow_id`.
 
 - [ ] Tests: `steps keep order and time`; `keys, tokens and phone numbers are masked`; `a flow never breaks the request
   when storing fails`; `kept 30 days`.
+- [ ] Names and numbers a person wrote are hidden by the personal-data model before a flow is stored (design 23.2); the
+  masks above stay as the first net. Test: `"I am Asha, call me on ..." is stored without both`.
 - [ ] Used by chat, near, questions, import, replan, safety score, zones. Commit.
 
 ### Task 3.2: Thumbs everywhere
@@ -410,7 +486,8 @@ place, up, reason, text, flow?}`.
 - [ ] Tests: `thumbs down opens the reasons of that place`; `one tap on a reason is enough`; `offline feedback waits and is
   sent once`; `first use shows what is sent`; server: `the flow is copied and kept one year`; `another person's flow is
   refused`.
-- [ ] Existing zone and alert feedback go through the same table. Commit.
+- [ ] Existing zone and alert feedback go through the same table. The developer page groups what people wrote by meaning, so
+  twenty ways of saying the same thing are one line with a count. Commit.
 
 ### Task 3.3: Jobs with history and controls
 
@@ -500,7 +577,8 @@ rails, now)`.
   an unplanned shop 40 m away`; `the same viewpoint visited twice gives two stays` (review focus 4); `60 km/h along the
   railway during the ticket's time is the train`; `the same speed on the highway without a ticket is a car or bus`; `"we
   reached, now lunch" gives arrive and eating`; `"trip is over, train at 4" ends the trip and starts a leg at 16:00`.
-- [ ] The talk reader uses task `me_talk` with a fixed form; offline a phrase list in Dart covers 40 sentences. Commit.
+- [ ] The talk reader asks our own Reader first (2.14: "we arrived", "missed it", tired, hungry, likes), then task `me_talk`
+  with a fixed form; offline the same Reader on the phone, and a phrase list in Dart until it is there. Commit.
 
 ### Task 4.4: Phase and state
 
@@ -525,6 +603,9 @@ moves, DateTime nowIndia)`; `DateTime indiaNow([DateTime? device])`.
 
 - [ ] Tests: `the six journeys give the same phase as the server`; `a phone set to London time gives the same day plan`
   (review focus 5); `no fixes: from plan and clock, marked unsure`.
+- [ ] The Reader on the phone (int8, only the letters of Indian languages and English kept) with the same test messages as on
+  the server; photos: kind of picture and monument by the Eyes model. Newer phones may use ML Kit Decisions; it is never
+  needed. Test: `phone and server agree on 95 of 100 messages`.
 - [ ] `lib/features/ai/models/small_models.dart`: helpers of 10 MB or less download by themselves on Wi-Fi with a checksum
   and are listed in Settings; larger ones ask as today. First one: ML Kit entity reading, so dates, times and flight
   numbers in a chat are understood without internet. Tests: `on mobile data it waits`; `a wrong checksum is thrown away`;
@@ -710,6 +791,7 @@ zone|town_note|trip_note|nothing, why`; `def decide(story, now) -> Worth`; `LIMI
 
 ### Task 7.2: Same event with a model, patterns
 
+- [ ] The news judge (2.14) reads every headline first; only what it is unsure about goes to a Google model.
 - [ ] `same_event.py`: near pairs (0.4 to 0.7) go to task `same_event`; different events of one kind join as
   `Pattern(count, first, last)`; text "3 thefts reported here since October". Tests: wire copies count once; certainty no
   longer rises with unrelated stories. Commit.
@@ -766,6 +848,7 @@ float, at) -> Belief`; `def fit(item, taste, ctx) -> Fit(score, reason)`; `def t
 
 ### Task 8.3: Used everywhere
 
+- [ ] Closeness between a place and what someone liked comes from the meaning numbers the guides already have.
 - [ ] Order and "fits you" reasons in Explore, near me, place card, best plans; pace and start time in replanning; length
   and tone in answers; number and time of questions; alert threshold; template order. Tests: one per place with two
   invented people giving two orders. Commit.
@@ -805,7 +888,8 @@ seen_at, seen_on)], for_whom, months, versions)`.
 ### Task 9.3: The day calculated
 
 - [ ] `solve.py` with OR-Tools: `def build(stops, matrix, hours, day, prefs) -> Day`; optional stops have a value, meals and
-  sunset are windows. Tests: `nothing outside opening hours`; `closed on Friday is left out on Friday`; `a viewpoint wanted
+  sunset are windows; how busy a place is at which hour comes from Chronos-2 where there is a history of it. Tests:
+  `nothing outside opening hours`; `closed on Friday is left out on Friday`; `a viewpoint wanted
   at sunset is there at sunset`; `half a day keeps the most valuable stops`; under 5 s for 15 stops. Commit.
 
 ### Task 9.4: Versions and today's fit
@@ -855,6 +939,7 @@ time; `void paintScene(Canvas c, Scene s, double t, SceneAssets a)`.
 - [ ] `slots.dart` (`Slot(role, shape, optional, hint)`), `photo_finder.dart` (trip days, place), `photo_score.dart` (NIMA,
   faces, labels, sharpness, duplicates). Tests with eight sample pictures: `a blurred twin loses`; `closed eyes lose`; `wide
   view slot does not take a selfie`; `photos never leave the phone`. The two models come through `small_models.dart`.
+- [ ] The Eyes model (2.14) tells a dish, a monument, a ticket and a sign apart, so a slot "food" gets food.
 - [ ] A missing picture is offered as our map, a drawing, or a free stock photo (`PEXELS_KEY`) marked "Stock photo" in the
   editor. Test: `a stock photo is never used without the traveller choosing it`. Commit.
 
@@ -907,6 +992,11 @@ list[Idea]`; `def sun(lat, lng, at) -> Sun(altitude, azimuth)`.
 | | Trip page in the middle of a trip | Today on top, earlier days closed below |
 | R2 | "Medical shop near me" next to Google Maps | Same nearest shops |
 | | A short and a "plan my day" question | One line; a real plan |
+| | The same question in your language and in English | Both find the guide's answer, quickly |
+| | Settings, City guides: get one, then ask about it offline | It downloads, and the answer comes from it |
+| | Map: hold any point, "Add to trip", choose the day; then Clear trip, Undo | It is in the plan; everything comes back |
+| | Home: Find breakfast | Places near you with minutes on foot, no chat |
+| | Settings, App tour | One run through four pages; the light sits on its item; you can try the swipe |
 | R3 | Thumbs down on an answer, then Developer, Feedback | The whole flow is there |
 | | Switch a job off and on, Run now | History shows it |
 | R4 | Travel somewhere with the app closed | State and reasons fit |
@@ -933,7 +1023,12 @@ list[Idea]`; `def sun(lat, lng, at) -> Sun(altitude, azimuth)`.
 | Reminder not on its page | 1.8, 2.8 |
 | Near me | 2.7 |
 | Scanner | 1.1 |
-| City guides empty | 1.9, 7.5 |
+| City guides empty, two different pages | 1.9, 2.11, 7.5 |
+| Itinerary on the map vague, long press adds a point, Clear trip | 2.9 |
+| Find breakfast only opened the chat | 2.10 |
+| Tour points at the wrong things, no swipe shown | 2.12 |
+| Free models of every kind, not only for deciding | 2.13, 2.14, 3.1, 3.2, 4.3, 4.5, 7.2, 8.3, 9.3, 10.4 |
+| Train and test them on large data on the laptop | 2.14 |
 | Dot on Saarthi | 1.2 |
 | Use GPS, two badges | 1.5, 1.6 |
 | Card stays on tapping a name | 1.5, 6.3 |
