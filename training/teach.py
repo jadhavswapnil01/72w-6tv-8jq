@@ -20,6 +20,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "Backend")]
 import alone  # noqa: E402,F401
 import labels as L  # noqa: E402
+import power  # noqa: E402
 import write  # noqa: E402
 from server.intel.small.reader import _spans  # noqa: E402
 
@@ -260,7 +261,7 @@ def marks_report(model, tok, device, others: list[tuple[dict, np.ndarray]], show
         for r, item, z in zip(rows, items, got["marks"]):
             e = tok(r["text"], truncation=True, max_length=MAX_TOKENS, return_offsets_mapping=True)
             mine = [i for i, m in enumerate(item["message"]) if m]
-            spans = _spans(r["text"], [L.BIO[int(z[i].argmax())] for i in mine], [e["offset_mapping"][i] for i in mine]).get(kind, [])
+            spans = _spans(r["text"], z[mine], [e["offset_mapping"][i] for i in mine], L.BIO).get(kind, [])
             hit = [w for w in r[kind] if any(w in s or s in w for s in spans)]
             extra = [s for s in spans if not any(w in s or s in w for w in r[kind])]
             want, found, false = want + len(r[kind]), found + len(hit), false + len(extra)
@@ -327,6 +328,7 @@ def main(base: str, epochs: int, name: str, rows: int, size: int, rate: float, w
         model.train()
         total, n, seen = torch.zeros((), device=device), 0, 0
         for b in batches(items, size, pad, rng):
+            power.wait()
             b = onto(b, device)
             with torch.autocast(device.type, torch.bfloat16, enabled=device.type == "cuda"):
                 out = model(b["input_ids"], b["attention_mask"], b["message"])

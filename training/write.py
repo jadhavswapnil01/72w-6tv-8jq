@@ -6,6 +6,8 @@
     python training/write.py talk gemma 0          two-message conversations, of which the second is taught
     python training/write.py check qwen gemma      a second reading, by the first name, of what the second one made; the
                                                    reader is not told what was meant (data.py keeps what both agree on)
+    python training/write.py risk gemma            what people in danger write, and what only sounds like it (danger.txt)
+    python training/write.py names gemma gemma     which of the copied places are names, and not only "the station"
 
 For the Checker (which words of an answer its facts do not support):
 
@@ -35,6 +37,7 @@ from typing import Callable, Optional
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import labels as L  # noqa: E402
+import power  # noqa: E402
 
 ROOT = HERE.parent
 OUT = HERE / "out"
@@ -45,6 +48,7 @@ MODELS = {"gemma": (OUT / "models" / "writer-gemma" / "gemma-4-E4B-it-Q4_K_M.ggu
           "qwen": (OUT / "models" / "writer-qwen" / "Qwen3.5-4B-Q4_K_M.gguf", 16)}
 PORT = 8089
 PER_CALL = 10
+RISK_ROUNDS = 2
 
 
 # ---- what is to be written -------------------------------------------------------------------------------
@@ -151,6 +155,20 @@ def examples() -> list[tuple[str, dict]]:
     return out
 
 
+def risks() -> list[tuple[str, dict]]:
+    """danger.txt with what it teaches: (text, known). What somebody in danger writes, and what only sounds like it."""
+    out, head = [], []
+    for line in (HERE / "danger.txt").read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line.startswith("="):
+            head = line[1:].split()
+        elif line and not line.startswith("#"):
+            asks, length, needs, *more = head if head != ["danger"] else ("trouble", "short", "safety", "danger")
+            out.append((line, {"asks": asks, "length": length, "needs": [n for n in needs.split(",") if n != "-"], "flags": more,
+                               "kind": None if "near" in needs else "none"}))
+    return out
+
+
 # ---- the model server ------------------------------------------------------------------------------------
 class Server:
     """llama.cpp's server with one model, started here and stopped here."""
@@ -209,6 +227,10 @@ def ask(system: str, user: str, schema: dict, temperature: float, max_tokens: in
 
 def work(name: str, room: int, jobs: list, do: Callable, path: Optional[Path], label: str, unit: str = "tokens") -> list:
     """[do](job) -> (rows, tokens) for every job, several at once; the rows are added to [path] as they come."""
+    def once(j):
+        power.wait()
+        return do(j)
+
     out, started, tokens, n, failed = [], time.monotonic(), 0, 0, 0
     print(f"{label}: {len(jobs)} calls", flush=True)
     if not jobs:
@@ -218,7 +240,7 @@ def work(name: str, room: int, jobs: list, do: Callable, path: Optional[Path], l
         started = time.monotonic()
         sink = open(path, "a", encoding="utf-8") if path else None
         try:
-            for future in as_completed([ex.submit(do, j) for j in jobs]):
+            for future in as_completed([ex.submit(once, j) for j in jobs]):
                 n += 1
                 try:
                     rows, used = future.result()
@@ -340,6 +362,33 @@ def say(name: str) -> None:
     work(name, 2048, [j for j in jobs if j["job"] not in have], do, path, "our examples in other languages")
 
 
+def risk(name: str) -> None:
+    """Danger and what only sounds like it, in every language and in other words each time."""
+    path, rng, ours = DATA / f"made-{name}.jsonl", random.Random(6000), risks()
+    jobs = []
+    for lang in L.LANGUAGES:
+        for round_ in range(RISK_ROUNDS):
+            order = list(range(len(ours)))
+            rng.shuffle(order)
+            jobs += [{"job": f"risk{round_}|{at // PER_CALL}|{lang}", "lang": lang, "part": order[at:at + PER_CALL], "who": rng.choice(
+                L.PERSONAS), "style": rng.choice(L.STYLES), "seed": rng.randrange(1, 2**31)} for at in range(0, len(order), PER_CALL)]
+    rng.shuffle(jobs)
+    have = there(path, "job")
+
+    def do(j):
+        listed = "\n".join(f"{i + 1}. {ours[k][0]}" for i, k in enumerate(j["part"]))
+        schema = _list({"required": ["n", "text"], "properties": {"n": {"type": "integer"}, "text": {
+            "type": "string", "minLength": 2, "maxLength": 240}}}, len(j["part"]))
+        res, used = ask(WRITER, "Each of these messages was typed on a phone in one moment. For each, write what somebody else would "
+                        f"type in the same moment in {L.LANGUAGES[j['lang']]}: the same situation in other words, as people really say "
+                        "it there. The person, the vehicle or the place may be another one. It stays just as serious or just as "
+                        "harmless, as much in the past or in the present as it is.\n"
+                        f"Written by {j['who']}. Way of writing: {j['style']}.\n{listed}", schema, 0.9, 1400, j["seed"])
+        return [{"id": f"{j['job']}#{m['n']}", "job": j["job"], "lang": j["lang"], "known": ours[k][1], "text": m["text"], "says": ours[k][0]}
+                for m in (res or {"messages": []})["messages"] if 1 <= m["n"] <= len(j["part"]) for k in [j["part"][m["n"] - 1]]], used
+    work(name, 2048, [j for j in jobs if j["job"] not in have], do, path, "danger and what sounds like it")
+
+
 # ---- the second reading ----------------------------------------------------------------------------------
 # One message at a time, and no writing: the model is shown the possible answers as letters, and the chance it gives each
 # letter is read off. Faster than letting it write, right more often, and it says how sure it is.
@@ -442,11 +491,33 @@ def check(reader: str, writer: str) -> None:
 
     def do(r):
         known = r["known"]
-        heads = ["asks"] + (["danger"] if known.get("flags") is not None and (known.get("asks") in (None, "trouble", "safety")) else [])
+        heads = ["asks"] + (["danger"] if r["job"].startswith("risk") or (
+            known.get("flags") is not None and known.get("asks") in (None, "trouble", "safety")) else [])
         heads += [h for h in ("feels", "said", "likes") if known.get(h)]
         read = {h: {k: v for k, v in chances(h, r).items() if v >= .005} for h in heads}
         return [{"id": r["id"], "read": read}], len(heads)
     work(reader, 2304, [r for r in made if r["id"] not in have], do, path, f"{reader} reads what {writer} wrote", "answers")
+
+
+def names(reader: str, writer: str) -> None:
+    """Which of the places the writer copied are the name of one place ("Dal Lake") and not only a kind of place ("the
+    lake"): names-<writer>.jsonl."""
+    path, first = DATA / f"names-{writer}.jsonl", {}
+    for line in (DATA / f"made-{writer}.jsonl").read_text(encoding="utf-8").splitlines():
+        made = json.loads(line)
+        word = (made.get("place") or "").strip()
+        if word and word.lower() in made["text"].lower():
+            first.setdefault(word.lower(), (word, made["text"]))
+    have = there(path, "place")
+    told = ("You see a traveller's message, and some words out of it. What are these words?\n"
+            "A. the name of one particular place: whoever knows only these words finds it on a map (Dal Lake, Howrah station, Karol Bagh, "
+            "Hotel Sagar, चारमिनार)\nB. only a kind of place or a thing (station, the old temple, medical shop, bus stop, बाजार), or no "
+            "place at all\nAnswer with the letter only.")
+
+    def do(item):
+        low, (word, text) = item
+        return [{"place": low, "name": _letters(told, f"Message: {text}\nThe words: {word}", ["name", "kind"])["name"]}], 1
+    work(reader, 2304, [x for x in first.items() if x[0] not in have], do, path, "names of places", "answers")
 
 
 # ---- answers held against their facts --------------------------------------------------------------------
@@ -630,11 +701,11 @@ def exam(name: str) -> None:
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     cmd, *args = sys.argv[1:] or ["help"]
-    if cmd in ("exam", "say", "weighing"):
-        {"exam": exam, "say": say, "weighing": weighing}[cmd](args[0])
+    if cmd in ("exam", "say", "risk", "weighing"):
+        {"exam": exam, "say": say, "risk": risk, "weighing": weighing}[cmd](args[0])
     elif cmd in ("write", "talk", "claims"):
         {"write": write, "talk": talk, "claims": claims}[cmd](args[0], int(args[1]))
-    elif cmd in ("check", "weigh"):
-        {"check": check, "weigh": weigh}[cmd](args[0], args[1])
+    elif cmd in ("check", "names", "weigh"):
+        {"check": check, "names": names, "weigh": weigh}[cmd](args[0], args[1])
     else:
         print(__doc__)
