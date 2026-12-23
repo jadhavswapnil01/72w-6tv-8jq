@@ -32,6 +32,8 @@ class ChunkPump {
   }
 
   void _next() {
+    // Less than one step is left: the end of what came. (Looking for a space behind the end is an error.)
+    if (_waiting.length <= _letters) return flush();
     final end = _waiting.indexOf(_gap, _letters - 1);
     if (end < 0 || end + 1 >= _waiting.length) return flush();
     final piece = _waiting.substring(0, end + 1);
@@ -56,8 +58,10 @@ class ChunkPump {
     _empty = null;
   }
 
-  /// Done when nothing is waiting any more.
-  Future<void> drained() => _waiting.isEmpty ? Future.value() : (_empty ??= Completer<void>()).future;
+  /// Done when nothing is waiting any more. What still waits after [atMost] comes out at once: an answer always ends.
+  Future<void> drained({Duration atMost = const Duration(seconds: 2)}) => _waiting.isEmpty
+      ? Future.value()
+      : (_empty ??= Completer<void>()).future.timeout(atMost, onTimeout: flush);
 
   void dispose() => clear();
 }
