@@ -90,20 +90,19 @@ class MarkerIconCache {
     return _done(recorder, w, h, dpr);
   });
 
-  /// A place found near the traveller: the sign of its kind in a coloured disc.
-  Future<BitmapDescriptor> disc(IconData icon, Color color, double dpr) =>
-      _once('k|${icon.codePoint}|${color.toARGB32()}|$dpr', () async {
-        const d = 34.0;
+  /// A place found near the traveller: the sign of its kind in a coloured disc, [d] wide.
+  Future<BitmapDescriptor> disc(IconData icon, Color color, double dpr, {double d = 34}) =>
+      _once('k|${icon.codePoint}|${color.toARGB32()}|$dpr|$d', () async {
         final recorder = ui.PictureRecorder();
         final canvas = Canvas(recorder)..scale(dpr, dpr);
-        const c = Offset(d / 2, d / 2);
+        final c = Offset(d / 2, d / 2);
         canvas
           ..drawCircle(c, d / 2 - 1, Paint()..color = Colors.white)
           ..drawCircle(c, d / 2 - 3, Paint()..color = color);
         final sign = TextPainter(
           text: TextSpan(
             text: String.fromCharCode(icon.codePoint),
-            style: TextStyle(fontSize: 17, fontFamily: icon.fontFamily, package: icon.fontPackage, color: Colors.white),
+            style: TextStyle(fontSize: d / 2, fontFamily: icon.fontFamily, package: icon.fontPackage, color: Colors.white),
           ),
           textDirection: ui.TextDirection.ltr,
         )..layout();

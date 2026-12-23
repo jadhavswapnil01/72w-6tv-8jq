@@ -39,7 +39,7 @@ class _AlertCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final color = alert.level.color(scheme);
+    final color = alert.color(scheme);
     return Material(
       color: scheme.surfaceContainer,
       shape: RoundedRectangleBorder(
@@ -57,7 +57,7 @@ class _AlertCard extends StatelessWidget {
                 width: 44,
                 height: 44,
                 decoration: BoxDecoration(color: color.withValues(alpha: 0.15), shape: BoxShape.circle),
-                child: Icon(alert.level.icon, color: color, size: 22),
+                child: Icon(alert.icon, color: color, size: 22),
               ),
               const SizedBox(width: AppSpacing.md),
               Expanded(
@@ -67,7 +67,7 @@ class _AlertCard extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        Text(alert.level.label,
+                        Text(alert.label,
                             style: theme.textTheme.labelSmall?.copyWith(color: color, fontWeight: FontWeight.w700)),
                         if (alert.fromAuthority) ...[
                           const SizedBox(width: AppSpacing.sm),

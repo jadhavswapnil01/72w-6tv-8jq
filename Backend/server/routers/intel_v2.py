@@ -54,23 +54,25 @@ def _ready():
 # ---------------------------------------------------------------------------------------------------- zones
 
 @router.get("/zones/sync")
-async def zones_sync(bbox: str, since: int = Query(0, ge=0), _: Tourist = Depends(get_current_user),
-                     s: AsyncSession = Depends(intel_db.get_session)):
-    """Zones in a box that changed after `since`. Keep `seq` and send it next time; `more` means call again."""
+async def zones_sync(bbox: str, since: int = Query(0, ge=0), kinds: str = Query("", max_length=40),
+                     _: Tourist = Depends(get_current_user), s: AsyncSession = Depends(intel_db.get_session)):
+    """Zones in a box that changed after `since`. Keep `seq` and send it next time; `more` means call again.
+    kinds=past adds what happened once and is over: a mark to read, for apps that do not draw it as an area."""
     _ready()
     sb, wb, nb, eb = _bbox(bbox)
     now = datetime.now(timezone.utc)
     env = func.ST_MakeEnvelope(wb, sb, eb, nb, 4326)
+    unseen = ("town",) if "past" in kinds.split(",") else zone_mod.NOTICES      # never drawn, or not known to this app
     q = select(Zone).where(Zone.seq > since, Zone.geom.op("&&")(env))
     if since == 0:
-        q = q.where(Zone.deleted.is_(False), Zone.valid_until > now, Zone.kind != "town")
+        q = q.where(Zone.deleted.is_(False), Zone.valid_until > now, Zone.kind.notin_(unseen))
     rows = list((await s.execute(q.order_by(Zone.seq).limit(PAGE + 1))).scalars().all())
     more = len(rows) > PAGE
     rows = rows[:PAGE]
     live, gone = [], []
     for z in rows:
-        if z.deleted or z.kind == "town" or (z.valid_until and z.valid_until <= now):
-            gone.append(z.id)          # a notice for a whole town is never drawn
+        if z.deleted or z.kind in unseen or (z.valid_until and z.valid_until <= now):
+            gone.append(z.id)
         else:
             live.append(zone_mod.zone_json(z, at=now))
     top = rows[-1].seq if rows else since

@@ -15,6 +15,7 @@ import '../../core/ui/presentation.dart';
 import '../../utils/app_colors.dart';
 import '../home/home_alerts.dart' show AlertLevel, HomeAlert, alertLevelOfRisk;
 import 'shown_route.dart';
+import 'zone_sheet.dart' show pastColor;
 
 /// Search for a place by name; the results stand under the field.
 class MapSearchBar extends StatelessWidget {
@@ -207,6 +208,7 @@ Future<void> showZoneLegend(BuildContext context) => showQuickCard<void>(
         row(alertColor(AlertLevel.high), 'Red', 'Keep away if you can'),
         row(alertColor(AlertLevel.medium), 'Orange', 'Take care'),
         row(alertColor(AlertLevel.low), 'Yellow', 'Good to know'),
+        row(pastColor, 'Grey', 'Happened once and is over'),
         const SizedBox(height: AppSpacing.md),
         const PointLine(icon: Icons.touch_app_outlined, text: 'Tap an area to see what happened and when'),
       ],

@@ -87,12 +87,21 @@ async def test_zones_from_news_are_one_event_at_one_place():
             await s.flush()
             made = {z.event_id: z for z in (await s.execute(select(Zone).where(Zone.city_id == city.id))).scalars()}
             assert scam.id not in made
-            assert made[strike.id].kind == "town" and made[phone.id].kind != "town"
+            assert made[strike.id].kind == "town"
 
-            # Every source is named, with its date.
-            shown = zones.zone_json(made[phone.id], detail=True)
+            # A theft that happened once is told, not drawn as an area. Every source is named, with its date.
+            shown = zones.zone_json(made[phone.id], detail=True, at=NOW)
+            assert (shown["kind"], shown["level_now"], shown["legacy_level"], shown["schedule"]) == ("past", None, "LOW", [])
             assert [(x["outlet"], bool(x["published_at"])) for x in shown["sources"]] == [("The Hindu", True), ("Dinamalar", True)]
-            assert shown["reasons"][0] == "Reported by The Hindu and Dinamalar"
+            assert shown["reasons"][0].startswith("Happened once, on ")
+            assert shown["reasons"][1] == "Reported by The Hindu and Dinamalar"
+
+            # The third in one place is a pattern, and that is an area to mind.
+            bag, _ = await tell("Rucksack stolen from a cafe table beside the clock tower", "street_crime", 40, outlet="Mint")
+            assert bag.id not in (phone.id, chain.id)
+            await zones.build_for_events(s, [phone], NOW)
+            await s.flush()
+            assert made[phone.id].kind != "past" and "3 different cases here in three months" in made[phone.id].reasons
 
             # An event that an older rule had put together is taken apart once.
             chain_sig.event_id, phone.n_signals = phone.id, 3
@@ -104,7 +113,8 @@ async def test_zones_from_news_are_one_event_at_one_place():
             assert await events.regroup(s, city, NOW) == 0
             left = {e.title: e.n_signals for e in (await s.execute(select(Event).where(
                 Event.city_id == city.id, Event.category == "street_crime"))).scalars()}
-            assert left == {"Tourist's phone snatched near clock tower": 2, "Gold chain pulled from pilgrim at clock tower": 1}
+            assert left == {"Tourist's phone snatched near clock tower": 2, "Gold chain pulled from pilgrim at clock tower": 1,
+                            "Rucksack stolen from a cafe table beside the clock tower": 1}
         finally:
             await s.rollback()
             await s.execute(delete(City).where(City.key.like("test:same-%")))

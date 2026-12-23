@@ -504,7 +504,11 @@ Five tests; a story must pass all to become a zone.
 1. **Did something happen, or is there a proven pattern?** Opinion, court news, politics and general statistics fail.
 2. **Is the place exact enough?** Within 500 m, or a named stretch of road or area. Only "Bengaluru": never a zone.
 3. **Is it still true?** The date of the event, not of the article. Limits by kind: crash 24 h, protest until it ends,
-   theft 14 days, roadworks until finished. A pattern needs three different incidents in 90 days in one area.
+   roadworks until finished. **A crime that happened once is over: it is told, never drawn as an area to avoid** ("Good to
+   know", a small grey mark, seven days, no notification, no effect on the score or on routes). Only the hours right after
+   violence count as an area to mind (6 h, 24 h when it was grave). A pattern needs three different incidents in 90 days in
+   one place; a crime is red only when an authority says so. (Asked by the owner on 23 December; the first rules are in
+   since 3.3: `signals/worth.py`.)
 4. **Can a visitor meet it?** A credit card fraud against a resident fails; fake taxi touts at the station pass.
 5. **Can the traveller do something?** Avoid, wait, or be careful in a certain way.
 

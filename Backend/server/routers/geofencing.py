@@ -71,11 +71,11 @@ class GeofenceResponse(BaseModel):
 # HELPERS
 # ==========================================
 
-async def _v2_as_v1(points) -> list:
+async def _v2_as_v1(points, past: bool = False) -> list:
     """Zones v2 (news, official alerts, authorities) as v1 circles, so current app versions see them too."""
     try:
         from server.intel.signals.zones import legacy_nearby
-        return await legacy_nearby(points)
+        return await legacy_nearby(points, past=past)
     except Exception as exc:  # noqa: BLE001 - v1 answers must never fail because of v2
         logger.warning("zones v2 for v1 nearby failed: %s", exc)
         return []
@@ -649,6 +649,7 @@ class NearbyPoint(BaseModel):
 
 class NearbyGeofencesRequest(BaseModel):
     points: List[NearbyPoint] = Field(default_factory=list, max_length=25)
+    past: bool = False      # also what happened once and is over (category "past"): only for apps that tell it as that
 
 
 @router.post("/nearby")
@@ -705,7 +706,8 @@ async def post_nearby_geofences(
                     break
 
         matched.extend(await _v2_as_v1([(pt.lat, pt.lon if pt.lon is not None else pt.lng, pt.radius_km)
-                                        for pt in body.points if (pt.lon if pt.lon is not None else pt.lng) is not None]))
+                                        for pt in body.points if (pt.lon if pt.lon is not None else pt.lng) is not None],
+                                       past=body.past))
         return {"success": True, "count": len(matched), "geofences": matched}
     except Exception as e:
         logger.error(f"Batch nearby search failed: {e}")

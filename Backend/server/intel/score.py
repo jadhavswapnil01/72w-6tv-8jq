@@ -102,7 +102,7 @@ async def nearby(lat: float, lng: float, now: datetime) -> list[Near]:
     try:
         async with db.session() as s:
             found = await zones_at(s, lat, lng, now, NEAR_M)
-        return [Near(z, d) for z, _lvl, d in found]
+        return [Near(z, d) for z, _lvl, d in found if z.kind != "past"]
     except Exception:  # noqa: BLE001 - the score must not fail because the zone store is down
         logger.exception("score: zones lookup failed")
         return []

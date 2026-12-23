@@ -54,6 +54,9 @@ class ZoneV2 {
 
   /// Drawn from years of past news (GDELT), not from a live report: always "caution" at most.
   bool get history => kind == 'diffuse';
+
+  /// Happened once and is over: something to know about, never an area to keep away from.
+  bool get past => kind == 'past';
   ZoneLevel get level => ZoneLevel.parse(json['level']) ?? ZoneLevel.caution;
   String get title => '${json['title'] ?? 'Risk zone'}';
   String? get summary => _s(json['summary']);
@@ -69,6 +72,7 @@ class ZoneV2 {
     for (final s in (json['sources'] as List? ?? const []).whereType<Map>())
       s.cast<String, Object?>(),
   ];
+  DateTime? get validFrom => _date(json['valid_from']);
   DateTime? get validUntil => _date(json['valid_until']);
   DateTime? get updatedAt => _date(json['updated_at']);
 
@@ -112,6 +116,7 @@ class ZoneV2 {
   /// The level at [at] (null: not in force then). The same rules as the server: the timetable
   /// first, then the hourly pattern until the zone ends.
   ZoneLevel? levelAt(DateTime at) {
+    if (past) return null;
     final steps = schedule;
     for (final s in steps) {
       if (!at.isBefore(s.from) && at.isBefore(s.to)) return s.level;
@@ -346,7 +351,7 @@ class ZonesV2Store {
     for (var page = 0; page < 10; page++) {
       final res = await http
           .get(
-            Uri.parse('$base/v2/zones/sync?bbox=$bbox&since=$since'),
+            Uri.parse('$base/v2/zones/sync?bbox=$bbox&since=$since&kinds=past'),
             headers: await api.getHeaders(includeAuth: true),
           )
           .timeout(const Duration(seconds: 25));

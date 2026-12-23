@@ -26,6 +26,7 @@ import 'package:tourist_safety/core/places/places_client.dart';
 import 'package:tourist_safety/core/ui/glance.dart';
 import 'package:tourist_safety/core/ui/presentation.dart';
 import 'package:tourist_safety/features/ai/assistant/assistant_screen.dart';
+import 'package:tourist_safety/features/ai/assistant/chat_cards.dart' show cardIcon;
 import 'package:tourist_safety/features/guardian/zone_sync.dart';
 import 'package:tourist_safety/features/home/home_alerts.dart' show alertLevelOfRisk;
 import 'package:tourist_safety/features/map/geofence_repository.dart';
@@ -145,6 +146,9 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
 
   /// Zones v2: real shapes, coloured by their level at [_zoneTime] (null: now).
   Set<Polygon> _zonePolygons = {};
+
+  /// What happened once and is over: a small grey mark each, to read, never an area.
+  Set<Marker> _pastMarks = {};
   DateTime? _zoneTime;
   bool _hasTimedZones = false;
   bool _isLoadingGeofences = false;
@@ -1369,7 +1373,7 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
     final out = <Polygon>{};
     for (final z in store.zones) {
       final until = z.validUntil;
-      if (until != null && until.isBefore(now)) continue;
+      if (z.past || (until != null && until.isBefore(now))) continue;
       final level = z.levelAt(at);
       final color = zoneColor(level);
       for (final (i, p) in z.polygons.indexed) {
@@ -1397,13 +1401,35 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
       _hasTimedZones = store.zones.any((z) => z.timed);
       _geofenceCircles = _buildCircles(_activeGeofences);
     });
+    unawaited(_markPast([
+      for (final z in store.zones)
+        if (z.past && (z.validUntil?.isAfter(now) ?? true)) z,
+    ]));
+  }
+
+  Future<void> _markPast(List<ZoneV2> past) async {
+    if (past.isEmpty && _pastMarks.isEmpty) return;
+    final seen = ZonesV2Store.instance.revision.value;
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final marks = <Marker>{
+      for (final z in past)
+        Marker(
+          markerId: MarkerId('past_${z.id}'),
+          position: z.center,
+          icon: await MarkerIconCache.instance.disc(cardIcon(z.icon), pastColor, dpr, d: 26),
+          anchor: const Offset(0.5, 0.5),
+          consumeTapEvents: true,
+          onTap: () => showZoneSheet(context, z),
+        ),
+    };
+    if (mounted && seen == ZonesV2Store.instance.revision.value) setState(() => _pastMarks = marks);
   }
 
   Set<Circle> _buildCircles(List<Map<String, dynamic>> rows) {
     final out = <Circle>{};
     final v2 = {for (final z in ZonesV2Store.instance.zones) z.id + legacyZoneIdOffset};
     for (final g in rows) {
-      if (v2.contains(int.tryParse('${g['id']}'))) continue; // drawn as its real shape
+      if (v2.contains(int.tryParse('${g['id']}')) || g['category'] == 'past') continue; // drawn as its real shape
       final center = _zoneCenter(g);
       final radius = (g['radius'] as num?)?.toDouble();
       if (center == null || radius == null || radius <= 0) continue;
@@ -1554,7 +1580,7 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
       _fitShownRoute();
     },
     initialCameraPosition: CameraPosition(target: _currentPosition ?? const LatLng(28.6139, 77.2090), zoom: 14),
-    markers: {..._markers, ..._nearMarkers, ?_spotMarker, ..._shownRouteMarkers(), if (_showOwnDot) _ownMarker()},
+    markers: {..._pastMarks, ..._markers, ..._nearMarkers, ?_spotMarker, ..._shownRouteMarkers(), if (_showOwnDot) _ownMarker()},
     polylines: {..._polylines, ..._wayLines, ..._shownRouteLines()},
     circles: {..._geofenceCircles, if (_showOwnDot) _ownAccuracyCircle()},
     polygons: _zonePolygons,

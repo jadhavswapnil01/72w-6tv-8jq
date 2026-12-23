@@ -25,5 +25,12 @@ extension AlertLevelStyle on AlertLevel {
       };
 }
 
+/// The same for one alert: what is over reads as information and carries no warning colour.
+extension AlertStyle on HomeAlert {
+  String get label => past ? 'Good to know' : level.label;
+  Color color(ColorScheme scheme) => past ? scheme.onSurfaceVariant : level.color(scheme);
+  IconData get icon => level.icon;
+}
+
 String placeName(String city) =>
     city.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).map((w) => w[0].toUpperCase() + w.substring(1)).join(' ');

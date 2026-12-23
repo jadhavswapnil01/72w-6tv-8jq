@@ -184,7 +184,7 @@ async def ahead(s: AsyncSession, city: City, hours: int = 12, now: Optional[date
             func.ST_SetSRID(func.ST_MakePoint(city.lng, city.lat), 4326)), 12000.0)
     else:
         return {"counts": {}, "top": []}
-    rows = (await s.execute(select(Zone).where(Zone.deleted.is_(False), Zone.valid_until > now, where)
+    rows = (await s.execute(select(Zone).where(Zone.deleted.is_(False), Zone.valid_until > now, Zone.kind != "past", where)
                             .limit(500))).scalars().all()
     found = []
     for z in rows:

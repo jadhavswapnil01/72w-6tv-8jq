@@ -228,7 +228,8 @@ Future<List<Map<String, dynamic>>> getGeofencesNear(double lat, double lng, {dou
   return <Map<String, dynamic>>[];
 }
 
-/// Danger zones within the given query points (`POST /geofencing/nearby`).
+/// Danger zones within the given query points (`POST /geofencing/nearby`), and what happened there once and is over
+/// (category `past`, see HomeAlert.past).
 Future<List<Map<String, dynamic>>> getGeofencesNearby(
   List<Map<String, dynamic>> points,
 ) async {
@@ -239,7 +240,7 @@ Future<List<Map<String, dynamic>>> getGeofencesNearby(
       .post(
         url,
         headers: headers,
-        body: json.encode({'points': points}),
+        body: json.encode({'points': points, 'past': true}),
       )
       .timeout(const Duration(seconds: 20));
   final data = await _handleResponse(response);

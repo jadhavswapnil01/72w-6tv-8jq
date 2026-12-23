@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .geo import google
 from .geo.shapes import M_PER_DEG_LAT, _m_per_deg_lng
 from .models import Zone
-from .signals.zones import level_now
+from .signals.zones import NOTICES, level_now
 
 WEIGHT = {"caution": 1.0, "avoid": 4.0, "danger": 10.0}
 GOOGLE_MODE = {"walk": "WALK", "drive": "DRIVE", "two_wheeler": "TWO_WHEELER"}
@@ -45,7 +45,7 @@ async def _zones_near(s: AsyncSession, lines: list[list[tuple[float, float]]], a
     found: dict[int, Zone] = {}
     for g in geoms:
         rows = (await s.execute(select(Zone).where(
-            Zone.deleted.is_(False), Zone.valid_until > at, Zone.kind != "town",
+            Zone.deleted.is_(False), Zone.valid_until > at, Zone.kind.notin_(NOTICES),
             func.ST_DWithin(func.Geography(Zone.geom), func.Geography(func.ST_GeomFromText(g.wkt, 4326)), 60)
         ))).scalars().all()
         for z in rows:
