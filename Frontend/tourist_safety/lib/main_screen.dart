@@ -11,6 +11,7 @@ import 'package:go_router/go_router.dart';
 import 'package:tourist_safety/app/prompt_coordinator.dart';
 import 'package:tourist_safety/app/tour/chapters.dart';
 import 'package:tourist_safety/app/tour/tour.dart';
+import 'package:tourist_safety/app/tour/tour_later.dart';
 import 'features/update/update_service.dart';
 import 'features/update/update_sheet.dart';
 import 'package:tourist_safety/app/routes.dart';
@@ -180,8 +181,17 @@ class MainShellState extends ConsumerState<MainShell>
       maxWait: const Duration(hours: 1),
       ready: () => mounted && !_sos.active && (ModalRoute.of(context)?.isCurrent ?? true),
       run: () async {
-        if (!mounted || !await TourService().shouldShow() || !mounted) return;
-        final end = await Tour.play(context, appTour(), openTab: _selectTab);
+        if (!mounted) return;
+        final due = await TourService().shouldShow();
+        final hadTour = await TourService().wasSeen();
+        if (!mounted) return;
+        if (!due) return _startTips(hadTour: hadTour);
+        final end = await Tour.play(
+          context,
+          appTour(),
+          openTab: _selectTab,
+          onStop: (stop) => TourLater.instance.knows(stop.spot),
+        );
         if (end == TourEnd.gaveWay) {
           PromptCoordinator.instance.forget((id) => id == 'tour:app');
           Future.delayed(const Duration(seconds: 30), () {
@@ -190,14 +200,26 @@ class MainShellState extends ConsumerState<MainShell>
           return;
         }
         await TourService().markSeen();
-        if (end == TourEnd.done && mounted) _selectTab(ShellTabs.home);
+        if (!mounted) return;
+        if (end == TourEnd.done) _selectTab(ShellTabs.home);
+        _startTips(rest: TourLater.apart);
       },
     ));
   }
 
+  /// What the tour had to pass over, and small things that are easily missed, come later: one at a time, in quiet moments.
+  void _startTips({Duration rest = const Duration(seconds: 25), bool hadTour = false}) => unawaited(
+    TourLater.instance.start(
+      rest: rest,
+      hadTour: hadTour,
+      calm: () => mounted && !_sos.active && View.of(context).viewInsets.bottom == 0,
+    ),
+  );
+
   @override
   void dispose() {
     TourService.replays.removeListener(_offerTour);
+    TourLater.instance.stop();
     _life.dispose();
     _sos.removeListener(_onSosChanged);
     _sosIndicatorController.dispose();

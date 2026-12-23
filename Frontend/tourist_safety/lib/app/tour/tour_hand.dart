@@ -8,24 +8,45 @@ import 'tour.dart';
 
 /// A finger over the item in the light that shows what to do: tap it, hold it, or swipe across it.
 class TourFinger extends StatefulWidget {
-  const TourFinger({super.key, required this.hand, required this.light});
+  const TourFinger({super.key, required this.hand, required this.light, this.once = false});
 
   final TourHand hand;
+
+  /// One move, not again and again.
+  final bool once;
   final ValueListenable<RRect?> light;
 
   /// On an item this low the finger comes from its lower corner and reaches [below] past it.
   static bool hangsOut(Rect item) => item.height < 72;
   static const double below = 44;
 
+  static Duration _run(TourHand hand) => Duration(milliseconds: hand == TourHand.tap ? 1700 : 2400);
+
+  /// How long one move takes to do its work: the tap is down, the ring full, the swipe across.
+  static Duration works(TourHand hand) => switch (hand) {
+    TourHand.none => Duration.zero,
+    TourHand.tap => _run(hand) * 0.34,
+    TourHand.hold => _run(hand) * 0.68,
+    TourHand.swipe => _run(hand) * 0.72,
+  };
+
+  /// Where it points on an item. On a small one the finger comes from its lower corner, so the item can still be seen.
+  static Offset tipOn(Rect item) => hangsOut(item)
+      ? Offset(math.min(item.right - 12, item.center.dx + item.width * 0.22), item.bottom - math.min(10, item.height * 0.2))
+      : item.center;
+
   @override
   State<TourFinger> createState() => _TourFingerState();
 }
 
 class _TourFingerState extends State<TourFinger> with SingleTickerProviderStateMixin {
-  late final _c = AnimationController(
-    vsync: this,
-    duration: Duration(milliseconds: widget.hand == TourHand.tap ? 1700 : 2400),
-  )..repeat();
+  late final _c = AnimationController(vsync: this, duration: TourFinger._run(widget.hand));
+
+  @override
+  void initState() {
+    super.initState();
+    widget.once ? _c.forward() : _c.repeat();
+  }
 
   late final TextPainter _hand = TextPainter(
     textDirection: TextDirection.ltr,
@@ -91,11 +112,6 @@ class _FingerPainter extends CustomPainter {
     }
   }
 
-  /// On a small item the finger comes from its lower corner, so the item can still be seen.
-  Offset _spot(Rect at) => TourFinger.hangsOut(at)
-      ? Offset(math.min(at.right - 12, at.center.dx + at.width * 0.22), at.bottom - math.min(10, at.height * 0.2))
-      : at.center;
-
   void _finger(Canvas canvas, Offset tip, double opacity, {double press = 0}) {
     if (opacity <= 0) return;
     final scale = 1 - 0.1 * press;
@@ -121,7 +137,7 @@ class _FingerPainter extends CustomPainter {
 
   void _tap(Canvas canvas, Rect at) {
     final t = time.value;
-    final c = _spot(at);
+    final c = TourFinger.tipOn(at);
     final down = Curves.easeInOut.transform(_part(t, 0.12, 0.34)) - Curves.easeInOut.transform(_part(t, 0.44, 0.62));
     _ring(canvas, c, _part(t, 0.34, 0.8));
     _finger(canvas, c + Offset(8, 14) * (1 - down), _part(t, 0, 0.12) * (1 - _part(t, 0.88, 1)), press: down);
@@ -129,7 +145,7 @@ class _FingerPainter extends CustomPainter {
 
   void _hold(Canvas canvas, Rect at) {
     final t = time.value;
-    final c = _spot(at);
+    final c = TourFinger.tipOn(at);
     final down = Curves.easeInOut.transform(_part(t, 0.06, 0.18)) - Curves.easeInOut.transform(_part(t, 0.8, 0.9));
     final filled = _part(t, 0.2, 0.68);
     if (filled > 0 && t < 0.8) {

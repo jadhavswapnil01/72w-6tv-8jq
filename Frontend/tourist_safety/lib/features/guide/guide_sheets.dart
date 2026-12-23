@@ -8,6 +8,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/routes.dart';
 import '../../app/theme/tokens.dart';
+import '../../app/tour/spots.dart';
+import '../../app/tour/tour.dart' show TourSpot;
 import '../../core/ui/glance.dart';
 import '../../core/ui/place_picture.dart';
 import '../../core/ui/presentation.dart';
@@ -367,34 +369,37 @@ class _TourBanner extends StatelessWidget {
     final line = tour == null
         ? 'Saarthi shows you around, stop by stop'
         : '${tour.stops.length} stops${tour.timeNeeded == null ? '' : ', ${tour.timeNeeded}'}, works offline';
-    return Material(
-      color: AppColors.primary.withValues(alpha: 0.08),
-      borderRadius: AppRadii.mdAll,
-      child: InkWell(
+    return TourSpot(
+      Spots.placeTour,
+      child: Material(
+        color: AppColors.primary.withValues(alpha: 0.08),
         borderRadius: AppRadii.mdAll,
-        onTap: () => unawaited(
-          context.push(Routes.tour(place.id), extra: (place: place, city: pack.name, cityId: pack.id)),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.md),
-          child: Row(
-            children: [
-              const IconDisc(Iconsax.headphone, size: 40),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Guided tour',
-                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
-                    ),
-                    Text(line, style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
-                  ],
+        child: InkWell(
+          borderRadius: AppRadii.mdAll,
+          onTap: () => unawaited(
+            context.push(Routes.tour(place.id), extra: (place: place, city: pack.name, cityId: pack.id)),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            child: Row(
+              children: [
+                const IconDisc(Iconsax.headphone, size: 40),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Guided tour',
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+                      ),
+                      Text(line, style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+                    ],
+                  ),
                 ),
-              ),
-              Icon(Iconsax.arrow_right_3, size: 16, color: AppColors.primary),
-            ],
+                Icon(Iconsax.arrow_right_3, size: 16, color: AppColors.primary),
+              ],
+            ),
           ),
         ),
       ),

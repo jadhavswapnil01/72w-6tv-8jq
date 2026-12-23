@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:saarthi_core/saarthi_core.dart';
 
 import '../../app/theme/tokens.dart';
+import '../../app/tour/spots.dart';
+import '../../app/tour/tour.dart';
 import '../../core/ui/glance.dart';
 import '../../core/ui/place_picture.dart';
 import '../../utils/app_colors.dart';
@@ -283,14 +285,18 @@ class _ExploreCardState extends State<ExploreCard> {
                       separatorBuilder: (_, _) => const SizedBox(width: AppSpacing.sm),
                       itemBuilder: (context, i) {
                         final (place, km) = _places[i];
-                        return _PlaceTile(
+                        return TourSpot(
+                          Spots.explore,
                           key: ValueKey(place.id),
-                          place: place,
-                          km: km,
-                          now: goodNow(place.category, _part),
-                          // The best fit leads, larger than the rest: a rail of equals reads flat.
-                          featured: i == 0 && _places.length > 2,
-                          onOpen: () => showPlaceSheet(context, pack: pack, place: place, km: km),
+                          ready: i == 0,
+                          child: _PlaceTile(
+                            place: place,
+                            km: km,
+                            now: goodNow(place.category, _part),
+                            // The best fit leads, larger than the rest: a rail of equals reads flat.
+                            featured: i == 0 && _places.length > 2,
+                            onOpen: () => showPlaceSheet(context, pack: pack, place: place, km: km),
+                          ),
                         );
                       },
                     ),
@@ -353,7 +359,6 @@ class _IdeaTile extends StatelessWidget {
 
 class _PlaceTile extends StatelessWidget {
   const _PlaceTile({
-    super.key,
     required this.place,
     required this.km,
     required this.now,

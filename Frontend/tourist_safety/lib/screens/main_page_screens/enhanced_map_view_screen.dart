@@ -1013,6 +1013,35 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
     );
   }
 
+  /// The tour holds the map by itself: a pin drops under its finger, the card opens, and a little later both go again.
+  Future<void> _holdForTour(TourStage tour) async {
+    if (!await tour.finger(TourHand.hold) || !mounted) return;
+    final map = _mapController, from = _camTarget, zoom = _camZoom, tip = tour.tip;
+    if (map == null || tip == null || _viewMode != ViewMode.overview) return;
+    LatLng? at;
+    try {
+      // The map counts in the screen's own dots, from its own corner.
+      final here = (context.findRenderObject()! as RenderBox).globalToLocal(tip) * MediaQuery.devicePixelRatioOf(context);
+      at = await map.getLatLng(ScreenCoordinate(x: here.dx.round(), y: here.dy.round()));
+    } catch (e) {
+      debugPrint('[map] the point under the finger is not known: $e');
+    }
+    at ??= from;
+    if (at == null || !tour.on || !mounted) return;
+    unawaited(_holdMap(at));
+    final gen = _openGen;
+    try {
+      if (!await tour.wait(const Duration(milliseconds: 900))) return;
+      tour.look(Spots.mapCard);
+      if (await tour.wait(const Duration(milliseconds: 4200))) tour.look(null);
+    } finally {
+      if (mounted && gen == _openGen) {
+        _closeCard();
+        if (from != null) unawaited(map.animateCamera(CameraUpdate.newLatLngZoom(from, zoom)));
+      }
+    }
+  }
+
   /// A finger was held on the map: a pin drops there, and its card says what stands at that point.
   Future<void> _holdMap(LatLng at) async {
     unawaited(HapticFeedback.mediumImpact());
@@ -1442,7 +1471,9 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
               bottom: 230,
               left: AppSpacing.lg,
               right: 84,
-              child: const IgnorePointer(child: TourSpot(Spots.mapPage, child: SizedBox.expand())),
+              child: IgnorePointer(
+                child: TourSpot(Spots.mapPage, show: _holdForTour, child: const SizedBox.expand()),
+              ),
             ),
 
           // While searching the map steps back.
@@ -1602,12 +1633,15 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
         LocationAccuracyPill(onGetExact: _centerOnMe),
         if (_hasTimedZones) ...[
           const SizedBox(height: AppSpacing.sm),
-          ZoneTimeButton(
-            selected: _zoneTime,
-            onSelected: (t) {
-              _zoneTime = t;
-              _onZonesV2();
-            },
+          TourSpot(
+            Spots.mapTime,
+            child: ZoneTimeButton(
+              selected: _zoneTime,
+              onSelected: (t) {
+                _zoneTime = t;
+                _onZonesV2();
+              },
+            ),
           ),
         ],
       ],
@@ -1652,6 +1686,7 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
         excludeSemantics: true,
         child: TourSpot(
           Spots.journey,
+          ready: _itinerary.isNotEmpty,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: () {
@@ -1802,25 +1837,28 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
         final zone = s.name == null ? null : zoneAt(s.at, ZonesV2Store.instance.zones);
         final risk = _riskOnWay(except: zone);
         return card(
-          SpotCard(
-            spot: s,
-            way: _way,
-            mode: _wayMode,
-            onMode: _pickWayMode,
-            onClose: _closeCard,
-            adding: _adding,
-            onAdd: () => unawaited(_addSpot(s)),
-            onRemind: () => unawaited(_remindAt(s)),
-            onAsk: () => AssistantScreen.ask(context, 'Tell me about ${[?s.name, ?s.city].join(', ')}'),
-            onRename: () => unawaited(_renameSpot(s)),
-            zone: zone,
-            onZone: zone == null ? null : () => showZoneSheet(context, zone, at: _zoneTime),
-            onTrip: on,
-            onSeeStop: stop == null ? _openJourney : () => _openStop(stop),
-            risk: risk,
-            onRisk: risk == null ? null : () => showZoneSheet(context, risk),
-            forWay: _forWay,
-            back: _forWay && WayOnMap.canGoBack,
+          TourSpot(
+            Spots.mapCard,
+            child: SpotCard(
+              spot: s,
+              way: _way,
+              mode: _wayMode,
+              onMode: _pickWayMode,
+              onClose: _closeCard,
+              adding: _adding,
+              onAdd: () => unawaited(_addSpot(s)),
+              onRemind: () => unawaited(_remindAt(s)),
+              onAsk: () => AssistantScreen.ask(context, 'Tell me about ${[?s.name, ?s.city].join(', ')}'),
+              onRename: () => unawaited(_renameSpot(s)),
+              zone: zone,
+              onZone: zone == null ? null : () => showZoneSheet(context, zone, at: _zoneTime),
+              onTrip: on,
+              onSeeStop: stop == null ? _openJourney : () => _openStop(stop),
+              risk: risk,
+              onRisk: risk == null ? null : () => showZoneSheet(context, risk),
+              forWay: _forWay,
+              back: _forWay && WayOnMap.canGoBack,
+            ),
           ),
         );
       case ViewMode.stop:

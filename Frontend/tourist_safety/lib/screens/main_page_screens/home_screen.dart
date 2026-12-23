@@ -322,12 +322,9 @@ Future<void> _refreshAll() async {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const SizedBox(height: AppSpacing.sm),
-                    TourSpot(
-                      Spots.safety,
-                      // Scrolls away like the rest (fading it left a blank gap); the header
-                      // shows the score once the ring is under it.
-                      child: Entrance(child: _buildSafetyCard()),
-                    ),
+                    // Scrolls away like the rest (fading it left a blank gap); the header
+                    // shows the score once the ring is under it.
+                    Entrance(child: _buildSafetyCard()),
                     // A running "Walk me home" check-in (time left, I'm safe), or at night an invitation to start one.
                     const CheckInCard(),
                     // What Saarthi wants to change (Yes / No) and what it changed lately (Undo).
@@ -358,9 +355,13 @@ Future<void> _refreshAll() async {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 _sectionTitle('Live alerts', Iconsax.notification_bing, count: _homeAlerts!.length),
-                                AlertsCarousel(
-                                  alerts: _homeAlerts,
-                                  onOpen: (id) => context.push(Routes.alert(id)),
+                                TourSpot(
+                                  Spots.alerts,
+                                  ready: _homeAlerts!.length > 1,
+                                  child: AlertsCarousel(
+                                    alerts: _homeAlerts,
+                                    onOpen: (id) => context.push(Routes.alert(id)),
+                                  ),
                                 ),
                               ],
                             )
@@ -463,24 +464,28 @@ Widget _buildSafetyCard() => Consumer(
         final score = scoreAsync.value;
         final status = ref.watch(guardianStatusProvider).value;
         final area = score == null ? null : ref.watch(areaNameProvider(areaKey(score.lat, score.lon))).value;
-        return SafetyCard(
-          score: score,
-          status: status,
-          now: DateTime.now(),
-          loading: scoreAsync.isLoading && !scoreAsync.hasValue,
-          refreshing: _refreshingScore,
-          areaName: area,
-          onUseGps: _useGpsOnce,
-          onRefresh: _refreshSafetyScore,
-          onProtection: (on) => _setProtection(on, scanner: status?.scannerEnabled ?? true),
-          loadDetails: () => score == null
-              ? Future.value(const <String, dynamic>{})
-              : _apiService.calculateSafetyScore(latitude: score.lat, longitude: score.lon),
-          onFix: (fix) => switch (fix) {
-            ScoreFix.location => _onHomeAction(const HomeAction(HomeActionKind.turnOnLocation, '')),
-            ScoreFix.permissions => context.push(Routes.settingsPermissions),
-            ScoreFix.restart => _setProtection(true, scanner: status?.scannerEnabled ?? true),
-          },
+        return TourSpot(
+          Spots.safety,
+          ready: score != null,
+          child: SafetyCard(
+            score: score,
+            status: status,
+            now: DateTime.now(),
+            loading: scoreAsync.isLoading && !scoreAsync.hasValue,
+            refreshing: _refreshingScore,
+            areaName: area,
+            onUseGps: _useGpsOnce,
+            onRefresh: _refreshSafetyScore,
+            onProtection: (on) => _setProtection(on, scanner: status?.scannerEnabled ?? true),
+            loadDetails: () => score == null
+                ? Future.value(const <String, dynamic>{})
+                : _apiService.calculateSafetyScore(latitude: score.lat, longitude: score.lon),
+            onFix: (fix) => switch (fix) {
+              ScoreFix.location => _onHomeAction(const HomeAction(HomeActionKind.turnOnLocation, '')),
+              ScoreFix.permissions => context.push(Routes.settingsPermissions),
+              ScoreFix.restart => _setProtection(true, scanner: status?.scannerEnabled ?? true),
+            },
+          ),
         );
       },
     );
