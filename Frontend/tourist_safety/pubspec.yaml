@@ -1,7 +1,7 @@
 name: tourist_safety
 description: "Saarthi - your travel companion: explore, plan and stay safe."
 publish_to: 'none'
-version: 3.3.0+33
+version: 3.3.1+34
 
 environment:
   sdk: ^3.12.0
