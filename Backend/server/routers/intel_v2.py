@@ -7,14 +7,13 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import hashlib
 import json
 import logging
 import re
 from datetime import datetime, timedelta, timezone
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
@@ -23,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from server.db import Authority, AuthorityRole, Tourist
 from server.routers.auth import get_current_authority, get_current_user
 
-from ..intel import db as intel_db
+from ..intel import db as intel_db, trace
 from ..intel.common import cache as cache_mod
 from ..intel.cities import active_cities
 from ..intel.models import City, Event, Fact, GuideSection, KbVideo, Place, RawItem, Signal, Zone
@@ -333,24 +332,35 @@ async def place_detail(place_id: int, _: Tourist = Depends(get_current_user),
 
 def _uid(user: Tourist) -> str:
     """Chat rows are keyed by a hash of the account id, not the id itself."""
-    return hashlib.sha256(f"saarthi-chat:{user.id}".encode()).hexdigest()[:40]
+    return trace.who(user.id)
+
+
+def app_version(x_saarthi_app: Optional[str] = Header(None, max_length=40)) -> Optional[str]:
+    """Which version of the app asks, as it says itself."""
+    return x_saarthi_app
 
 
 @router.get("/near")
 async def near_places(lat: float = Query(..., ge=-90, le=90), lng: float = Query(..., ge=-180, le=180),
                       kind: str = Query(..., min_length=2, max_length=60, description="one of the kinds or any words"),
                       limit: int = Query(8, ge=1, le=20), closest: Optional[bool] = None,
-                      user: Tourist = Depends(get_current_user), s: AsyncSession = Depends(intel_db.get_session)):
-    """The places of one kind that are really nearest to a point, with the walk, opening and phone. The point is used as
-    given and not kept."""
+                      user: Tourist = Depends(get_current_user), s: AsyncSession = Depends(intel_db.get_session),
+                      app: Optional[str] = Depends(app_version)):
+    """The places of one kind that are really nearest to a point, with the walk, opening and phone. The point stays with
+    the flow of this search for 30 days."""
     _ready()
     from ..intel import near
     from ..intel.common import cache
     if await cache.incr_window(f"intel:near:rl:{_uid(user)}:{datetime.now(timezone.utc):%Y%m%d%H}", 3700) > 60:
         raise HTTPException(429, "Too many searches for now; try again later.")
-    got = await near.find(s, lat, lng, kind, limit=limit, closest=closest)
+    async with trace.flow(_uid(user), "near", {"kind": kind, "closest": closest}, app=app) as f:
+        f.knew(lat=lat, lng=lng)
+        got = await near.find(s, lat, lng, kind, limit=limit, closest=closest)
+        places = [p.json() for p in got.places]
+        f.step("found", {"kind": got.kind, "within_m": got.within_m, "online": got.google, "places": places})
+        f.out(f"{got.label}: {len(places)}")
     return {"kind": got.kind, "label": got.label, "icon": got.icon, "within_m": got.within_m, "closest": got.closest,
-            "places": [p.json() for p in got.places], "online": got.google,
+            "places": places, "online": got.google, "flow_id": f.id,
             "credit": "Google Maps" if any(p.source == "google" for p in got.places) else None}
 
 
@@ -424,8 +434,27 @@ def _sse(ev: dict) -> str:
     return f"event: {kind}\ndata: {json.dumps({kind: body}, ensure_ascii=False, default=str)}\n\n"
 
 
+def _note(shown: dict, ev: dict) -> None:
+    """What stands on their screen after this event, for the flow."""
+    kind, what = next(iter(ev.items()))
+    if kind == "delta":
+        shown["text"] += what
+    elif kind == "replace":
+        shown["text"] = what
+    elif kind == "block":
+        shown["cards"].append(what)
+    elif kind == "action":
+        shown["buttons"].append(what)
+    elif kind == "suggestions":
+        shown["next"] = what
+    elif kind == "error":
+        shown["error"] = what.get("code")
+    elif kind == "done":
+        shown["model"] = what.get("model")
+
+
 @router.post("/chat/stream")
-async def chat_stream(body: ChatIn, user: Tourist = Depends(get_current_user)):
+async def chat_stream(body: ChatIn, user: Tourist = Depends(get_current_user), app: Optional[str] = Depends(app_version)):
     """Saarthi chat with tools, as server-sent events: `meta`, `tool` (progress), `block` (cards), `action`
     (buttons the traveller taps), text as `data: {"delta"}`, `suggestions`, `done`, then `data: [DONE]`.
     An `error` event means: answer on the phone instead."""
@@ -473,12 +502,22 @@ async def chat_stream(body: ChatIn, user: Tourist = Depends(get_current_user)):
                 elif body.city:
                     ctx.city_age_s = body.city_age_s
                     ctx.city = await tools.find_city(ctx, body.city)
-                async for ev in agent.respond(
-                        s, uid, message=body.message, conversation_id=body.conversation_id, ctx=ctx,
-                        city_hint=body.city, language=body.language or "en", client_history=body.history,
-                        images=images, can_render=set(body.can_render) if body.can_render is not None else None,
-                        want=body.want, previous=body.previous, depth=body.depth, length=body.length):
-                    await out.put(_sse(ev))
+                asked = {"message": body.message, "want": body.want, "photos": len(images), "language": ctx.language}
+                async with trace.flow(uid, "chat", asked, app=app) as f:
+                    f.knew(conversation=body.conversation_id, lat=ctx.lat, lng=ctx.lng, accuracy_m=ctx.accuracy_m, age_s=ctx.pos_age_s,
+                           town=ctx.city.name if ctx.city else body.city, phone=ctx.phone, use_trip=ctx.use_trip,
+                           guide=ctx.guide.name if ctx.guide else None)
+                    shown: dict[str, Any] = {"text": "", "cards": [], "buttons": [], "next": []}
+                    async for ev in agent.respond(
+                            s, uid, message=body.message, conversation_id=body.conversation_id, ctx=ctx,
+                            city_hint=body.city, language=body.language or "en", client_history=body.history,
+                            images=images, can_render=set(body.can_render) if body.can_render is not None else None,
+                            want=body.want, previous=body.previous, depth=body.depth, length=body.length):
+                        if "done" in ev:
+                            ev["done"]["flow_id"] = f.id
+                        _note(shown, ev)
+                        await out.put(_sse(ev))
+                    f.out(shown, shown.pop("model", None))
         except Exception as exc:  # noqa: BLE001 - the phone falls back to its own model
             logger.exception("chat v2 failed: %s", exc)
             await out.put(_sse({"error": {"code": "failed", "message": "Saarthi's online assistant had a problem."}}))
@@ -568,9 +607,11 @@ async def memory_put(body: MemoryIn, user: Tourist = Depends(get_current_user),
 @router.delete("/me/memory")
 async def memory_delete(key: Optional[str] = Query(None, max_length=40), user: Tourist = Depends(get_current_user),
                         s: AsyncSession = Depends(intel_db.get_session)):
-    """Delete one item, or everything when no key is given."""
+    """Delete one item, or everything when no key is given; then also how the answers came about."""
     _ready()
     from ..intel.chat import memory
+    if key is None:
+        await trace.forget(_uid(user))
     return {"deleted": await memory.forget(s, _uid(user), key)}
 
 

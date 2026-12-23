@@ -50,7 +50,7 @@ import 'online_assistant.dart';
 import 'photo_picker.dart';
 import '../../../core/photos/photo_editor.dart';
 import 'streaming_markdown.dart';
-import 'think_filter.dart' show takeBack, withPiece;
+import 'think_filter.dart' show sameStart, takeBack, withPiece;
 import 'user_context.dart';
 import 'voice_io.dart';
 
@@ -209,7 +209,7 @@ class _AssistantScreenState extends State<AssistantScreen>
     _netSub?.cancel();
     _focusTimer?.cancel();
     _suggestTimer?.cancel();
-    _pump?.dispose();
+    _pump?.flush();
     _answer?.cancel();
     unawaited(VoiceIo.instance.stopListening());
     unawaited(VoiceIo.instance.stopSpeaking());
@@ -610,8 +610,11 @@ class _AssistantScreenState extends State<AssistantScreen>
                     ],
               );
             if (chunk.text.startsWith(takeBack)) {
+              // What stays the same does not move; the rest comes in like any other words.
+              final now = withPiece('', chunk.text), same = sameStart(answer.text, now);
               pump.clear();
-              answer.update(text: withPiece('', chunk.text));
+              answer.update(text: now.substring(0, same));
+              pump.add(now.substring(same));
             } else {
               pump.add(chunk.text);
             }
@@ -625,9 +628,9 @@ class _AssistantScreenState extends State<AssistantScreen>
             );
             _finish(answer);
           },
-          onDone: () {
-            pump.flush();
-            _finish(answer);
+          onDone: () async {
+            await pump.drained();
+            if (_running == answer) _finish(answer);
           },
           cancelOnError: true,
         );

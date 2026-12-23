@@ -44,6 +44,9 @@ class SaarthiHttpClient extends http.BaseClient {
     _sub = _net.states.listen(_onNet);
   }
 
+  /// "3.3.0+330", set once the app runs. Our own server notes it beside what it answered.
+  static String? app;
+
   final ConnectivityService _net;
   final Uri Function() _backend;
   late http.Client _io;
@@ -100,6 +103,7 @@ class SaarthiHttpClient extends http.BaseClient {
     final backend = _isBackend(request.url);
     // Developer "Act offline" (spec §5.10): the Saarthi server is unreachable, exactly as without internet.
     if (backend && _net.forcedOffline) throw const SocketException('Act offline');
+    if (backend && app != null) request.headers['X-Saarthi-App'] = app!;
     final timeout = _timeoutFor(request);
     final retryable = request is http.Request && (request.method == 'GET' || request.method == 'HEAD');
     var attempt = 0;

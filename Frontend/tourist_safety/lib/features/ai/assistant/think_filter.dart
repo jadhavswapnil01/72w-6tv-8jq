@@ -7,6 +7,15 @@ const takeBack = '\u0000';
 String withPiece(String text, String piece) =>
     piece.startsWith(takeBack) ? piece.substring(takeBack.length) : text + piece;
 
+/// How much of what they read stays when [now] takes the place of [was]: the words both begin with.
+int sameStart(String was, String now) {
+  var i = 0;
+  while (i < was.length && i < now.length && was.codeUnitAt(i) == now.codeUnitAt(i)) {
+    i++;
+  }
+  return i == was.length || i == now.length ? i : now.substring(0, i).lastIndexOf(RegExp(r'\s')) + 1;
+}
+
 /// Drops `<think>...</think>` blocks from a token stream (Qwen3 and DeepSeek R1
 /// GGUF builds write their reasoning inline), even when a tag is split across
 /// tokens, and trims the blank lines that follow one.

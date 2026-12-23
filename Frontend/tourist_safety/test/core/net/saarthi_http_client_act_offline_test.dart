@@ -27,4 +27,23 @@ void main() {
     net.forcedOffline = false;
     expect((await client.get(Uri.parse('https://api.saarthi.test/api/chat'))).statusCode, 200);
   });
+
+  test('only our own server is told which app asks', () async {
+    final net = ConnectivityService(changes: () => const Stream.empty(), check: () async => const []);
+    addTearDown(net.stop);
+    addTearDown(() => SaarthiHttpClient.app = null);
+    SaarthiHttpClient.app = '3.3.0+330';
+    final told = <String, String?>{};
+    final client = SaarthiHttpClient(
+      net: net,
+      backend: () => Uri.parse('https://api.saarthi.test/api'),
+      inner: MockClient((r) async {
+        told[r.url.host] = r.headers['X-Saarthi-App'] ?? r.headers['x-saarthi-app'];
+        return http.Response('ok', 200);
+      }),
+    );
+    await client.get(Uri.parse('https://api.saarthi.test/v2/near'));
+    await client.get(Uri.parse('https://tiles.example.com/1/2/3.png'));
+    expect(told, {'api.saarthi.test': '3.3.0+330', 'tiles.example.com': null});
+  });
 }

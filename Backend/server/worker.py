@@ -118,6 +118,7 @@ celery_app.conf.beat_schedule = {
     "intel-checkin": {"task": "intel.checkin.tick", "schedule": timedelta(minutes=1), "options": INTEL},
     # The authority desk runs itself: SOS follow-ups, unclear reports settled, a person only when truly unclear.
     "intel-desk": {"task": "intel.desk.tick", "schedule": timedelta(minutes=1), "options": INTEL},
+    "intel-traces": {"task": "intel.traces.clean", "schedule": crontab(hour=3, minute=11), "options": INTEL},
     "intel-history": {"task": "intel.history.refresh", "schedule": crontab(hour=3, minute=41), "options": INTEL},
 
     # How many cache entries there are, for the log (Redis removes expired ones by itself).

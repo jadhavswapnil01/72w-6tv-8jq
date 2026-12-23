@@ -6,7 +6,7 @@
 # Removed: accounts, sign-in codes, profiles (trips live inside them), emergency contacts, health records,
 # groups and their members, invites and keys, mesh identities and SOS sessions, chats, messages and voice
 # notes, live shares, location samples, scores, alerts, reports, blocks, ratings; Saarthi chat history,
-# memory and its answer cache; group photos, chat media and evidence files.
+# memory, answer cache and how its answers came about; group photos, chat media and evidence files.
 # Kept: authorities (the dashboard), cities, guides and packs, places, facts, events, zones, geofences,
 # cell towers and localities, settings, keys (MASTER_KEY and MOBILE_HASH_PEPPER are not touched), app releases.
 #
@@ -34,7 +34,7 @@ MYSQL_TABLES=(
   entity_ratings user_blocks user_reports call_attempts access_logs cell_contributions
   tourists
 )
-PG_TABLES=(chat_turns user_memory chat_cache)
+PG_TABLES=(chat_turns user_memory chat_cache traces)
 FILE_DIRS=(chat_media group_photos evidence)
 SERVICES=(dtid_backend dtid_worker dtid_scheduler)
 

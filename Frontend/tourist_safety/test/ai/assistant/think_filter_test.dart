@@ -29,6 +29,15 @@ void main() {
       expect(await shown(['Let', '${takeBack}Saarthi: See the board.', ' Go.']), 'See the board. Go.');
     });
 
+    test('what stays the same does not move', () {
+      const was = 'Your train leaves at 5. It goes from platform 4. ';
+      int same(String now) => sameStart(was, now);
+      expect(same('Your train leaves at 5. It goes from the west side.'), 'Your train leaves at 5. It goes from '.length);
+      expect(same('${was}Go now.'), was.length);
+      expect(same('Your train leaves at 5.'), 'Your train leaves at 5.'.length);
+      expect(same('Take a cab.'), 0);
+    });
+
     test('an empty one clears the bubble and the answer begins anew', () async {
       expect(await shown(['Let me look that up for you. ', takeBack, 'Saarthi: It ', 'leaves at 5.']), 'It leaves at 5.');
     });

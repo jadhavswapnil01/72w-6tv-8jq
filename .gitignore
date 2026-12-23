@@ -31,5 +31,8 @@ Frontend/tourist_safety/secrets.json
 # Downloaded OpenCelliD files
 Backend/data/
 
+# The version that runs, written by ops/deploy/deploy.sh
+Backend/server/VERSION
+
 # What the training of our own models makes (weights, data, reports)
 training/out/

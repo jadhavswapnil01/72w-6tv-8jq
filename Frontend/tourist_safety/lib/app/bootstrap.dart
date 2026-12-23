@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
+import '../core/net/saarthi_http_client.dart';
 import '../core/notifications/app_notifications.dart';
 import '../core/notifications/live_alerts.dart';
 import '../core/permissions/system_permissions.dart';
@@ -37,6 +39,10 @@ Future<void> _afterContent() => StartupGates.firstContent;
 /// The network monitor is started in main() (it must not wait for sign-in).
 final StartupRunner _startup = StartupRunner([
   [
+    StartupStep('app version', () async {
+      final app = await PackageInfo.fromPlatform();
+      SaarthiHttpClient.app = '${app.version}+${app.buildNumber}';
+    }),
     StartupStep(
       'notifications',
       () => AppNotifications.instance.ensureInitialized(),

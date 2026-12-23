@@ -203,6 +203,18 @@ async def test_totals_are_worked_out_by_code(monkeypatch, question, answer, wron
     assert await grounded.wrong(facts, question, answer) == wrong
 
 
+@pytest.mark.asyncio
+async def test_a_sentence_is_read_with_what_stands_before_it(monkeypatch):
+    """An answer is checked sentence by sentence: "₹900 in all" is right when the one before spoke of three people."""
+    async def doubts(f, q, a):
+        return [grounded.Doubt(a, 0, len(a), 0.99)]
+    monkeypatch.setattr(grounded, "doubts", doubts)
+    facts = '{"name": "City Palace", "ticket_adult": "300 rupees"}'
+    assert await grounded.wrong(facts, "total?", "That is ₹900 in all.") == ["₹900"]
+    assert await grounded.wrong(facts, "total?", "That is ₹900 in all.", before="**Three** of you go. ") == []
+    assert await grounded.wrong(facts, "total?", "It closes early.", before="It costs ₹777 and is open. ") == [], "judged before"
+
+
 def test_alike_questions_that_are_not_the_same():
     assert answers.same_points("best time for Doddabetta", "when should I go to Doddabetta peak")
     for a, b in (("bus from Mysore to Ooty", "bus from Ooty to Mysore"), ("Leh in October", "Leh in January"),

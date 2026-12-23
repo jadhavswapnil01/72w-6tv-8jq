@@ -391,14 +391,14 @@ async def generate(task: str, contents: list[dict], *, system: Optional[str] = N
                    max_tokens: Optional[int] = None, thinking: Optional[str] = None,
                    models: Optional[list[str]] = None, deadline_s: Optional[float] = None,
                    skip: tuple[str, ...] = (), on_text: Optional[Callable[[str], None]] = None,
-                   on_restart: Optional[Callable[[], None]] = None, words_s: Optional[float] = None) -> LLMResult:
+                   on_restart: Optional[Callable[[], Optional[str]]] = None, words_s: Optional[float] = None) -> LLMResult:
     """Raw generation for a task (text or function calls), walking its model chain. Someone who waits for the answer
     ([deadline_s], interactive) gets a second walk after a few seconds when every model was full.
 
     A task with [hedge_s] does not wait for a silent model: the next one is asked beside it, and the first to answer
     counts. One that is seen thinking is waited for, until [words_s] (else the task's own) are over without a word: then a
     sure model is asked too, even one that rests after an overload. [on_text] gets the answer piece by piece, from one model only; when that model breaks off and
-    another takes over, [on_restart] is called first. Raises LLMError."""
+    another takes over, [on_restart] is called first and may say what that one has to know. Raises LLMError."""
     spec = TASKS[task]
     prio = priority or spec.priority
     keys = api_keys()
@@ -628,8 +628,8 @@ async def generate(task: str, contents: list[dict], *, system: Optional[str] = N
                     dropped.add(racer.model)
                 if writer is task_done:           # the one being shown broke off
                     writer = None
-                    if on_restart:
-                        on_restart()
+                    if on_restart and (more := on_restart()):
+                        system = f"{system}\n\n{more}" if system else more
     finally:
         for left in running:
             left.cancel()

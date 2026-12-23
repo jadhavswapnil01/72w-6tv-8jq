@@ -171,6 +171,16 @@ def alerts_run():
     return _run(go())
 
 
+@celery_app.task(name="intel.traces.clean", ignore_result=True, time_limit=300, soft_time_limit=280)
+def traces_clean():
+    """How answers came about is kept for 30 days."""
+    async def go():
+        if await _ready():
+            from server.intel import trace
+            return await trace.clean()
+    return _run(go())
+
+
 @celery_app.task(name="intel.history.refresh", ignore_result=True, time_limit=2400, soft_time_limit=2300)
 def history_refresh(force: bool = False):
     """Ten years of news events per city from GDELT on BigQuery: baselines, month profiles and history zones."""

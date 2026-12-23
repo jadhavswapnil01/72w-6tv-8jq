@@ -387,6 +387,28 @@ class ChatCache(IntelBase):
     expires_at = Column(DateTime(timezone=True), nullable=False, index=True)
 
 
+class Trace(IntelBase):
+    """The flow of one smart answer: what was asked, what was known, each step, what was shown (trace.py). Names and numbers
+    are hidden before it is stored; it goes after 30 days."""
+    __tablename__ = "traces"
+    __table_args__ = (Index("ix_traces_user", "user_id", "at"),)
+
+    id = Column(String(24), primary_key=True)
+    user_id = Column(String(64), nullable=False)                     # the same hash as in chat rows
+    feature = Column(String(24), nullable=False)                     # chat | near | import | question | score
+    at = Column(DateTime(timezone=True), nullable=False)
+    took_s = Column(Float, nullable=False, default=0)
+    input = Column(JSONB)
+    state = Column(JSONB)
+    steps = Column(JSONB, nullable=False, default=list)              # [{name, at, data}]
+    models = Column(JSONB, nullable=False, default=list)             # [{for, model, at, took, how}]
+    output = Column(JSONB)
+    model = Column(String(60))                                       # the one whose answer was shown
+    version = Column(String(16), nullable=False)                     # of the server
+    app_version = Column(String(24))
+    kept_until = Column(DateTime(timezone=True), nullable=False, index=True)
+
+
 # Statements create_all cannot express; all idempotent.
 POST_CREATE_SQL = [
     "CREATE INDEX IF NOT EXISTS ix_kb_chunks_embedding ON kb_chunks USING hnsw (embedding vector_cosine_ops)",

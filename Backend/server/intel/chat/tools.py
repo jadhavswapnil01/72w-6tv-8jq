@@ -25,7 +25,7 @@ from ..signals import zones as zone_mod
 from ..signals.taxonomy import CATEGORIES
 from ..trips.plan import Plan
 from ..web.search import web_search
-from .. import near
+from .. import near, trace
 from . import blocks, live, memory, whereabouts
 
 logger = logging.getLogger(__name__)
@@ -1138,7 +1138,17 @@ LABELS = {
 }
 
 
+# What these bring comes from maps, guides and the web; the others speak of the traveller.
+OF_THE_WORLD = {"search_guide", "place_info", "nearby", "safety_check", "weather", "web_search", "fare_check", "safe_route", "price_check"}
+
+
 async def call(ctx: Ctx, name: str, args: dict[str, Any]) -> dict:
+    result = await _run(ctx, name, args)
+    trace.step("tool", {"name": name, "args": args, "result": result}, private=[args, None if name in OF_THE_WORLD else result])
+    return result
+
+
+async def _run(ctx: Ctx, name: str, args: dict[str, Any]) -> dict:
     fn = RUN.get(name)
     if fn is None:
         return {"error": f"no tool {name}"}

@@ -478,12 +478,22 @@ def _asked(ex_questions: list[XQuestion], gaps: list[dict], first: int = 1) -> l
 
 async def _run(job: str, uid: str, inputs: list[Input], base: Plan, here: Optional[dict] = None,
                prior: Optional[dict] = None) -> None:
+    """Reads and places them, with its flow recorded: which part was read as what."""
+    from .. import trace
+    async with trace.flow(trace.who(uid), "import", {"inputs": _shown(inputs), "text": [x.text for x in inputs if x.text][:4]}) as f:
+        await _read_trip(job, uid, inputs, base, here, prior, f.id)
+        j = await cache.get_json(_key(job)) or {}
+        r = j.get("result") or {}
+        f.out({"text": {k: r.get(k) for k in ("changes", "questions", "missing", "unread")}, "status": j.get("status"), "error": j.get("error")})
+
+
+async def _read_trip(job: str, uid: str, inputs: list[Input], base: Plan, here: Optional[dict], prior: Optional[dict], flow_id: str) -> None:
     from .. import db
     from ..llm import LLMError
     from . import advice, places
     from .plan import dump, merge
 
-    state = {"uid": uid, "status": "running", "step": "reading", "started": time.time(), "inputs": _shown(inputs)}
+    state = {"uid": uid, "status": "running", "step": "reading", "started": time.time(), "inputs": _shown(inputs), "flow_id": flow_id}
     try:
         async def note(detail: str) -> None:
             await _put(job, {**state, "detail": detail})

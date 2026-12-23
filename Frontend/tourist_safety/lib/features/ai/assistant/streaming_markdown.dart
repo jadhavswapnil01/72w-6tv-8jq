@@ -1,43 +1,63 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
 import '../../../widgets/chat/markdown_message.dart';
 
-/// Coalesces a fast stream of tokens into a few UI updates per second. Tokens arrive 20-60 times a
-/// second on a phone; repainting the answer for each is wasted work.
+/// Lets an answer flow onto the screen. The server sends whole sentences, a model on the phone 20-60 tokens a second; both
+/// come out word by word at an even pace, in a few updates a second, and are there half a second after they arrived.
 class ChunkPump {
   ChunkPump({
     required this.onFlush,
-    this.every = const Duration(milliseconds: 70),
+    this.every = const Duration(milliseconds: 50),
   });
 
   final void Function(String text) onFlush;
   final Duration every;
-  final _buffer = StringBuffer();
+
+  /// In how many updates what is waiting goes out.
+  static const _steps = 8;
+  static final _gap = RegExp(r'\s');
+  var _waiting = '';
+  var _letters = 0;
   Timer? _timer;
+  Completer<void>? _empty;
 
   void add(String text) {
-    _buffer.write(text);
-    _timer ??= Timer(every, flush);
+    if (text.isEmpty) return;
+    _waiting += text;
+    _letters = math.max(_letters, (_waiting.length / _steps).ceil());
+    _timer ??= Timer.periodic(every, (_) => _next());
+  }
+
+  void _next() {
+    final end = _waiting.indexOf(_gap, _letters - 1);
+    if (end < 0 || end + 1 >= _waiting.length) return flush();
+    final piece = _waiting.substring(0, end + 1);
+    _waiting = _waiting.substring(end + 1);
+    onFlush(piece);
   }
 
   /// Delivers whatever is waiting now.
   void flush() {
-    _timer?.cancel();
-    _timer = null;
-    if (_buffer.isEmpty) return;
-    final text = _buffer.toString();
-    _buffer.clear();
-    onFlush(text);
+    final text = _waiting;
+    clear();
+    if (text.isNotEmpty) onFlush(text);
   }
 
   /// Forgets what is waiting.
   void clear() {
     _timer?.cancel();
     _timer = null;
-    _buffer.clear();
+    _waiting = '';
+    _letters = 0;
+    _empty?.complete();
+    _empty = null;
   }
+
+  /// Done when nothing is waiting any more.
+  Future<void> drained() => _waiting.isEmpty ? Future.value() : (_empty ??= Completer<void>()).future;
 
   void dispose() => clear();
 }
@@ -132,7 +152,7 @@ class _StreamingMarkdownState extends State<StreamingMarkdown> {
             key: const ValueKey('tail'),
             padding: EdgeInsets.only(top: finalCount == 0 ? 0 : _blockGap),
             child: MarkdownMessageWidget(
-              text: blocks.last,
+              text: withBoldClosed(blocks.last),
               isUser: false,
               selectable: false,
             ),
@@ -140,6 +160,13 @@ class _StreamingMarkdownState extends State<StreamingMarkdown> {
       ],
     );
   }
+}
+
+/// Text that is still being written, with the bold words that are not finished yet in bold and no lone marks.
+String withBoldClosed(String text) {
+  if ('**'.allMatches(text).length.isEven) return text;
+  final open = text.lastIndexOf('**');
+  return text.substring(open + 2).trim().isEmpty ? text.substring(0, open) : '${text.trimRight()}**';
 }
 
 final _listItem = RegExp(r'^\s*(?:[-*+]|\d+[.)])\s+');
