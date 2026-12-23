@@ -120,6 +120,7 @@ class Flow:
         self.shown: Any = None
         self.model: Optional[str] = None
         self.took_s = 0.0
+        self.keep = True                             # False: nothing was answered, it is asked again at once
 
     def knew(self, **state) -> None:
         """What was known when it was asked."""
@@ -197,11 +198,12 @@ async def flow(uid: str, feature: str, asked: Any = None, *, app: Optional[str] 
         f.took_s = time.monotonic() - f._begun
         _HERE.set(before[0])
         TRAIL.set(before[1])
-        task = asyncio.create_task(_store(f))
-        _STORING.add(task)
-        task.add_done_callback(_STORING.discard)
-        if wait:
-            await task
+        if f.keep:
+            task = asyncio.create_task(_store(f))
+            _STORING.add(task)
+            task.add_done_callback(_STORING.discard)
+            if wait:
+                await task
 
 
 @lru_cache(maxsize=1)

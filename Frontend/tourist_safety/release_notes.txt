@@ -1,9 +1,9 @@
 # Notes shown in the app's "Update available" for the release that changes this file.
 # One per line: title :: detail :: icon (icons: chat sos map bluetooth shield speed battery location
 # notification assistant group health offline update). At most eight lines are used.
+Near means near :: Saarthi looks around the place where you are, and asks you first when it needs to know it :: location
+Honest distances :: Every place says how far it is and from where, and what takes a ride is no longer called close :: map
 Answers that end :: The last words of an answer are no longer cut off, and the square for stopping goes away when it is complete :: chat
 Alerts that arrive :: Area alerts, the morning brief and the follow-up to an SOS now also reach your phone when Saarthi is closed :: notification
 Say what helped :: Two small thumbs under answers, places, areas, ways and guides; one tap on a reason is enough :: assistant
-Without names :: Names and phone numbers are taken out of what goes along with a thumb; it is kept for a year and deleted with what Saarthi remembers :: shield
 Quick when it is busy :: Saarthi no longer waits for a model that does not answer :: speed
-Your whole copy :: "Download my data" now holds your chats, your thumbs and what Saarthi remembers :: update

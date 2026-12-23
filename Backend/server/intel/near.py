@@ -119,8 +119,10 @@ class Near:
     name: str
     lat: float
     lng: float
-    distance_m: int                        # on foot when the walk is known, else as the crow flies
+    distance_m: Optional[int]              # from where they are, on foot or as streets go; None: not known
     walk_min: Optional[int] = None
+    from_m: Optional[int] = None           # from the place they asked to look around
+    from_min: Optional[int] = None
     open_now: Optional[bool] = None
     opens: Optional[str] = None            # ISO, local time
     closes: Optional[str] = None
@@ -181,9 +183,21 @@ def _local(v: Optional[str]) -> Optional[str]:
         return None
 
 
-def _walk(metres: float) -> int:
-    """Minutes for a way as the crow flies: streets add about a third, at 4.5 km an hour."""
-    return max(1, math.ceil(metres * 1.3 / 75))
+def reach_of(town) -> Optional[int]:
+    """How far from its middle a town is looked through, in metres; None for the usual distance of the kind."""
+    if not town:
+        return None
+    s, w, n, e = town.bbox if town.bbox and len(town.bbox) == 4 else (0, 0, 0, 0)
+    return int(min(max(km(s, w, n, e) * 500, 3000), 15_000))
+
+
+STREETS = 1.3                              # how much longer a way is than the straight line
+ON_FOOT_M = 3500                           # as the crow flies; beyond that nobody asks how long the walk is
+
+
+def walk_min(straight_m: float) -> Optional[int]:
+    """Minutes for a way of which only the straight line is known, at 4.5 km an hour."""
+    return max(1, math.ceil(straight_m * STREETS / 75)) if straight_m <= ON_FOOT_M else None
 
 
 async def _own(s: AsyncSession, kind: Optional[Kind], key: Optional[str], words: str, lat: float, lng: float, far_m: int) -> list[Near]:
@@ -227,22 +241,36 @@ def join(theirs: list[Near], ours: list[Near]) -> list[Near]:
     return out
 
 
-def _worth(p: Near) -> float:
+def _worth(p: Near, whole: bool = False) -> float:
     """How good a choice it is for someone on foot: its rating (few ratings count little), less for every metre."""
     n = p.ratings or 0
     rating = ((p.rating or 4.0) * n + 4.0 * 40) / (n + 40)
-    return rating - 0.6 * p.distance_m / 1000
+    return rating if whole else rating - 0.6 * p.distance_m / 1000
+
+
+async def _ways(rows: list[Near], lat: float, lng: float) -> None:
+    """The real walk to the first few. The others get the straight line and what streets add to it, so that all of them can be
+    compared and none looks closer than it is."""
+    first = [p for p in rows[:6] if p.distance_m <= ON_FOOT_M]
+    ways = await google.walks((lat, lng), [(p.lat, p.lng) for p in first]) if first else []
+    real = {id(p): way for p, way in zip(first, ways) if way and way[0] >= p.distance_m * 0.8}
+    for p in rows:
+        if way := real.get(id(p)):
+            p.distance_m, p.walk_min = way[0], max(1, math.ceil(way[1] / 60))
+        else:
+            p.distance_m, p.walk_min = int(p.distance_m * STREETS), walk_min(p.distance_m)
 
 
 async def find(s: AsyncSession, lat: float, lng: float, what: str, *, limit: int = 8, closest: Optional[bool] = None,
-               far_m: Optional[int] = None, language: str = "en") -> Found:
-    """[closest]: sorted by the way there; left out, food, stays and sights are sorted by how good they are as well."""
+               far_m: Optional[int] = None, language: str = "en", whole: bool = False) -> Found:
+    """[closest]: sorted by the way there; left out, food, stays and sights are sorted by how good they are as well.
+    [whole]: a town as a whole, of which lat, lng is only the middle: no way from there says anything, so none is given."""
     key, words = await kind_in_any_language(what)
     kind = KINDS.get(key) if key else None
-    closest = not (kind and kind.good) if closest is None else closest
+    closest = not whole and (not (kind and kind.good) if closest is None else closest)
     reach = min(max(far_m or (kind.far_m if kind else 5000), 300), 50_000)
     theirs: Optional[list[dict]] = None
-    for r in dict.fromkeys((reach if closest else min(reach, 1500), reach)):
+    for r in dict.fromkeys((reach if closest or whole else min(reach, 1500), reach)):
         got = await google.places_near(lat, lng, r, types=() if words or not kind else kind.google,
                                        words=words or (kind.ask if kind else ""), full=kind.full if kind else True,
                                        by_distance=closest, language=language)
@@ -255,15 +283,15 @@ async def find(s: AsyncSession, lat: float, lng: float, what: str, *, limit: int
                  opens=_local(p["opens"]), closes=_local(p["closes"]), phone=p["phone"], rating=p["rating"], ratings=p["ratings"],
                  address=p["address"], gid=p["gid"], category=key) for p in theirs or []]
     rows = join([p for p in rows if p.distance_m <= reach * 1.5], await _own(s, kind, key, words, lat, lng, reach))
-    rows.sort(key=lambda p: (p.open_now is False, p.distance_m if closest else -_worth(p)))
-    rows = rows[:limit]
-    first = [p for p in rows[:6] if p.distance_m <= 3500]
-    for p, way in zip(first, await google.walks((lat, lng), [(p.lat, p.lng) for p in first]) if first else []):
-        if way and way[0] >= p.distance_m * 0.8:
-            p.distance_m, p.walk_min = way[0], max(1, math.ceil(way[1] / 60))
-    for p in rows:
-        p.walk_min = p.walk_min or (_walk(p.distance_m) if p.distance_m <= 3500 else None)
-    if closest:
-        rows.sort(key=lambda p: (p.open_now is False, p.distance_m))
+
+    def best(p: Near):
+        return p.open_now is False, p.distance_m if closest else -_worth(p, whole)
+    rows = sorted(rows, key=best)[:limit]
+    if whole:
+        for p in rows:
+            p.distance_m = None
+    else:
+        await _ways(rows, lat, lng)
+        rows.sort(key=best)                          # the straight line is not the way: a river or a railway lies between
     label = kind.label if kind and not words else words[:1].upper() + words[1:]
     return Found(key, label, kind.icon if kind else "place", rows, reach, theirs is not None, closest)

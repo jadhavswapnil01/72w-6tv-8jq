@@ -60,12 +60,12 @@ jobs:
           since=$(git log -1 --format=%H -G '^version:' -- "$APP_DIR/pubspec.yaml")
           steps=0
           if [ -n "$since" ]; then
-            fp=$(git rev-list --first-parent --reverse "$since..$GITHUB_SHA" -- "$APP_DIR")
-            steps=$(printf '%s\n' "$fp" | grep -c . || true)
-            # The merge that brought the version edit into main is that release itself, not a step after it.
-            first=$(printf '%s\n' "$fp" | head -1)
-            if [ -n "$first" ] && [ "$(git rev-list --parents -n1 "$first" | wc -w)" -gt 2 ] \
-               && ! git merge-base --is-ancestor "$since" "$first^1"; then
+            # What reached main with the edit in it, wherever the branch of the edit began. The first of these is that
+            # release itself, not a step after it, unless the edit was made on main.
+            for c in $(git rev-list --first-parent "$since..$GITHUB_SHA" -- "$APP_DIR"); do
+              if git merge-base --is-ancestor "$since" "$c"; then steps=$(( steps + 1 )); fi
+            done
+            if [ "$steps" -gt 0 ] && ! git rev-list --first-parent "$GITHUB_SHA" | grep -x "$since" > /dev/null; then
               steps=$(( steps - 1 ))
             fi
           fi

@@ -61,12 +61,16 @@ def place_list(title: str, items: list[dict]) -> dict:
     return _block("place_list", f"{title}: {lines}", title=title, items=items)
 
 
-def near_list(found) -> dict:
-    """What near.find found, nearest or best first. Google's texts are shown with its name (its terms ask for that)."""
+def near_list(found, around: Optional[dict] = None, rough: bool = False) -> dict:
+    """What near.find found, nearest or best first. Google's texts are shown with its name (its terms ask for that).
+    [around]: the place they asked to look around, {"name", "town"}; without it the ways are from where they are. [rough]: how far
+    the places are from them is only known about right."""
     from ..near import distance_text
-    items = [{**p.json(), "icon": found.icon} for p in found.places]
-    lines = "; ".join(f"{p.name} ({distance_text(p.distance_m)})" for p in found.places[:6])
-    return _block("place_list", f"{found.label}: {lines}", title=found.label, items=items, kind=found.kind, closest=found.closest,
+    title = f"{found.label} {'in' if around['town'] else 'near'} {around['name']}" if around else found.label
+    items = [{**p.json(), "icon": found.icon, **({"rough": True} if rough else {})} for p in found.places]
+    lines = "; ".join(p.name + (f" ({distance_text(p.distance_m)})" if p.distance_m is not None else "") for p in found.places[:6])
+    return _block("place_list", f"{title}: {lines}", title=title, items=items, kind=found.kind, closest=found.closest,
+                  around=around,
                   credit="Google Maps" if any(p.source == "google" for p in found.places) else None)
 
 

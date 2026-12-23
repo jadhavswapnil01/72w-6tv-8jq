@@ -415,6 +415,8 @@ class ChatIn(BaseModel):
     can_render: Optional[list[str]] = Field(None, max_length=40, description="card types the app draws")
     can_do: list[str] = Field(default_factory=list, max_length=20, description="what the app carries out by itself when "
                               "the traveller asks for it, shown with Undo (place_reminder, reminder)")
+    can_locate: bool = Field(False, description="the app answers the event `where` by sending the message again with its "
+                             "position, if the traveller lets it; false once it has been asked")
     phone: Optional[ChatPhone] = None
     guide: Optional[ChatGuide] = Field(None, description="the place Saarthi is guiding the traveller around")
     want: Optional[Literal["shorter", "more"]] = Field(None, description="the same question asked again from the buttons "
@@ -459,7 +461,8 @@ def _note(shown: dict, ev: dict) -> None:
 async def chat_stream(body: ChatIn, user: Tourist = Depends(get_current_user), app: Optional[str] = Depends(app_version)):
     """Saarthi chat with tools, as server-sent events: `meta`, `tool` (progress), `block` (cards), `action`
     (buttons the traveller taps), text as `data: {"delta"}`, `suggestions`, `done`, then `data: [DONE]`.
-    An `error` event means: answer on the phone instead."""
+    An `error` event means: answer on the phone instead. `where` alone ({"how": "exact" or "rough"}) means: the answer depends
+    on where they are; send the message again with the position."""
     _ready()
     from ..intel.common import cache
     uid = _uid(user)
@@ -486,7 +489,7 @@ async def chat_stream(body: ChatIn, user: Tourist = Depends(get_current_user), a
                                 health=[h.strip()[:80] for h in body.health if h.strip()],
                                 language=body.language or "en",
                                 can_do=set(body.can_do) if "did" in (body.can_render or []) else set(),
-                                can_ask="ask" in (body.can_render or []),
+                                can_ask="ask" in (body.can_render or []), can_locate=body.can_locate,
                                 phone={"guides": [g.strip()[:60] for g in body.phone.guides if g.strip()],
                                        "offline_model": body.phone.offline_model, "contacts": body.phone.contacts,
                                        "screen": (body.phone.screen or "").strip()[:40] or None}
@@ -517,6 +520,7 @@ async def chat_stream(body: ChatIn, user: Tourist = Depends(get_current_user), a
                             want=body.want, previous=body.previous, depth=body.depth, length=body.length):
                         if "done" in ev:
                             ev["done"]["flow_id"] = f.id
+                        f.keep = "where" not in ev
                         _note(shown, ev)
                         await out.put(_sse(ev))
                     f.out(shown, shown.pop("model", None))

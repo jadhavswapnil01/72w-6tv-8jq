@@ -99,7 +99,7 @@ def test_the_time_of_a_reminder():
 async def test_a_reminder_asked_for_is_done_at_once(monkeypatch):
     async def point(ctx, place, city):
         return 11.3530, 76.7959, "Coonoor", True
-    monkeypatch.setattr(tools, "_reminder_point", point)
+    monkeypatch.setattr(tools, "_named_point", point)
     ctx = tools.Ctx(s=None, user_id="u", can_do={"place_reminder", "reminder"}, wants={"place_reminder"})
     res = await tools.t_app_action(ctx, "place_reminder", "Buy tea", place="Coonoor", note="Buy tea")
     assert res.get("done") and not ctx.actions and ctx.did == {"place_reminder"}
@@ -125,7 +125,7 @@ async def test_a_promise_without_a_tool_call_is_kept(monkeypatch):
     async def point(ctx, place, city):
         return 11.0, 76.9, "Coimbatore Junction", False
     monkeypatch.setattr(agent, "generate", generate)
-    monkeypatch.setattr(tools, "_reminder_point", point)
+    monkeypatch.setattr(tools, "_named_point", point)
     said = "Sure. I'll remind you to show the ticket when you reach the station."
     ctx = tools.Ctx(s=None, user_id="u", can_do={"place_reminder"}, wants={"place_reminder"})
     assert await agent._keep_word(ctx, said, [], "", [], 60) == said
@@ -180,6 +180,9 @@ def test_the_place_found_is_the_place_named():
     assert not same("Coimbatore railway station", "Ooty railway station", "Ooty", "Udhagamandalam")
     assert not same("the station", "Ooty railway station", "Ooty")
     assert same("Sim's Park", "Sims Park", "Coonoor") and not same("Rose Garden", "Tea Garden", "Ooty")
+    assert same("hawamehal", "Hawa Mahal", "Jaipur") and same("MG Road", "Mahatma Gandhi Road, Bengaluru", "Bengaluru")
+    assert same("CST", "Chhatrapati Shivaji Maharaj Terminus", "Mumbai") and same("Kormangala", "Koramangala, Bengaluru", "Bengaluru")
+    assert not same("Miyapur", "Madhapur", "Hyderabad") and not same("Sai Temple", "Shri Adinath Temple", "Jaipur")
 
 
 @pytest.mark.asyncio

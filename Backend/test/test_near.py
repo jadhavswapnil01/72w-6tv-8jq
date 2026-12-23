@@ -79,6 +79,18 @@ def test_without_google_our_own_places_are_given_and_marked(ask):
     assert [p.name for p in got.places] == ["Lake Chemist"] and not got.google and got.places[0].walk_min == 12
 
 
+def test_good_ones_are_sorted_by_the_real_way_and_an_unknown_way_is_no_shorter(ask, monkeypatch):
+    """Seen on a phone: 2.3 km stood over 670 m, for the list was made from straight lines and never looked at again."""
+    async def walks(start, ends):
+        return [(2600, 1900), None]                       # the first one lies behind the railway
+    monkeypatch.setattr(google, "walks", walks)
+    near_by = [{**shop(n, n, d), "types": ["restaurant"], "rating": r, "userRatingCount": 900} for n, d, r in
+               [("Behind the Tracks", 0.004, 4.4), ("Corner Thali", 0.0072, 4.3)]]
+    got, _ = ask(near_by, what="restaurant")
+    assert [(p.name, p.distance_m) for p in got.places] == [("Corner Thali", 1040), ("Behind the Tracks", 2600)]
+    assert got.places[0].walk_min == 14, "1.04 km on foot, streets counted in"
+
+
 def test_words_say_the_kind_or_are_searched_as_they_are():
     for words, kind in {"medical shop near me": "pharmacy", "nearest medicals": "pharmacy", "pure veg restaurant": "veg", "EV charging": "ev",
                         "railway station": "station", "bus stand": "bus", "medical clinic": "clinic", "clean washroom": "toilets"}.items():

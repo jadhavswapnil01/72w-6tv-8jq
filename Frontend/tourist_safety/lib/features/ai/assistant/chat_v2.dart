@@ -28,6 +28,8 @@ const chatCardTypes = {
   'route_compare',
   'price_check',
   'ask',
+  // A list of places all over a town says so here, and is not called close (older versions get it as text).
+  'around',
 };
 
 /// What the app does by itself when the traveller asks Saarthi for it, shown with Undo (`did` cards).
@@ -169,6 +171,7 @@ Map<String, Object?> chatV2Request({
   Map<String, Object?>? phone,
   double length = 0,
   bool live = false,
+  bool canLocate = false,
   DateTime? now,
 }) {
   final t = now ?? DateTime.now();
@@ -199,6 +202,8 @@ Map<String, Object?> chatV2Request({
       'city': city,
       if (citySeenAt != null) 'city_age_s': _age(t, citySeenAt),
     },
+    // The server may ask back where they are (event `where`) instead of taking a guess.
+    if (canLocate) 'can_locate': true,
     // Whether this answer may use the trip kept in their account, and change it (always with a preview).
     'use_trip': share.itinerary,
     // Names and dates only: the stops' coordinates stay on the phone.
