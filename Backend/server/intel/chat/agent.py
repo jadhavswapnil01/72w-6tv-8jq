@@ -25,6 +25,7 @@ from ..common import cache
 from ..llm import LLMError
 from ..llm.run import generate, image_part, quota_hit, run_text
 from ..models import ChatTurn
+from ..small import grounded
 from ..trips import plan as plan_mod
 from . import answers, cards, claims, memory, prompt, route, tools, whereabouts
 
@@ -332,15 +333,16 @@ def _step(name: str, state: str, result: Optional[dict] = None) -> dict:
     return {"tool": out if result is None else {**out, "ok": "error" not in result}}
 
 
-async def think(ctx: tools.Ctx, contents: list[dict], system: str, look: route.Look, message: str, *, image: bool = False,
-                started: Optional[float] = None, models: Optional[list[str]] = None) -> AsyncIterator[dict]:
+async def think(ctx: tools.Ctx, contents: list[dict], system: str, look: route.Look, message: str, *, facts: str = "",
+                image: bool = False, started: Optional[float] = None, models: Optional[list[str]] = None) -> AsyncIterator[dict]:
     """The lookups, the rounds of tools, the answer. Events: {"tool"} as each one starts and ends (cards and buttons it made
     are on [ctx] by then), last {"answer": {"text", "raw", "model", "next"}}: raw is what the model wrote before it was
     checked. Raises LLMError when no model answers. Needs no database of its own, so it can be measured alone."""
     started = started or time.monotonic()
     task = "chat_vision" if image else TASK_OF[look.lane]
     decl = [{"functionDeclarations": tools.declared(ctx, look, message, image=image)}]
-    known = [system, message, *(p["text"] for c in contents for p in c["parts"] if "text" in p)]
+    said = [facts, *(p["text"] for c in contents for p in c["parts"] if "text" in p)]
+    known = [system, message, *said]
     first = lookups(ctx, look, message)
     if first:
         for name, _ in first:
@@ -348,7 +350,8 @@ async def think(ctx: tools.Ctx, contents: list[dict], system: str, look: route.L
         results = await _side_by_side(ctx, first)
         for (name, _), r in zip(first, results):
             yield _step(name, "done", r)
-        known += [json.dumps(r, ensure_ascii=False, default=str) for r in results]
+        known += (told := [json.dumps(r, ensure_ascii=False, default=str) for r in results])
+        said += told
         contents.append({"role": "model", "parts": _signed([
             {"functionCall": {"id": f"look{i}", "name": n, "args": a}} for i, (n, a) in enumerate(first)])})
         contents.append({"role": "user", "parts": [
@@ -375,7 +378,9 @@ async def think(ctx: tools.Ctx, contents: list[dict], system: str, look: route.L
                 yield _step(name, "started")
                 result = await tools.call(ctx, name, c.get("args") or {})
                 yield _step(name, "done", result)
-            known.append(json.dumps(result, ensure_ascii=False, default=str))
+            told = json.dumps(result, ensure_ascii=False, default=str)
+            known.append(told)
+            said.append(told)
             replies.append({"functionResponse": {"name": name, "response": result, **({"id": c["id"]} if c.get("id") else {})}})
         contents.append({"role": "user", "parts": replies})
     if not raw.strip():                                 # it wanted to look up still more instead of answering
@@ -390,6 +395,8 @@ async def think(ctx: tools.Ctx, contents: list[dict], system: str, look: route.L
     if answer:
         answer = await _keep_word(ctx, answer, contents, system, decl, TURN_SECONDS - (time.monotonic() - started))
         answer = await _keep_facts(answer, "\n".join(known), contents, system, TURN_SECONDS - (time.monotonic() - started))
+        if not (image or look.talk or look.intent in ("chat", "other", "app")):
+            answer = await _second_look(answer, "\n".join(said), message, contents, system, TURN_SECONDS - (time.monotonic() - started))
     yield {"answer": {"text": answer, "raw": raw, "model": model, "next": nexts}}
 
 
@@ -412,6 +419,29 @@ async def _keep_facts(text: str, known: str, contents: list[dict], system: str, 
         except LLMError as exc:
             logger.info("chat: could not be written again: %s", exc)
     return claims.without(text, made_up)
+
+
+async def _second_look(text: str, facts: str, message: str, contents: list[dict], system: str, left: float) -> str:
+    """Prices, times and "open" or "closed" that the facts do not support (small/grounded.py): the model checks them once
+    more, and what stays without a source is taken out."""
+    doubtful = await grounded.wrong(facts, message, text)
+    if not doubtful:
+        return text
+    logger.info("chat: %d fact(s) checked again", len(doubtful))
+    if left > 12:
+        ask = ("(Check this against what you were given: " + ", ".join(f'"{d}"' for d in doubtful[:4]) + ". Where it is wrong, "
+               "or nobody told you, correct it or leave it out. Keep every other word of your answer. Write only the answer.)")
+        try:
+            res = await generate("chat_quick", [*contents, {"role": "model", "parts": [{"text": text}]},
+                                                {"role": "user", "parts": [{"text": ask}]}], system=system,
+                                 deadline_s=min(18.0, left - 4))
+            again, _ = prompt.split_next(prompt.tidy(res.text))
+            if len(again) >= len(text) * 0.4 and len(await grounded.wrong(facts, message, again)) < len(doubtful):
+                return again
+        except LLMError as exc:
+            logger.info("chat: not checked again: %s", exc)
+    numbers = [d for d in doubtful if any(c.isdigit() for c in d)]
+    return claims.without(text, numbers) if numbers else text
 
 
 SHORTER = """This is an answer Saarthi, a travel companion app, gave a traveller. They want it shorter. Say it again in at most
@@ -535,8 +565,8 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
     if want == "more":
         look.depth = route.step(depth or look.depth, "more")
         look.lane = route.lane_of(look)
-    system = prompt.system(look, prompt.facts(ctx, look, mem=mem, city_hint=city_hint, plan=plan, earlier=earlier), code,
-                           message=message, can_ask=ctx.can_ask, photo=bool(images))
+    facts = prompt.facts(ctx, look, mem=mem, city_hint=city_hint, plan=plan, earlier=earlier)
+    system = prompt.system(look, facts, code, message=message, can_ask=ctx.can_ask, photo=bool(images))
     parts: list[dict] = [{"text": message.strip()[:2000]}]
     parts += [image_part(data, mime) for data, mime in images]
     if contents and contents[-1]["role"] == "user":       # a card change noted just before this message
@@ -549,7 +579,7 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
 
     answer, model, nexts = "", None, []
     try:
-        async for ev in think(ctx, contents, system, look, message, image=bool(images), started=started,
+        async for ev in think(ctx, contents, system, look, message, facts=facts, image=bool(images), started=started,
                               models=None if images else await route.models_for(user_id, TASK_OF[look.lane])):
             if "answer" in ev:
                 answer, model, nexts = (ev["answer"][k] for k in ("text", "model", "next"))

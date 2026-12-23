@@ -26,6 +26,9 @@ if [ "${#pattern}" -gt 200 ]; then die "the search pattern is longer than 200 ch
 shown="$pattern"
 [ -n "$pattern" ] || { pattern='error|exception|traceback|critical|warn|fail|unhealthy|refused|timeout'; shown="(error-like lines)"; }
 
+# Room on the machine: small models and guides need it.
+free -m 2>/dev/null | awk '/^Mem:/ {printf "[diagnose] memory: %s MB, %s MB available\n", $2, $7}' || true
+df -BM --output=avail / 2>/dev/null | awk 'NR==2 {printf "[diagnose] disk: %s free\n", $1}' || true
 if [ "$service" = all ]; then services="backend worker scheduler nginx"; else services="$service"; fi
 printf '[diagnose] last %s min, up to %s lines per service, matching: %s\n' "$minutes" "$lines" "$shown"
 for svc in $services; do

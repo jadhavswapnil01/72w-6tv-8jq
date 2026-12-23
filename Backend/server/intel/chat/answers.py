@@ -1,13 +1,15 @@
 """Semantic answer cache: a general city question asked again is answered at once from an earlier answer.
 
 Matched by meaning, not wording ("best time for Doddabetta" and "when should I go to Doddabetta peak"): the
-question is embedded (Gemini embeddings, 768 numbers) and compared with earlier questions of the same city and
-language; above COSINE and still fresh, the earlier answer is replayed. Guards keep it honest:
+question is turned into 768 numbers (our own small model, small/meaning.py; Google's while that is not ready) and compared
+with earlier questions of the same city and language; above COSINE and still fresh, the earlier answer is replayed. Alike is
+not the same ("bus from Mysuru to Ooty" and back are 0.998 alike), so guards keep it honest:
 - only first questions of a chat (no earlier turns it could depend on), never small talk, photos or emergencies;
 - nothing about now (weather, open now, tonight, news, traffic) and nothing personal (trip, memory, health,
   guide mode): those answers are not stored, and a person with memory or health notes is not served one;
 - only answers built from the city guide, place cards, phrases or a web search (shorter life) are stored;
-- a different place name between the two questions blocks the match even when the embeddings are close.
+- a different place name between the two questions blocks the match even when the numbers are close, and so do another
+  order of the towns, another day, month, number, or another kind of visitor (adults, children, foreigners).
 When the embedding service is busy, the cache is skipped and chat carries on as usual.
 """
 from __future__ import annotations
@@ -24,8 +26,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..common import cache
 from ..common.http import client
+from ..geo import towns
 from ..llm.run import API_ROOT, api_keys
 from ..models import EMBED_DIM, ChatCache, City, Place
+from ..small import meaning
 
 logger = logging.getLogger(__name__)
 
@@ -56,8 +60,23 @@ def askable(message: str) -> bool:
     return 8 <= len(m) <= 300 and not NOW_WORDS.search(m) and not PERSONAL.search(m)
 
 
+_POINTS = re.compile(
+    r"\b(?:mon|tues|wednes|thurs|fri|satur|sun)days?\b|\b(?:january|february|march|april|may|june|july|august|september|october|"
+    r"november|december)\b|\b(?:adult|child|children|kid|baby|foreigner|student|senior|couple|famil|women|woman|solo)\w*|"
+    r"\b(?:morning|afternoon|evening|night|sunrise|sunset|summer|winter|monsoon|cheap|luxury)\w*|\d+", re.I)
+
+
+def same_points(a: str, b: str) -> bool:
+    """Do both name the same towns in the same order, the same days, numbers and people?"""
+    return [t.name for _, t in towns.named(a)] == [t.name for _, t in towns.named(b)] and \
+        sorted(x.lower() for x in _POINTS.findall(a)) == sorted(x.lower() for x in _POINTS.findall(b))
+
+
 async def embed(text: str) -> Optional[list[float]]:
-    """The question as 768 numbers, or None when the service cannot answer within a moment."""
+    """The question as 768 numbers, or None when nothing can say it within a moment."""
+    own = await meaning.of(_norm(text), "ask")
+    if own is not None:
+        return own
     key = cache.key("intel:emb", MODEL, hashlib.sha256(_norm(text).encode()).hexdigest()[:24])
     have = await cache.get_json(key)
     if have:
@@ -123,7 +142,7 @@ async def lookup(s: AsyncSession, city_id: Optional[int], language: str, message
     for row, d in rows:
         if 1 - d < COSINE:
             break
-        if await _names_differ(s, city_id, mine, row.words or []):
+        if not same_points(message, row.question or "") or await _names_differ(s, city_id, mine, row.words or []):
             continue
         await s.execute(update(ChatCache).where(ChatCache.id == row.id).values(hits=ChatCache.hits + 1))
         return {"answer": row.answer, "blocks": row.blocks or [], "suggestions": row.suggestions or [],

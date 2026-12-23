@@ -291,6 +291,10 @@ async def tick() -> dict:
     if not await r.set("intel:kb:tick", "1", nx=True, ex=STEP_SECONDS + 900):
         return {"skipped": "a step is running"}
     try:
+        async with db.session() as s:                     # passages written before the small model was here
+            filled = await guide.fill_meanings(s, most=200)
+        if filled:
+            logger.info("kb: %d passages can now be found by meaning", filled)
         pick = await next_city()
         if not pick:
             return {"idle": True}
