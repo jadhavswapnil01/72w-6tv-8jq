@@ -95,6 +95,35 @@ def test_an_item_goes_with_its_beginning():
     assert _shown("See the fort. Bring water. Go", out)[:2] == (["Bring water. "], "Go"), "in a paragraph the others stay"
 
 
+def test_after_a_look_it_does_not_open_a_second_time_in_other_words():
+    """Seen on a phone: two nearly equal first sentences, one from before the plan was worked out and one from after."""
+    before = "Tomorrow in Pune is a good day for history, with the old fort in the morning.\n"
+    after = ("Tomorrow is a good day for history in Pune, starting with the old fort in the morning.\n"
+             "The museum opens at ten and is a short walk away.\nTomorrow the old fort is quiet in the morning, so history is a good start.\n")
+
+    async def fine(sentence, before):
+        return sentence
+
+    async def run():
+        door, out = gate.Gate(fine, enough=0), []
+        for text, calls in ((before, [{"name": "plan_day"}]), (after, None)):
+            door.begin()
+            door.feed(text)
+            writing = asyncio.get_running_loop().create_future()
+
+            async def read():
+                out.extend([s async for s in door.until(writing)])
+            reading = asyncio.create_task(read())
+            for _ in range(20):
+                await asyncio.sleep(0)
+            writing.set_result(LLMResult(data=calls, text=text, model="m", raw={}))
+            await reading
+        return "".join(out)
+    shown = asyncio.run(run())
+    assert shown.startswith(before) and "starting with" not in shown and "museum opens at ten" in shown
+    assert "so history is a good start" in shown, "only the opening is compared this freely"
+
+
 def test_let_me_look_is_no_answer():
     assert _shown("Let me look that up. ", may_look=True, calls=[{"name": "x"}])[0] == []
     assert "".join(_shown("It opens at 9. Bring water. Then", may_look=True)[0]) == "It opens at 9. Bring water. "

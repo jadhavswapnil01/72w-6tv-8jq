@@ -27,6 +27,7 @@ from ..cities import enrich, km, norm
 from ..common import cache
 from ..common.http import client
 from ..geo import google, osm
+from ..geo.names import similar, telling
 from ..models import City, KbSource, Place
 from ..web import wiki
 from . import wikitext
@@ -154,18 +155,6 @@ async def osm_places(city: City) -> list[dict]:
     return out
 
 
-_GENERIC = {"the", "and", "near", "government", "govt", "sri", "shri", "new", "old", "of"}
-
-
-def _tokens(name: str, drop: set[str]) -> set[str]:
-    out = set()
-    for w in re.findall(r"[a-z]{3,}", (name or "").lower()):
-        w = w[:-1] if w.endswith("s") and len(w) > 4 else w
-        if w not in _GENERIC and w not in drop:
-            out.add(w)
-    return out
-
-
 def dedupe(places: list[dict]) -> list[dict]:
     """OSM often maps one lake or park twice (a node and an area): same name within 1.5 km is one place."""
     keep: list[dict] = []
@@ -189,7 +178,7 @@ def mention_counts(places: list[dict], texts: list[str], city_words: set[str]) -
     for p in places:
         if p["service"]:
             continue
-        toks = _tokens(p["name"], city_words)
+        toks = telling(p["name"], city_words)
         if not toks:
             continue
         phrase = " ".join(re.findall(r"[a-z]{3,}", p["name"].lower()))
@@ -234,17 +223,6 @@ async def prominence(city: City, n_pages: int = 3) -> list[str]:
     return await cache.cached(cache.key("gprom", city.id), 14 * 86400, fetch, keep=lambda v: bool(v)) or []
 
 
-def _similar_name(a: str, b: str, city_words: set[str] = frozenset()) -> bool:
-    """Same place under two spellings ("Ooty Botanical Gardens" and "Government Botanical Garden")."""
-    na, nb = norm(a), norm(b)
-    if not na or not nb:
-        return False
-    if na == nb or ((na in nb or nb in na) and min(len(na), len(nb)) >= 8):
-        return True
-    ta, tb = _tokens(a, set(city_words)), _tokens(b, set(city_words))
-    return bool(ta and tb) and len(ta & tb) / len(ta | tb) >= 0.6
-
-
 WV_CATEGORY = {"see": "sight", "do": "activity", "buy": "shopping", "eat": "food", "drink": "nightlife",
                "sleep": "accommodation", "go": "transport", "station": "transport", "listing": "sight"}
 
@@ -265,8 +243,8 @@ def merge_wikivoyage(places: list[dict], listings: list[dict], city: City) -> li
             if None in (p.get("lat"), p.get("lng"), li.get("lat"), li.get("long")):
                 close = True               # no coordinates on one side: the name alone must match
             else:
-                close = km(p["lat"], p["lng"], li["lat"], li["long"]) < 0.6
-            if close and _similar_name(p["name"], li["name"], city_words):
+                close = km(p["lat"], p["lng"], li["lat"], li["long"]) < (1.5 if norm(p["name"]) == norm(li["name"]) else 0.6)
+            if close and similar(p["name"], li["name"], city_words):
                 match = p
                 break
         wv = {k: li[k] for k in ("directions", "hours", "price", "content", "address", "phone", "url", "lastedit")

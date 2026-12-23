@@ -40,7 +40,7 @@ def test_a_card_is_not_repeated_unless_asked_about_again():
 
 def test_several_places_become_one_list_and_never_more_than_three_cards():
     text = "Badi Lake, Jagdish Temple or Bagore ki Haveli. It may rain; the area is safe."
-    many = [card("Badi Lake"), card("Jagdish Temple"), card("Bagore ki Haveli"), card("w", "weather_strip"), card("d", "day_timeline"),
+    many = [card("Badi Lake"), card("Jagdish Temple"), card("Bagore ki Haveli"), card("w", "weather_strip"),
             card("r", "route_compare"), card("f", "fare_check"), card("undo", "did"), card("s", "source_list")]
     picked = cards.pick(many, IDEA, text, at=(24.5, 73.6))
     assert types(picked)[0] == "did" and types(picked)[-1] == "source_list" and len(picked) == 4

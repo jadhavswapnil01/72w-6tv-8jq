@@ -18,8 +18,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .cities import km
 from .geo import google
+from .geo.names import similar
 from .kb.guide import SERVICE
-from .kb.skeleton import _similar_name
 from .models import Place
 from .small import heads
 
@@ -231,7 +231,7 @@ def join(theirs: list[Near], ours: list[Near]) -> list[Near]:
     out = list(theirs)
     for o in ours:
         twin = next((t for t in theirs if (d := km(t.lat, t.lng, o.lat, o.lng) * 1000) <= 35
-                     or (d <= 150 and _similar_name(t.name, o.name))), None)
+                     or (d <= 150 and similar(t.name, o.name))), None)
         if twin is None:
             out.append(o)
             continue

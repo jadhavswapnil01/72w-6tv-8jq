@@ -1,0 +1,218 @@
+"""A plan asked for in the chat (server/intel/chat/day_plan.py): what starts one before any model writes, what changes the plan on
+their screen, and what the model hears of it. No database, no model."""
+from datetime import date, datetime, timedelta, timezone
+from types import SimpleNamespace as Row
+
+import pytest
+
+from server.intel.chat import cards, day_plan, prompt, route, tools
+from server.intel.trips.plan import Item, Plan, Spot
+
+IST = timezone(timedelta(hours=5, minutes=30))
+CARD = {"type": "day_timeline", "id": "day_timeline:1", "title": "Day in Pune", "city": "Pune", "city_id": 7, "date": "2026-12-25",
+        "asked": {"pace": "normal", "wishes": "history"},
+        "stops": [{"key": "p1", "place_id": 1, "name": "Old Fort", "start": "09:00", "end": "10:30"},
+                  {"key": "lunch", "kind": "break", "name": "Lunch", "start": "12:30", "end": "13:15"},
+                  {"key": "p3", "place_id": 3, "name": "City Museum", "start": "13:30", "end": "15:00"}]}
+
+
+def ctx(last=None, plan=None, heard=()):
+    return tools.Ctx(s=None, user_id="u", now=datetime(2026, 12, 24, 10, 0, tzinfo=IST), last_day=last, plan=plan, heard=list(heard),
+                     city=Row(id=7, name="Pune", aliases=["Poona"], lat=18.52, lng=73.85, state=None, kb_version=1))
+
+
+def look(intent="plan", town=""):
+    return route.Look(intent=intent, depth="plan", town=town, query="")
+
+
+@pytest.mark.parametrize("message", [
+    "Plan tomorrow for me", "Plan a day in Pune", "Two days here, we like slow mornings", "What can we do in 4 hours before my train at 9 pm?",
+    "I want to see the fort on saturday, from 11 to 6", "kal ka plan banao", "उद्याचा प्लॅन बनव", "Plan my weekend with temples and street food", "Plan my evening with dinner somewhere nice"])
+def test_a_plan_for_a_day_is_worked_out_before_anything_is_written(message):
+    assert day_plan.asked(ctx(), look(), message) is not None
+
+
+@pytest.mark.parametrize("message", [
+    "Plan a road trip from Pune to Goa", "Plan a weekend getaway near Pune", "My train to Varanasi tonight got cancelled. I must be there by tomorrow noon.",
+    "Plan a romantic dinner tonight", "Plan a week in Rajasthan", "How do I plan a budget?", "Add Hill Point at 5 pm today",
+    "What is my plan for tomorrow?", "Is my plan for tomorrow too full?"])
+def test_what_is_no_day_in_a_town_is_left_to_the_model(message):
+    assert day_plan.asked(ctx(), look(), message) is None
+
+
+def test_the_town_they_name_goes_along():
+    assert day_plan.asked(ctx(), look(town="Jaipur"), "Plan a day in Jaipur")["city"] == "Jaipur"
+    assert day_plan.asked(ctx(), look("near"), "Where is the nearest ATM?") is None
+
+
+@pytest.mark.parametrize("message, by_code", [
+    ("Make it slower", True), ("Add a place for sunset", True), ("Without the museum please", True), ("Start at 11", True),
+    ("Show me different places", True), ("Do it on Sunday instead", True), ("Swap the fort and the museum", True), ("Move lunch to 2 pm", True),
+    ("Put the museum before lunch", True), ("Do the fort last", True), ("Start with the museum", True), ("Bring back the fort", True),
+    ("Make it cheaper", False), ("Swap those two", False)])
+def test_a_change_to_the_plan_on_their_screen(message, by_code):
+    c = ctx({**CARD, "asked": {"seen": ["Sinhagad Fort"]}} if "back" in message else CARD)
+    assert day_plan.is_change(message, "", CARD) and (day_plan.asked(c, look("chat"), message) is not None) is by_code
+    assert day_plan.asked(ctx(), look("chat"), message) is None                   # nothing on the screen to change
+
+
+def test_another_town_or_a_new_plan_is_no_change():
+    assert not day_plan.is_change("Plan a day in Jaipur", "Jaipur", CARD)
+    assert not day_plan.is_change("Plan tomorrow for me", "", CARD)
+    assert not day_plan.is_change("How late is the museum open, and is there a cafe where we can sit down for an hour or so?", "", CARD)
+
+
+def test_what_a_change_means():
+    asked = day_plan.reading("Make it slower and skip the museum", CARD)
+    assert asked.pace == "easy" and asked.without == ["museum"] and asked.days == (date(2026, 12, 25),)
+    assert asked.before == {"p1", "p3"} and "history" in asked.wishes
+    other = day_plan.reading("Show me different places", CARD)
+    assert other.without == ["Old Fort", "City Museum"] and not other.before
+    more = day_plan.reading("Add a place for sunset", CARD)
+    assert more.more == 1 and "sunset" in more.wishes and more.before == {"p1", "p3"}
+    assert day_plan.reading("Plan another day", CARD).days == (date(2026, 12, 26),)
+    assert day_plan.reading("Plan another day", CARD).without == ["Old Fort", "City Museum"]
+
+
+@pytest.mark.parametrize("message, order", [
+    ("Swap the fort and the museum", ["p3", "lunch", "p1"]), ("Put the museum before lunch", ["p1", "p3", "lunch"]), ("Do the fort last", ["lunch", "p3", "p1"]),
+    ("Can we see the fort after lunch?", ["lunch", "p1", "p3"]), ("Start with the museum", ["p3", "p1", "lunch"]), ("Museum first please", ["p3", "p1", "lunch"]),
+    ("Start at 11", None), ("Do the palace last", None)])
+def test_the_same_places_in_another_order(message, order):
+    r = day_plan.reading(message, CARD)
+    assert r.orders == ([order] if order else None) and (r.wishes == "history" or not order)
+
+
+def test_dinner_stays_at_the_end_and_places_change_days():
+    dinner, hill = {"key": "dinner", "kind": "break", "name": "Dinner", "start": "19:00", "end": "20:00"}, {"key": "p9", "name": "Hill Point", "start": "17:00", "end": "18:00"}
+    first, second = {"date": "2026-12-25", "stops": [*CARD["stops"], dinner]}, {"date": "2026-12-26", "stops": [hill, dinner]}
+    two = {**CARD, **first, "days": [first, second]}
+    assert day_plan.reading("Do the fort last", {**CARD, **first}).orders == [["lunch", "p3", "p1", "dinner"]]
+    assert day_plan.reading("Swap the fort and hill point", two).orders == [["p9", "lunch", "p3", "dinner"], ["p1", "dinner"]]
+
+
+def test_two_of_a_kind_are_told_apart_by_the_day_or_left_to_the_model():
+    temples = [{"key": f"p{i}", "name": f"{n} Temple", "start": "16:00", "end": "17:00"} for i, n in ((5, "Ganesh"), (9, "Shiva"))]
+    days = [{"date": "2026-12-25", "stops": [*CARD["stops"], temples[0]]}, {"date": "2026-12-26", "stops": [temples[1]]}]
+    assert day_plan.reading("Swap the fort and the temple", {**CARD, **days[0], "days": days}).orders == [["p5", "lunch", "p3", "p1"], ["p9"]]
+    both = {**CARD, "stops": [*CARD["stops"], *temples]}
+    unclear = day_plan.reading("Swap the fort and the temple", both)
+    assert unclear.orders is None and unclear.without == [] and day_plan.asked(ctx(both), look(), "Swap the fort and the temple") is None
+
+
+def test_a_change_to_one_day_shows_nothing_of_the_others():
+    days = [{"date": "2026-12-25", "stops": CARD["stops"]}, {"date": "2026-12-26", "stops": [{"key": "p9", "name": "Hill Point", "start": "17:00", "end": "18:00"}]}]
+    r = day_plan.reading("Make saturday slower", {**CARD, **days[0], "days": days}, datetime(2026, 12, 24, 10, 0))
+    assert r.days == (date(2026, 12, 26),) and r.before == {"p9"} and r.elsewhere == ["Old Fort", "City Museum"] and r.no == []
+
+
+def test_a_new_time_for_one_of_them():
+    assert day_plan.reading("Move lunch to 2 pm", CARD).at == {"lunch": 14 * 60} and day_plan.reading("Move lunch to 2 pm", CARD).wishes == "history"
+    assert day_plan.reading("Visit the museum at 11", CARD).at == {"p3": 11 * 60}
+
+
+def test_one_place_for_another():
+    other = day_plan.reading("Swap the fort for the Rail Museum", CARD)
+    assert other.orders is None and other.without == ["Old Fort"] and "Rail Museum" in other.rest and other.wishes == "history"
+
+
+def test_a_place_that_was_left_out_comes_back():
+    r = day_plan.reading("Bring back the temple", {**CARD, "asked": {"without": ["museum"], "seen": ["Ganesh Temple", "Rose Garden"]}})
+    assert r.seen == ["Rose Garden"] and "Ganesh Temple" in r.rest and r.no == ["museum"] and r.more == 1
+
+
+def test_one_day_of_several_is_made_anew_and_the_others_stay():
+    a, b = ({"date": f"2026-12-{d}", "stops": [{"key": f"p{d}", "name": f"Place {d}", "start": "09:00", "end": "10:00"}], "tips": [{"icon": "info", "text": "x"}]} for d in (25, 26))
+    last = {**CARD, **a, "title": "2 days in Pune", "days": [a, b]}
+    new = {"date": "2026-12-26", "title": "Day in Pune", "city": "Pune", "stops": [{"key": "p1", "name": "Old Fort", "start": "10:00", "end": "11:00"}], "notes": []}
+    whole = day_plan.into(last, new)
+    assert whole["title"] == "2 days in Pune" and [d["stops"][0]["name"] for d in whole["days"]] == ["Place 25", "Old Fort"] and whole["stops"] == a["stops"]
+    assert day_plan.into(last, {**new, "date": "2026-12-28"})["title"] == "Day in Pune" and day_plan.into(CARD, new) is new
+
+
+def test_places_of_plans_they_did_not_take_come_back_only_when_nothing_else_is_left():
+    other = {**CARD, "asked": {"without": ["museum"], "seen": ["Rose Garden"]}}
+    slower = day_plan.reading("Make it slower", other)
+    assert slower.no == slower.without == ["museum"] and slower.seen == ["Rose Garden"]
+    new = day_plan.reading("Show me different places", other)
+    assert new.no == ["museum"] and new.without == ["museum", "Old Fort", "City Museum"] and new.seen == ["Rose Garden"]
+
+
+def test_what_they_did_not_want_stays_out_until_they_want_it_back():
+    slower = {**CARD, "asked": {"pace": "easy", "without": ["museum"]}}
+    assert day_plan.reading("Add a place for sunset", slower).without == ["museum"]
+    assert day_plan.reading("Put the museum back", slower).without == []
+
+
+def test_who_needs_a_gentle_day():
+    assert day_plan.needs_of({}, ["Kal ka plan banao, mummy ke saath, unke ghutne me dard hai"])["gentle"]
+    assert day_plan.needs_of({"travelling_with": "my grandmother"}) == {"likes": "", "diet": "", "gentle": True, "pace": "easy"}
+    assert day_plan.needs_of({"diet": "Jain", "pace": "packed days"}, ["Plan tomorrow"]) == {"likes": "", "diet": "Jain", "gentle": False, "pace": "full"}
+
+
+def test_only_an_answer_that_hands_a_plan_over_is_short():
+    new = ctx(CARD)
+    new.draws_plan = True
+    assert day_plan.is_drawn(new, look(), "Plan tomorrow for me") and day_plan.is_drawn(new, look("chat"), "Swap the fort and the museum")
+    assert not day_plan.is_drawn(new, look(), "My train to Varanasi tonight got cancelled. I must be there by tomorrow noon.")
+    assert not day_plan.is_drawn(ctx(CARD), look(), "Plan tomorrow for me")                    # an older app: the text is the plan
+
+
+def test_a_changed_card_comes_back_without_anything_a_plan_does_not_have():
+    sent = {**CARD, "junk": "x", "stops": CARD["stops"][:1] + [{"name": "no time"}, {"name": "A" * 400, "start": "19:00", "end": "20:00", "html": "<b>"}]}
+    sent |= {"tips": [{"icon": "schedule", "text": "Closed on Mondays", "x": 1}, "y"], "more": [{"key": "p5", "name": "Lake", "lat": 18.5, "lng": 73.8}], "replaces": ["a", 5]}
+    kept = day_plan.clean(sent)
+    assert kept["tips"] == [{"icon": "schedule", "text": "Closed on Mondays"}] and kept["more"][0]["key"] == "p5" and kept["replaces"] == ["a"]
+    assert [len(s["name"]) for s in kept["stops"]] == [8, 160] and "junk" not in kept and "html" not in kept["stops"][1]
+    assert kept["asked"] == {"pace": "normal", "wishes": "history"} and kept["city_id"] == 7
+    stored = day_plan.with_card([{"type": "map_preview", "id": "m"}, CARD], CARD["id"], kept)
+    assert stored[0]["id"] == "m" and stored[1]["id"] == CARD["id"] and len(stored[1]["stops"]) == 2
+    assert day_plan.with_card([CARD], "another", kept) is None and day_plan.clean({**CARD, "type": "ask"}) is None and day_plan.clean("x") is None
+
+
+def test_places_they_have_seen_or_do_not_want():
+    without = lambda m: day_plan.without(m)[0]  # noqa: E731
+    assert without("Plan tomorrow without Old Fort and with lots of food") == ["Old Fort"]
+    assert without("We have already seen the City Museum, plan Saturday") == ["City Museum"]
+    assert without("Plan tomorrow for me") == []
+
+
+def test_the_plan_on_their_screen_is_told_to_the_model():
+    said = day_plan.on_screen(CARD, None)
+    assert "Friday 25 December" in said and "09:00 Old Fort" in said and "not in their trip" in said
+    kept = Plan(items=[Item(id="day_2026-12-25_p1", kind="visit", place=Spot(name="Old Fort"), start="2026-12-25T09:00")])
+    assert "in their trip now" in day_plan.on_screen(CARD, kept)
+
+
+def test_a_plan_goes_into_the_trip_in_place_of_what_it_replaces():
+    def visit(id_, name, start):
+        return Item(id=id_, kind="visit", place=Spot(name=name), start=start)
+    trip = [visit("a", "Boat ride", "2026-12-25T10:00"), visit("day_2026-12-25_p8", "Tulsi Market", "2026-12-25T17:00"), visit("b", "Old friend", "2026-12-25T18:00"),
+            visit("day_2026-12-26_p8", "Tulsi Market", "2026-12-26T17:00")]
+    new = day_plan.into_trip(trip, {**CARD, "instead": [{"item_id": "a", "name": "Boat ride"}]})
+    assert [i.id for i in new] == ["b", "day_2026-12-26_p8", "day_2026-12-25_p1", "day_2026-12-25_p3"]
+    assert new[-1].start == "2026-12-25T13:30" and new[-1].source == "saarthi"
+
+
+def test_the_newest_plan_of_the_chat_with_what_they_changed():
+    rows = [Row(role="assistant", blocks=[{**CARD, "id": "a"}]), Row(role="user", blocks=None), Row(role="assistant", blocks=[{**CARD, "id": "b"}]),
+            Row(role="event", blocks=[{"id": "b"}])]
+    assert day_plan.last_card(rows)["id"] == "b" and day_plan.last_card(rows[:1])["id"] == "a" and day_plan.last_card([]) is None
+
+
+def test_only_the_plan_stands_under_an_answer_that_has_one():
+    day = {"type": "day_timeline", "id": "d", "stops": CARD["stops"]}
+    fort = {"type": "place_card", "id": "p", "name": "Old Fort"}
+    pile = {"type": "place_list", "id": "l", "title": "Places", "items": [{"name": "Old Fort"}, {"name": "Old Fort"}]}
+    text = "**Old Fort** in the morning, then the City Museum, and rain in the evening."
+    assert [c["id"] for c in cards.pick([fort, pile, day, {"type": "weather_strip", "id": "w"}], look(), text)] == ["d"]
+    two = [{"type": "place_card", "id": f"p{i}", "place_id": i, "name": "Old Fort", "lat": 18.5, "lng": 73.8} for i in (1, 2)]
+    third = {"type": "place_card", "id": "p3", "place_id": 3, "name": "City Museum", "lat": 18.5, "lng": 73.9}
+    rows = cards.pick([*two, third], look("idea"), text)
+    assert [i["name"] for i in rows[0]["items"]] == ["Old Fort", "City Museum"]
+
+
+def test_an_app_that_draws_the_plan_gets_a_few_sentences_and_others_the_whole_plan():
+    new, old = (prompt.system(look(), "facts", "en", plan_card=x) for x in (True, False))
+    assert "one line per step" in old and "Two or three sentences" in new and "one line per step in order" not in new
+    assert "complete as text" in old and "complete as text" not in new and "{" not in new + old

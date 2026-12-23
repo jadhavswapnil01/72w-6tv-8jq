@@ -28,7 +28,7 @@ from ..models import ChatTurn
 from ..small import grounded, shelf
 from ..trips import plan as plan_mod
 from .. import trace
-from . import answers, cards, claims, gate, memory, prompt, route, tools, whereabouts
+from . import answers, cards, claims, day_plan, gate, memory, prompt, route, tools, whereabouts
 
 logger = logging.getLogger(__name__)
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -304,11 +304,16 @@ def lookups(ctx: tools.Ctx, look: route.Look, message: str) -> list[tuple[str, d
     """What to look up before writing: named by the first look, at most three."""
     if look.talk or look.emergency:
         return []
+    if day_plan.wants_kept(message, ctx.last_day) and ctx.use_trip and not day_plan.in_trip(ctx.last_day, ctx.plan):
+        return [("trip_change", {"summary": f"{ctx.last_day.get('title') or 'Day plan'} into your trip", "day_plan": True})]
     town, q = look.town.strip(), look.query.strip() or message.strip()[:200]
+    plan = day_plan.asked(ctx, look, message)
     elsewhere = town and not (ctx.city and whereabouts.town_is_current(ctx) and ctx.city.name.lower() == town.lower())
     want = dict.fromkeys([*look.needs, *(["near"] if look.intent == "near" else []), *(["safety"] if look.intent == "safety" else [])])
-    out: list[tuple[str, dict]] = []
+    out: list[tuple[str, dict]] = [("plan_day", plan)] if plan is not None else []
     for need in want:
+        if plan is not None and need in ("guide", "weather", "safety"):
+            continue                                     # the plan is made of these
         if need == "near" and (look.kind or look.query):
             spot = look.around.strip()
             if elsewhere and town.lower() not in spot.lower():
@@ -377,7 +382,8 @@ async def think(ctx: tools.Ctx, contents: list[dict], system: str, look: route.L
         contents.append({"role": "user", "parts": [
             {"functionResponse": {"id": f"look{i}", "name": n, "response": r}} for i, ((n, _), r) in enumerate(zip(first, results))]})
     raw, model, note = "", None, None
-    planned: list[str] = []                             # the steps plan_day worked out, with their times
+    # The steps plan_day worked out, with their times.
+    planned: list[str] = next((r["plan"] for (n, _), r in zip(first, results if first else []) if n == "plan_day" and r.get("plan")), [])
     small_talk = image or look.talk or look.intent in ("chat", "other", "app")      # nothing in it that facts could support
 
     def odd(text: str) -> list[str]:
@@ -622,6 +628,8 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
             return
 
     plan = await tools.my_plan(ctx)
+    ctx.last_day = day_plan.last_card([r for r in rows if r not in again])
+    ctx.about_them = {m["key"]: m["value"] for m in mem}
     contents = await history(s, user_id, conv, client_history or [], [r.id for r in again])
     earlier = await _earlier(s, user_id, conv, message, talk) if conversation_id else ""
     said = [("assistant" if c["role"] == "model" else "user", p["text"]) for c in contents for p in c["parts"] if "text" in p]
@@ -629,7 +637,7 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
     kept = None if sure or ctx.can_locate else await _kept_look(user_id, conv, message)
     look = sure or kept or await route.look(message, moment=moment, before=said)
     ctx.heard = [t for who, text in said if who == "user" and (t := _CARD_NOTE.sub("", text).strip())] + [message]
-    ctx.around, ctx.about = look.around.strip(), look.town.strip()
+    ctx.around, ctx.about, ctx.in_english = look.around.strip(), look.town.strip(), look.query.strip()
     if ctx.around and not tools.named_by_them(ctx, ctx.around, look.kind):       # the first look guesses now and then as well
         ctx.around, look = "", look.model_copy(update={"around": ""})
     trace.knew(conversation=conv, moment=moment)
@@ -649,7 +657,10 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
         look.lane = route.lane_of(look)
     trace.step("look", look.model_dump())
     facts = prompt.facts(ctx, look, mem=mem, city_hint=city_hint, plan=plan, earlier=earlier)
-    system = prompt.system(look, facts, code, message=message, can_ask=ctx.can_ask, photo=bool(images))
+    drawn = day_plan.is_drawn(ctx, look, message)
+    if drawn and look.lane == "best" and not look.hard:
+        look.lane = "smart"                          # the plan is worked out already: what is left are a few sentences
+    system = prompt.system(look, facts, code, message=message, can_ask=ctx.can_ask, photo=bool(images), plan_card=drawn)
     parts: list[dict] = [{"text": message.strip()[:2000]}]
     parts += [image_part(data, mime) for data, mime in images]
     if contents and contents[-1]["role"] == "user":       # a card change noted just before this message

@@ -35,6 +35,14 @@ def _plain(text: str) -> str:
     return re.sub(r"[\W_]+", " ", text.lower()).strip()
 
 
+def _alike(sentence: str, before: str) -> bool:
+    """Whether one sentence of [before] says nearly the same: most of the words that carry something are in it."""
+    def own(text: str) -> set[str]:
+        return {w for w in _plain(text).split() if len(w) > 3 or not w.isascii()}
+    new = own(sentence)
+    return len(new) >= 4 and any(len(new & own(s)) >= 0.6 * len(new) for s in _END.split(before))
+
+
 class _Sentence(NamedTuple):
     raw: str                                     # as the model wrote it, with the space behind it
     lead: str
@@ -56,7 +64,7 @@ class Gate:
         self._text = self._kept = ""             # still being written; whole sentences that wait for the end
         self._line: deque[_Sentence] = deque()   # whole sentences on their way out
         self._ready = ""                         # could go out, but is too little to begin with
-        self._wait = self._first = self._again = self._heard = self._cut = False
+        self._wait = self._first = self._again = self._opens = self._heard = self._cut = False
         self._fresh = True                       # a line begins here
 
     def begin(self, may_look: bool = False) -> None:
@@ -75,6 +83,7 @@ class Gate:
         self._empty_line()
         self._text = self._kept = self._ready = ""
         self._wait, self._again, self._cut = False, bool(self.shown), False
+        self._opens = self._again                # its first sentences may open the answer a second time
         self._fresh = not self.shown or self.shown.endswith("\n")
 
     def feed(self, piece: str) -> None:
@@ -169,8 +178,9 @@ class Gate:
         so_far = self.shown + self._ready
         lead = x.lead if so_far else x.lead.lstrip()
         item, self._fresh = self._fresh and bool(lead.strip() or _AT.match(x.words)), "\n" in x.gap
-        if self._again and len(said := _plain(x.words)) > 12 and said in _plain(so_far):
+        if self._again and len(said := _plain(x.words)) > 12 and (said in _plain(so_far) or self._opens and _alike(x.words, so_far)):
             return ""                            # it says once more what they have read
+        self._opens = self._opens and not x.words
         right = x.settled.result() if x.settled and not self._cut else ""
         if right is None:
             self._wait = True

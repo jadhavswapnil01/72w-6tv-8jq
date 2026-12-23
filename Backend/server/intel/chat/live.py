@@ -91,6 +91,29 @@ async def weather(lat: float, lng: float, hours: int = 12) -> Optional[dict]:
                               keep=lambda v: v is not None)
 
 
+async def days(lat: float, lng: float) -> dict[str, dict]:
+    """The next ten days there, by date ("2026-12-25"): how warm, how likely rain is by day, an icon. Empty when nobody answers."""
+    key = google.server_key()
+    if not key:
+        return {}
+
+    async def fetch():
+        got = await _get(f"{WEATHER}/forecast/days:lookup", {"key": key, "location.latitude": f"{lat:.2f}", "location.longitude": f"{lng:.2f}",
+                                                              "days": 10, "pageSize": 10})
+        out = {}
+        for d in (got or {}).get("forecastDays") or []:
+            on, light = d.get("displayDate") or {}, d.get("daytimeForecast") or {}
+            c = light.get("weatherCondition") or {}
+            if on.get("year"):
+                out[f"{on['year']}-{on['month']:02d}-{on['day']:02d}"] = {
+                    "min_c": _deg(d.get("minTemperature")), "max_c": _deg(d.get("maxTemperature")), "icon": icon_of(c.get("type")),
+                    "text": (c.get("description") or {}).get("text"),
+                    "rain_pct": ((light.get("precipitation") or {}).get("probability") or {}).get("percent")}
+        return out
+
+    return await cache.cached(cache.key("chatwxdays", round(lat, 1), round(lng, 1)), 3 * 3600, fetch, keep=bool) or {}
+
+
 async def air(lat: float, lng: float) -> Optional[dict]:
     key = google.server_key()
     if not key:
