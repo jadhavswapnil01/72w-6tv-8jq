@@ -213,6 +213,22 @@ _NOT_YET = {
 }
 
 
+# "Tap Add ticket below", "the button below", "neeche ka button".
+_POINTS = re.compile(r"\b(?:tap|press|click|use|choose|pick)\b[^.!?\n]{0,70}\b(?:below|button)\b|\b(?:buttons?|cards?|options?|preview)\b"
+                     r"[^.!?\n]{0,25}\bbelow\b|\bneeche (?:ka|ke|ki|diye)\b[^.!?\n]{0,25}\b(?:button|card)\b|नीचे (?:का|के|दिए|दिया)[^।\n]{0,25}(?:बटन|कार्ड)", re.I)
+
+
+def points_down(text: str) -> bool:
+    """Whether the answer speaks of a button or card under it."""
+    return bool(_POINTS.search(_plain(text or "")))
+
+
+def without_pointing(text: str) -> str:
+    """The answer without the sentences that send them to a button that is not there; when that is all of it, as it was."""
+    kept = "".join(s + g for s, g in _sentences(text) if not _POINTS.search(_plain(s))).strip()
+    return kept or text
+
+
 def _tongue(sentence: str, language: str) -> str:
     if re.search(r"[\u0900-\u097f]", sentence):
         return "mr" if language.lower().startswith("mr") else "hi"

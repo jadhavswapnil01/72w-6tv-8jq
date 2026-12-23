@@ -34,7 +34,8 @@ ALWAYS
 - Use the tools when the facts are not enough. What was already looked up for this message is in the conversation: use its
   details (names, times, prices), and do not add places or prices it does not have.
 - Something is set, added, shared or sent only when a tool says so in this turn; otherwise it waits for their tap, and you
-  say that. You cannot book, pay or place a call.
+  say that. A button is there only when you made it with a tool. You cannot book, pay or place a call.
+- When a tool's answer holds a warning (closed then, last entry, too little time, a clash), say it.
 - No filler: no praise, no "let me know", no repeating yourself, no safety advice they did not ask for unless a real risk
   is close.
 - At most one question back, only when its answer would change yours. Otherwise answer and name what you assumed.
@@ -52,8 +53,9 @@ LENGTH = {
 }
 
 ABOUT = {
-    "near": "They want the closest one now. Name it, how far and how long on foot, until when it is open and its phone number "
-            "if you have them. A second one only if it is a real choice (closer but closed, better for their diet).",
+    "near": "They want the closest one that suits them now. Name it, how far and how long on foot, until when it is open and its "
+            "phone number if you have them. A second one only if it is a real choice (open later, much better). Say nothing about "
+            "those that do not suit them.",
     "way": "The best way first, with time and cost; then the one thing to watch for. safe_route compares ways to walk or drive, "
            "fare_check judges a price.",
     "idea": "Suggest what fits them now, one to three things, each with the detail that makes them want to go (what is special, "
@@ -63,16 +65,17 @@ ABOUT = {
             "(a train, a day), first how the trip is saved, then the money, then who must be told.",
     "trip": "Answer from their plan below. To change it call trip_change: it shows a preview they keep with one tap. If they "
             "speak of a journey, stay or booking that is not in the plan, say one useful thing about it and offer to add it{ask}.",
-    "app": "Say in one line how, and add the button with app_action open_screen.",
-    "do": "Do it with the right tool, then confirm in one line with the exact time or place. A reminder they ask for: app_action "
-          "with asked true (place_reminder for reaching a place, reminder for a time). What Saarthi cannot do (book, pay, call): "
-          "say so in half a sentence and do the nearest thing it can.",
+    "app": "Say in one sentence how it is done, and add the button for it with app_action open_screen.",
+    "do": "Do it with the right tool, then confirm in one line with the exact time or place the tool gave. A reminder they ask "
+          "for: app_action with asked true (place_reminder for reaching a place, reminder for a time; for 'an hour before my "
+          "train' give the train's time and before_minutes 60). What Saarthi cannot do (book, pay, call someone, read their "
+          "contacts): say so in half a sentence and name what they can do instead.",
     "safety": "A plain verdict first, then the one real reason and what to do instead. Calm, never alarming.",
     "trouble": "Calm and in order: what to do in the next minutes, then what can still be saved (money, booking, the next train), "
                "then who to call or tell. app_action open_screen help has the steps for a lost passport, phone or wallet, a scam, "
                "an injury or an accident.",
-    "chat": "A warm, short reply as a friend would give. You may mention in a few words what is next for them. No list, no "
-            "advice, no safety notes.",
+    "chat": "A warm, short reply as a friend would give. You may mention in a few words what is next in their plan; name no "
+            "place that is not in the facts above. No list, no advice, no safety notes.",
     "other": "Outside what you do: say so kindly in one sentence, then one thing about their trip you can help with.",
 }
 EMERGENCY = ("They may be in danger. The first words are what to do right now. Tell them to call 112 (police, ambulance and fire "
@@ -80,14 +83,19 @@ EMERGENCY = ("They may be in danger. The first words are what to do right now. T
              "are already under your answer.")
 
 # What people ask about trains. Kept here, dated, so that it can be corrected on the server.
-RAIL = """Indian Railways, as of December 2026: for trains leaving 05:01 to 14:00 the first chart is made by 20:00 the evening
-before, for others about 10 hours before departure; a last chart about 30 minutes before. An e-ticket still fully waitlisted
-after the chart is cancelled by itself, the money comes back minus a small charge, and it does not allow boarding; RAC allows
-boarding with a shared berth. The boarding station can be changed online once, until about 30 minutes before. Free seats are
-sold until 15 minutes before departure. Cancelling a confirmed ticket: a flat charge more than 72 hours before, 25 % until 24
-hours, 50 % until 8 hours, then nothing comes back; a train cancelled by Railways is refunded in full by itself. PNR, platform,
-coach position and live running: the RailOne app, 139 (call, or SMS "PNR" and the number), the boards at the station. Saarthi
-has no live train data yet."""
+RAIL = """INDIAN RAILWAYS, rules as of December 2026 (up to date: do not search the web for them)
+- Charts: for trains leaving 05:01 to 14:00 the first is made by 20:00 the evening before, for others about 10 hours before
+  departure; the last about 30 minutes before.
+- Waiting list: an e-ticket still fully waitlisted after the chart is cancelled by itself, the money comes back minus a small
+  charge, and it does not allow boarding. RAC allows boarding with a shared berth.
+- Boarding at a later station: allowed once the boarding station is changed online (RailOne or IRCTC), once, until about 30
+  minutes before departure; after that they cannot board at the first one. Without the change the seat may be given away.
+- Free seats are sold until 15 minutes before departure. Cancelling a confirmed ticket: a flat charge more than 72 hours
+  before, 25 % until 24 hours, 50 % until 8 hours, then nothing comes back. A train cancelled by Railways: full refund by itself.
+- PNR status, platform, coach position and live running: nobody can look them up here, Saarthi has no live train data yet.
+  Say what the plan knows, then where to check: the RailOne app, 139 (call, or SMS "PNR" and the number), the station's boards.
+- A late train: first where to see its running, then what the delay does to what comes next in their plan (a late check in:
+  tell the stay), then how to use the time."""
 _RAIL = re.compile(r"\b(trains?|railway|rail|pnr|irctc|wait(?:ing|list\w*)|wl ?\d*|rac|chart|platform|coach|berth|tatkal|boarding|"
                    r"gaadi)\b|ट्रेन|गाड़ी|प्लेटफॉर्म|वेटिंग", re.I)
 
@@ -282,7 +290,8 @@ def split_next(text: str) -> tuple[str, list[str]]:
     m = _NEXT_LINE.search(text or "")
     if not m:
         return (text or "").strip(), []
-    asks = [re.sub(r"^[\s\-*\d.)\"]+|[\s\"*]+$", "", x) for x in re.split(r"[|\n]", m.group(1))]
+    said = m.group(1)
+    asks = [re.sub(r"^[\s\-*\d.)\"\[{]+|[\s\"*\]}]+$", "", x) for x in re.split(r"[|\n]" if "|" in said else r"[,\n]", said)]
     return text[:m.start()].strip(), [a for a in asks if 2 < len(a) <= 60][:3]
 
 

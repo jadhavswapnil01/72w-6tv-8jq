@@ -66,7 +66,7 @@ def near_list(found) -> dict:
     from ..near import distance_text
     items = [{**p.json(), "icon": found.icon} for p in found.places]
     lines = "; ".join(f"{p.name} ({distance_text(p.distance_m)})" for p in found.places[:6])
-    return _block("place_list", f"{found.label}: {lines}", title=found.label, items=items, kind=found.kind,
+    return _block("place_list", f"{found.label}: {lines}", title=found.label, items=items, kind=found.kind, closest=found.closest,
                   credit="Google Maps" if any(p.source == "google" for p in found.places) else None)
 
 

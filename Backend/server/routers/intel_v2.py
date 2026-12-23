@@ -341,7 +341,7 @@ async def near_places(lat: float = Query(..., ge=-90, le=90), lng: float = Query
     if await cache.incr_window(f"intel:near:rl:{_uid(user)}:{datetime.now(timezone.utc):%Y%m%d%H}", 3700) > 60:
         raise HTTPException(429, "Too many searches for now; try again later.")
     got = await near.find(s, lat, lng, kind, limit=limit, closest=closest)
-    return {"kind": got.kind, "label": got.label, "icon": got.icon, "within_m": got.within_m,
+    return {"kind": got.kind, "label": got.label, "icon": got.icon, "within_m": got.within_m, "closest": got.closest,
             "places": [p.json() for p in got.places], "online": got.google,
             "credit": "Google Maps" if any(p.source == "google" for p in got.places) else None}
 

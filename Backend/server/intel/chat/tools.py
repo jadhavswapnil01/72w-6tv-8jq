@@ -211,7 +211,10 @@ DECLARATIONS = [
      "(open_screen with screen: " + "; ".join(f"{k} = {v}" for k, v in SCREENS.items()) + "). Except for a "
      "reminder they asked for, nothing happens until they tap it.",
      "parameters": _s("", kind_={**STR, "enum": ACTIONS}, label_={**STR, "description": "button text, 2-4 words"},
-                      number=STR, place=STR, date=STR, time=STR, minutes=NUM, note=STR,
+                      number=STR, place=STR, date=STR, time=STR,
+                      minutes={**NUM, "description": "reminder: this many minutes from now"},
+                      before_minutes={**NUM, "description": "reminder: this many minutes before date and time, e.g. 60 with "
+                                      "the train's departure for 'an hour before my train'"}, note=STR,
                       screen={**STR, "enum": list(SCREENS)}, city=STR,
                       reach={**STR, "enum": REACH}, alarm={"type": "boolean"}, asked={"type": "boolean"})},
     {"name": "ask_user", "description": "Show one question with two to four buttons, when their answer decides what happens "
@@ -783,6 +786,11 @@ async def t_app_action(ctx: Ctx, kind: str, label: str, **params) -> dict:
             return _did(ctx, kind, blocks.did(kind, "Reminder set", params["note"], lat=params["lat"],
                                               lng=params["lng"], place=params["place"], reach=params["reach"],
                                               alarm=params["alarm"]), f"on reaching {params['place']}")
+    if kind == "reminder" and (early := _num(params.pop("before_minutes", None))) and params.get("time"):
+        if (event := _when(ctx.now, params.get("date"), params["time"])) is not None:   # the clock does the sum, not the model
+            at = event - timedelta(minutes=early)
+            params.update({"date": at.date().isoformat(), "time": f"{at:%H:%M}"})
+            params.pop("minutes", None)
     if kind == "reminder" and asked:
         at = _when(ctx.now, params.get("date"), params.get("time"), params.get("minutes"))
         if at is None:
