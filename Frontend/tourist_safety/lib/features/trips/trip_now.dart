@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:iconsax/iconsax.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/theme/tokens.dart';
 import '../../core/ui/glance.dart' show IconDisc;
@@ -11,6 +10,7 @@ import '../../utils/app_colors.dart';
 import '../ai/assistant/assistant_screen.dart';
 import '../guide/city_pack.dart';
 import '../guide/guide_sheets.dart' show CategoryBand, placeIcon, showPlaceSheet;
+import '../map/way_on_map.dart';
 import '../home/explore_card.dart' show DayPart, dayPartOf, goodNow, kmLabel, pickExplorePlaces;
 import '../onboarding/travel_style.dart';
 import 'trip_next_up.dart';
@@ -202,9 +202,14 @@ class _TripNowSectionState extends State<TripNowSection> {
                     Expanded(
                       child: FilledButton.icon(
                         style: FilledButton.styleFrom(padding: _buttonPadding),
-                        onPressed: () => launchUrl(
-                          Uri.https('www.google.com', '/maps/dir/', {'api': '1', 'destination': '${way!.lat},${way.lng}'}),
-                          mode: LaunchMode.externalApplication,
+                        onPressed: () => WayOnMap.show(
+                          context,
+                          way!.name,
+                          lat: way.lat,
+                          lng: way.lng,
+                          googleId: way.gplace,
+                          address: way.address,
+                          city: way.city,
                         ),
                         icon: const Icon(Iconsax.routing_2, size: 17),
                         label: const Text('Directions', maxLines: 1, overflow: TextOverflow.ellipsis),

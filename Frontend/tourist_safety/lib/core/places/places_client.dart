@@ -106,11 +106,13 @@ class PlacesClient {
     return json.isEmpty ? null : PlaceDetails.fromJson(json);
   }
 
-  /// Text search, e.g. "tourist attractions in Jaipur".
+  /// Text search, e.g. "tourist attractions in Jaipur"; around a point first when one is given.
   Future<List<PlaceSummary>> searchText(
     String textQuery, {
     String? includedType,
     int maxResults = 10,
+    double? nearLat,
+    double? nearLng,
   }) async {
     final response = await _http
         .post(
@@ -121,6 +123,13 @@ class PlacesClient {
             'includedType': ?includedType,
             'maxResultCount': maxResults.clamp(1, 20),
             if (regionCodes.isNotEmpty) 'regionCode': regionCodes.first.toUpperCase(),
+            if (nearLat != null && nearLng != null)
+              'locationBias': {
+                'circle': {
+                  'center': {'latitude': nearLat, 'longitude': nearLng},
+                  'radius': 50000,
+                },
+              },
           }),
         )
         .timeout(timeout);

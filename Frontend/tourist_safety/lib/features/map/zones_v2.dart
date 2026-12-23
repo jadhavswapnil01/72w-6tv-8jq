@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart' show LatLng;
@@ -148,6 +149,38 @@ class ZoneV2 {
       if (p.isEmpty || !_inRing(p.first, lat, lng)) continue;
       if (p.skip(1).any((hole) => _inRing(hole, lat, lng))) continue;
       return true;
+    }
+    return false;
+  }
+
+  /// True when a way drawn as [line] leads through this zone.
+  bool crossedBy(List<LatLng> line) {
+    final shapes = [
+      for (final p in polygons)
+        if (p.isNotEmpty) p,
+    ];
+    final rim = [for (final p in shapes) ...p.first];
+    if (rim.isEmpty || line.isEmpty) return false;
+    final lats = [for (final p in rim) p.latitude], lngs = [for (final p in rim) p.longitude];
+    final (south, north) = (lats.reduce(math.min), lats.reduce(math.max));
+    final (west, east) = (lngs.reduce(math.min), lngs.reduce(math.max));
+    bool inside(double lat, double lng) => shapes.any(
+      (p) => _inRing(p.first, lat, lng) && !p.skip(1).any((hole) => _inRing(hole, lat, lng)),
+    );
+    for (var i = 0; i < line.length; i++) {
+      final a = line[i], b = line[math.min(i + 1, line.length - 1)];
+      if (math.max(a.latitude, b.latitude) < south ||
+          math.min(a.latitude, b.latitude) > north ||
+          math.max(a.longitude, b.longitude) < west ||
+          math.min(a.longitude, b.longitude) > east) {
+        continue;
+      }
+      // A straight road has few points: look about every 40 m.
+      final dLat = b.latitude - a.latitude, dLng = b.longitude - a.longitude;
+      final steps = math.max(1, (math.max(dLat.abs(), dLng.abs()) / 0.0004).ceil());
+      for (var k = 0; k <= steps; k++) {
+        if (inside(a.latitude + dLat * k / steps, a.longitude + dLng * k / steps)) return true;
+      }
     }
     return false;
   }

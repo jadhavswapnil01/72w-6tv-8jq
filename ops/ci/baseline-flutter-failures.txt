@@ -17,15 +17,7 @@ test/core/permission_orchestrator_test.dart: orchestrator battery and location s
 test/features/chat/chat_session_test.dart: new keys tell the radio which conversations to fetch
 test/features/chat/online_transport_test.dart: the backend refusing stops the retries; anything else retries later
 test/features/chat/ui/chat_screens_test.dart: conversations each shows what was said last, when, and how many are unread
-test/features/mesh/mesh_screens_test.dart: mesh SOS detail a cancelled SOS can stop being relayed
-test/features/mesh/mesh_screens_test.dart: mesh SOS detail a group member: who, what, where, and a way to get there
-test/features/mesh/mesh_screens_test.dart: mesh SOS detail a stranger stays anonymous and has no location
-test/features/mesh/mesh_screens_test.dart: mesh SOS detail an SOS that is gone says so
-test/features/mesh/mesh_screens_test.dart: mesh status a paused scanner can be resumed here
-test/features/mesh/mesh_screens_test.dart: mesh status lists who nearby asked for help, members by name
-test/features/mesh/mesh_screens_test.dart: mesh status new SOS appear as they are heard
 test/features/mesh/mesh_screens_test.dart: mesh status says what is missing when it cannot listen
-test/features/mesh/mesh_screens_test.dart: mesh status scans at full speed only while open
 test/features/mesh/mesh_screens_test.dart: mesh status, Bluetooth off says SOS relay needs it, and turns it on from here
 test/features/people/person_photos_test.dart: a failed fetch is tried again next time it is asked for
 test/features/people/person_photos_test.dart: each person has their own photo, fetched once

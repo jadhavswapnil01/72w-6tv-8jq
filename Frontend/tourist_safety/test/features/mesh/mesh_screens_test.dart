@@ -1,9 +1,11 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:saarthi_core/saarthi_core.dart';
 import 'package:tourist_safety/app/theme/app_theme.dart';
+import 'package:tourist_safety/features/map/way_on_map.dart';
 import 'package:tourist_safety/features/mesh/mesh_source.dart';
 import 'package:tourist_safety/features/mesh/mesh_status_screen.dart';
 import 'package:tourist_safety/features/sos/mesh_sos_detail_screen.dart';
@@ -63,7 +65,11 @@ class FakeMesh {
 
 Future<void> show(WidgetTester tester, Widget screen) async {
   // A fresh state each time (the same screen type at the same place would otherwise keep its state).
-  await tester.pumpWidget(MaterialApp(theme: buildTheme(Brightness.dark), home: KeyedSubtree(key: UniqueKey(), child: screen)));
+  await tester.pumpWidget(
+    ProviderScope(
+      child: MaterialApp(theme: buildTheme(Brightness.dark), home: KeyedSubtree(key: UniqueKey(), child: screen)),
+    ),
+  );
   await tester.pump();
   await tester.pump();
 }
@@ -167,7 +173,11 @@ void main() {
       expect(find.text('Passed on by 2 phones'), findsOneWidget);
       expect(find.text('Battery about 60%'), findsOneWidget);
       await tester.tap(find.text('Directions'));
-      expect(launched.single.toString(), 'geo:18.5204,73.8567?q=18.5204,73.8567');
+      // Our own map first; Google Maps is one tap further there.
+      final way = WayOnMap.asked.value?.spot;
+      expect((way?.at.latitude, way?.at.longitude, way?.person), (18.5204, 73.8567, true));
+      WayOnMap.asked.value = null;
+      expect(launched, isEmpty);
       await tester.tap(find.text('Call 112'));
       expect(launched.last.toString(), 'tel:112');
     });

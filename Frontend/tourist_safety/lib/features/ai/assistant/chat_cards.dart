@@ -15,6 +15,9 @@ import '../../../utils/app_colors.dart';
 import '../../../utils/theme_manager.dart';
 import '../../trips/trip_chat_card.dart';
 import '../../emergency/profile_change_card.dart';
+import '../../map/shown_route.dart';
+import '../../map/trip_roads.dart';
+import '../../map/way_on_map.dart';
 import '../../near/near.dart';
 import '../../near/near_row.dart';
 import '../../reminders/did_card.dart';
@@ -292,7 +295,7 @@ class _NavCard extends StatelessWidget {
           FilledButton.icon(
             onPressed: () {
               HapticFeedback.selectionClick();
-              unawaited(openWay(place));
+              WayOnMap.near(context, place);
             },
             icon: const Icon(Iconsax.direct_right, size: 17),
             label: const Text('Go'),
@@ -978,27 +981,30 @@ class _MapPreview extends StatelessWidget {
     return CameraPosition(target: center, zoom: zoom);
   }
 
-  Future<void> _open() async {
-    final pts = _points;
-    if (pts.isEmpty) return;
-    String ll(LatLng p) => '${p.latitude},${p.longitude}';
-    final uri = pts.length == 1
-        ? Uri.https('www.google.com', '/maps/search/', {
-            'api': '1',
-            'query': ll(pts.first),
-          })
-        : Uri.https('www.google.com', '/maps/dir/', {
-            'api': '1',
-            'origin': ll(pts.first),
-            'destination': ll(pts.last),
-            if (pts.length > 2)
-              'waypoints': pts
-                  .sublist(1, pts.length - 1)
-                  .take(8)
-                  .map(ll)
-                  .join('|'),
-          });
-    await launchUrl(uri, mode: LaunchMode.externalApplication);
+  /// On our own map: one place with the way there, or the places of a day in their order.
+  void _open(BuildContext context) {
+    final stops = <RouteStop>[
+      for (final p in _maps(card['pins']))
+        if (p['lat'] is num && p['lng'] is num)
+          (
+            at: LatLng((p['lat']! as num).toDouble(), (p['lng']! as num).toDouble()),
+            name: _s(p['label'])?.replaceFirst(RegExp(r'^\d+\.\s*'), '') ?? 'Place',
+          ),
+    ];
+    if (stops.isEmpty) return;
+    if (stops.length == 1) {
+      final s = stops.single;
+      return WayOnMap.show(context, s.name, lat: s.at.latitude, lng: s.at.longitude);
+    }
+    final day = ShownRoute.day(_s(card['title']) ?? 'The way', stops);
+    WayOnMap.route(context, day);
+    unawaited(
+      TripRoads.instance
+          .legs([for (var i = 0; i + 1 < stops.length; i++) (a: stops[i].at, b: stops[i + 1].at)])
+          .then((legs) {
+            if (identical(ShownRoute.current.value, day)) ShownRoute.current.value = day.onRoads(legs);
+          }),
+    );
   }
 
   @override
@@ -1055,7 +1061,7 @@ class _MapPreview extends StatelessWidget {
                 Positioned.fill(
                   child: Material(
                     type: MaterialType.transparency,
-                    child: InkWell(onTap: _open),
+                    child: InkWell(onTap: () => _open(context)),
                   ),
                 ),
               ],
@@ -1081,8 +1087,8 @@ class _MapPreview extends StatelessWidget {
                   ),
                 ),
                 TextButton.icon(
-                  onPressed: _open,
-                  icon: const Icon(Iconsax.export_3, size: 16),
+                  onPressed: () => _open(context),
+                  icon: const Icon(Iconsax.map_1, size: 16),
                   label: Text(pins.length > 1 ? 'Open route' : 'Open map'),
                 ),
               ],

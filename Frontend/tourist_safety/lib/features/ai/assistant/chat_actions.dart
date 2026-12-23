@@ -9,6 +9,7 @@ import '../../../app/routes.dart';
 import '../../../app/theme/tokens.dart';
 import '../../../utils/app_colors.dart';
 import '../../guide/city_pack.dart';
+import '../../map/way_on_map.dart';
 import '../../reminders/place_reminders.dart';
 import '../../reminders/reminders_screen.dart';
 import '../../reminders/time_reminders.dart';
@@ -153,23 +154,13 @@ Future<void> runChatAction(
       case 'open_map':
         final place = a.param('place');
         final at = placeOnCards(cards, place);
-        final ok = at != null
-            ? await launchUrl(
-                Uri.https('www.google.com', '/maps/dir/', {
-                  'api': '1',
-                  'destination': '${at.lat},${at.lng}',
-                }),
-                mode: LaunchMode.externalApplication,
-              )
-            : place != null &&
-                  await launchUrl(
-                    Uri.https('www.google.com', '/maps/search/', {
-                      'api': '1',
-                      'query': place,
-                    }),
-                    mode: LaunchMode.externalApplication,
-                  );
-        if (!ok) tell('Could not open the map.');
+        if (at != null) {
+          WayOnMap.show(context, at.name, lat: at.lat, lng: at.lng, city: at.city);
+        } else if (place != null) {
+          WayOnMap.show(context, place);
+        } else {
+          context.go(Routes.map);
+        }
       case 'call':
         final number = a.param('number');
         if (number == null) return;

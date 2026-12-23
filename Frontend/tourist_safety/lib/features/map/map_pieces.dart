@@ -658,8 +658,8 @@ class _ZoneTimeButtonState extends State<ZoneTimeButton> {
   }
 }
 
-/// The way chosen in chat, on the map: where to, time and distance, whether it passes risk zones, and
-/// "Go" (Google Maps along this way). Closing it takes the line off the map.
+/// The way chosen in chat, on the map: where to, time and distance, whether it passes risk zones, and Google Maps
+/// along this way. Closing it takes the line off the map.
 class ShownRouteChip extends StatelessWidget {
   const ShownRouteChip({super.key, required this.route, required this.onClose});
 
@@ -670,49 +670,78 @@ class ShownRouteChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final color = route.clear ? AppColors.success : AppColors.warning;
-    final zones = route.zones == 0 ? 'no risk zones' : '${route.zones} zone${route.zones == 1 ? '' : 's'} on the way';
+    final several = route.stops.length > 1;
+    final facts = [
+      if (several) '${route.stops.length} places',
+      if (route.minutes case final m?) m < 60 ? '$m min' : '${m ~/ 60} h${m % 60 == 0 ? '' : ' ${m % 60} min'}',
+      if (route.km case final km?) '${km.toStringAsFixed(km < 10 ? 1 : 0)} km',
+      if (!several)
+        route.zones == 0 ? 'no risk zones' : '${route.zones} zone${route.zones == 1 ? '' : 's'} on the way',
+    ].join(' · ');
     return Material(
       color: scheme.surface,
       elevation: 3,
       shadowColor: Colors.black26,
       borderRadius: BorderRadius.circular(16),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
-        child: Row(
+        padding: const EdgeInsets.fromLTRB(12, 8, 8, 10),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(color: color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(10)),
-              child: Icon(route.clear ? Iconsax.shield_tick : Iconsax.routing, size: 18, color: color),
+            Row(
+              children: [
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(
+                    several || !route.clear ? Iconsax.routing : Iconsax.shield_tick,
+                    size: 18,
+                    color: color,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        several ? route.label : '${route.label} to ${route.destination.name}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+                      ),
+                      Text(
+                        facts,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Close route',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: onClose,
+                  icon: const Icon(Icons.close, size: 18),
+                ),
+              ],
             ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    '${route.label} to ${route.destination.name}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
-                  ),
-                  Text(
-                    '${route.minutes} min · ${route.km.toStringAsFixed(route.km < 10 ? 1 : 0)} km · $zones',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
-                  ),
-                ],
+            const SizedBox(height: 6),
+            FilledButton.tonalIcon(
+              onPressed: () => unawaited(route.openInMaps()),
+              icon: const Icon(Iconsax.export_3, size: 16),
+              label: const Text('Open in Google Maps'),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(38),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                shape: RoundedRectangleBorder(borderRadius: AppRadii.mdAll),
               ),
-            ),
-            TextButton(onPressed: () => unawaited(route.openInMaps()), child: const Text('Go')),
-            IconButton(
-              tooltip: 'Close route',
-              visualDensity: VisualDensity.compact,
-              onPressed: onClose,
-              icon: const Icon(Icons.close, size: 18),
             ),
           ],
         ),

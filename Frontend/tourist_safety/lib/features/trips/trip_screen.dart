@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:go_router/go_router.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/routes.dart';
 import '../../app/shell/saarthi_top_bar.dart';
@@ -14,6 +13,7 @@ import '../../core/ui/glance.dart';
 import '../../core/ui/presentation.dart';
 import '../../utils/app_colors.dart';
 import '../ai/assistant/chat_cards.dart' show cardIcon;
+import '../map/way_on_map.dart';
 import 'day_groups.dart';
 import 'trip_api.dart';
 import 'trip_editor.dart';
@@ -819,9 +819,14 @@ class TripItemSheet extends StatelessWidget {
               ),
             if (spot != null && spot.placed)
               OutlinedButton.icon(
-                onPressed: () => launchUrl(
-                  Uri.parse('https://www.google.com/maps/dir/?api=1&destination=${spot.lat},${spot.lng}'),
-                  mode: LaunchMode.externalApplication,
+                onPressed: () => WayOnMap.show(
+                  context,
+                  spot.name,
+                  lat: spot.lat,
+                  lng: spot.lng,
+                  googleId: spot.gplace,
+                  address: spot.address,
+                  city: spot.city,
                 ),
                 icon: const Icon(Iconsax.direct_right, size: 16),
                 label: const Text('Directions'),

@@ -19,8 +19,9 @@ import '../guide/city_pack.dart' show distanceKm;
 import '../near/near.dart';
 import '../near/near_row.dart';
 import '../trips/trip_plan.dart';
+import 'google_maps.dart';
 import 'stop_card.dart';
-import 'zone_sheet.dart' show zoneColor;
+import 'zone_line.dart';
 import 'zones_v2.dart';
 
 @immutable
@@ -34,6 +35,7 @@ class MapSpot {
     this.near,
     this.kind,
     this.held = false,
+    this.person = false,
   });
 
   MapSpot.near(NearPlace p, NearKind this.kind)
@@ -43,7 +45,8 @@ class MapSpot {
       city = null,
       googleId = p.googleId,
       near = p,
-      held = false;
+      held = false,
+      person = false;
 
   final LatLng at;
 
@@ -60,6 +63,9 @@ class MapSpot {
   /// The traveller held the map here: the point is theirs, so they can name it.
   final bool held;
 
+  /// Somebody who needs help, not a place: nothing to add to the trip or to ask about.
+  final bool person;
+
   MapSpot renamed(String to) =>
       MapSpot(at: at, name: to, address: address, city: city, googleId: googleId, near: near, kind: kind, held: held);
 
@@ -71,9 +77,6 @@ class MapSpot {
     lng: at.longitude,
     gplace: googleId,
   );
-
-  NearPlace get _forWay =>
-      near ?? NearPlace(name: name ?? 'Pinned place', lat: at.latitude, lng: at.longitude, googleId: googleId);
 }
 
 /// What stands where somebody held the map: the place itself when one is within 35 m, else the road or the area.
@@ -114,6 +117,19 @@ ZoneV2? zoneAt(LatLng at, Iterable<ZoneV2> zones, {DateTime? now}) {
   return best;
 }
 
+/// The strongest zone in force now that a way leads through, or null. What is drawn from years of old news is left out:
+/// it says something about a district, not about the road.
+ZoneV2? zoneOnWay(List<LatLng> line, Iterable<ZoneV2> zones, {DateTime? now}) {
+  final t = now ?? DateTime.now();
+  ZoneV2? best;
+  for (final z in zones) {
+    final level = z.levelAt(t);
+    if (level == null || z.history) continue;
+    if ((best == null || level.index > best.levelAt(t)!.index) && z.crossedBy(line)) best = z;
+  }
+  return best;
+}
+
 class SpotCard extends StatelessWidget {
   const SpotCard({
     super.key,
@@ -131,6 +147,10 @@ class SpotCard extends StatelessWidget {
     this.onZone,
     this.onTrip,
     this.onSeeStop,
+    this.risk,
+    this.onRisk,
+    this.forWay = false,
+    this.back = false,
   });
 
   final MapSpot spot;
@@ -152,6 +172,16 @@ class SpotCard extends StatelessWidget {
   final TripItem? onTrip;
   final VoidCallback? onSeeStop;
 
+  /// The strongest zone the way leads through now, when the place itself does not lie in it.
+  final ZoneV2? risk;
+  final VoidCallback? onRisk;
+
+  /// The traveller asked for the way here: going on to Google Maps comes first, the rest is small.
+  final bool forWay;
+
+  /// Closing goes back to the screen the way was asked on.
+  final bool back;
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -160,7 +190,16 @@ class SpotCard extends StatelessWidget {
     final head = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        IconDisc(s.kind?.icon ?? (s.held ? Icons.push_pin_outlined : Iconsax.location), color: color, size: 42),
+        IconDisc(
+          s.kind?.icon ??
+              (s.person
+                  ? Iconsax.user
+                  : s.held
+                  ? Icons.push_pin_outlined
+                  : Iconsax.location),
+          color: s.person ? AppColors.error : color,
+          size: 42,
+        ),
         const SizedBox(width: AppSpacing.md),
         Expanded(
           child: Column(
@@ -195,8 +234,17 @@ class SpotCard extends StatelessWidget {
             ],
           ),
         ),
-        IconButton.filledTonal(tooltip: 'Close', onPressed: onClose, icon: const Icon(Icons.close_rounded, size: 19)),
+        IconButton.filledTonal(
+          tooltip: back ? 'Back' : 'Close',
+          onPressed: onClose,
+          icon: Icon(back ? Icons.arrow_back_rounded : Icons.close_rounded, size: 19),
+        ),
       ],
+    );
+    void maps() => unawaited(openGoogleMaps(s.at, googleId: s.googleId, mode: mode));
+    final wide = FilledButton.styleFrom(
+      minimumSize: const Size.fromHeight(46),
+      shape: RoundedRectangleBorder(borderRadius: AppRadii.mdAll),
     );
     return Container(
       constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.62),
@@ -214,16 +262,27 @@ class SpotCard extends StatelessWidget {
             // While the name is on its way the same lines shimmer; closing works all the time.
             if (s.name == null) LoadingSkeleton(child: head) else head,
             if (near != null) ...[const SizedBox(height: AppSpacing.sm), NearFacts(place: near.withoutWay(), size: 13)],
-            if (z != null) ...[const SizedBox(height: AppSpacing.md), _ZoneLine(zone: z, onTap: onZone)],
+            if (z != null) ...[const SizedBox(height: AppSpacing.md), ZoneLine(zone: z, onTap: onZone)],
             const SizedBox(height: AppSpacing.md),
             WayRow(way: way, mode: mode, onMode: onMode),
+            if (risk case final r?) ...[
+              const SizedBox(height: AppSpacing.md),
+              ZoneLine(zone: r, onTheWay: true, onTap: onRisk),
+            ],
             const SizedBox(height: AppSpacing.md),
-            if (onTrip case final it?)
+            if (forWay)
+              FilledButton.icon(
+                onPressed: maps,
+                icon: const Icon(Iconsax.export_3, size: 18),
+                label: const Text('Open in Google Maps'),
+                style: wide,
+              )
+            else if (onTrip case final it?)
               FilledButton.tonalIcon(
                 onPressed: onSeeStop,
                 icon: const Icon(Iconsax.tick_circle, size: 18),
                 label: Text(it.start == null ? 'On your trip' : 'On your trip: ${whenText(it.start)}'),
-                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(46), shape: RoundedRectangleBorder(borderRadius: AppRadii.mdAll)),
+                style: wide,
               )
             else
               FilledButton.icon(
@@ -232,17 +291,24 @@ class SpotCard extends StatelessWidget {
                     ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
                     : const Icon(Iconsax.add_circle, size: 18),
                 label: Text(adding ? 'Adding' : 'Add to trip'),
-                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(46), shape: RoundedRectangleBorder(borderRadius: AppRadii.mdAll)),
+                style: wide,
               ),
-            const SizedBox(height: AppSpacing.sm),
-            Row(
-              children: [
-                _Tool(Iconsax.routing_2, 'Directions', () => unawaited(openWay(s._forWay))),
-                if (near?.dial case final d?) _Tool(Iconsax.call, 'Call', () => unawaited(openDialer(d))),
-                _Tool(Iconsax.notification, 'Remind me', onRemind),
-                _Tool(Iconsax.message_question, 'Ask', onAsk),
-              ],
-            ),
+            if (!s.person) ...[
+              const SizedBox(height: AppSpacing.sm),
+              Row(
+                children: [
+                  if (!forWay)
+                    _Tool(Iconsax.export_3, 'Google Maps', maps)
+                  else if (onTrip != null)
+                    _Tool(Iconsax.tick_circle, 'On your trip', onSeeStop)
+                  else
+                    _Tool(Iconsax.add_circle, adding ? 'Adding' : 'Add to trip', s.name == null || adding ? null : onAdd),
+                  if (near?.dial case final d?) _Tool(Iconsax.call, 'Call', () => unawaited(openDialer(d))),
+                  _Tool(Iconsax.notification, 'Remind me', onRemind),
+                  _Tool(Iconsax.message_question, 'Ask', onAsk),
+                ],
+              ),
+            ],
           ],
         ),
       ),
@@ -255,16 +321,18 @@ class _Tool extends StatelessWidget {
 
   final IconData icon;
   final String label;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) => Expanded(
     child: InkWell(
       borderRadius: AppRadii.mdAll,
-      onTap: () {
-        HapticFeedback.selectionClick();
-        onTap();
-      },
+      onTap: onTap == null
+          ? null
+          : () {
+              HapticFeedback.selectionClick();
+              onTap!();
+            },
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm, horizontal: 2),
         child: Column(
@@ -282,44 +350,4 @@ class _Tool extends StatelessWidget {
       ),
     ),
   );
-}
-
-/// The point lies in a zone: how strong it is now and why; a tap opens the zone.
-class _ZoneLine extends StatelessWidget {
-  const _ZoneLine({required this.zone, this.onTap});
-
-  final ZoneV2 zone;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final level = zone.levelAt(DateTime.now());
-    final c = zoneColor(level);
-    return Material(
-      color: c.withValues(alpha: 0.1),
-      shape: RoundedRectangleBorder(borderRadius: AppRadii.mdAll, side: BorderSide(color: c.withValues(alpha: 0.35))),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: 10),
-          child: Row(
-            children: [
-              Icon(Iconsax.warning_2, size: 18, color: c),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: Text(
-                  '${level?.label ?? 'Risk zone'}: ${zone.title}',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 13, height: 1.3, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
-                ),
-              ),
-              Icon(Iconsax.arrow_right_3, size: 14, color: AppColors.textSecondary),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }

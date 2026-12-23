@@ -14,6 +14,7 @@ import '../../core/ui/presentation.dart';
 import '../../utils/app_colors.dart';
 import '../../widgets/app_feedback.dart';
 import '../ai/assistant/chat_v2_api.dart';
+import '../map/way_on_map.dart';
 import 'city_pack.dart';
 import 'tour/tour.dart' show Tour, tourKinds;
 
@@ -69,32 +70,6 @@ class CategoryBand extends StatelessWidget {
       child: Center(child: Icon(placeIcon(category), color: color, size: 32)),
     );
   }
-}
-
-/// Opens Google Maps with directions to a point (or the place itself when it has a Google id).
-Future<void> openDirections(
-  BuildContext context, {
-  required String name,
-  double? lat,
-  double? lng,
-  String? googlePlaceId,
-}) async {
-  final Uri uri;
-  if (lat != null && lng != null) {
-    uri = Uri.https('www.google.com', '/maps/dir/', {
-      'api': '1',
-      'destination': '$lat,$lng',
-      'destination_place_id': ?googlePlaceId,
-    });
-  } else {
-    uri = Uri.https('www.google.com', '/maps/search/', {
-      'api': '1',
-      'query': name,
-      'query_place_id': ?googlePlaceId,
-    });
-  }
-  final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
-  if (!ok && context.mounted) AppFeedback.error(context, 'Could not open the map.');
 }
 
 Future<void> callNumber(BuildContext context, String name, String dial) async {
@@ -304,13 +279,7 @@ class _PlaceSheetState extends State<_PlaceSheet> {
           children: [
             Expanded(
               child: FilledButton.icon(
-                onPressed: () => openDirections(
-                  context,
-                  name: p.name,
-                  lat: p.lat,
-                  lng: p.lng,
-                  googlePlaceId: p.googlePlaceId,
-                ),
+                onPressed: () => WayOnMap.show(context, p.name, lat: p.lat, lng: p.lng, googleId: p.googlePlaceId),
                 icon: const Icon(Iconsax.routing_2, size: 18),
                 label: const Text('Directions'),
               ),
