@@ -51,7 +51,7 @@ def in_its_script(text: str, lang: str) -> bool:
 
 def from_examples() -> list[dict]:
     out = []
-    for text, known in write.examples() + write.risks():
+    for text, known in write.examples() + write.risks() + write.risks("cries.txt"):
         row = {"text": text, "src": "examples", "asks": known["asks"], "length": known["length"], "needs": known["needs"],
                "hard": int("hard" in known["flags"]), "danger": int("danger" in known["flags"]), "group": f"risk:{text}", "leans": int(known["asks"] == "follow")}
         if known["kind"]:
@@ -313,7 +313,7 @@ def split(rows: list[dict]) -> tuple[list[dict], list[dict]]:
 
 def main() -> None:
     rows = from_examples() + patterns.rows() + from_public() + from_written()
-    fit = fit_to_teach(rows, [r["text"] for r in (*write.hand_labelled(), *write.hand_marks())])
+    fit = fit_to_teach(rows, [r["text"] for r in (*write.hand_labelled(), *write.hand_marks(), *write.hand_danger())])
     train, val = split(fit)
     folder = DATA / "reader"
     folder.mkdir(parents=True, exist_ok=True)

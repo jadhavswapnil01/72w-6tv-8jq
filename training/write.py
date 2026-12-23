@@ -7,6 +7,7 @@
     python training/write.py check qwen gemma      a second reading, by the first name, of what the second one made; the
                                                    reader is not told what was meant (data.py keeps what both agree on)
     python training/write.py risk gemma            what people in danger write, and what only sounds like it (danger.txt)
+    python training/write.py cry gemma             the short, plain cries and the same words in peace (cries.txt)
     python training/write.py after gemma           conversations and all that people say next (talks.txt)
     python training/write.py names gemma gemma     which of the copied places are names, and not only "the station"
 
@@ -156,10 +157,11 @@ def examples() -> list[tuple[str, dict]]:
     return out
 
 
-def risks() -> list[tuple[str, dict]]:
-    """danger.txt with what it teaches: (text, known). What somebody in danger writes, and what only sounds like it."""
+def risks(file: str = "danger.txt") -> list[tuple[str, dict]]:
+    """danger.txt or cries.txt with what it teaches: (text, known). What somebody in danger writes, and what only sounds
+    like it."""
     out, head = [], []
-    for line in (HERE / "danger.txt").read_text(encoding="utf-8").splitlines():
+    for line in (HERE / file).read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if line.startswith("="):
             head = line[1:].split()
@@ -404,6 +406,33 @@ def risk(name: str) -> None:
         return [{"id": f"{j['job']}#{m['n']}", "job": j["job"], "lang": j["lang"], "known": ours[k][1], "text": m["text"], "says": ours[k][0]}
                 for m in (res or {"messages": []})["messages"] if 1 <= m["n"] <= len(j["part"]) for k in [j["part"][m["n"] - 1]]], used
     work(name, 2048, [j for j in jobs if j["job"] not in have], do, path, "danger and what sounds like it")
+
+
+def cry(name: str) -> None:
+    """The short, plain cries (cries.txt) and the same words when nothing is wrong, in every language."""
+    path, rng, ours = DATA / f"made-{name}.jsonl", random.Random(8000), risks("cries.txt")
+    how = ["as short as it can be, a few plain words", "short, in a hurry, with typing mistakes and no punctuation",
+           "one plain everyday sentence, the most usual way to say it", "one plain sentence, naming who it is about in another way"]
+    jobs = []
+    for lang in L.LANGUAGES:
+        for round_, style in enumerate(how):
+            order = list(range(len(ours)))
+            rng.shuffle(order)
+            jobs += [{"job": f"risk{5 + round_}|{at // PER_CALL}|{lang}", "lang": lang, "part": order[at:at + PER_CALL], "style": style,
+                      "seed": rng.randrange(1, 2**31)} for at in range(0, len(order), PER_CALL)]
+    rng.shuffle(jobs)
+    have = there(path, "job")
+
+    def do(j):
+        listed = "\n".join(f"{i + 1}. {ours[k][0]}" for i, k in enumerate(j["part"]))
+        schema = _list({"required": ["n", "text"], "properties": {"n": {"type": "integer"}, "text": {
+            "type": "string", "minLength": 2, "maxLength": 200}}}, len(j["part"]))
+        res, used = ask(WRITER, f"Say each of these messages in {L.LANGUAGES[j['lang']]}, with the words people there really use when they type "
+                        "it on a phone, not word for word. What happens now stays now, what is over stays over, and a joke stays a joke. "
+                        f"In the language it is written in already, use other words. How: {j['style']}.\n{listed}", schema, 0.8, 1200, j["seed"])
+        return [{"id": f"{j['job']}#{m['n']}", "job": j["job"], "lang": j["lang"], "known": ours[k][1], "text": m["text"], "says": ours[k][0]}
+                for m in (res or {"messages": []})["messages"] if 1 <= m["n"] <= len(j["part"]) for k in [j["part"][m["n"] - 1]]], used
+    work(name, 2048, [j for j in jobs if j["job"] not in have], do, path, "plain cries and the same words in peace")
 
 
 def after(name: str) -> None:
@@ -719,6 +748,12 @@ def hand_labelled() -> list[dict]:
     return out
 
 
+def hand_danger() -> list[dict]:
+    """The hand-made check of danger on subjects that are taught nowhere (tests/danger.tsv)."""
+    lines = (HERE / "tests" / "danger.tsv").read_text(encoding="utf-8").splitlines()
+    return [{"danger": int(d), "lang": lang, "text": text} for d, lang, text in (x.split("\t") for x in lines if x and x[0] != "#")]
+
+
 def hand_marks() -> list[dict]:
     """The hand-made check of towns, named places and danger (tests/marks.tsv)."""
     out = []
@@ -757,8 +792,8 @@ def exam(name: str) -> None:
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     cmd, *args = sys.argv[1:] or ["help"]
-    if cmd in ("exam", "say", "risk", "after", "weighing"):
-        {"exam": exam, "say": say, "risk": risk, "after": after, "weighing": weighing}[cmd](args[0])
+    if cmd in ("exam", "say", "risk", "cry", "after", "weighing"):
+        {"exam": exam, "say": say, "risk": risk, "cry": cry, "after": after, "weighing": weighing}[cmd](args[0])
     elif cmd in ("write", "talk", "claims"):
         {"write": write, "talk": talk, "claims": claims}[cmd](args[0], int(args[1]))
     elif cmd in ("check", "names", "weigh"):
