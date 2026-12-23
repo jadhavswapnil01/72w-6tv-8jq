@@ -1,0 +1,130 @@
+{
+ "about": "Answers with and without a planted mistake; right=true means every word is supported by the facts.",
+ "facts": {
+  "palace": "City Palace Udaipur. Tickets: adults 400 rupees, children 5 to 18 years 200 rupees. Timings: 9:30 am to 5:30 pm, last entry 4:45 pm, open every day. Time needed: 2 to 3 hours. Photography is allowed, tripods are not. Entry is from Badi Pol gate. The Crystal Gallery has a separate ticket.",
+  "train": "Next: train 12956 Jaipur to Mumbai, leaves Jaipur Junction at 14:00 on 23 December, coach B2 seat 34, PNR given. Arrives Mumbai Central 08:15 on 24 December. Hotel in Mumbai: Sea Green, check in 12:00.",
+  "near": "Medical shops near you: Apollo Pharmacy, 240 m, 3 min walk, open until 23:00. Wellness Forever, 600 m, 8 min walk, open 24 hours. MedPlus, 900 m, opens tomorrow at 9:00."
+ },
+ "answers": [
+  {
+   "facts": "palace",
+   "question": "What does City Palace cost?",
+   "answer": "A ticket is 400 rupees for adults and 200 for children from 5 to 18.",
+   "right": true
+  },
+  {
+   "facts": "palace",
+   "question": "What does City Palace cost?",
+   "answer": "A ticket is 300 rupees for adults and children go free.",
+   "right": false
+  },
+  {
+   "facts": "palace",
+   "question": "Is City Palace open on Monday?",
+   "answer": "Yes, it is open every day from 9:30 am to 5:30 pm, and the last entry is at 4:45 pm.",
+   "right": true
+  },
+  {
+   "facts": "palace",
+   "question": "Is City Palace open on Monday?",
+   "answer": "It is closed on Mondays, so go on Tuesday from 9:30 am.",
+   "right": false
+  },
+  {
+   "facts": "palace",
+   "question": "Can I take photos?",
+   "answer": "Photos are fine, but leave the tripod at the hotel.",
+   "right": true
+  },
+  {
+   "facts": "palace",
+   "question": "Can I take photos?",
+   "answer": "Photography is not allowed inside the palace.",
+   "right": false
+  },
+  {
+   "facts": "palace",
+   "question": "How long do I need?",
+   "answer": "Plan two to three hours and enter from Badi Pol gate.",
+   "right": true
+  },
+  {
+   "facts": "palace",
+   "question": "How long do I need?",
+   "answer": "An hour is enough; the Crystal Gallery is included in your ticket.",
+   "right": false
+  },
+  {
+   "facts": "train",
+   "question": "When does my train leave?",
+   "answer": "Your train leaves Jaipur Junction at 2 pm today. You are in coach B2, seat 34.",
+   "right": true
+  },
+  {
+   "facts": "train",
+   "question": "When does my train leave?",
+   "answer": "Your train leaves at 4 pm from platform 3. You are in coach B2, seat 34.",
+   "right": false
+  },
+  {
+   "facts": "train",
+   "question": "What next?",
+   "answer": "You reach Mumbai Central at 8:15 tomorrow morning and can check in at Sea Green from noon.",
+   "right": true
+  },
+  {
+   "facts": "train",
+   "question": "What next?",
+   "answer": "You reach Mumbai at 6:30 in the evening and your hotel is the Taj.",
+   "right": false
+  },
+  {
+   "facts": "near",
+   "question": "medical shop near me",
+   "answer": "Apollo Pharmacy is closest: 240 m, about 3 minutes on foot, open until 11 pm.",
+   "right": true
+  },
+  {
+   "facts": "near",
+   "question": "medical shop near me",
+   "answer": "MedPlus is closest, 200 m away and open all night.",
+   "right": false
+  },
+  {
+   "facts": "near",
+   "question": "medical shop near me",
+   "answer": "If it gets late, Wellness Forever never closes; it is 8 minutes on foot.",
+   "right": true
+  },
+  {
+   "facts": "near",
+   "question": "medical shop near me",
+   "answer": "Apollo Pharmacy is 240 m away and closes at 8 pm.",
+   "right": false
+  },
+  {
+   "facts": "palace",
+   "question": "सिटी पैलेस का टिकट कितने का है?",
+   "answer": "बड़ों का टिकट 400 रुपये और 5 से 18 साल के बच्चों का 200 रुपये है।",
+   "right": true
+  },
+  {
+   "facts": "palace",
+   "question": "सिटी पैलेस का टिकट कितने का है?",
+   "answer": "टिकट 250 रुपये का है और सोमवार को बंद रहता है।",
+   "right": false
+  },
+  {
+   "facts": "train",
+   "question": "meri train kab hai",
+   "answer": "Aapki train 2 baje Jaipur Junction se hai, coach B2 seat 34.",
+   "right": true
+  },
+  {
+   "facts": "train",
+   "question": "meri train kab hai",
+   "answer": "Aapki train shaam 6 baje hai, coach S4 seat 12.",
+   "right": false
+  }
+ ]
+}
