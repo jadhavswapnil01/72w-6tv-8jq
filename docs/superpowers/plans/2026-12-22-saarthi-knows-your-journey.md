@@ -438,14 +438,16 @@ used by `chat/route.py`, `chat/agent.py`, `chat/answers.py`, `kb/guide.py`, `nea
 
 ### Task 2.14: Teach our own models
 
-**Files:** `training/` (own `requirements.txt`; nothing in it is used by the server).
-**Interfaces:** `python training/run.py <check|data|teach|test|pack> [--job reader|checker|news|eyes] [--tiny]`; a pack is a
-folder `model.onnx`, `tokenizer.json`, `labels.json`, `card.json` (version, data, licences, scores); the server takes a
-pack from `storage/models/small/own/<job>/` when its scores beat what runs now.
+**Files:** `training/` (own `requirements.txt`; nothing in it is used by the server): `fetch.py` (pinned downloads),
+`labels.py`, `write.py` (sentences written and read twice on the laptop), `patterns.py`, `data.py`, `teach.py`, `pack.py`,
+`tests/`.
+**Interfaces:** a pack is a folder `model.onnx`, `tokenizer.json`, `labels.json`, `card.json` (version, data, licences,
+scores); the server takes a pack from `storage/models/small/own/<job>/` when its scores beat what runs now.
 
-- [ ] Data builders run without a graphics card and are tested in the cloud; teaching runs on the owner's laptop.
-- [ ] Tests: `no test sentence is in the teaching data`; `every heading and language has examples`; `a pack that is worse is
-  not taken`. The report compares with today's numbers, per language and per question kind. Commit.
+- [ ] Reader: written, read twice, taught, compared with today's numbers per language and per question kind.
+- [ ] The server reads the Reader when its pack is there, else works as today.
+- [ ] Checker: the same way, against `tests/planted.json` and the real answers.
+- [ ] Tests: `no test sentence is in the teaching data`; `a pack that is worse is not taken`. Commit.
 
 ### Task 2.15: What the second measurement showed
 
@@ -456,6 +458,26 @@ pack from `storage/models/small/own/<job>/` when its scores beat what runs now.
   seconds. A one-line answer never uses the best lane. Live train facts are not searched on the web. Tests: `the second
   model answers when the first hangs`; `the slower one is stopped`; `one that hung is not asked again for 90 s`.
 - [ ] Run the 60 situations again: at least 90 of 100, none under 60. Commit.
+
+### Task 2.16: Words as they are written (design 23.4)
+
+**Files:** `llm/run.py` (a streamed call with the same rotation and rest), `chat/agent.py` (a gate that lets whole
+sentences through), `routers/intel_v2.py` (a `replace` event), app `chat_v2.dart`, `assistant_router.dart`; test
+`Backend/test/test_chat_stream.py`.
+**Interfaces:** an app that can put a text in place of another says `"replace"` in `can_render` and gets sentences as
+they are written; any other app gets the answer as before.
+
+- [ ] A sentence goes out once it is whole and passes the number and claim rules and the Checker; a doubted one and all
+  after it wait; when the answer had to be changed, `replace` carries the whole text.
+- [ ] Tests: `a number nobody gave is not shown before it is checked`; `an old app gets the answer as before`; `a model
+  that stops halfway is finished by the next one`. Measure the time to the first word before and after. Commit.
+
+### Task 2.17: The right passage first
+
+**Files:** `intel/small/rerank.py`, `shelf.py`; `kb/guide.py`; `training/measure.py`.
+
+- [ ] The reranker reads the ten closest passages with the question. It goes in only if the answering passage comes first
+  more often than today (84 %) and it adds at most 0.3 s on two threads. Commit.
 
 ---
 

@@ -817,6 +817,42 @@ Rules: a sentence used for testing is never used for teaching; the test sets are
 certainty is tested too, not only the answers; nothing from travellers is used. The trained files go to the owner's private
 storage and from there to the server, never into git.
 
+### 23.4 Fast or careful: every moment has its budget
+
+Speed where a wrong guess costs little and can be undone (a card, a button, a length). Care where it costs money, a train
+or safety. Where both can be had, both: a small model trained for one job is fast and right at once.
+
+| Moment | Budget | Who does it | The careful part |
+|---|---|---|---|
+| A tap: buttons, screens, SOS | under 0.1 s | The phone's own rules | No model ever stands between a tap and SOS |
+| Reading a message: what is asked, how long, what to look up | under 0.1 s | Our Reader on the server, later on the phone | A Google model only when the Reader is unsure |
+| Finding facts: guides, places, the trip, a question asked before | under 0.5 s | EmbeddingGemma 2, a reranker, the database, side by side | A shared answer only for alike towns, days, numbers |
+| First words of an answer | under 2 s quick, 4 s smart | A free Google model, shown sentence by sentence as it writes; the next one starts beside it after a silence | Each sentence is checked before it is shown |
+| The whole answer | quick 4 s, smart 10 s, best 25 s | The lane the first look chose | Number and claim rules, our Checker; a doubted part is written again |
+| Behind the scenes: news, zones, guides, learning | minutes | Free models in batches, small models | Nobody waits, so the better model and a second check |
+| Money, tickets, trains, safety | as above | Never from the cache | Always checked; says what it does not know |
+
+Measured on 23 December: the small first look takes 0.05 s; an answer is written whole and only then sent, so its first
+word comes after all of it is done and checked. That is the largest wait left, and task 2.16 removes it.
+
+### 23.5 What the second look at new models found (23 December)
+
+Read from the model pages on Hugging Face; nothing here is taken on a maker's word without our own measurement.
+
+| Job | Looked at | Verdict |
+|---|---|---|
+| Hearing speech | Cohere Transcribe 2.0 and its nano, Parakeet (new ones) | No Indian language but English: not for us |
+| | SraVaani 1.5 (IISc, MIT, 23 Indian languages, 0.9 GB) | Compare with Whisper on Indian voices; its terms must be accepted with a Hugging Face account |
+| | Nemotron 3.5 Hindi fine-tune | One language only |
+| Finding a passage | Horizon multilingual reranker small (Apache-2.0, 141M, 48 languages) | To be measured: task 2.17 |
+| Offline answers on the phone | Nemotron 3.5 Bolt E2B (OpenMDW, 4 GB, English and Hindi), Gemma 4 E2B (offered today), MiniCPM5 2B (English) | Compare on the phone before adding |
+| | LiquidAI LFM3 | Its own licence: left out |
+| Translation for offline guides | Hy-MT3 1.8B (Apache-2.0), IndicTrans2 (MIT) | For a later release |
+| Hiding names in records | GLiNER2 PII (no Hindi listed), OpenAI privacy filter (Apache-2.0, 1.4B) | Measured when flows are built (3.3) |
+| Reading tickets and signs | Nemotron 3.5 Parse, GLM-OCR, Granite Docling, MiniCPM OCR | Mostly English; tickets stay with Gemini, Tesseract behind it |
+| Deciding | d3, pplx-decider, jina-decision (new) | Not tested; the ready-made ones tried before (23.1) got 41 to 47 % on our messages |
+| Photos | MiniCPM-V 4.7 1B (Apache-2.0), SigLIP 2 | For 3.4 and 4.0 |
+
 ---
 
 ## 24. Privacy and India's data law
