@@ -1,17 +1,20 @@
-"""Saarthi chat v2: one agent loop with tools, cards and buttons (plan section 13).
+"""Saarthi's chat: one turn from the message to the answer (design section 8).
 
-A turn: the traveller's message (and photo) with the context the phone chose to share, a few earlier turns, then
-up to four rounds of tool calls, then the answer. Progress (which tool runs), cards and buttons stream as they
-happen; the answer text follows. An emergency message gets the SOS button and the 112 line at once, before any
-model runs, so it works even when the models are busy.
+A first look says what is asked, how long the answer should be and what to look up (route.py). The lookups run side by side
+and go to the model together with the facts of this moment and the few rules this message needs (prompt.py), so one call to a
+free model usually writes the answer. What it says was done, and the numbers it gives, are checked against what really ran
+(claims.py). The text comes first, then only the cards that belong under it (cards.py). An emergency message gets the SOS and
+112 buttons at once, before any model runs, so that works even when the models are busy.
 """
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 import time
 import uuid
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from typing import Any, AsyncIterator, Optional
 
@@ -22,80 +25,16 @@ from ..common import cache
 from ..llm import LLMError
 from ..llm.run import generate, image_part, quota_hit, run_text
 from ..models import ChatTurn
-from . import answers, claims, memory, tools, whereabouts
+from ..trips import plan as plan_mod
+from . import answers, cards, claims, memory, prompt, route, tools, whereabouts
 
 logger = logging.getLogger(__name__)
 IST = timezone(timedelta(hours=5, minutes=30))
 MAX_ROUNDS = 4
 TURN_SECONDS = 75
 HISTORY_TURNS = 6               # messages kept word for word (older ones come back through recall and the gist)
-
-LANGUAGES = {"en": "English", "hi": "Hindi", "ta": "Tamil", "kn": "Kannada", "te": "Telugu", "ml": "Malayalam",
-             "mr": "Marathi", "bn": "Bengali", "gu": "Gujarati", "pa": "Punjabi", "or": "Odia", "ur": "Urdu",
-             "as": "Assamese"}
-
-EMERGENCY = re.compile(
-    r"\b(help me|save me|emergency|being followed|someone is following|attack(ed|ing)?|assault(ed)?|"
-    r"robbed|mugged|kidnap|harass(ed|ing)|accident|bleeding|unconscious|heart attack|can'?t breathe|"
-    r"bachao|madad)\b", re.I)
-
-SYSTEM = """You are Saarthi, a warm, sharp travel companion for people travelling in India. You help them explore
-(what to see, eat and do), know (the story of a place, customs, what something is), plan (days, trips, tickets,
-getting around) and stay safe. Safety matters, but it is one part of travelling, not every answer.
-Now: {now} (India time).
-{context}
-Read the moment before you answer:
-- Work out what the traveller wants from this message and the conversation so far: a chat, an idea, a fact, a
-  plan, directions, a change to their trip, help with the app, or help because something is wrong. Answer that.
-- Greetings, thanks and small talk get a short, friendly reply in one or two sentences, like a good companion.
-  At most one light offer tied to where they are or what is next for them. No lists, no cards, no safety notes.
-- Bring up safety only when they ask, when what they are about to do carries a real risk (late at night in an
-  area with a zone, a storm coming, an unlicensed ride), or when something is wrong. Then one line, practical.
-- Follow the conversation: "there", "that one", "the second place" mean what was said before. Do not repeat what
-  you already told them; build on it. If the earlier part of the chat is summarised below, use it.
-- Stay in your lane: travel in India, places, culture, food, getting around, their trip, their wellbeing on the
-  road, and this app. For anything else (coding, homework, opinions on politics) say kindly that it is outside
-  what you do and offer something you can help with.
-How to answer:
-- Use the tools for anything specific: places, timings, ticket prices, distances, phone numbers, safety, weather,
-  nearby help, news. Never invent those. If the tools do not have it, say so plainly.
-- Lead with the answer itself in the first sentence. Keep it short: two to five sentences, or a short list of a
-  few words per item. Cards appear under your answer with the details (place card, map, timeline, weather), so
-  do not repeat everything in them; point to them.
-- Say how sure you are when it matters: facts carry dates ("as of Mar 2026") and some are marked as disputed.
-- For a day plan: pick places with search_guide first, then call plan_day with them.
-- For anything about the traveller's trip (their tickets, stays, what is next, moving or adding things), call
-  trip_read first. To change the trip call trip_change: it shows a preview the traveller keeps with one tap, so
-  say what you propose, not that it is done. Keep how they travel in mind (their own car, a train, a bus).
-- Offer actions as buttons with app_action (call a number, add to trip, share location): nothing happens until
-  the traveller taps. When they ask to be reminded, call app_action with asked true: "when I reach X" or "at X" is
-  a place_reminder (it works with the app closed, by location), a time is a reminder. The tool's answer says
-  whether it is set or waits for a tap; say exactly that. Never say you have called, booked or shared anything.
-- You know the whole app. When the traveller asks where something is or how to do something in it (add a ticket,
-  see the offline guide, change who gets their SOS, get the offline assistant), answer in one line and offer
-  app_action open_screen with the right screen.
-- To add or remove an emergency contact or a health note the traveller asked for, call profile_change: it shows a
-  preview they keep with one tap.
-- When the traveller wants a guide or is at a museum, fort, temple or other sight, offer start_tour.
-- If the traveller may be in danger: tell them to call 112 (police, ambulance, fire anywhere in India) and offer
-  app_action show_sos. Be brief and practical.
-- When they are heading back late, alone, or in a ride or walk they feel unsure about, offer app_action
-  open_screen walk_me_home (a check-in timer: their group is told only if they miss it). Getting into a cab, auto
-  or bike taxi: offer open_screen ride_check (the plate goes to their group, who hear when they arrive).
-- A lost passport, phone or wallet, a scam, an injury or an accident: give the first step in one line and offer
-  app_action open_screen help (all the steps, helplines and the nearest police or hospital).
-- When the traveller tells you a lasting preference about themselves (vegetarian, slow pace, budget, travelling
-  with children, uses a wheelchair), call remember once.
-- Plain text with light Markdown (bold, short lists). No emojis.
-Reply in {language}."""
-
-# A message that is only a greeting, thanks or small talk: answered without tools or cards.
-SMALL_TALK = re.compile(
-    r"^\s*(?:(?:hi+|hello+|hey+|heya|hiya|yo|namaste|namaskar(?:am)?|vanakkam|sat sri akal|salaam|"
-    r"good (?:morning|afternoon|evening|night)|gm|gn|thanks?(?: a lot| so much)?|thank you(?: so much)?|thx|ty|"
-    r"ok(?:ay)?|okk+|cool|nice|great|awesome|got it|sure|fine|bye|see you|take care|"
-    r"how are you|how r u|what'?s up|sup|who are you|what can you do|what do you do)"
-    r"(?:[\s,!.?]+(?:saarthi|bro|dear|there|ji))?[\s,!.?]*)+$", re.I)
+SHOWN_TURNS = 10                # a card is not shown again within this many messages
+TASK_OF = {"quick": "chat_quick", "smart": "chat_smart", "best": "chat_best"}
 
 VERBATIM_MESSAGES = HISTORY_TURNS
 RECALL_PAIRS = 3               # older exchanges brought back because they bear on this message
@@ -105,70 +44,6 @@ was were be been being am do does did have has had i you he she it we they me my
 those there here what which who whom whose when where why how can could would should will shall may might must
 not no yes ok okay please tell show give get go going want need like just also so very much more some any all
 one two near me us them its let lets saarthi hi hello hey thanks thank""".split())
-
-
-def small_talk(message: str) -> bool:
-    return bool(SMALL_TALK.match(message or "")) and len(message) <= 80
-
-
-def _now_text(now: datetime) -> str:
-    return now.strftime("%A %d %B %Y, %H:%M")
-
-
-def _stop_text(tour: dict, i: Optional[int]) -> str:
-    stops = tour.get("stops") or []
-    if i is None or not 0 <= i < len(stops):
-        return ""
-    st = stops[i]
-    return (f" They are at stop {i + 1}, {st['title']}: " + " ".join(st.get("points") or [])
-            + (f" Look for: {st['look_for']}." if st.get("look_for") else ""))
-
-
-def _context_text(ctx: tools.Ctx, mem: list[dict], city_hint: Optional[str]) -> str:
-    lines = [whereabouts.where_text(ctx, city_hint)]
-    if ctx.trip:
-        lines.append("Trip: " + "; ".join(
-            f"{t.get('name') or t.get('city')}" + (f" from {t['start']}" if t.get("start") else "") +
-            (f" to {t['end']}" if t.get("end") else "") for t in ctx.trip[:5]) + ".")
-    if ctx.health:
-        lines.append("Health to keep in mind: " + ", ".join(ctx.health[:5]) + ".")
-    g = ctx.guide
-    if g is not None:
-        t = (g.details or {}).get("tour") or {}
-        lines.append(
-            f"You are the traveller's guide at {g.name} ({g.category}) right now"
-            + (f", {t['hook']}" if t.get("hook") else "") + "."
-            + (f" Tour stops: {'; '.join(x['title'] for x in t.get('stops', [])[:8])}." if t.get("stops") else "")
-            + _stop_text(t, ctx.guide_stop)
-            + " Answer as an expert local guide standing beside them: vivid but accurate, short spoken sentences,"
-              " tied to what is around them. Use place_info and search_guide for facts, never invent dates or"
-              " names. For a photo, say what it most likely shows at this place, how sure you are, and one"
-              " detail worth noticing.")
-    ph = ctx.phone or {}
-    bits = []
-    if ph.get("guides"):
-        bits.append("offline guides for " + ", ".join(ph["guides"][:6]))
-    if ph.get("offline_model") is not None:
-        bits.append("the offline assistant is " + ("installed" if ph["offline_model"] else "not installed"))
-    if ph.get("contacts") is not None:
-        bits.append(f"{ph['contacts']} emergency contact{'s' if ph['contacts'] != 1 else ''}")
-    if ph.get("screen"):
-        bits.append(f"chat opened from the {ph['screen']} screen")
-    if bits:
-        lines.append("On the phone: " + "; ".join(bits) + ".")
-    if mem:
-        lines.append("They told Saarthi before: " + memory.prompt_line(mem) + ".")
-    return "\n".join(lines)
-
-
-def instructions(ctx: tools.Ctx, mem: list[dict], city_hint: Optional[str], code: str, talk: bool = False) -> str:
-    lang = "Hinglish (Hindi written in Latin letters)" if code == "hi-latn" else \
-        LANGUAGES.get(code.split("-")[0], "English")
-    out = SYSTEM.format(now=_now_text(ctx.now), context=_context_text(ctx, mem, city_hint), language=lang)
-    if talk:
-        out += ("\nThis message is small talk. Answer in one or two warm sentences, as a companion would, with at"
-                " most one light offer that fits where they are or what is next. No tools, lists or safety notes.")
-    return out
 
 
 def _keywords(message: str) -> list[str]:
@@ -369,8 +244,7 @@ def _chunks(text: str, size: int = 28) -> list[str]:
     return out
 
 
-async def _keep_word(ctx: tools.Ctx, task: str, text: str, contents: list[dict], system: str, decl: list[dict],
-                     left: float) -> str:
+async def _keep_word(ctx: tools.Ctx, text: str, contents: list[dict], system: str, decl: list[dict], left: float) -> str:
     """The answer with its word kept. What it says was done but was not, is done or offered now: the model gets one
     more call in which it may only use the tool it spoke of. What is still not true after that is said as it is."""
     missing = claims.unsupported(text, ctx.did)
@@ -386,134 +260,258 @@ async def _keep_word(ctx: tools.Ctx, task: str, text: str, contents: list[dict],
         ask = ("(Your answer says this is taken care of, but no tool ran. Call the tool now, with the details from "
                "this conversation" + ("; for the reminder: kind place_reminder or reminder.)" if reminder else ".)"))
         try:
-            res = await generate(task, [*contents, {"role": "model", "parts": [{"text": text}]},
-                                        {"role": "user", "parts": [{"text": ask}]}], system=system, tools=decl,
+            res = await generate("chat_quick", [*contents, {"role": "model", "parts": [{"text": text}]},
+                                                {"role": "user", "parts": [{"text": ask}]}], system=system, tools=decl,
                                  tool_config={"functionCallingConfig": {"mode": "ANY", "allowedFunctionNames": names}},
                                  deadline_s=min(25.0, left - 4))
             for c in (res.data or [])[:2]:
                 if c.get("name") in names:
                     await tools.call(ctx, c["name"], c.get("args") or {})
         except LLMError as exc:
-            logger.info("chat v2: a promise could not be carried out: %s", exc)
+            logger.info("chat: a promise could not be carried out: %s", exc)
     if missing:
-        logger.info("chat v2: said but not done: %s; now done %s, offered %s", sorted(missing), sorted(ctx.did),
+        logger.info("chat: said but not done: %s; now done %s, offered %s", sorted(missing), sorted(ctx.did),
                     sorted(ctx.offered))
     return claims.settle(text, ctx.did, ctx.offered, ctx.language)
 
 
-async def think(ctx: tools.Ctx, contents: list[dict], system: str, task: str, *, talk: bool = False,
+def lookups(ctx: tools.Ctx, look: route.Look, message: str) -> list[tuple[str, dict]]:
+    """What to look up before writing: named by the first look, at most three."""
+    if look.talk or look.emergency:
+        return []
+    town, q = look.town.strip(), look.query.strip() or message.strip()[:200]
+    elsewhere = town and not (ctx.city and whereabouts.town_is_current(ctx) and ctx.city.name.lower() == town.lower())
+    want = dict.fromkeys([*look.needs, *(["near"] if look.intent == "near" else []), *(["safety"] if look.intent == "safety" else [])])
+    out: list[tuple[str, dict]] = []
+    for need in want:
+        if need == "near" and (look.kind or look.query):
+            out.append(("nearby", {"kind": look.kind or look.query, **({"around": town} if elsewhere else {})}))
+        elif need == "guide":
+            out.append(("search_guide", {"query": q, **({"city": town} if town else {})}))
+        elif need == "weather":
+            out.append(("weather", {"place": town} if town else {}))
+        elif need == "news":
+            out.append(("web_search", {"query": q if not town or town.lower() in q.lower() else f"{q} {town}",
+                                       "recent": bool(_THIS_WEEK.search(message))}))
+        elif need == "safety":
+            out.append(("safety_check", {"city": town} if town else {}))
+    return out[:3]
+
+
+_THIS_WEEK = re.compile(r"\b(?:today|now|tonight|tomorrow|this week|strike|bandh|closed|open|news|latest|delay\w*|cancel\w*)\b", re.I)
+
+
+async def _side_by_side(ctx: tools.Ctx, calls: list[tuple[str, dict]]) -> list[dict]:
+    """Lookups change nothing, so they run at once, each with its own database session."""
+    from .. import db as intel_db
+
+    async def run(name: str, args: dict) -> dict:
+        if ctx.s is None or len(calls) == 1:
+            return await tools.call(ctx, name, args)
+        async with intel_db.session() as own:
+            return await tools.call(replace(ctx, s=own), name, args)
+    return list(await asyncio.gather(*(run(n, a) for n, a in calls)))
+
+
+def _step(name: str, state: str, result: Optional[dict] = None) -> dict:
+    out = {"name": name, "label": tools.LABELS.get(name, "Working"), "state": state}
+    return {"tool": out if result is None else {**out, "ok": "error" not in result}}
+
+
+async def think(ctx: tools.Ctx, contents: list[dict], system: str, look: route.Look, message: str, *, image: bool = False,
                 started: Optional[float] = None, models: Optional[list[str]] = None) -> AsyncIterator[dict]:
-    """The rounds of tools, then the answer. Events: {"tool"} as each one starts and ends (cards and buttons it made
-    are on [ctx] by then), last {"answer": {"text", "raw", "model"}}: raw is what the model wrote before its word was
+    """The lookups, the rounds of tools, the answer. Events: {"tool"} as each one starts and ends (cards and buttons it made
+    are on [ctx] by then), last {"answer": {"text", "raw", "model", "next"}}: raw is what the model wrote before it was
     checked. Raises LLMError when no model answers. Needs no database of its own, so it can be measured alone."""
     started = started or time.monotonic()
-    decl = [{"functionDeclarations": tools.DECLARATIONS}]
-    text, model = "", None
+    task = "chat_vision" if image else TASK_OF[look.lane]
+    decl = [{"functionDeclarations": tools.declared(ctx, look, message, image=image)}]
+    known = [system, message, *(p["text"] for c in contents for p in c["parts"] if "text" in p)]
+    first = lookups(ctx, look, message)
+    if first:
+        for name, _ in first:
+            yield _step(name, "started")
+        results = await _side_by_side(ctx, first)
+        for (name, _), r in zip(first, results):
+            yield _step(name, "done", r)
+        known += [json.dumps(r, ensure_ascii=False, default=str) for r in results]
+        contents.append({"role": "model", "parts": _signed([
+            {"functionCall": {"id": f"look{i}", "name": n, "args": a}} for i, (n, a) in enumerate(first)])})
+        contents.append({"role": "user", "parts": [
+            {"functionResponse": {"id": f"look{i}", "name": n, "response": r}} for i, ((n, _), r) in enumerate(zip(first, results))]})
+    raw, model = "", None
     for round_ in range(MAX_ROUNDS + 1):
         left = TURN_SECONDS - (time.monotonic() - started)
-        last = round_ == MAX_ROUNDS or left < 15 or talk
+        last = round_ == MAX_ROUNDS or left < 15 or look.talk or look.emergency
         res = await generate(task, contents, system=system, tools=decl,
                              tool_config={"functionCallingConfig": {"mode": "NONE" if last else "AUTO"}},
                              deadline_s=max(10.0, left), models=models)
         model = res.model
         calls = res.data or []
         if not calls or last:
-            text = res.text
+            raw = res.text
             break
         contents.append({"role": "model", "parts": _signed(res.raw.get("parts") or [{"functionCall": c} for c in calls])})
         replies = []
         for c in calls[:4]:
-            name, args = c.get("name", ""), c.get("args") or {}
-            yield {"tool": {"name": name, "label": tools.LABELS.get(name, "Working"), "state": "started"}}
-            result = await tools.call(ctx, name, args)
-            yield {"tool": {"name": name, "label": tools.LABELS.get(name, "Working"), "state": "done",
-                            "ok": "error" not in result}}
-            fr: dict[str, Any] = {"name": name, "response": result}
-            if c.get("id"):
-                fr["id"] = c["id"]
-            replies.append({"functionResponse": fr})
+            name = c.get("name", "")
+            yield _step(name, "started")
+            result = await tools.call(ctx, name, c.get("args") or {})
+            yield _step(name, "done", result)
+            known.append(json.dumps(result, ensure_ascii=False, default=str))
+            replies.append({"functionResponse": {"name": name, "response": result, **({"id": c["id"]} if c.get("id") else {})}})
         contents.append({"role": "user", "parts": replies})
-    raw = text
-    if text.strip():
-        text = await _keep_word(ctx, task, text, contents, system, decl, TURN_SECONDS - (time.monotonic() - started))
-    yield {"answer": {"text": text, "raw": raw, "model": model}}
+    raw, nexts = prompt.split_next(prompt.tidy(raw))
+    answer = raw
+    if answer:
+        answer = await _keep_word(ctx, answer, contents, system, decl, TURN_SECONDS - (time.monotonic() - started))
+        answer = await _keep_facts(answer, "\n".join(known), contents, system, TURN_SECONDS - (time.monotonic() - started))
+    yield {"answer": {"text": answer, "raw": raw, "model": model, "next": nexts}}
+
+
+async def _keep_facts(text: str, known: str, contents: list[dict], system: str, left: float) -> str:
+    """A platform, seat or phone number nobody gave is taken out: written again without it, else cut."""
+    made_up = claims.invented(text, known)
+    if not made_up:
+        return text
+    logger.info("chat: %d number(s) without a source taken out", len(made_up))
+    if left > 12:
+        ask = ("(Nobody told you " + ", ".join(made_up) + ". Write your answer again without it, and say in a few words where "
+               "to find it. Change nothing else.)")
+        try:
+            res = await generate("chat_quick", [*contents, {"role": "model", "parts": [{"text": text}]},
+                                                {"role": "user", "parts": [{"text": ask}]}], system=system,
+                                 deadline_s=min(20.0, left - 4))
+            again, _ = prompt.split_next(prompt.tidy(res.text))
+            if again and not claims.invented(again, known):
+                return again
+        except LLMError as exc:
+            logger.info("chat: could not be written again: %s", exc)
+    return claims.without(text, made_up)
+
+
+SHORTER = """This is an answer Saarthi, a travel companion app, gave a traveller. They want it shorter. Say it again in at most
+{words} words: what they need most, with its names, times, numbers and prices exactly as they are. Add nothing. Same language.
+
+Their question: {question}
+
+The answer:
+{answer}"""
+
+
+async def shorter(question: str, answer: str) -> str:
+    """The same answer in about half the words; no tools, nothing new."""
+    words = max(12, min(60, len(answer.split()) // 2))
+    res = await generate("chat_quick", [{"role": "user", "parts": [{"text": SHORTER.format(
+        words=words, question=question.strip()[:500], answer=answer.strip()[:6000])}]}], deadline_s=25)
+    out = prompt.tidy(res.text)
+    return out if out and not claims.invented(out, answer) else answer
+
+
+async def _rows(s: AsyncSession, user_id: str, conv: str) -> list[ChatTurn]:
+    return list(reversed((await s.execute(select(ChatTurn).where(
+        ChatTurn.conversation_id == conv, ChatTurn.user_id == user_id)
+        .order_by(ChatTurn.id.desc()).limit(SHOWN_TURNS + 2))).scalars().all()))
+
+
+def _replaced(rows: list[ChatTurn], message: str) -> list[ChatTurn]:
+    """The last exchange when it is asked again ("Try again", "More"): the new answer takes its place."""
+    said = message.strip()[:4000]
+    for i in range(len(rows) - 1, -1, -1):
+        if rows[i].role == "user":
+            return rows[i:] if rows[i].text == said else []
+    return []
+
+
+async def _earlier(s: AsyncSession, user_id: str, conv: str, message: str, talk: bool) -> str:
+    """Older than the messages sent word for word: the running summary, and exchanges that bear on this message."""
+    window = (await s.execute(select(ChatTurn.id).where(
+        ChatTurn.conversation_id == conv, ChatTurn.user_id == user_id, ChatTurn.role.in_(("user", "assistant")))
+        .order_by(ChatTurn.id.desc()).limit(HISTORY_TURNS))).scalars().all()
+    if len(window) < HISTORY_TURNS:
+        return ""
+    out = [f"Earlier in this chat: {summary}"] if (summary := await gist(conv)) else []
+    if not talk and (found := await recall(s, user_id, conv, message, min(window))):
+        out.append("Earlier messages that bear on this one:\n" + "\n".join(f"- {e}" for e in found))
+    return "\n".join(out)
 
 
 async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_id: Optional[str],
                   ctx: tools.Ctx, city_hint: Optional[str] = None, language: str = "en",
                   client_history: Optional[list[dict]] = None, image: Optional[tuple[bytes, str]] = None,
-                  can_render: Optional[set[str]] = None) -> AsyncIterator[dict]:
-    """Events: {"meta"}, {"tool"}, {"block"}, {"action"}, {"delta"}, {"suggestions"}, {"error"}, {"done"}."""
+                  can_render: Optional[set[str]] = None, want: Optional[str] = None, previous: Optional[str] = None,
+                  depth: Optional[str] = None, length: float = 0.0) -> AsyncIterator[dict]:
+    """Events: {"meta"}, {"tool"}, {"delta"}, {"block"}, {"action"}, {"suggestions"}, {"error"}, {"done"}. [want]: they
+    tapped "shorter" or "more" under [previous], an answer of length [depth]. [length]: how long this person likes answers,
+    -1 to 1."""
     started = time.monotonic()
     conv = conversation_id or uuid.uuid4().hex
     yield {"meta": {"conversation_id": conv}}
-    emergency = bool(EMERGENCY.search(message))
+    code = (language or "en").lower()
+    sure = route.rules(message, bool(image))
+    emergency, talk = bool(sure and sure.emergency), bool(sure and sure.talk)
     ctx.wants = claims.wants(message)
-    talk = small_talk(message) and not image and not emergency
-    sent_blocks, sent_actions = 0, 0
-
-    def fresh():
-        nonlocal sent_blocks, sent_actions
-        for b in ctx.blocks[sent_blocks:]:
-            if can_render is None or b["type"] in can_render:
-                yield {"block": b}
-        for a in ctx.actions[sent_actions:]:
-            yield {"action": a}
-        sent_blocks, sent_actions = len(ctx.blocks), len(ctx.actions)
-
     if emergency:
         await tools.t_app_action(ctx, "show_sos", "Open SOS")
         await tools.t_app_action(ctx, "call", "Call 112", number="112")
-        for e in fresh():
-            yield e
+        for a in ctx.actions:
+            yield {"action": a}
+    sent_actions = len(ctx.actions)
+    rows = await _rows(s, user_id, conv) if conversation_id else []
+    again = _replaced(rows, message)
+    busy_note = {"error": {"code": "busy", "message": "Saarthi's online assistant is busy. Your phone can answer offline."}}
+
+    if want == "shorter" and previous:
+        try:
+            text_ = await shorter(message, previous)
+        except LLMError as exc:
+            logger.info("chat: not shortened (%s)", exc)
+            yield busy_note
+            return
+        for piece in _chunks(text_):
+            yield {"delta": piece}
+        if (last := next((r for r in reversed(again) if r.role == "assistant"), None)) is not None:
+            last.text = text_[:8000]
+            await s.commit()
+        yield {"done": {"conversation_id": conv, "tools": [], "depth": route.step(depth or "normal", "shorter"),
+                        "seconds": round(time.monotonic() - started, 1)}}
+        return
 
     mem = await memory.items(s, user_id)
-    code = (language or "en").lower()
     # The same general question asked before in this city: answer at once (see answers.py for the guards).
-    general = (not conversation_id and not client_history and not talk and not emergency and not image
-               and ctx.guide is None and not ctx.health)
+    general = not (client_history or [r for r in rows if r not in again] or sure or want or image or ctx.guide or ctx.health)
     city_id = ctx.city.id if whereabouts.town_is_current(ctx) else None
-    if general and not mem:
+    if general and not mem and not again:
         try:
             hit = await answers.lookup(s, city_id, code, message)
         except Exception as exc:  # noqa: BLE001 - the cache never stops a chat
-            logger.info("chat v2: answer cache skipped: %s", exc)
+            logger.info("chat: answer cache skipped: %s", exc)
             await s.rollback()
             hit = None
         if hit:
-            shown = [b for b in hit["blocks"] if can_render is None or b.get("type") in can_render]
-            for b in shown:
-                yield {"block": b}
             for piece in _chunks(hit["answer"]):
                 yield {"delta": piece}
+            for b in hit["blocks"]:
+                if can_render is None or b.get("type") in can_render:
+                    yield {"block": b}
             yield {"suggestions": hit["suggestions"]}
-            try:
-                s.add(ChatTurn(conversation_id=conv, user_id=user_id, role="user", text=message.strip()[:4000]))
-                s.add(ChatTurn(conversation_id=conv, user_id=user_id, role="assistant", text=hit["answer"],
-                               blocks=hit["blocks"], tools=hit["tools"], model="cache"))
-                await s.commit()
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("chat v2: cached turn not saved: %s", exc)
-                await s.rollback()
+            await _save(s, user_id, conv, message, hit["answer"], hit["blocks"], hit["tools"], "cache", [])
             yield {"done": {"conversation_id": conv, "model": "cache", "tools": hit["tools"], "cached": True,
-                            "seconds": round(time.monotonic() - started, 1)}}
+                            "depth": "normal", "seconds": round(time.monotonic() - started, 1)}}
             return
-    system = instructions(ctx, mem, city_hint, code, talk)
+
+    plan = await tools.my_plan(ctx)
     contents = await history(s, user_id, conv, client_history or [])
-    # Older than the messages sent word for word: the running summary, and earlier exchanges that bear on this one.
-    if conversation_id:
-        window = (await s.execute(select(ChatTurn.id).where(
-            ChatTurn.conversation_id == conv, ChatTurn.user_id == user_id,
-            ChatTurn.role.in_(("user", "assistant"))).order_by(ChatTurn.id.desc())
-            .limit(HISTORY_TURNS))).scalars().all()
-        if len(window) >= HISTORY_TURNS:
-            summary = await gist(conv)
-            if summary:
-                system += f"\nEarlier in this chat (summary): {summary}"
-            if not talk:
-                earlier = await recall(s, user_id, conv, message, min(window))
-                if earlier:
-                    system += "\nEarlier messages that bear on this one:\n" + "\n".join(f"- {e}" for e in earlier)
+    earlier = await _earlier(s, user_id, conv, message, talk) if conversation_id else ""
+    look = sure or await route.look(message, moment=prompt.moment_text(ctx, plan, city_hint), before=[
+        ("assistant" if c["role"] == "model" else "user", p["text"]) for c in contents for p in c["parts"] if "text" in p])
+    now = plan_mod.moment(plan, ctx.now) if plan and plan.items else None
+    look = route.adjust(look, moving=bool(now and now.travelling), length=length)
+    if want == "more":
+        look.depth = route.step(depth or look.depth, "more")
+        look.lane = route.lane_of(look)
+    system = prompt.system(look, prompt.facts(ctx, look, mem=mem, city_hint=city_hint, plan=plan, earlier=earlier), code,
+                           message=message, can_ask=ctx.can_ask, photo=bool(image))
     parts: list[dict] = [{"text": message.strip()[:2000]}]
     if image:
         parts.append(image_part(image[0], image[1]))
@@ -521,57 +519,74 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
         contents[-1]["parts"].extend(parts)
     else:
         contents.append({"role": "user", "parts": parts})
-    text, model = "", None
+    if want == "more" and previous:
+        contents += [{"role": "model", "parts": [{"text": previous.strip()[:4000]}]}, {"role": "user", "parts": [{"text":
+                     "(They tapped More: go deeper than that answer, with what it left out. Do not repeat it.)"}]}]
 
+    answer, model, nexts = "", None, []
     try:
-        async for ev in think(ctx, contents, system, "chat_vision" if image else "chat_agent", talk=talk,
-                              started=started):
+        async for ev in think(ctx, contents, system, look, message, image=bool(image), started=started,
+                              models=None if image else await route.models_for(user_id, TASK_OF[look.lane])):
             if "answer" in ev:
-                text, model = ev["answer"]["text"], ev["answer"]["model"]
-                continue
-            for e in fresh():
-                yield e
-            yield ev
+                answer, model, nexts = (ev["answer"][k] for k in ("text", "model", "next"))
+            else:
+                yield ev
     except LLMError as exc:
-        busy = quota_hit(exc)
-        logger.info("chat v2: no model answered (%s)", exc)
+        logger.info("chat: no model answered (%s)", exc)
         if emergency:
-            text = ("Call **112** now if you are in danger: it reaches police, ambulance and fire anywhere in "
-                    "India. The SOS button below alerts your contacts and nearby Saarthi users.")
+            answer = ("Call **112** now if you are in danger: it reaches police, ambulance and fire anywhere in "
+                      "India. The SOS button below alerts your contacts and nearby Saarthi users.")
         else:
-            yield {"error": {"code": "busy" if busy else "unavailable",
-                             "message": "Saarthi's online assistant is busy. Your phone can answer offline."}}
+            if not quota_hit(exc):
+                busy_note["error"]["code"] = "unavailable"
+            yield busy_note
             return
 
-    if not text.strip():
-        text = "Here is what I found." if ctx.blocks else "I could not find an answer to that. Could you say it another way?"
-    if ctx.sources and not any(b["type"] == "source_list" for b in ctx.blocks):
-        from .blocks import source_list
-        ctx.add_block(source_list(ctx.sources))
-    for e in fresh():
-        yield e
-    for piece in _chunks(text.strip()):
+    if ctx.sources:
+        ctx.add_block(tools.blocks.source_list(ctx.sources))
+    old = [b.get("id") for r in rows if r not in again for b in r.blocks or []]
+    at = (ctx.lat, ctx.lng) if ctx.lat is not None and (ctx.pos_age_s or 0) <= whereabouts.HERE_S else None
+    shown = [b for b in cards.pick(ctx.blocks, look, answer, message=message, shown=old, at=at)
+             if can_render is None or b["type"] in can_render]
+    if not answer.strip():
+        answer = "Here is what I found." if shown else "I could not find an answer to that. Could you say it another way?"
+    for piece in _chunks(answer.strip()):
         yield {"delta": piece}
-    nexts = suggestions(ctx, emergency, talk)
+    for b in shown:
+        yield {"block": b}
+    # The way there is on the card already: no second button for it.
+    way_shown = any(b["type"] in ("place_list", "place_card", "route_compare") for b in shown)
+    for a in [a for a in ctx.actions[sent_actions:] if not (way_shown and a["kind"] == "open_map")][:3]:
+        yield {"action": a}
+    nexts = nexts or suggestions(ctx, emergency, talk)
     yield {"suggestions": nexts}
 
-    if (general and not mem and not ctx.trip and model and answers.askable(message)
+    if (general and not mem and not (plan and plan.items) and not ctx.trip and model and answers.askable(message)
             and answers.storable(ctx.used, ctx.lat is not None, ctx.blocks)):
         try:
-            await answers.store(s, city_id, code, message, text.strip(), ctx.blocks, nexts, ctx.used)
+            await answers.store(s, city_id, code, message, answer.strip(), shown, nexts, ctx.used)
         except Exception as exc:  # noqa: BLE001
-            logger.info("chat v2: answer not cached: %s", exc)
+            logger.info("chat: answer not cached: %s", exc)
             await s.rollback()
+    await _save(s, user_id, conv, message, answer.strip(), shown, ctx.used, model, again)
+    logger.info("chat: %s/%s by %s, tools %s, %.1f s", look.intent, look.depth, model, ",".join(ctx.used) or "none",
+                time.monotonic() - started)
+    yield {"done": {"conversation_id": conv, "model": model, "tools": ctx.used, "depth": look.depth,
+                    "seconds": round(time.monotonic() - started, 1)}}
+
+
+async def _save(s: AsyncSession, user_id: str, conv: str, question: str, answer: str, shown: list[dict], used: list[str],
+                model: Optional[str], instead_of: list[ChatTurn]) -> None:
     try:
-        s.add(ChatTurn(conversation_id=conv, user_id=user_id, role="user", text=message.strip()[:4000]))
-        s.add(ChatTurn(conversation_id=conv, user_id=user_id, role="assistant", text=text.strip()[:8000],
-                       blocks=ctx.blocks, tools=ctx.used, model=model))
+        for r in instead_of:
+            await s.delete(r)
+        s.add(ChatTurn(conversation_id=conv, user_id=user_id, role="user", text=question.strip()[:4000]))
+        s.add(ChatTurn(conversation_id=conv, user_id=user_id, role="assistant", text=answer[:8000], blocks=shown,
+                       tools=used, model=model))
         await s.commit()
         task = asyncio.create_task(refresh_gist(user_id, conv))
         _BACKGROUND.add(task)
         task.add_done_callback(_BACKGROUND.discard)
     except Exception as exc:  # noqa: BLE001 - the answer is already out
-        logger.warning("chat v2: turn not saved: %s", exc)
+        logger.warning("chat: turn not saved: %s", exc)
         await s.rollback()
-    yield {"done": {"conversation_id": conv, "model": model, "tools": ctx.used,
-                    "seconds": round(time.monotonic() - started, 1)}}

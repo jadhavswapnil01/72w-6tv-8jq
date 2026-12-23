@@ -251,3 +251,48 @@ def settle(text: str, done: set[str], offered: set[str], language: Optional[str]
         elif out and not out[-1][1]:
             out[-1] = (out[-1][0], gap)
     return "".join(s + g for s, g in out if not _BARE.match(s or "x")).strip()
+
+
+# ---------------------------------------------------------------------------- numbers that must come from somewhere
+
+# Helplines everyone may be told without a source.
+HELPLINES = frozenset("100 101 102 104 108 112 139 181 182 1070 1072 1073 1077 1078 1091 1098 1099 1363 1800 1906 1930 1947 1967 "
+                      "14416 14567 1800111363".split())
+_PLATFORM = re.compile(r"\bplatform(?: (?:no\.?|number|is|will be|:|#))*\s*\**(\d{1,2}[A-Z]?)\b|\b(?:pf|प्लेटफ[़ॉ]?ॉ?र्म)\W*(?:no\.?|नंबर)?\s*(\d{1,2})\b", re.I)
+_SEAT = re.compile(r"\b(?:coach|berth|seat)(?: (?:no\.?|number|is|:))*\s*\**([A-Z]{0,2}\d{1,3})\b", re.I)
+_PHONE = re.compile(r"(?<![\w.,:/-])(\+?\d[\d\s()-]{6,16}\d)(?![\w:/-]|[.,]\d)")
+
+_DATES = re.compile(r"(?:19|20)\d{2}\D+(?:19|20)\d{2}|(?:19|20)\d{2}-\d{2}-\d{2}|\d{1,2}[- ]\d{1,2}[- ](?:19|20)\d{2}")
+
+
+def _digits(t: str) -> str:
+    return re.sub(r"\D", "", t)
+
+
+def invented(text: str, known: str) -> list[str]:
+    """Platforms, seats and phone numbers in the answer that neither the facts, the tools nor the traveller gave: a wrong
+    one costs a train or reaches a stranger. As they stand in the text."""
+    low, out = known.lower(), []
+    for m in _PLATFORM.finditer(text or ""):
+        n = (m.group(1) or m.group(2)).lower()
+        if not re.search(rf"(?:platform|pf|प्लेटफ)\D{{0,20}}{re.escape(n)}\b", low):
+            out.append(m.group().strip("* "))
+    for m in _SEAT.finditer(text or ""):
+        if not re.search(rf"\b{re.escape(m.group(1).lower())}\b", low):
+            out.append(m.group().strip("* "))
+    have = _digits(known)
+    for m in _PHONE.finditer(text or ""):
+        n = _digits(m.group())
+        if 8 <= len(n) <= 13 and n not in HELPLINES and n[-8:] not in have and not _DATES.fullmatch(m.group()):
+            out.append(m.group())
+    return list(dict.fromkeys(out))
+
+
+def without(text: str, made_up: list[str]) -> str:
+    """The answer without the sentences that hold them; when nothing else is left, without the numbers only."""
+    kept = "".join(s + g for s, g in _sentences(text) if not any(x in s for x in made_up)).strip()
+    if kept:
+        return kept
+    for x in made_up:
+        text = text.replace(x, "").replace("****", "")
+    return re.sub(r" {2,}", " ", text).strip()

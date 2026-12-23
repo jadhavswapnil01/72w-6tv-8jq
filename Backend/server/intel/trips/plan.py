@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 import secrets
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Any, Literal, Optional
 
@@ -479,3 +480,85 @@ def gap_hours(a: Optional[str], b: Optional[str]) -> Optional[float]:
     if not (x and y and has_time(a) and has_time(b)):
         return None
     return (y - x) / timedelta(hours=1)
+
+
+# ------------------------------------------------------------------------------------- the plan at one moment
+
+@dataclass
+class Moment:
+    """The plan seen from one moment: what is on, what is still to come today, where they sleep, what is tomorrow."""
+    now: datetime
+    on: list[Item] = field(default_factory=list)
+    today: list[Item] = field(default_factory=list)          # still to come, in order
+    tomorrow: list[Item] = field(default_factory=list)
+    stay: Optional[Item] = None                              # tonight's; until check-out also last night's
+    later: Optional[Item] = None                             # the next thing when nothing comes today or tomorrow
+    first: Optional[date] = None
+    last: Optional[date] = None
+
+    @property
+    def travelling(self) -> Optional[Item]:
+        return next((it for it in self.on if it.kind == "travel"), None)
+
+    @property
+    def next(self) -> Optional[Item]:
+        return next((it for it in [*self.today, *self.tomorrow, self.later] if it), None)
+
+    @property
+    def over(self) -> bool:
+        return self.last is not None and self.last < self.now.date() and not self.on
+
+
+_LONGEST = {"flight": 6, "train": 14, "bus": 10}             # hours a leg without an arrival time may still be under way
+
+
+def moment(plan: Plan, now: datetime) -> Moment:
+    """[now]: local wall-clock time, as the plan writes it."""
+    now = now.replace(tzinfo=None)
+    day, m = now.date(), Moment(now=now)
+    days = sorted(d for it in plan.items for d in (day_of(it.start), day_of(it.end)) if d)
+    m.first, m.last = (days[0], days[-1]) if days else (None, None)
+    for it in plan.items:
+        if it.status == "cancelled":
+            continue
+        a, b = at(it.start), at(it.end)
+        d0, d1 = day_of(it.start), day_of(it.end) or day_of(it.start)
+        if d0 is None:
+            continue
+        if it.kind == "stay":
+            if d0 <= day < (d1 or d0) or d0 == day or (d1 == day and has_time(it.end) and b > now and m.stay is None):
+                m.stay = it
+            if d0 == day and has_time(it.start) and a > now:
+                m.today.append(it)
+            elif d0 == day + timedelta(days=1):
+                m.tomorrow.append(it)
+            elif d0 > day and m.later is None:
+                m.later = it
+            continue
+        if has_time(it.start) and a <= now:
+            until = b if has_time(it.end) else a + timedelta(hours=_LONGEST.get(it.mode or "", 4) if it.kind == "travel" else 2)
+            if now <= until:
+                m.on.append(it)
+        elif d0 == day:                                      # with a time still to come, or some time today
+            m.today.append(it)
+        elif d0 == day + timedelta(days=1):
+            m.tomorrow.append(it)
+        elif d0 > day and m.later is None:
+            m.later = it
+    return m
+
+
+def town_at(plan: Plan, m: Moment) -> Optional[str]:
+    """The town the plan has them in at this moment; None on the way, before the trip and when the plan does not say."""
+    if m.travelling:
+        return None
+    if m.first and m.first > m.now.date():
+        return None
+    been = [it for it in plan.items if it.status not in ("cancelled", "waitlist") and it.spot() is not None
+            and (at(it.end if it.kind == "travel" else it.start) or at(it.start) or datetime.max) <= m.now]
+    here = m.stay or (been[-1] if been else (m.today[0] if m.today and m.today[0].kind != "travel" else None))
+    sp = here.spot() if here else None
+    if sp is None or m.over:
+        return None
+    return sp.city or (re.sub(r"\s+(?:junction|jn|city|railway station|airport|bus stand)\b.*$", "", sp.name, flags=re.I)
+                       if here.kind == "travel" else None)

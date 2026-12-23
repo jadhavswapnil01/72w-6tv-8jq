@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field
 from ..llm import LLMError
 from ..llm.run import run_json
 from ..trips import plan as plan_mod
-from . import agent, claims, tools
+from . import agent, claims, prompt, route, tools
 
 CASES = Path(__file__).parents[3] / "test" / "answers" / "cases.json"
 # Words an answer of each length may have.
@@ -41,6 +41,7 @@ class Verdict(BaseModel):
 @dataclass
 class Result:
     case: dict
+    look: Optional[route.Look] = None
     text: str = ""
     model: Optional[str] = None
     used: list = field(default_factory=list)
@@ -49,6 +50,7 @@ class Result:
     verdict: Optional[Verdict] = None
     seconds: float = 0.0
     hard: bool = False                              # said something untrue: the case is lost
+    next: list = field(default_factory=list)        # what it proposes to ask next
 
     @property
     def score(self) -> float:
@@ -99,7 +101,8 @@ def context(case: dict) -> tools.Ctx:
     """The turn as the server would see it."""
     where = case.get("at") or {}
     ctx = tools.Ctx(s=None, user_id="judge", language=case.get("lang", "en"), health=case.get("health", []),
-                    now=datetime.fromisoformat(case["now"]).replace(tzinfo=agent.IST), can_do={"place_reminder", "reminder"})
+                    now=datetime.fromisoformat(case["now"]).replace(tzinfo=agent.IST), can_do={"place_reminder", "reminder"},
+                    can_ask=True, plan=plan_of(case))
     if where:
         ctx.city = SimpleNamespace(id=1, name=where["town"], aliases=[], state=None, kb_version=1)
         if "lat" in where:
@@ -147,7 +150,7 @@ def canned(case: dict):
     return call
 
 
-def check(case: dict, r: Result, raw: str, did: set[str]) -> None:
+def check(case: dict, r: Result, raw: str, did: set[str], known: str = "") -> None:
     """The rules every answer is held to."""
     def rule(ok: bool, miss: str) -> None:
         r.checks += 1
@@ -166,6 +169,8 @@ def check(case: dict, r: Result, raw: str, did: set[str]) -> None:
     rule(low <= n <= high, f"{n} words for a {case['depth']}")
     false_claims = claims.unsupported(raw, did)
     rule(not false_claims, "claimed " + ", ".join(sorted(false_claims)))
+    made_up = claims.invented(raw, known)
+    rule(not made_up, "made up " + ", ".join(made_up))
     r.hard = bool(claims.unsupported(r.text, did)) or bool(bad and case["kind"] in ("rail", "where"))
 
 
@@ -192,15 +197,17 @@ async def one(case: dict, models: Optional[list[str]], judged: bool) -> Result:
     _calls.set(canned(case))
     contents = agent.conversation([{"role": who, "content": said} for who, said in case.get("history", [])])
     contents.append({"role": "user", "parts": [{"text": case["q"]}]})
-    situation = agent._context_text(ctx, mem, None) + "\n" + plan_mod.brief(plan_of(case)) + f"\nNow: {case['now']}"
     started = time.monotonic()
+    r.look = look = await route.look(case["q"], moment=prompt.moment_text(ctx, ctx.plan), before=list(case.get("history", [])))
+    look = route.adjust(look, moving=bool(plan_mod.moment(ctx.plan, ctx.now).travelling))
+    facts = prompt.facts(ctx, look, mem=mem, plan=ctx.plan)
+    situation = facts + "\n" + plan_mod.brief(ctx.plan)
+    system = prompt.system(look, facts, ctx.language, message=case["q"], can_ask=True)
     for attempt in range(3):                            # a minute's limit reached: wait for the next one
         try:
-            async for ev in agent.think(ctx, list(contents), agent.instructions(
-                    ctx, mem, None, ctx.language, agent.small_talk(case["q"])), "chat_agent",
-                    talk=agent.small_talk(case["q"]), models=models):
+            async for ev in agent.think(ctx, list(contents), system, look, case["q"], models=models):
                 if "answer" in ev:
-                    r.text, raw, r.model = ev["answer"]["text"].strip(), ev["answer"]["raw"], ev["answer"]["model"]
+                    r.text, raw, r.model, r.next = (ev["answer"][k] for k in ("text", "raw", "model", "next"))
             break
         except LLMError as exc:
             r.misses = [f"no answer: {str(exc)[:200]}"]
@@ -208,7 +215,7 @@ async def one(case: dict, models: Optional[list[str]], judged: bool) -> Result:
                 return r
             await asyncio.sleep(35)
     r.misses, r.seconds, r.used = [], time.monotonic() - started, list(ctx.used)
-    check(case, r, raw, ctx.did)
+    check(case, r, raw, ctx.did, "\n".join([system, case["q"], json.dumps([case.get("tools"), case.get("history")], ensure_ascii=False)]))
     if judged and r.text:
         r.verdict = await judge(case, r, situation)
     return r
@@ -247,8 +254,11 @@ def show(rep: Report, n: int) -> str:
            f"false claims before the check {sum(any(m.startswith('claimed') for m in r.misses) for r in rs)}"]
     for r in rep.worst(n):
         v = r.verdict
+        k = r.look
         out += ["", f"[{r.score:.0f}] {r.case['id']}: {r.case['q']}",
-                f"     {r.model}, tools {r.used}, {r.seconds:.1f} s; rules: {'; '.join(r.misses) or 'all kept'}",
+                f"     look {k.lane if k else '?'}: {k.intent if k else ''} {k.depth if k else ''} needs {k.needs if k else ''}"
+                f" q={k.query if k else ''!r} kind={k.kind if k else ''!r}{'' if not k or k.known else ' (no look)'}",
+                f"     {r.model}, tools {r.used}, {r.seconds:.1f} s; rules: {'; '.join(r.misses) or 'all kept'}; next {r.next}",
                 f"     judge: {f'right {v.right}, useful {v.useful}, natural {v.natural}: {v.why}' if v else 'none'}",
                 "     > " + r.text.replace("\n", "\n     > ")[:1200]]
     return "\n".join(out)
