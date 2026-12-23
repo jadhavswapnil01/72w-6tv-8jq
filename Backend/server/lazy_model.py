@@ -20,7 +20,7 @@ class LazyModel(Generic[T]):
                  clock: Callable[[], float] = time.monotonic, stays: Callable[[], bool] = lambda: False):
         self._load = load
         self._idle_s = idle_s
-        self._name = name
+        self.name = name
         self._clock = clock
         self._stays = stays
         self._lock = threading.Lock()
@@ -38,7 +38,7 @@ class LazyModel(Generic[T]):
             if self._value is None:
                 started = self._clock()
                 self._value = self._load()
-                logger.info("Loaded %s in %.1f s", self._name, self._clock() - started)
+                logger.info("Loaded %s in %.1f s", self.name, self._clock() - started)
             self._used = self._clock()
             return self._value
 
@@ -48,7 +48,7 @@ class LazyModel(Generic[T]):
             if self._value is None or self._clock() - self._used < self._idle_s or self._stays():
                 return False
             self._value = None
-        logger.info("Released %s after %.0f s idle", self._name, self._idle_s)
+        logger.info("Released %s after %.0f s idle", self.name, self._idle_s)
         return True
 
 

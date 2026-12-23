@@ -8,11 +8,10 @@ from typing import List, Dict, Any
 
 from sqlalchemy import select
 
+from . import pulse
 from .db import Tourist
 from .async_db import get_db_session
 from fastapi.concurrency import run_in_threadpool
-from sqlalchemy import select
-from .async_db import get_db_session
 logger = logging.getLogger(__name__)
 
 # --- Firebase Initialization ---
@@ -134,13 +133,16 @@ def send_push_notification(
     try:
         response = messaging.send(build_message(fcm_token, title, body, data, channel_id, tag, data_only))
         logger.info(f"Successfully sent FCM message: {response}")
+        pulse.pushed("sent")
         return True
     except (messaging.UnregisteredError, messaging.SenderIdMismatchError) as e:
         logger.warning(f"FCM token is no longer valid ({type(e).__name__}); it will be cleared")
         _invalid_tokens.add(fcm_token)
+        pulse.pushed("gone")
         return False
     except Exception as e:
         logger.error(f"Failed to send FCM message: {e}")
+        pulse.pushed("failed")
         return False
 
 

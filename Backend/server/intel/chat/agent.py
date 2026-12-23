@@ -699,9 +699,10 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
         yield {"delta": piece}
     if more or not came:
         came.append(time.monotonic() - started)
+    wait, how = max((b - a for a, b in zip(came, came[1:])), default=0), "replaced" if more is None else "as written" if seen else "at once"
     logger.info("chat: first words after %.1f s, all after %.1f s, longest wait in between %.1f s (%s, %d put right)", came[0], came[-1],
-                max((b - a for a, b in zip(came, came[1:])), default=0), "replaced" if more is None else "as written" if seen
-                else "at once", mended)
+                wait, how, mended)
+    trace.step("words", {"first": round(came[0], 2), "all": round(came[-1], 2), "wait": round(wait, 2), "how": how, "put_right": mended})
     for b in shown:
         yield {"block": b}
     # The way there is on the card already: no second button for it.

@@ -26,6 +26,11 @@ def redis() -> aioredis.Redis:
     return r
 
 
+def redis_of(url: str) -> aioredis.Redis:
+    """Another database of it (the worker's queues); whoever asks for it closes it."""
+    return aioredis.Redis.from_url(url, decode_responses=True, socket_timeout=3, socket_connect_timeout=3)
+
+
 def key(prefix: str, *parts: Any) -> str:
     raw = json.dumps(parts, sort_keys=True, ensure_ascii=False, default=str)
     return f"intel:{prefix}:{hashlib.sha1(raw.encode()).hexdigest()[:24]}"
