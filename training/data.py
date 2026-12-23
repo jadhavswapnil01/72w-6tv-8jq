@@ -1,9 +1,11 @@
-"""The Reader's teaching and checking sets, from four places: our example sentences, patterns filled with the town
-table, two public intent sets, and the sentences written and read twice on this computer (write.py).
+"""The Reader's teaching and checking sets: our example sentences, patterns filled with the town table, two public intent
+sets, and what was written on this computer and read a second time (write.py).
 
-    python -I training/data.py          writes training/out/data/reader/{train,val}.jsonl and says what is in them
+    training/out/env/Scripts/python training/data.py      writes training/out/data/reader/{train,val}.jsonl
 
-A sentence too close to one of the hand-labelled test messages is dropped: those are for measuring only.
+A sentence too close to one of the hand-labelled test messages is dropped: those are for measuring only. The checking set is
+made of whole calls to the writer that were not taught, never of patterns or examples: how sure the Reader may be is learned
+from it, and sentences like the taught ones would make it too sure.
 """
 from __future__ import annotations
 
@@ -16,15 +18,17 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
 import labels as L  # noqa: E402
 import patterns  # noqa: E402
+import write  # noqa: E402
 
 DATA = HERE / "out" / "data"
-EXAMPLES = ROOT / "Backend" / "server" / "intel" / "small" / "examples"
-TESTS = [ROOT / "Backend" / "test" / "small" / "first_look.tsv", HERE / "tests" / "reader.tsv"]
 CAP_PUBLIC = 120                                  # per label and language, so travel stays the bulk
+CHECKED = 12                                      # one call to the writer in so many is kept for checking
+AGREES = 0.5                                      # the chance the second reader must give to what was meant
+CERTAIN = 0.9                                     # from here on its own reading counts where nothing was meant
+SCRIPT = {**patterns.SCRIPTS, "or": (0x0B00, 0x0B7F), "ur": (0x0600, 0x06FF)}      # any other language: Latin letters
 
 
 def grams(text: str) -> set[str]:
@@ -36,37 +40,21 @@ def close(a: set[str], others: list[set[str]]) -> bool:
     return any(len(a & b) / max(1, len(a | b)) > 0.6 for b in others)
 
 
-def test_texts() -> list[str]:
-    out = []
-    for path in TESTS:
-        if path.is_file():
-            out += [x.split("\t")[-1] for x in path.read_text(encoding="utf-8").splitlines()
-                    if x.strip() and not x.startswith("#")]
-    return out
-
-
-def headed(name: str):
-    label = ""
-    for line in (EXAMPLES / f"{name}.txt").read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if line.startswith("="):
-            label = line[1:].split()
-        elif line and not line.startswith("#"):
-            yield label, line
+def in_its_script(text: str, lang: str) -> bool:
+    """Small writers sometimes answer in another script than they were asked for."""
+    letters = [c for c in text if c.isalpha()]
+    lo, hi = SCRIPT.get(lang, (0x0041, 0x024F))
+    return bool(letters) and sum(lo <= ord(c) <= hi for c in letters) >= 0.5 * len(letters)
 
 
 def from_examples() -> list[dict]:
     out = []
-    for head, text in headed("first_look"):
-        asks, length, needs, *hard = head
-        row = {"text": text, "src": "examples", "asks": asks, "length": length,
-               "needs": [n for n in needs.split(",") if n != "-"], "hard": int(bool(hard)), "danger": 0}
-        if "near" not in row["needs"]:
-            row["kind"] = "none"
+    for text, known in write.examples():
+        row = {"text": text, "src": "examples", "asks": known["asks"], "length": known["length"], "needs": known["needs"],
+               "hard": int("hard" in known["flags"]), "danger": 0, "leans": int(known["asks"] == "follow")}
+        if known["kind"]:
+            row["kind"] = known["kind"]
         out.append(row)
-    for head, text in headed("near_kind"):
-        out.append({"text": text, "src": "examples", "asks": "near", "length": "line", "needs": ["near"],
-                    "kind": head[0], "hard": 0, "danger": 0})
     return out
 
 
@@ -85,89 +73,90 @@ def marks_of(message: dict) -> list | None:
     return sorted(found)
 
 
+def taught(made: dict, read: dict) -> dict | None:
+    """What one written sentence teaches, or None when the second reader, who was not told what was meant, disagrees.
+    made: what the writer was asked for ("known") and wrote; read: the chances the reader gives (write.check)."""
+    known, asks = made["known"], read.get("asks") or {}
+    row = {"text": made["text"].strip(), "src": made["job"].split("|")[0].rstrip("0123456789"), "lang": made["lang"],
+           "job": made["job"], "leans": int("leans" in (known.get("flags") or []) or known.get("asks") == "follow")}
+    if made.get("before"):
+        row["before"] = made["before"]
+    if not in_its_script(row["text"], row["lang"]):
+        return None
+    if known.get("asks"):
+        # Our own examples in another language keep their meaning unless the translation lost it altogether.
+        if asks.get(known["asks"], 0) < (0.02 if "says" in made else AGREES):
+            return None
+        row |= {"asks": known["asks"], "length": known["length"], "needs": known["needs"], "hard": int("hard" in known["flags"])}
+    elif asks and max(asks.values()) >= CERTAIN:
+        row["asks"] = max(asks, key=asks.get)
+    if "asks" in row and "says" not in made:
+        row["chances"] = {k: v for k, v in asks.items() if v >= 0.02}       # how clear it is, to be taught along
+    if known.get("kind"):
+        row["kind"] = known["kind"]
+    if "danger" in (known.get("flags") or []):
+        if read.get("danger", {}).get("yes", 0) < AGREES:
+            return None
+        row |= {"danger": 1, "length": "short"}
+    elif read.get("danger", {}).get("no", 1 if known.get("asks") else 0) >= CERTAIN:
+        row["danger"] = 0
+    for head in ("feels", "said", "likes"):
+        if known.get(head):
+            if read.get(head, {}).get(known[head][0], 0) < AGREES:
+                return None
+            row[head] = known[head]
+    marks = marks_of(made)
+    if marks:
+        row["marks"] = marks
+    return row
+
+
 def from_written() -> list[dict]:
-    out, dropped = [], 0
-    for path in sorted(DATA.glob("checked-*.jsonl")):
-        for line in path.read_text(encoding="utf-8").splitlines():
-            r = json.loads(line)
-            known, read = r["known"], r["read"]
-            if known.get("asks") and read["asks"] != known["asks"]:
-                dropped += 1
-                continue
-            row = {"text": r["text"].strip(), "src": "written", "lang": r["lang"], "asks": read["asks"]}
-            if not known.get("length") or read["length"] == known["length"]:
-                row["length"] = known.get("length") or read["length"]
-            if "needs" in known and set(read["needs"]) == set(known["needs"]):
-                row["needs"] = known["needs"]
-            elif "needs" not in known:
-                row["needs"] = read["needs"]
-            if "hard" in (known.get("flags") or []):
-                row["hard"] = 1
-            elif known.get("asks") and known.get("length") and "near" not in (r["id"].split("|")[1][:4],):
-                row["hard"] = 0
-            danger = "danger" in (known.get("flags") or [])
-            if danger == read["danger"]:
-                row["danger"] = int(danger)
-            elif danger:
-                dropped += 1
-                continue
-            if known.get("kind"):
-                row["kind"] = known["kind"]
-            elif "near" not in (row.get("needs") or ["near"]):
-                row["kind"] = "none"
-            ok = True
-            for head in ("feels", "said", "likes"):
-                wanted = known.get(head)
-                if wanted:
-                    if not set(wanted) <= set(read[head]):
-                        ok = False
-                    row[head] = sorted(set(read[head]))
-                elif not read[head]:
-                    row[head] = []
-            if not ok:
-                dropped += 1
-                continue
-            marks = marks_of(r)
-            if marks is not None and any(m in r for m in L.MARKS):
-                row["marks"] = marks
-            out.append(row)
-    print(f"written sentences: {len(out)} kept, {dropped} where the second reading disagreed")
+    out, asked = [], 0
+    for path in sorted(DATA.glob("made-*.jsonl")):
+        reads = {}
+        for other in DATA.glob(f"read-{path.stem[5:]}-by-*.jsonl"):
+            reads |= {r["id"]: r["read"] for r in map(json.loads, other.read_text(encoding="utf-8").splitlines())}
+        for made in map(json.loads, path.read_text(encoding="utf-8").splitlines()):
+            if made["id"] in reads:
+                asked += 1
+                if (row := taught(made, reads[made["id"]])) is not None:
+                    out.append(row)
+    print(f"written here: {len(out)} of {asked} kept; the rest was read otherwise or is in another script")
     return out
 
 
 MASSIVE = {                                       # only labels that mean the same as ours
-    "alarm_set": "do", "alarm_remove": "do", "calendar_set": "do", "calendar_remove": "do",
-    "general_greet": "chat", "general_joke": "chat", "transport_query": "way", "transport_traffic": "way",
-    "transport_ticket": "do", "transport_taxi": "do", "weather_query": "fact", "qa_currency": "fact",
-    "recommendation_events": "idea",
-    **{k: "other" for k in ("qa_stock", "qa_maths", "qa_factoid", "qa_definition", "cooking_query", "cooking_recipe",
-                            "music_likeness", "music_query", "music_settings", "play_music", "play_radio",
-                            "play_game", "play_podcasts", "play_audiobook", "iot_cleaning", "iot_coffee",
-                            "iot_hue_lightchange", "iot_hue_lightoff", "iot_hue_lighton", "lists_createoradd",
-                            "lists_query", "lists_remove", "email_query", "email_sendemail", "social_post",
-                            "social_query", "audio_volume_up", "audio_volume_down")},
+    "alarm_set": "do", "alarm_remove": "do", "calendar_set": "do", "calendar_remove": "do", "general_greet": "chat",
+    "general_joke": "chat", "transport_query": "way", "transport_traffic": "way", "transport_ticket": "do",
+    "transport_taxi": "do", "weather_query": "fact", "qa_currency": "fact", "recommendation_events": "idea",
+    **{k: "other" for k in ("qa_stock", "qa_maths", "qa_factoid", "cooking_query", "cooking_recipe", "music_likeness",
+                            "music_query", "music_settings", "play_music", "play_radio", "play_game", "play_podcasts",
+                            "play_audiobook", "iot_cleaning", "iot_coffee", "iot_hue_lightchange", "iot_hue_lightoff",
+                            "iot_hue_lighton", "email_query", "email_sendemail", "social_post", "social_query",
+                            "audio_volume_up", "audio_volume_down")},
 }
 CLINC = {
-    "travel_suggestion": "idea", "exchange_rate": "fact", "international_visa": "fact", "carry_on": "fact",
-    "vaccines": "fact", "plug_type": "fact", "translate": "fact", "lost_luggage": "trouble", "flight_status": "trip",
-    "book_flight": "do", "book_hotel": "do", "car_rental": "do", "restaurant_reservation": "do", "travel_alert": "safety",
-    "directions": "way", "distance": "way", "traffic": "way", "weather": "fact", "reminder": "do", "alarm": "do",
-    "share_location": "do", "make_call": "do", "timer": "do", "greeting": "chat", "goodbye": "chat",
-    "thank_you": "chat", "are_you_a_bot": "chat", "what_is_your_name": "chat", "who_made_you": "chat",
-    "how_old_are_you": "chat", "tell_joke": "chat", "what_can_i_ask_you": "app",
-    **{k: "other" for k in ("oos", "balance", "transfer", "pay_bill", "credit_score", "recipe", "calories",
-                            "meaning_of_life", "todo_list", "play_music", "definition", "spelling", "math",
-                            "tire_pressure", "oil_change_how", "apr", "insurance", "direct_deposit", "pto_request")},
+    "travel_suggestion": "idea", "exchange_rate": "fact", "international_visa": "fact", "carry_on": "fact", "vaccines": "fact",
+    "plug_type": "fact", "translate": "fact", "lost_luggage": "trouble", "flight_status": "trip", "book_flight": "do",
+    "book_hotel": "do", "car_rental": "do", "restaurant_reservation": "do", "travel_alert": "safety", "directions": "way",
+    "distance": "way", "weather": "fact", "reminder": "do", "alarm": "do", "share_location": "do", "make_call": "do",
+    "timer": "do", "greeting": "chat", "goodbye": "chat", "thank_you": "chat", "are_you_a_bot": "chat",
+    "what_is_your_name": "chat", "who_made_you": "chat", "how_old_are_you": "chat", "tell_joke": "chat",
+    "what_can_i_ask_you": "chat",                 # as in route.SMALL_TALK
+    **{k: "other" for k in ("balance", "transfer", "pay_bill", "credit_score", "recipe", "calories", "meaning_of_life",
+                            "todo_list", "play_music", "definition", "spelling", "calculator", "tire_pressure",
+                            "oil_change_how", "apr", "insurance", "direct_deposit", "pto_request")},
 }
 
 
-def public(src: str, asks: str, text: str, lang: str) -> dict:
+def public(src: str, label: str, asks: str, text: str, lang: str) -> dict:
     row = {"text": text.strip(), "src": src, "lang": lang, "asks": asks}
-    if src == "massive" and asks == "fact" and "weather" in text.lower():
+    if label in ("weather_query", "weather"):
         row["needs"] = ["weather"]
     if asks in ("chat", "other", "do"):
-        row |= {"needs": [], "kind": "none", "danger": 0, "hard": 0}
-        if asks == "chat":
+        row |= {"needs": [], "kind": "none", "danger": 0, "hard": 0, "leans": 0}
+        if asks != "other":
             row["length"] = "line"
     return row
 
@@ -180,53 +169,68 @@ def from_public() -> list[dict]:
         rows = [json.loads(x) for x in gzip.decompress(path.read_bytes()).decode("utf-8").splitlines() if x.strip()]
         rng.shuffle(rows)
         for r in rows:
-            asks = MASSIVE.get(r.get("label_text") or r.get("label"))
+            label = r.get("label_text") or r.get("label")
+            asks = MASSIVE.get(label)
             if asks and have[(asks, lang)] < CAP_PUBLIC:
                 have[(asks, lang)] += 1
-                out.append(public("massive", asks, r["text"], lang))
+                out.append(public("massive", label, asks, r["text"], lang))
     clinc = DATA / "clinc" / "plus" / "train-00000-of-00001.parquet"
     if clinc.is_file():
         import pyarrow.parquet as pq
         table = pq.read_table(clinc)
         names = json.loads(table.schema.metadata[b"huggingface"])["info"]["features"]["intent"]["names"]
+        if unknown := sorted(set(CLINC) - set(names)):
+            print(f"  not in CLINC150, so without effect: {unknown}")
         rows = list(zip(table.column("text").to_pylist(), table.column("intent").to_pylist()))
         rng.shuffle(rows)
         for text, i in rows:
             asks = CLINC.get(names[i])
             if asks and have[(asks, "clinc")] < 4 * CAP_PUBLIC:
                 have[(asks, "clinc")] += 1
-                out.append(public("clinc", asks, text, "en"))
+                out.append(public("clinc", names[i], asks, text, "en"))
     return out
+
+
+def fit_to_teach(rows: list[dict], tests: list[str]) -> list[dict]:
+    """Each sentence once (with the same words before it), and none that is close to a test message."""
+    known = [grams(t) for t in tests]
+    seen, out = set(), []
+    for r in rows:
+        key = (" ".join(r["text"].lower().split()), tuple(r.get("before") or ()))
+        # After another message the same few words ("and the ticket?") are everybody's: only the exchange can be copied.
+        if len(key[0]) >= 2 and key not in seen and ("before" in r or not close(grams(r["text"]), known)):
+            out.append(r)
+        seen.add(key)
+    return out
+
+
+def split(rows: list[dict]) -> tuple[list[dict], list[dict]]:
+    """(to teach, to check with): the sentences of one call are alike, so a call goes to one side as a whole. Our examples in
+    other languages are all taught: the same example would otherwise stand on both sides."""
+    jobs = sorted({r["job"] for r in rows if "job" in r and r["src"] != "say"})
+    random.Random(11).shuffle(jobs)
+    kept = set(jobs[:-(-len(jobs) // CHECKED)])
+    train = [r for r in rows if r.get("job") not in kept]
+    random.Random(12).shuffle(train)
+    return train, [r for r in rows if r.get("job") in kept]
 
 
 def main() -> None:
     rows = from_examples() + patterns.rows() + from_public() + from_written()
-    tests = [grams(t) for t in test_texts()]
-    seen, kept, near_test = set(), [], 0
-    for r in rows:
-        key = " ".join(r["text"].lower().split())
-        if key in seen or len(key) < 2:
-            continue
-        seen.add(key)
-        if close(grams(r["text"]), tests):
-            near_test += 1
-            continue
-        kept.append(r)
-    rng = random.Random(11)
-    rng.shuffle(kept)
-    val = [r for r in kept if r["src"] in ("written", "patterns")][: max(500, len(kept) // 25)]
-    chosen = {id(r) for r in val}
-    train = [r for r in kept if id(r) not in chosen]
+    fit = fit_to_teach(rows, [r["text"] for r in write.hand_labelled()])
+    train, val = split(fit)
     folder = DATA / "reader"
     folder.mkdir(parents=True, exist_ok=True)
     for name, part in (("train", train), ("val", val)):
         (folder / f"{name}.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in part),
                                              encoding="utf-8")
-    print(f"train {len(train)}, val {len(val)}; dropped {near_test} too close to a test message")
-    for field in ("src", "asks"):
+    print(f"train {len(train)}, val {len(val)}; {len(rows) - len(fit)} dropped (twice there, or close to a test message)")
+    if not val:
+        print("  NOTHING TO CHECK WITH: no message was written and read twice yet (write.py), so do not teach")
+    for field in ("src", "asks", "lang"):
         print(f"  {field}: {dict(collections.Counter(r.get(field, '-') for r in train).most_common())}")
-    for field in ("length", "kind", "needs", "feels", "said", "likes", "marks", "danger", "hard"):
-        print(f"  with {field}: {sum(field in r for r in train)}")
+    print("  known for: " + ", ".join(f"{f} {sum(f in r for r in train)}" for f in (
+        "length", "kind", "needs", "hard", "danger", "leans", "feels", "said", "likes", "marks", "before")))
 
 
 if __name__ == "__main__":

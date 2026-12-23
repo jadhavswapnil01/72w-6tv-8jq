@@ -5,7 +5,10 @@
 Everything lands under training/out/, which git ignores. A file that is already there and whole is not fetched again.
 """
 import hashlib
+import http.client
 import sys
+import time
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -74,6 +77,7 @@ def digest(path: Path) -> str:
 
 
 def get(url: str, path: Path, sha: str) -> None:
+    """One file. A connection that breaks is taken up again where it ended, also at the next start."""
     if path.is_file() and (not sha or digest(path).startswith(sha)):
         print(f"  have {path.name}")
         return
@@ -84,14 +88,25 @@ def get(url: str, path: Path, sha: str) -> None:
         req = urllib.request.Request(url, headers={"User-Agent": "model-fetch/1.0",
                                                    **({"Range": f"bytes={done}-"} if done else {})})
         try:
-            with urllib.request.urlopen(req, timeout=120) as r, part.open("ab" if done and r.status == 206 else "wb") as f:
-                while block := r.read(1 << 20):
-                    f.write(block)
-            break
-        except OSError as e:
-            print(f"  {path.name}: {e}; trying again ({attempt + 1})", flush=True)
+            with urllib.request.urlopen(req, timeout=120) as r:
+                goes_on = bool(done) and r.status == 206
+                whole = (done if goes_on else 0) + int(r.headers.get("Content-Length") or 0)
+                with part.open("ab" if goes_on else "wb") as f:
+                    while block := r.read(1 << 20):
+                        f.write(block)
+            if part.stat().st_size >= whole:
+                break
+            why = f"ended at {part.stat().st_size / 1e6:.0f} of {whole / 1e6:.0f} MB"
+        except urllib.error.HTTPError as e:
+            if e.code == 416 and done:                    # nothing left to ask for: it was whole
+                break
+            why = str(e)
+        except (OSError, http.client.HTTPException) as e:
+            why = str(e) or type(e).__name__
+        print(f"  {path.name}: {why}; going on ({attempt + 1})", flush=True)
+        time.sleep(min(60, 4 * (attempt + 1)) if url.startswith("https") else 0)
     else:
-        raise SystemExit(f"{path.name} could not be downloaded")
+        raise SystemExit(f"{path.name} did not arrive; what is there stays, run it again to go on")
     if sha and not digest(part).startswith(sha):
         part.unlink()
         raise SystemExit(f"{path.name}: the checksum does not match; nothing kept")

@@ -21,7 +21,7 @@ trouble	ta	ட்ரெயின் போயிடுச்சு, என்ன
 trouble	tanglish	train miss aayiduchu
 trouble	te	మా బస్సు వెళ్ళిపోయింది
 trouble	kn	ನಮ್ಮ ಬಸ್ ಹೊರಟುಹೋಯಿತು
-trouble	ml	ഞങ്ങളുടെ ബസ് പോയി
+trouble	ml	ഞാൻ ബാഗ് ട്രെയിനിൽ മറന്നു
 trouble	bn	আমাদের ট্রেন চলে গেছে
 trouble	mr	आमची गाडी सुटली
 trouble	gu	અમારી બસ છૂટી ગઈ
@@ -39,7 +39,7 @@ chat	hi	आज मन नहीं लग रहा
 chat	ta	தனியா இருக்கேன், கொஞ்சம் பேசு
 chat	en	haha that was a good one
 chat	hing	arre wah mast
-chat	en	are you a real person?
+chat	en	do you ever sleep lol
 chat	bn	তুমি খুব ভালো
 near	en	chemist
 near	en	I really need to pee
@@ -59,7 +59,7 @@ near	pa	ਨੇੜੇ ਕੋਈ ਹੋਟਲ ਹੈ
 near	tanglish	pakkathula saapadu kada iruka
 fact	en	do they allow shorts at the gurudwara
 fact	en	is monday a holiday for the museum
-fact	en	how much is prepaid taxi to the city
+way	en	how much is prepaid taxi to the city
 fact	hing	Taj mahal raat ko khulta hai kya
 fact	hi	केदारनाथ का रास्ता किस महीने खुलता है
 fact	ta	இங்க கேமரா எடுத்து போகலாமா
@@ -76,11 +76,11 @@ way	kn	ಹಂಪಿಗೆ ಬೆಂಗಳೂರಿನಿಂದ ಹೇಗೆ ಹ�
 way	ml	മൂന്നാറിൽ നിന്ന് തേക്കടിക്ക് എത്ര ദൂരം
 way	mr	पुण्याहून महाबळेश्वरला कसं जायचं
 plan	en	sort out tomorrow for us, we have till 6
-plan	en	move the fort to day 2 and keep mornings light
+trip	en	move the fort to day 2 and keep mornings light
 plan	hing	do din Udaipur ka plan banao, bacche saath hai
 plan	hi	कल का पूरा कार्यक्रम बना दो
 plan	ta	ரெண்டு நாள் ட்ரிப் பிளான் பண்ணு
-plan	te	రేపటి ప్లాన్ మార్చండి
+trip	te	రేపటి ప్లాన్ మార్చండి
 plan	bn	তিন দিনের প্ল্যান করে দাও
 trip	en	when do I need to leave for my flight
 trip	en	is my waiting list ticket confirmed yet
@@ -97,12 +97,12 @@ app	hi	ऑफलाइन मॉडल कैसे डाउनलोड कर
 app	ta	இந்த ஆப்ல ட்ரிப் எப்படி சேர்ப்பது
 do	en	wake me at 4 tomorrow
 do	en	tell my dad we reached safely
-do	en	put the botanical garden on Friday
+trip	en	put the botanical garden on Friday
 do	hing	raat 9 baje yaad dilana dawai leni hai
 do	hi	भैया को मेरी लोकेशन भेज दो
 do	ta	காலை 5 மணிக்கு அலாரம் வை
 do	te	నాన్నకి కాల్ చేయి
-do	bn	কাল সকালে মনে করিয়ে দিও
+do	bn	বাবাকে একটা মেসেজ পাঠাও যে পৌঁছে গেছি
 safety	en	is the beach ok for swimming today
 safety	en	can a woman take the night bus to Goa alone
 safety	en	any strike in the city tomorrow

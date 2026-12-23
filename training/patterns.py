@@ -135,19 +135,19 @@ T = [
     ("trouble", "normal", "trip,near", "kn", "ನನ್ನ {town} {vehicle} ತಪ್ಪಿಹೋಯಿತು"),
     ("trouble", "normal", "trip,near", "ml", "എന്റെ {town} {vehicle} പോയി"),
     ("trouble", "normal", "trip,near", "bn", "আমি {town}-এর {vehicle} ধরতে পারিনি"),
-    ("fact", "short", "guide", "en", "the {vehicle} driver asked {amount} to {place}, is that fair"),
-    ("fact", "short", "guide", "hing", "{vehicle} wala {place} ke {amount} maang raha hai, theek hai kya"),
+    ("way", "short", "guide", "en", "the {vehicle} driver asked {amount} to {place}, is that fair"),
+    ("way", "short", "guide", "hing", "{vehicle} wala {place} ke {amount} maang raha hai, theek hai kya"),
 ]
 # Things said, which the Reader notes for the trip: (said, asks or None, language, sentence)
 SAID = [
     ("arrived", None, "en", "we reached {town}"), ("arrived", None, "hing", "hum {town} pahunch gaye"),
     ("arrived", None, "hi", "हम {town} पहुँच गए"), ("arrived", None, "ta", "{town} வந்து சேர்ந்தோம்"),
     ("left", None, "en", "just left {town} {when}"), ("left", None, "hing", "abhi {town} se nikle hain"),
-    ("late", "trip", "en", "my {vehicle} to {town} is running 2 hours late"),
-    ("late", "trip", "hi", "{town} वाली {vehicle} 2 घंटे लेट है"),
+    ("late", None, "en", "my {vehicle} to {town} is running 2 hours late"),
+    ("late", None, "hi", "{town} वाली {vehicle} 2 घंटे लेट है"),
     ("finished", None, "en", "done with {place}, that was lovely"), ("finished", None, "hing", "{place} dekh liya"),
     ("booked", None, "en", "I booked the {vehicle} to {town} for {when}"),
-    ("cancelled", "trip", "en", "they cancelled our {vehicle} to {town}"),
+    ("cancelled", "trouble", "en", "they cancelled our {vehicle} to {town}"),
     ("changed", "plan", "en", "we will go to {town} {when} instead"),
     ("changed", "plan", "hing", "plan change, {town} {when} jayenge"),
     ("missed", "trouble", "en", "we missed the {vehicle} to {town}"),
@@ -222,7 +222,7 @@ def rows() -> list[dict]:
         for _ in range(TIMES):
             text, marks = vary(*fill(pattern, lang, rng), rng)
             row = {"text": text, "src": "patterns", "lang": lang, "asks": asks, "length": length,
-                   "needs": [n for n in needs.split(",") if n], "marks": marks, "hard": int(asks in ("plan",)),
+                   "needs": [n for n in needs.split(",") if n], "marks": marks, "hard": int(asks in ("plan", "trouble")),
                    "danger": 0, "feels": [], "likes": []}
             if "near" not in row["needs"]:
                 row["kind"] = "none"

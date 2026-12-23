@@ -1,12 +1,14 @@
-"""Teach the Reader: one small encoder with an output for each thing it reads in a message (labels.py). A sentence may
-know only some of them; the others are left out of its loss.
+"""Teach the Reader: one small encoder with an output for each thing it reads in a message (labels.py). A sentence may know
+only some of them; the others are left out of its loss.
 
-    python -I training/teach.py mmbert-small [epochs]       needs training/data.py to have run
+    training/out/env/Scripts/python training/teach.py mmbert-small [--epochs 5] [--as name] [--rows 2000]
 
-Writes training/out/reader/<base>/: model.pt, tokenizer files, scores.json.
+Needs training/data.py to have run. The round that does best on the checking set is kept; the hand-labelled messages are
+looked at once, at the end. Writes training/out/reader/<name>/: model.pt, the tokenizer, scores.json.
 """
 from __future__ import annotations
 
+import argparse
 import collections
 import json
 import math
@@ -18,93 +20,103 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import labels as L  # noqa: E402
+import write  # noqa: E402
 
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 from torch import nn  # noqa: E402
 from transformers import AutoModel, AutoTokenizer  # noqa: E402
+from transformers.utils import logging as hf_logging  # noqa: E402
 
+hf_logging.set_verbosity_error()
 OUT = HERE / "out"
-MAX_TOKENS = 128
-BATCH = 48
-WEIGHT = {"asks": 1.0, "length": 0.5, "kind": 0.6, "needs": 0.7, "flags": 0.5, "feels": 0.5, "said": 0.5,
-          "likes": 0.3, "marks": 0.6}
-MANY = {"needs": L.NEEDS, "flags": L.FLAGS, "feels": L.FEELS, "said": L.SAID, "likes": L.LIKES}
+MAX_TOKENS = 160                                  # the message and what was said before it
+WEIGHT = {"asks": 1.0, "length": 0.4, "kind": 0.6, "needs": 0.6, "flags": 0.6, "feels": 0.4, "said": 0.4, "likes": 0.3, "marks": 0.4}
+FROM_JUDGE = 0.25                                 # how much of the second reader's doubt is taught along with the label
+OTHER_TOPIC = 0.3                                 # of the messages that stand alone, so many follow an unrelated exchange
+
+
+def before_text(before) -> str:
+    """What was said before, as the Reader gets it (the server builds the same: intel/small/reader.py)."""
+    return f"{before[0][:200]}\n{before[1][:160]}"
 
 
 def read(path: Path) -> list[dict]:
     return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
 
 
-def encode(tok, rows: list[dict]) -> list[dict]:
-    out = []
-    for r in rows:
-        e = tok(r["text"], truncation=True, max_length=MAX_TOKENS, return_offsets_mapping=True)
-        item = {"ids": e["input_ids"]}
-        for head, values in L.SINGLE.items():
-            item[head] = values.index(r[head]) if r.get(head) in values else -100
-        for head, values in MANY.items():
-            if head == "flags":
-                vec = [float(r.get(f, 0) or 0) for f in L.FLAGS]
-                known = [float(r.get(f) is not None) for f in L.FLAGS]
-            else:
-                vec = [float(v in r.get(head, [])) for v in values]
-                known = [float(head in r)] * len(values)
-            item[head], item[head + "_known"] = vec, known
-        marks = [-100] * len(item["ids"])
-        if "marks" in r:
-            for i, (s, t) in enumerate(e["offset_mapping"]):
-                if s == t:                                        # special tokens
-                    continue
-                marks[i] = 0
-                for a, b, m in r["marks"]:
-                    if s < b and t > a:
-                        inside = i > 0 and marks[i - 1] in (L.BIO.index(f"B-{m}"), L.BIO.index(f"I-{m}"))
-                        marks[i] = L.BIO.index(f"{'I' if inside else 'B'}-{m}")
-                        break
-        item["marks"] = marks
-        out.append(item)
-    return out
+def encode(tok, r: dict, before=None) -> dict:
+    before = before or r.get("before")
+    e = (tok(r["text"], before_text(before), truncation="only_second", max_length=MAX_TOKENS, return_offsets_mapping=True)
+         if before else tok(r["text"], truncation=True, max_length=MAX_TOKENS, return_offsets_mapping=True))
+    part = e.sequence_ids(0) if hasattr(e, "sequence_ids") else [0] * len(e["input_ids"])
+    item = {"ids": e["input_ids"], "message": [int(p == 0) for p in part]}
+    for head, values in L.SINGLE.items():
+        item[head] = values.index(r[head]) if r.get(head) in values else -100
+    chances = r.get("chances") or {}
+    item["soft"] = [chances.get(k, 0.0) for k in L.ASKS] if chances and item["asks"] >= 0 else None
+    for head, values in L.MANY.items():
+        if head == "flags":
+            item[head] = [float(r.get(f) or 0) for f in values]
+            item[head + "_known"] = [float(r.get(f) is not None) for f in values]
+        else:
+            item[head] = [float(v in (r.get(head) or [])) for v in values]
+            item[head + "_known"] = [float(r.get(head) is not None)] * len(values)
+    marks = [-100] * len(item["ids"])
+    if "marks" in r:
+        for i, (s, t) in enumerate(e["offset_mapping"]):
+            if part[i] != 0 or s == t:
+                continue
+            marks[i] = 0
+            for a, b, m in r["marks"]:
+                if s < b and t > a:
+                    inside = i > 0 and marks[i - 1] in (L.BIO.index(f"B-{m}"), L.BIO.index(f"I-{m}"))
+                    marks[i] = L.BIO.index(f"{'I' if inside else 'B'}-{m}")
+                    break
+    item["marks"] = marks
+    return item
 
 
-def batches(items: list[dict], size: int, pad: int, shuffle: bool, rng=None):
+def batches(items: list[dict], size: int, pad: int, rng: random.Random | None = None):
     order = list(range(len(items)))
-    if shuffle:
+    if rng:
         rng.shuffle(order)
         chunk = size * 40                                         # sorted by length within a stretch: less padding
-        order = [i for s in range(0, len(order), chunk)
-                 for i in sorted(order[s:s + chunk], key=lambda i: len(items[i]["ids"]))]
+        order = [i for s in range(0, len(order), chunk) for i in sorted(order[s:s + chunk], key=lambda i: len(items[i]["ids"]))]
     groups = [order[s:s + size] for s in range(0, len(order), size)]
-    if shuffle:
+    if rng:
         rng.shuffle(groups)
     for group in groups:
         part = [items[i] for i in group]
         width = max(len(p["ids"]) for p in part)
-        b = {"input_ids": torch.tensor([p["ids"] + [pad] * (width - len(p["ids"])) for p in part]),
-             "attention_mask": torch.tensor([[1] * len(p["ids"]) + [0] * (width - len(p["ids"])) for p in part]),
-             "marks": torch.tensor([p["marks"] + [-100] * (width - len(p["ids"])) for p in part])}
+
+        def padded(key, fill):
+            return torch.tensor([p[key] + [fill] * (width - len(p[key])) for p in part])
+        b = {"input_ids": padded("ids", pad), "message": padded("message", 0), "marks": padded("marks", -100),
+             "attention_mask": torch.tensor([[1] * len(p["ids"]) + [0] * (width - len(p["ids"])) for p in part])}
         for head in L.SINGLE:
             b[head] = torch.tensor([p[head] for p in part])
-        for head in MANY:
+        b["soft"] = torch.tensor([p["soft"] or [0.0] * len(L.ASKS) for p in part])
+        for head in L.MANY:
             b[head] = torch.tensor([p[head] for p in part])
             b[head + "_known"] = torch.tensor([p[head + "_known"] for p in part])
         yield b
 
 
 class Reader(nn.Module):
-    """The encoder, the mean of its token vectors, and one linear output per thing read."""
+    """The encoder, the mean over the words of the message (which have seen what was said before), one output per thing."""
 
     def __init__(self, encoder: nn.Module):
         super().__init__()
         self.encoder = encoder
         size = encoder.config.hidden_size
         self.drop = nn.Dropout(0.1)
-        self.sentence = nn.ModuleDict({h: nn.Linear(size, len(v)) for h, v in {**L.SINGLE, **MANY}.items()})
+        self.sentence = nn.ModuleDict({h: nn.Linear(size, len(v)) for h, v in {**L.SINGLE, **L.MANY}.items()})
         self.marks = nn.Linear(size, len(L.BIO))
 
-    def forward(self, input_ids, attention_mask):
+    def forward(self, input_ids, attention_mask, message):
         hidden = self.encoder(input_ids=input_ids, attention_mask=attention_mask).last_hidden_state
-        mask = attention_mask.unsqueeze(-1).to(hidden.dtype)
+        mask = message.unsqueeze(-1).to(hidden.dtype)
         pooled = self.drop((hidden * mask).sum(1) / mask.sum(1).clamp(min=1.0))
         out = {h: head(pooled) for h, head in self.sentence.items()}
         out["marks"] = self.marks(self.drop(hidden))
@@ -114,160 +126,169 @@ class Reader(nn.Module):
 def loss_of(out: dict, b: dict, weights: dict) -> torch.Tensor:
     total = 0.0
     for head in L.SINGLE:
-        if (b[head] != -100).any():
-            total = total + WEIGHT[head] * nn.functional.cross_entropy(out[head].float(), b[head],
-                                                                      weight=weights.get(head), ignore_index=-100)
-    for head in MANY:
+        known = b[head] >= 0
+        if not known.any():
+            continue
+        z, y = out[head].float()[known], b[head][known]
+        target = nn.functional.one_hot(y, z.shape[1]).float()
+        if head == "asks":
+            soft = b["soft"][known]
+            sure = soft.sum(1, keepdim=True).clamp(max=1.0) * FROM_JUDGE
+            target = (1 - sure) * target + FROM_JUDGE * soft
+        each = -(target * nn.functional.log_softmax(z, 1)).sum(1) * weights[head][y]
+        total = total + WEIGHT[head] * each.sum() / weights[head][y].sum()
+    for head in L.MANY:
         known = b[head + "_known"]
         if known.sum() > 0:
             each = nn.functional.binary_cross_entropy_with_logits(out[head].float(), b[head], reduction="none")
             total = total + WEIGHT[head] * (each * known).sum() / known.sum()
     if (b["marks"] != -100).any():
-        total = total + WEIGHT["marks"] * nn.functional.cross_entropy(out["marks"].float().flatten(0, 1),
-                                                                     b["marks"].flatten(), ignore_index=-100)
+        total = total + WEIGHT["marks"] * nn.functional.cross_entropy(out["marks"].float().flatten(0, 1), b["marks"].flatten(),
+                                                                     ignore_index=-100)
     return total
 
 
 @torch.no_grad()
-def logits_of(model, items, pad, device) -> dict[str, np.ndarray]:
+def answers_of(model, items: list[dict], pad: int, device) -> dict[str, list[np.ndarray]]:
     model.eval()
     parts = collections.defaultdict(list)
-    for b in batches(items, 128, pad, False):
+    for b in batches(items, 64, pad):
         with torch.autocast(device.type, torch.bfloat16, enabled=device.type == "cuda"):
-            out = model(b["input_ids"].to(device), b["attention_mask"].to(device))
+            out = model(*(b[k].to(device) for k in ("input_ids", "attention_mask", "message")))
         for h, v in out.items():
             parts[h] += list(v.float().cpu().numpy())
     return parts
 
 
 def softmax(z):
-    z = z - z.max(-1, keepdims=True)
-    p = np.exp(z)
+    p = np.exp(z - z.max(-1, keepdims=True))
     return p / p.sum(-1, keepdims=True)
 
 
-def score(logits: dict, items: list[dict], temperature: float = 1.0) -> dict:
-    """Per head: how often right (single), how exact and complete (many), how many marked words right (marks)."""
+def score(logits: dict, items: list[dict]) -> dict:
+    """Share right (one of each), F1 (any number of them, marked words), over what is known."""
     out = {}
     for head in L.SINGLE:
-        keep = [i for i, p in enumerate(items) if p[head] != -100]
+        keep = [i for i, p in enumerate(items) if p[head] >= 0]
         if keep:
-            z = np.stack([logits[head][i] for i in keep])
-            right = z.argmax(1) == np.array([items[i][head] for i in keep])
-            out[head] = float(right.mean())
-            if head == "asks":
-                sure = softmax(z / temperature).max(1)
-                out["asks_at_0.8"] = [float((sure >= .8).mean()), float(right[sure >= .8].mean()) if (sure >= .8).any() else 0]
-                out["asks_at_0.9"] = [float((sure >= .9).mean()), float(right[sure >= .9].mean()) if (sure >= .9).any() else 0]
-    for head, values in MANY.items():
-        keep = [i for i, p in enumerate(items) if any(p[head + "_known"])]
-        if keep:
-            guess = np.stack([logits[head][i] for i in keep]) > 0
-            truth = np.array([items[i][head] for i in keep]) > 0.5
-            known = np.array([items[i][head + "_known"] for i in keep]) > 0.5
-            tp = (guess & truth & known).sum()
-            fp = (guess & ~truth & known).sum()
-            fn = (~guess & truth & known).sum()
-            out[head] = float(2 * tp / max(1, 2 * tp + fp + fn))           # F1 over known places
-    tp = fp = fn = 0
-    for i, p in enumerate(items):
-        truth = np.array(p["marks"])
-        if (truth == -100).all():
-            continue
-        guess = logits["marks"][i][: len(truth)].argmax(1)
-        keep = truth != -100
-        tp += ((guess == truth) & (truth > 0) & keep).sum()
-        fp += ((guess != truth) & (guess > 0) & keep).sum()
-        fn += ((guess != truth) & (truth > 0) & keep).sum()
-    if tp + fp + fn:
-        out["marks"] = float(2 * tp / max(1, 2 * tp + fp + fn))
+            out[head] = float(np.mean([logits[head][i].argmax() == items[i][head] for i in keep]))
+    for head, values in L.MANY.items():
+        got = np.stack(logits[head]) > 0
+        true, known = (np.array([p[k] for p in items]) > .5 for k in (head, head + "_known"))
+        for j, name in enumerate(values) if head == "flags" else [(slice(None), head)]:
+            t, g, k = true[:, j], got[:, j], known[:, j]
+            tp, wrong = (g & t & k).sum(), ((g != t) & k).sum()
+            if (t & k).any():
+                out[name] = float(2 * tp / max(1, 2 * tp + wrong))
+    tp = wrong = 0
+    for z, p in zip(logits["marks"], items):
+        t = np.array(p["marks"])
+        g, k = z[:len(t)].argmax(1), t != -100
+        tp, wrong = tp + ((g == t) & (t > 0) & k).sum(), wrong + ((g != t) & k).sum()
+    if tp + wrong:
+        out["marks"] = float(2 * tp / max(1, 2 * tp + wrong))
     return out
 
 
-def temperature_of(logits: dict, items: list[dict]) -> float:
-    """One number that makes "0.8 sure" mean right eight times in ten, found on the validation sentences."""
-    keep = [i for i, p in enumerate(items) if p["asks"] != -100]
-    z = torch.tensor(np.stack([logits["asks"][i] for i in keep]))
-    y = torch.tensor([items[i]["asks"] for i in keep])
-    best = min((float(nn.functional.cross_entropy(z / t, y)), t) for t in np.arange(0.6, 4.01, 0.05))
-    return float(best[1])
+def certainty(logits: dict, items: list[dict]) -> float:
+    """The one number that makes "0.8 sure" mean right eight times in ten, found on the checking set."""
+    keep = [i for i, p in enumerate(items) if p["asks"] >= 0]
+    z, y = torch.tensor(np.stack([logits["asks"][i] for i in keep])), torch.tensor([items[i]["asks"] for i in keep])
+    return float(min((float(nn.functional.cross_entropy(z / t, y)), t) for t in np.arange(0.5, 4.01, 0.05))[1])
 
 
-def hand_tests() -> list[dict]:
-    """The hand-labelled messages: never taught."""
-    rows = []
-    for path in (HERE.parent / "Backend" / "test" / "small" / "first_look.tsv", HERE / "tests" / "reader.tsv"):
-        if not path.is_file():
-            continue
-        for line in path.read_text(encoding="utf-8").splitlines():
-            if not line.strip() or line.startswith("#"):
-                continue
-            asks, lang, text = line.split("\t")
-            rows.append({"asks": asks, "lang": lang, "text": text, "file": path.name})
-    return rows
+def hand_report(asks: np.ndarray, rows: list[dict], show: bool = True) -> dict:
+    """asks: the chances of every label for each hand-labelled message."""
+    asks = asks.copy()
+    asks[[i for i, r in enumerate(rows) if "before" in r], L.ASKS.index("follow")] = 0      # an exchange is given: never "alone"
+    asks /= asks.sum(1, keepdims=True)
+    said, sure = asks.argmax(1), asks.max(1)
+    right = np.array([L.ASKS[s] == r["asks"] for s, r in zip(said, rows)])
+    out = {}
+    for key in ("file", "lang"):
+        for name in sorted({r[key] for r in rows}):
+            mine = np.array([r[key] == name for r in rows])
+            out[name] = {"messages": int(mine.sum()), "right": round(float(right[mine].mean()), 3)}
+            if key == "file":
+                for t in (.7, .8, .9):
+                    c = mine & (sure >= t)
+                    out[name][f"sure_{t}"] = [round(float(c.sum() / mine.sum()), 3), round(float(right[c].mean()), 3) if c.any() else None]
+    if show:
+        for name, v in out.items():
+            if "sure_0.8" in v:
+                print(f"  {name}: {v['right']:.1%} of {v['messages']} right; " + ", ".join(
+                    f"from {t}: {v[f'sure_{t}'][0]:.0%} of them, {(v[f'sure_{t}'][1] or 0):.1%} right" for t in (.7, .8, .9)))
+        print("  " + "  ".join(f"{k} {v['right']:.0%} of {v['messages']}" for k, v in out.items() if "sure_0.8" not in v))
+        for r, s, c, ok in zip(rows, said, sure, right):
+            if not ok:
+                print(f"    {r['file']} {r['lang']} {r['asks']} -> {L.ASKS[s]} {c:.2f}: {r['text']}")
+    return out
 
 
-def main(base: str, epochs: int = 4, seed: int = 13) -> None:
+def main(base: str, epochs: int, name: str, rows: int, size: int, rate: float, seed: int = 13) -> None:
     random.seed(seed)
     torch.manual_seed(seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    folder = OUT / "models" / base
-    tok = AutoTokenizer.from_pretrained(folder)
-    train_rows, val_rows = read(OUT / "data" / "reader" / "train.jsonl"), read(OUT / "data" / "reader" / "val.jsonl")
-    train, val, hand = encode(tok, train_rows), encode(tok, val_rows), encode(tok, hand_tests())
-    model = Reader(AutoModel.from_pretrained(folder, attn_implementation="sdpa")).to(device)
-    print(f"{base}: {sum(p.numel() for p in model.parameters()) / 1e6:.0f}M parameters, {len(train)} to teach, "
-          f"{len(val)} to check, {len(hand)} hand-labelled; on {device}", flush=True)
-
+    tok = AutoTokenizer.from_pretrained(OUT / "models" / base)
+    pad = tok.pad_token_id
+    train_rows, val_rows = (read(OUT / "data" / "reader" / f"{n}.jsonl") for n in ("train", "val"))
+    if rows:
+        train_rows, val_rows = train_rows[:rows], val_rows[:max(200, rows // 10)]
+    hand_rows = write.hand_labelled()
+    val, hand = [encode(tok, r) for r in val_rows], [encode(tok, r) for r in hand_rows]
+    exchanges = collections.defaultdict(list)                     # unrelated talk to put before messages that stand alone
+    for r in train_rows:
+        if "before" in r:
+            exchanges[r["lang"]].append(r["before"])
+    model = Reader(AutoModel.from_pretrained(OUT / "models" / base, attn_implementation="sdpa")).to(device)
+    print(f"{name}: {sum(p.numel() for p in model.parameters()) / 1e6:.0f}M numbers, {len(train_rows)} to teach, {len(val)} to "
+          f"check with, on {torch.cuda.get_device_name(0) if device.type == 'cuda' else 'the processor'}", flush=True)
     weights = {}
     for head, values in L.SINGLE.items():
-        count = np.bincount([p[head] for p in train if p[head] != -100], minlength=len(values)).astype(float)
-        w = np.sqrt(count.sum() / np.maximum(count, 1) / len(values))
-        weights[head] = torch.tensor(np.clip(w, 0.5, 4.0), dtype=torch.float32, device=device)
-
-    head_params = [p for n, p in model.named_parameters() if not n.startswith("encoder.")]
-    opt = torch.optim.AdamW([{"params": model.encoder.parameters(), "lr": 4e-5},
-                             {"params": head_params, "lr": 3e-4}], weight_decay=0.01)
-    steps = math.ceil(len(train) / BATCH) * epochs
-    warm = max(1, steps // 15)
-    sched = torch.optim.lr_scheduler.LambdaLR(
-        opt, lambda s: s / warm if s < warm else max(0.0, (steps - s) / (steps - warm)))
-    rng = random.Random(seed)
+        count = np.bincount([values.index(r[head]) for r in train_rows if r.get(head) in values], minlength=len(values)).astype(float)
+        weights[head] = torch.tensor(np.clip(np.sqrt(count.mean() / np.maximum(count, 1)), 0.5, 3.0), dtype=torch.float32, device=device)
+    body = list(model.encoder.parameters())
+    heads = [p for n, p in model.named_parameters() if not n.startswith("encoder.")]
+    opt = torch.optim.AdamW([{"params": body, "lr": rate}, {"params": heads, "lr": 20 * rate}], weight_decay=0.01)
+    steps = math.ceil(len(train_rows) / size) * epochs
+    warm = max(1, steps // 12)
+    plan = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: s / warm if s < warm else max(0.0, (steps - s) / max(1, steps - warm)))
+    rng, best = random.Random(seed), (-1.0, None)
     for epoch in range(epochs):
+        items = []
+        for r in train_rows:                                      # other unrelated exchanges in every round
+            others = exchanges.get(r.get("lang"), []) if "before" not in r and r.get("asks") != "follow" and r.get("leans") == 0 else []
+            items.append(encode(tok, r, rng.choice(others) if others and rng.random() < OTHER_TOPIC else None))
         model.train()
         started, total, n = time.monotonic(), 0.0, 0
-        for b in batches(train, BATCH, tok.pad_token_id, True, rng):
-            b = {k: v.to(device) for k, v in b.items()}
+        for b in batches(items, size, pad, rng):
+            b = {k: v.to(device, non_blocking=True) for k, v in b.items()}
             with torch.autocast(device.type, torch.bfloat16, enabled=device.type == "cuda"):
-                out = model(b["input_ids"], b["attention_mask"])
+                out = model(b["input_ids"], b["attention_mask"], b["message"])
             loss = loss_of(out, b, weights)
             loss.backward()
-            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             opt.step()
-            sched.step()
+            plan.step()
             opt.zero_grad(set_to_none=True)
             total, n = total + loss.item(), n + 1
-        v = score(logits_of(model, val, tok.pad_token_id, device), val)
-        h = score(logits_of(model, hand, tok.pad_token_id, device), hand)
-        print(f"epoch {epoch + 1}: loss {total / n:.3f} in {time.monotonic() - started:.0f} s; check asks "
-              f"{v.get('asks', 0):.1%} needs {v.get('needs', 0):.1%} kind {v.get('kind', 0):.1%} marks "
-              f"{v.get('marks', 0):.1%}; hand-labelled asks {h.get('asks', 0):.1%}", flush=True)
-
-    val_logits = logits_of(model, val, tok.pad_token_id, device)
-    hand_logits = logits_of(model, hand, tok.pad_token_id, device)
-    t = temperature_of(val_logits, val)
-    scores = {"temperature": t, "val": score(val_logits, val, t), "hand": score(hand_logits, hand, t)}
-    asks = softmax(np.stack(hand_logits["asks"]) / t)
-    said, sure = asks.argmax(1), asks.max(1)
-    by = collections.defaultdict(list)
-    rows = hand_tests()
-    for r, s, c in zip(rows, said, sure):
-        by[r["lang"]].append(L.ASKS[s] == r["asks"])
-        if L.ASKS[s] != r["asks"]:
-            print(f"  wrong: {r['text']}  ({r['asks']}, said {L.ASKS[s]} {c:.2f})")
-    scores["hand_by_language"] = {k: [float(np.mean(v)), len(v)] for k, v in sorted(by.items())}
-    print(json.dumps(scores, indent=1))
-    out = OUT / "reader" / base
+        v = score(answers_of(model, val, pad, device), val)
+        worth = v.get("asks", 0) + 0.2 * v.get("needs", 0) + 0.2 * v.get("kind", 0) + 0.1 * v.get("length", 0)
+        print(f"  round {epoch + 1}: loss {total / n:.3f}, {time.monotonic() - started:.0f} s; on the checking set "
+              + " ".join(f"{k} {x:.1%}" for k, x in v.items()), flush=True)
+        if worth > best[0]:
+            best = (worth, {k: x.detach().cpu().clone() for k, x in model.state_dict().items()})
+    model.load_state_dict(best[1])
+    val_out = answers_of(model, val, pad, device)
+    t = certainty(val_out, val)
+    print(f"  certainty is divided by {t:.2f}; the hand-labelled messages, never taught:")
+    hand_out = answers_of(model, hand, pad, device)
+    scores = {"base": base, "taught": len(train_rows), "temperature": t, "check": score(val_out, val),
+              "hand": hand_report(softmax(np.stack(hand_out["asks"]) / t), hand_rows),
+              "leans": score(hand_out, [h | {"flags": [0, 0, float(r.get("leans", r["asks"] == "follow"))], "flags_known": [0, 0, 1.0]}
+                                        for h, r in zip(hand, hand_rows)]).get("leans")}
+    print(f"  cannot be understood alone: found with F1 {scores['leans']:.1%}")
+    out = OUT / "reader" / name
     out.mkdir(parents=True, exist_ok=True)
     torch.save(model.state_dict(), out / "model.pt")
     tok.save_pretrained(out)
@@ -277,4 +298,12 @@ def main(base: str, epochs: int = 4, seed: int = 13) -> None:
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
-    main(sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 4)
+    a = argparse.ArgumentParser()
+    a.add_argument("base")
+    a.add_argument("--epochs", type=int, default=5)
+    a.add_argument("--as", dest="name", default="")
+    a.add_argument("--rows", type=int, default=0, help="only so many sentences, to try it")
+    a.add_argument("--batch", type=int, default=32)
+    a.add_argument("--rate", type=float, default=4e-5)
+    a = a.parse_args()
+    main(a.base, a.epochs, a.name or a.base, a.rows, a.batch, a.rate)

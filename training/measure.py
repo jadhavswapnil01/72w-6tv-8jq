@@ -42,21 +42,25 @@ def certainty(right: np.ndarray, sure: np.ndarray) -> str:
     return ", ".join(f"from {t}: {np.mean(sure >= t):.0%} of them, {right[sure >= t].mean():.1%} right" for t in CERTAIN)
 
 
-def messages() -> list[dict]:
-    """The hand-labelled messages. They are for testing only and must never be taught."""
-    with open(ROOT / "Backend" / "test" / "small" / "first_look.tsv", encoding="utf-8") as f:
-        return [{"asks": a, "language": lang, "text": t} for a, lang, t in csv.reader(f, delimiter="\t")]
+def messages(path: Path) -> list[dict]:
+    """Hand-labelled messages. They are for testing only and must never be taught."""
+    rows = [x.split("\t") for x in path.read_text(encoding="utf-8").splitlines() if x.strip() and not x.startswith("#")]
+    return [{"asks": a, "language": lang, "text": t} for a, lang, t in rows]
 
 
 def look() -> dict:
-    """What a message asks for."""
-    rows, head = messages(), heads.learn("first_look")
+    """What a message asks for, on both sets of hand-labelled messages."""
+    return {p.stem: _look(p) for p in (ROOT / "Backend" / "test" / "small" / "first_look.tsv", TESTS / "reader.tsv")}
+
+
+def _look(path: Path) -> dict:
+    rows, head = messages(path), heads.learn("first_look")
     p = head.chances(meaning.numbers([r["text"] for r in rows], "sort"))
     names = sorted({h.split()[0] for h in head.labels})
     by = np.stack([p[:, [h.split()[0] == n for h in head.labels]].sum(1) for n in names], 1)
     said = np.array(names)[by.argmax(1)]
     right, sure = said == np.array([r["asks"] for r in rows]), by.max(1)
-    print(f"\nWhat a message asks for: {right.mean():.1%} of {len(rows)} right; {certainty(right, sure)}")
+    print(f"\nWhat a message asks for ({path.stem}): {right.mean():.1%} of {len(rows)} right; {certainty(right, sure)}")
     for key in ("language", "asks"):
         groups = collections.defaultdict(list)
         for r, ok in zip(rows, right):
