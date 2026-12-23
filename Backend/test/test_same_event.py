@@ -60,7 +60,7 @@ async def test_zones_from_news_are_one_event_at_one_place():
         await s.flush()
         try:
             async def tell(text, category, hours=3, place=MARKET, kind="point", outlet="The Hindu", confidence=0.6):
-                raw = RawItem(source="news", source_key=f"test:{city.id}:{outlet}:{text}"[:80], url=f"https://x.test/{outlet}/{text}",
+                raw = RawItem(source="news", source_key=f"test:{city.id}:{outlet}:{text}"[:64], url=f"https://x.test/{outlet}/{text}",
                               title=text, outlet=outlet, published_at=NOW - timedelta(hours=hours), city_id=city.id)
                 s.add(raw)
                 await s.flush()
