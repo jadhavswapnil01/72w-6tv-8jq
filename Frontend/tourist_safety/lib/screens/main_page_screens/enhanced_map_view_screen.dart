@@ -10,9 +10,9 @@ import 'package:go_router/go_router.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:tourist_safety/app/prompt_coordinator.dart';
 import 'package:tourist_safety/app/routes.dart';
-import 'package:tourist_safety/app/screen_tour.dart';
+import 'package:tourist_safety/app/tour/spots.dart';
+import 'package:tourist_safety/app/tour/tour.dart';
 import 'package:tourist_safety/app/shell/edge_scrims.dart';
 import 'package:tourist_safety/app/shell/saarthi_top_bar.dart';
 import 'package:tourist_safety/app/shell/shell_tabs.dart';
@@ -55,7 +55,6 @@ import 'package:tourist_safety/main_screen.dart';
 import 'package:tourist_safety/providers/sse_providers.dart';
 import 'package:tourist_safety/services/api_service.dart';
 import 'package:tourist_safety/services/database_service.dart';
-import 'package:tourist_safety/services/tour_service.dart';
 import 'package:tourist_safety/utils/app_colors.dart';
 import 'package:tourist_safety/utils/theme_manager.dart';
 import 'package:tourist_safety/utils/trip_dates.dart';
@@ -73,7 +72,7 @@ class EnhancedMapViewScreen extends ConsumerStatefulWidget {
 }
 
 class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
-    with AutomaticKeepAliveClientMixin, TickerProviderStateMixin, ScreenTour<EnhancedMapViewScreen> {
+    with AutomaticKeepAliveClientMixin, TickerProviderStateMixin {
   @override
   bool get wantKeepAlive => true;
 
@@ -170,11 +169,6 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
   late final TabActivity _activity;
 
   // The tour.
-  final GlobalKey _tourAddPlace = GlobalKey();
-  final GlobalKey _tourFilter = GlobalKey();
-  final GlobalKey _tourJourney = GlobalKey();
-  final GlobalKey _tourGeofence = GlobalKey();
-  final TourRunner _tour = TourRunner();
 
   /// Where map controls start: just under the floating journey bar.
   double get _headerBottom => MediaQuery.paddingOf(context).top + AppBars.gap + AppBars.topHeight + AppSpacing.md;
@@ -207,9 +201,6 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
     // Kept alive behind other tabs: the location dot and the refresh run only while the map shows.
     _activity = TabActivity(tab: ShellTabs.map, current: MainShell.currentTab)..addListener(_onActivity);
     if (_activity.value) _startGeofenceAutoRefresh();
-    _scheduleMapTour();
-    TourService.replays.addListener(_scheduleMapTour);
-    MainShell.currentTab.addListener(_onTabForTour); // ask again whenever this tab opens
     _initialize();
   }
 
@@ -217,8 +208,6 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
   void dispose() {
     if (MainShell.back == _back) MainShell.back = null;
     if (AppFeedback.lift == _lift) AppFeedback.lift = null;
-    TourService.replays.removeListener(_scheduleMapTour);
-    MainShell.currentTab.removeListener(_onTabForTour);
     ThemeManager().removeListener(_onThemeChanged);
     LocationService.instance.saverMode.removeListener(_onSaverChanged);
     LocationService.instance.lastFix.removeListener(_onPosition);
@@ -1284,53 +1273,6 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
     }
   }
 
-  // ----------------------------------------------------------------------------------------------- the tour
-
-  @override
-  void onTourEnded() => _tour.finished();
-
-  List<TourStep> get _tourSteps => [
-    TourStep(
-      _tourJourney,
-      title: 'Your days',
-      body: 'Tap here for your trip, day by day: what is on now, what comes next, and every time.',
-    ),
-    TourStep(_tourAddPlace, title: 'Add a place', body: 'Search for it, or hold any spot on the map.'),
-    TourStep(
-      _tourFilter,
-      title: 'Find near you',
-      body: 'Food, a medical shop, toilets, a bus: the nearest ones appear.',
-    ),
-    TourStep(
-      _tourGeofence,
-      title: 'Coloured areas',
-      body: 'Trouble was reported there. Tap an area to see what happened.',
-      circle: true,
-    ),
-  ];
-
-  void _onTabForTour() {
-    if (MainShell.currentTab.value == ShellTabs.map) _scheduleMapTour();
-  }
-
-  void _scheduleMapTour() {
-    PromptCoordinator.instance.enqueue(
-      PromptTask(
-        id: 'tour:map',
-        maxWait: const Duration(hours: 1), // waits for the traveller to open this tab
-        priority: 41,
-        ready: () => mounted && !_isLoading && MainShell.currentTab.value == ShellTabs.map,
-        run: () => _tour.run(() async {
-          if (!mounted || !await TourService().shouldShow(TourService.mapTour)) {
-            _tour.finished();
-            return;
-          }
-          if (!startTour(_tourSteps, seenKey: TourService.mapTour, promptId: 'tour:map')) _tour.finished();
-        }),
-      ),
-    );
-  }
-
   // ----------------------------------------------------------------------------------------------- build
 
   @override
@@ -1345,6 +1287,16 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
         fit: StackFit.expand,
         children: [
           if (_isLoading) Center(child: CircularProgressIndicator(color: AppColors.primary)) else _map(),
+
+          // The open map between its buttons: what the tour lights to show how a place is added.
+          if (!_isLoading)
+            Positioned(
+              top: top + 40,
+              bottom: 230,
+              left: AppSpacing.lg,
+              right: 84,
+              child: const IgnorePointer(child: TourSpot(Spots.mapPage, child: SizedBox.expand())),
+            ),
 
           // While searching the map steps back.
           Positioned.fill(
@@ -1387,20 +1339,17 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
               bottom: 160,
               left: AppSpacing.lg,
               child: _unlessSearching(
-                KeyedSubtree(
-                  key: _tourGeofence,
-                  child: Material(
-                    color: AppColors.surface,
-                    shape: CircleBorder(side: BorderSide(color: AppColors.warning, width: 2)),
-                    elevation: 2,
-                    child: IconButton(
-                      tooltip: 'What the colours mean',
-                      onPressed: () {
-                        HapticFeedback.selectionClick();
-                        unawaited(showZoneLegend(context));
-                      },
-                      icon: Icon(Iconsax.warning_2, color: AppColors.warning, size: 20),
-                    ),
+                Material(
+                  color: AppColors.surface,
+                  shape: CircleBorder(side: BorderSide(color: AppColors.warning, width: 2)),
+                  elevation: 2,
+                  child: IconButton(
+                    tooltip: 'What the colours mean',
+                    onPressed: () {
+                      HapticFeedback.selectionClick();
+                      unawaited(showZoneLegend(context));
+                    },
+                    icon: Icon(Iconsax.warning_2, color: AppColors.warning, size: 20),
                   ),
                 ),
               ),
@@ -1460,7 +1409,7 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        KeyedSubtree(key: _tourFilter, child: button('near', 'Find near here', Iconsax.category, _pickNear)),
+        TourSpot(Spots.near, child: button('near', 'Find near here', Iconsax.category, _pickNear)),
         const SizedBox(height: AppSpacing.md),
         button('location', 'My location', Icons.my_location, _centerOnMe),
         const SizedBox(height: AppSpacing.md),
@@ -1555,53 +1504,52 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
         button: true,
         label: 'Your journey. $_barLine',
         excludeSemantics: true,
-        child: GestureDetector(
-          key: _tourJourney,
-          behavior: HitTestBehavior.opaque,
-          onTap: () {
-            HapticFeedback.selectionClick();
-            open ? _show(ViewMode.overview) : _openJourney();
-          },
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Flexible(
-                    child: Text(
-                      'Your journey',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+        child: TourSpot(
+          Spots.journey,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              HapticFeedback.selectionClick();
+              open ? _show(ViewMode.overview) : _openJourney();
+            },
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        'Your journey',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 2),
-                  AnimatedRotation(
-                    turns: open ? 0.5 : 0,
-                    duration: AppMotion.medium,
-                    child: Icon(Icons.keyboard_arrow_down_rounded, size: 20, color: scheme.onSurfaceVariant),
-                  ),
-                ],
-              ),
-              Text(
-                _barLine,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
-              ),
-            ],
+                    const SizedBox(width: 2),
+                    AnimatedRotation(
+                      turns: open ? 0.5 : 0,
+                      duration: AppMotion.medium,
+                      child: Icon(Icons.keyboard_arrow_down_rounded, size: 20, color: scheme.onSurfaceVariant),
+                    ),
+                  ],
+                ),
+                Text(
+                  _barLine,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+              ],
+            ),
           ),
         ),
       ),
       actions: [
         Padding(
           padding: const EdgeInsetsDirectional.only(end: 6),
-          child: KeyedSubtree(
-            key: _tourAddPlace,
-            child: BarPill(icon: Iconsax.add, label: 'Add', onTap: _openSearch, semanticLabel: 'Add a place'),
-          ),
+          child: BarPill(icon: Iconsax.add, label: 'Add', onTap: _openSearch, semanticLabel: 'Add a place'),
         ),
       ],
     );

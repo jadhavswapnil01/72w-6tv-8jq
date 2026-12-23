@@ -5,10 +5,10 @@ import '../../features/location/share_location.dart';
 import '../../features/location/location_switch.dart';
 import 'package:tourist_safety/core/ui/motion.dart';
 import 'package:tourist_safety/app/prompt_coordinator.dart';
-import 'package:tourist_safety/app/shell/shell_tabs.dart';
+import 'package:tourist_safety/app/tour/spots.dart';
+import 'package:tourist_safety/app/tour/tour.dart';
 import 'package:tourist_safety/core/net/resync_bus.dart';
 import 'package:tourist_safety/core/net/restore_hub.dart';
-import 'package:tourist_safety/main_screen.dart' show MainShell;
 import 'package:tourist_safety/app/shell/saarthi_top_bar.dart';
 import 'package:tourist_safety/app/theme/app_layout.dart';
 import 'package:tourist_safety/core/ui/shared_avatar.dart';
@@ -58,12 +58,10 @@ import 'package:tourist_safety/features/guardian/score_presentation.dart';
 import 'package:flutter/services.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:tourist_safety/services/api_service.dart';
-import 'package:tourist_safety/services/tour_service.dart';
 import 'dart:async';
 import 'package:tourist_safety/utils/app_colors.dart';
 import 'package:tourist_safety/services/database_service.dart';
 import 'package:tourist_safety/services/profile_photo_service.dart';
-import 'package:tourist_safety/app/screen_tour.dart';
 
 
 class HomeScreen extends StatefulWidget {
@@ -75,45 +73,7 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> with OnNetworkRestored<HomeScreen>, ResyncOnRestore<HomeScreen>, ScreenTour<HomeScreen> {
-  @override
-  void onTourEnded() => _tour.finished();
-
-  List<TourStep> get _tourSteps => [
-        TourStep(
-          _tourScore,
-          title: 'Your safety score',
-          body: 'A live score for where you are: 75 and up is low risk, 50 to 74 medium, '
-              'below 50 high. Tap the card to open every reason behind it, right here.',
-        ),
-        TourStep(
-          _tourSOS,
-          title: 'Quick actions',
-          body: 'What needs you comes first here: a new message, an SOS nearby, a setting '
-              'that stops protection. Otherwise: call 112, share your location, ask Saarthi.',
-        ),
-        TourStep(
-          _tourAlerts,
-          title: 'Live alerts',
-          body: 'Warnings from local authorities and reported danger zones near you. '
-              'Swipe through them, and tap one for the details.',
-        ),
-        TourStep(
-          _tourChatbot,
-          title: 'Ask Saarthi',
-          body: 'Your local friend: places, plans, food and getting around. One tap for the safest way, '
-              'a fair fare or a price check from a photo. With no internet it answers on this phone.',
-        ),
-        TourStep(
-          _tourMedical,
-          title: 'Medical records',
-          body: 'Prescriptions, allergies, blood type: what first responders might need. '
-              'Encrypted, and shared only when you create a share link.',
-        ),
-      ];
-
-  final TourRunner _tour = TourRunner();
-
+class _HomeScreenState extends State<HomeScreen> with OnNetworkRestored<HomeScreen>, ResyncOnRestore<HomeScreen> {
   @override
   void onNetworkRestored() {
     unawaited(_loadUserInfo()); // a profile that missed sign-in arrives now
@@ -128,11 +88,6 @@ class _HomeScreenState extends State<HomeScreen> with OnNetworkRestored<HomeScre
   @override
   Future<void> onResync() async => onNetworkRestored();
   /// Read when the score details first show; cleared on refresh so the battery is current.
-  final GlobalKey _tourScore   = GlobalKey();
-  final GlobalKey _tourAlerts  = GlobalKey();
-  final GlobalKey _tourChatbot = GlobalKey();
-  final GlobalKey _tourMedical = GlobalKey();
-  final GlobalKey _tourSOS     = GlobalKey();
  
   final ApiService _apiService = ApiService();
 
@@ -161,10 +116,7 @@ class _HomeScreenState extends State<HomeScreen> with OnNetworkRestored<HomeScre
     _watchAlerts();
     unawaited(_medicalStore.loadCache());
     unawaited(_initialLoad());
-    _scheduleHomeTour();
     ShareLocationRequest.asks.addListener(_onShareAsked);
-    TourService.replays.addListener(_scheduleHomeTour);
-    MainShell.currentTab.addListener(_onTabForTour); // ask again whenever this tab opens
     DatabaseService.profileChanges.addListener(_onProfileChanged);
   }
 
@@ -334,8 +286,6 @@ Future<void> _refreshAll() async {
   @override
   void dispose() {
     ShareLocationRequest.asks.removeListener(_onShareAsked);
-    TourService.replays.removeListener(_scheduleHomeTour);
-    MainShell.currentTab.removeListener(_onTabForTour);
     DatabaseService.profileChanges.removeListener(_onProfileChanged);
     _alertsDebounce?.cancel();
     for (final sub in _alertSubs) {
@@ -350,29 +300,6 @@ Future<void> _refreshAll() async {
     // Always: the page can change the name or the photo, and it does not return a result.
     if (mounted) unawaited(_loadUserInfo());
   }
-  /// The tour is a prompt like the others: it starts only when nothing else is on screen, Home is
-  /// the visible tab and the first content is loaded.
-  void _onTabForTour() {
-    if (MainShell.currentTab.value == ShellTabs.home) _scheduleHomeTour();
-  }
-
-  void _scheduleHomeTour() {
-    PromptCoordinator.instance.enqueue(PromptTask(
-      id: 'tour:home',
-      maxWait: const Duration(hours: 1), // waits for the user to open this tab
-      priority: 40,
-      ready: () => mounted && MainShell.currentTab.value == ShellTabs.home,
-      run: () => _tour.run(() async {
-        if (!mounted || !await TourService().shouldShow(TourService.homeTour)) {
-          _tour.finished();
-          return;
-        }
-        // Live alerts show only while there are some: the tour takes what is on screen.
-        if (!startTour(_tourSteps, seenKey: TourService.homeTour, promptId: 'tour:home')) _tour.finished();
-      }),
-    ));
-  }
-
   @override
   Widget build(BuildContext context) {
     final topOffset = MediaQuery.paddingOf(context).top + AppBars.gap + AppBars.topHeight + AppSpacing.sm;
@@ -395,8 +322,8 @@ Future<void> _refreshAll() async {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const SizedBox(height: AppSpacing.sm),
-                    KeyedSubtree(
-                      key: _tourScore,
+                    TourSpot(
+                      Spots.safety,
                       // Scrolls away like the rest (fading it left a blank gap); the header
                       // shows the score once the ring is under it.
                       child: Entrance(child: _buildSafetyCard()),
@@ -408,8 +335,8 @@ Future<void> _refreshAll() async {
                     // The few things that matter in the next hours: a zone, the weather turning, Plan B.
                     const NowCard(),
                     Entrance(order: 1, child: _sectionTitle('Quick actions', Iconsax.flash_1)),
-                    KeyedSubtree(
-                      key: _tourSOS,
+                    TourSpot(
+                      Spots.actions,
                       child: Entrance(
                         order: 2,
                         child: HomeActionsSection(
@@ -429,12 +356,9 @@ Future<void> _refreshAll() async {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 _sectionTitle('Live alerts', Iconsax.notification_bing),
-                                KeyedSubtree(
-                                  key: _tourAlerts,
-                                  child: AlertsCarousel(
-                                    alerts: _homeAlerts,
-                                    onOpen: (id) => context.push(Routes.alert(id)),
-                                  ),
+                                AlertsCarousel(
+                                  alerts: _homeAlerts,
+                                  onOpen: (id) => context.push(Routes.alert(id)),
                                 ),
                               ],
                             )
@@ -452,10 +376,7 @@ Future<void> _refreshAll() async {
                     // The offline guide for where the traveller is, or where the trip goes next.
                     CityGuideCard(trip: _trip),
                     const SizedBox(height: AppSpacing.xl),
-                    KeyedSubtree(
-                      key: _tourChatbot,
-                      child: const Entrance(order: 5, child: SaarthiToolsCard()),
-                    ),
+                    const Entrance(order: 5, child: SaarthiToolsCard()),
                     const SizedBox(height: AppSpacing.xl),
                     // The latest group and direct chats (nothing before the first one).
                     Entrance(
@@ -470,20 +391,17 @@ Future<void> _refreshAll() async {
                     const SizedBox(height: AppSpacing.md),
                     KeyedSubtree(
                       key: _medicalAnchor,
-                      child: KeyedSubtree(
-                        key: _tourMedical,
-                        child: Entrance(
-                          order: 7,
-                          child: ValueListenableBuilder<MedicalRecordsState>(
-                            valueListenable: _medicalStore,
-                            builder: (context, state, _) => MedicalCard(
-                              state: state,
-                              onOpen: _navigateToMedicalRecords,
-                              onAdd: _uploadMedicalDocument,
-                              onShare: _showShareDialog,
-                              onRetry: () => _medicalStore.refresh(),
-                              onOpenId: _openMedicalId,
-                            ),
+                      child: Entrance(
+                        order: 7,
+                        child: ValueListenableBuilder<MedicalRecordsState>(
+                          valueListenable: _medicalStore,
+                          builder: (context, state, _) => MedicalCard(
+                            state: state,
+                            onOpen: _navigateToMedicalRecords,
+                            onAdd: _uploadMedicalDocument,
+                            onShare: _showShareDialog,
+                            onRetry: () => _medicalStore.refresh(),
+                            onOpenId: _openMedicalId,
                           ),
                         ),
                       ),

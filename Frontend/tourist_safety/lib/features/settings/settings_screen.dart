@@ -296,7 +296,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
               leading: const SettingsIcon(Iconsax.lamp_on),
               title: const Text('Replay the tour'),
               subtitle: const Text(
-                'Shows you around each screen and its buttons again',
+                'One walk through Home, Chat, Trip and Map',
               ),
               trailing: const Icon(Iconsax.arrow_right_3, size: 18),
               onTap: () async {

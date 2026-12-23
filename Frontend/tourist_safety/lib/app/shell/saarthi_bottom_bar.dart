@@ -5,6 +5,8 @@ import '../../core/ui/flush_icon.dart';
 import '../../features/chat/ui/chat_sections.dart';
 import '../theme/app_layout.dart';
 import '../theme/tokens.dart';
+import '../tour/spots.dart';
+import '../tour/tour.dart';
 
 /// The floating bottom bar: four tabs with the SOS button raised in the middle.
 /// 12 dp from the edges, 68 dp high, radius 22, 8 dp above the system navigation inset.
@@ -102,10 +104,13 @@ class SaarthiBottomBar extends StatelessWidget {
               ),
               Positioned(
                 top: 0,
-                child: _SosButton(
-                  active: sosActive,
-                  pulse: sosPulse,
-                  onTap: onSos,
+                child: TourSpot(
+                  Spots.sos,
+                  child: _SosButton(
+                    active: sosActive,
+                    pulse: sosPulse,
+                    onTap: onSos,
+                  ),
                 ),
               ),
             ],

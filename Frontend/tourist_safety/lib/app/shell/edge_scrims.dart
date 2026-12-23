@@ -72,13 +72,19 @@ class TopScrim extends StatelessWidget {
   }
 }
 
-/// Darkens content scrolling under the floating bottom bar and the gesture area.
+/// Content fades out under the floating bottom bar and the gesture area: into the page's own colour, so a light page shows
+/// no dark band. Over the map, and in the dark theme, it is a shade.
 class BottomScrim extends StatelessWidget {
-  const BottomScrim({super.key});
+  const BottomScrim({super.key, this.overMap = false});
+
+  final bool overMap;
 
   @override
   Widget build(BuildContext context) {
-    final alpha = AppScrims.bottomAlpha(Theme.of(context).brightness);
+    final theme = Theme.of(context);
+    final fades = theme.brightness == Brightness.light && !overMap;
+    final color = fades ? theme.scaffoldBackgroundColor : Colors.black;
+    final alpha = fades ? 0.94 : AppScrims.bottomAlpha(theme.brightness);
     return IgnorePointer(
       child: SizedBox(
         height: bottomScrimExtent(MediaQuery.paddingOf(context)),
@@ -88,10 +94,7 @@ class BottomScrim extends StatelessWidget {
             gradient: LinearGradient(
               begin: Alignment.bottomCenter,
               end: Alignment.topCenter,
-              colors: [
-                Colors.black.withValues(alpha: alpha),
-                Colors.black.withValues(alpha: 0),
-              ],
+              colors: [color.withValues(alpha: alpha), color.withValues(alpha: 0)],
             ),
           ),
         ),

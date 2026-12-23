@@ -19,6 +19,8 @@ import '../../../app/shell/saarthi_bottom_bar.dart';
 import '../../../app/shell/shell_tabs.dart';
 import '../../../app/theme/app_layout.dart';
 import '../../../app/theme/tokens.dart';
+import '../../../app/tour/spots.dart';
+import '../../../app/tour/tour.dart';
 import '../../../core/net/connectivity_service.dart';
 import '../../../core/ui/keyboard_intent.dart';
 import '../../../main_screen.dart';
@@ -1105,7 +1107,7 @@ class _AssistantScreenState extends State<AssistantScreen>
                   child: RouteCover(
                     onCovered: _covered,
                     onUncovered: _arrive,
-                    child: _withStrip(_InputBar(
+                    child: TourSpot(Spots.ask, child: _withStrip(_InputBar(
                       controller: _input,
                       focus: _focus,
                       busy: _busy,
@@ -1117,7 +1119,7 @@ class _AssistantScreenState extends State<AssistantScreen>
                       onAttach: _canSee ? _attach : null,
                       onRemoveImage: (i) => setState(() => _images.removeAt(i)),
                       onEditImage: (i) => unawaited(_editImage(i)),
-                    )),
+                    ))),
                   ),
                 ),
               ],
@@ -1130,10 +1132,8 @@ class _AssistantScreenState extends State<AssistantScreen>
             child: ChatHeader(
               title: 'Saarthi',
               icon: Iconsax.magic_star,
-              switchKey: ChatTourKeys.saarthiSwitch,
               actions: [
                 IconButton(
-                  key: ChatTourKeys.models,
                   tooltip: 'On-device AI',
                   icon: const Icon(Iconsax.cpu),
                   onPressed: () => context.push(Routes.models),

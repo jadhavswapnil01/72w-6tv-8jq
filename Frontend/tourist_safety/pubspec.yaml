@@ -92,7 +92,6 @@ dependencies:
 
 # Native build-hook settings (pub reads them only from the app's pubspec).
   cross_file: any
-  tutorial_coach_mark: ^1.3.4
   pretty_qr_code: ^3.6.0
   pro_image_editor: ^14.35.1
 hooks:

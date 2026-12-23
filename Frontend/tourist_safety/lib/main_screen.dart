@@ -9,6 +9,8 @@ import 'package:tourist_safety/app/theme/app_layout.dart';
 import 'package:tourist_safety/app/theme/tokens.dart';
 import 'package:go_router/go_router.dart';
 import 'package:tourist_safety/app/prompt_coordinator.dart';
+import 'package:tourist_safety/app/tour/chapters.dart';
+import 'package:tourist_safety/app/tour/tour.dart';
 import 'features/update/update_service.dart';
 import 'features/update/update_sheet.dart';
 import 'package:tourist_safety/app/routes.dart';
@@ -23,6 +25,7 @@ import 'package:tourist_safety/features/chat/ui/chat_tab.dart';
 import 'package:tourist_safety/features/guardian/protection_health.dart';
 import 'package:tourist_safety/features/mesh/mesh_radio_status.dart';
 import 'package:tourist_safety/features/sos/sos_controller.dart';
+import 'package:tourist_safety/services/tour_service.dart';
 import 'package:tourist_safety/utils/theme_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tourist_safety/features/ai/offline_setup.dart';
@@ -130,6 +133,8 @@ class MainShellState extends ConsumerState<MainShell>
       ready: () => mounted,
       run: _offerOfflineSetup,
     ));
+    _offerTour();
+    TourService.replays.addListener(_offerTour);
 
     // Initialize pages
     // Built on first visit, then kept alive (a PageView would otherwise dispose them).
@@ -166,8 +171,33 @@ class MainShellState extends ConsumerState<MainShell>
     if (mounted) unawaited(ProtectionHealth.nudge(context));
   }
 
+  /// The guided tour through all tabs, once for a new traveller and again from Settings. It waits until nothing else is
+  /// on screen; when something urgent pushed it aside, it is offered again a little later.
+  void _offerTour() {
+    PromptCoordinator.instance.enqueue(PromptTask(
+      id: 'tour:app',
+      priority: 40,
+      maxWait: const Duration(hours: 1),
+      ready: () => mounted && !_sos.active && (ModalRoute.of(context)?.isCurrent ?? true),
+      run: () async {
+        if (!mounted || !await TourService().shouldShow() || !mounted) return;
+        final end = await Tour.play(context, appTour(), openTab: _selectTab);
+        if (end == TourEnd.gaveWay) {
+          PromptCoordinator.instance.forget((id) => id == 'tour:app');
+          Future.delayed(const Duration(seconds: 30), () {
+            if (mounted) _offerTour();
+          });
+          return;
+        }
+        await TourService().markSeen();
+        if (end == TourEnd.done && mounted) _selectTab(ShellTabs.home);
+      },
+    ));
+  }
+
   @override
   void dispose() {
+    TourService.replays.removeListener(_offerTour);
     _life.dispose();
     _sos.removeListener(_onSosChanged);
     _sosIndicatorController.dispose();
@@ -220,13 +250,17 @@ class MainShellState extends ConsumerState<MainShell>
   Widget build(BuildContext context) {
     // Read above the Scaffold: the Scaffold strips the keyboard inset from its body.
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
-    return PopScope(
-      // Back on a tab other than Home goes to Home first.
-      canPop: _bottomNavIndex == ShellTabs.home,
-      onPopInvokedWithResult: (didPop, _) {
-        if (didPop || (MainShell.back?.call() ?? false)) return;
-        _selectTab(ShellTabs.home);
-      },
+    return ValueListenableBuilder<bool>(
+      valueListenable: Tour.showing,
+      builder: (context, touring, child) => PopScope(
+        // Back on a tab other than Home goes to Home first; during the tour it goes one stop back.
+        canPop: _bottomNavIndex == ShellTabs.home && !touring,
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop || Tour.back() || (MainShell.back?.call() ?? false)) return;
+          _selectTab(ShellTabs.home);
+        },
+        child: child!,
+      ),
       child: AnimatedBuilder(
         animation: ThemeManager(),
         builder: (context, _) => ValueListenableBuilder<SosState>(
@@ -274,7 +308,7 @@ class MainShellState extends ConsumerState<MainShell>
                         child: Stack(
                           alignment: Alignment.bottomCenter,
                           children: [
-                            const BottomScrim(),
+                            BottomScrim(overMap: _bottomNavIndex == ShellTabs.map),
                             SaarthiBottomBar(
                               index: _bottomNavIndex,
                               onSelect: _selectTab,

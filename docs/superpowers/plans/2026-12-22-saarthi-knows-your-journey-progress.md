@@ -23,7 +23,7 @@ R2, task by task:
 | 2.9 Itinerary on the map, long press, Clear trip | Done | `866e42f` |
 | 2.10 Home buttons | Done | `21c1eca` |
 | 2.11 City guides | Done: downloads, filling, one list, only towns in use get work | `2162078`, `a4bed7f`, and the two after it |
-| 2.12 New tour | Not started | |
+| 2.12 New tour | Done: one run through Home, Chat, Trip and Map | the commit "A new tour" |
 | 2.13 Small models on the server | Done; the measuring pipeline does not fetch them yet | `ba9567a` |
 | 2.14 Teach our own models | Measuring and test sets in `training/`; data builders and teaching are next, on the laptop | |
 | 2.15 Fixes from the second measurement | Not started | |
@@ -87,6 +87,11 @@ Each line: what was decided, why, and what it costs if it was wrong.
 - Removing or clearing asks nothing and offers Undo for 8 seconds; a cleared trip is kept on the phone for a day.
 - Everything personal on the phone is wiped at sign-out, the trip copy included.
 - The camera fits the way from here only within 40 km. Back closes an open card before it leaves the map.
+
+- The tour: spots register themselves (`TourSpot`) instead of static global keys, so two copies of a screen cannot clash. Nine
+  to eleven stops, not everything: what explains itself is left out. A dialog, page or SOS on top ends it at once and it is
+  offered again half a minute later. During the swipe stop taps on the page are held back, only the swipe goes through.
+- Under the bottom bar a light page fades into its own colour; over the map and in the dark theme it stays a shade.
 
 ### R2, small models
 

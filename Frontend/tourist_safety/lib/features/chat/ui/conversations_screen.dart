@@ -76,8 +76,7 @@ class ConversationsScreen extends StatelessWidget {
             child: ChatHeader(
               title: 'Messages',
               icon: Iconsax.message_text_1,
-              switchKey: ChatTourKeys.messagesSwitch,
-              messagesKey: ChatTourKeys.messagesSegment,
+              inTour: true,
               actions: [
                 IconButton(
                   tooltip: 'Scan or join',
