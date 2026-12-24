@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from server.intel.llm.run import wire_schema
 from server.intel.models import Event, Signal, Zone
 from server.intel.signals import events, reading, worth, zones
 from server.intel.signals.taxonomy import CATEGORIES
@@ -79,11 +80,40 @@ def test_a_closed_story_that_is_told_on_is_judged_again():
 
 
 def test_one_odd_answer_does_not_spoil_the_other_nine():
-    many = ["night", "Women", "everybody", "alone", "foreigners", "children", "drivers", "walkers", "swimmers", "night"]
-    r = reading.Read.model_validate({"id": 1, "state": "on", "who": many, "why": "x" * 400})
-    assert r.who == ["night", "women", "alone", "foreigners", "children", "drivers"] and len(r.why) == 160
-    assert reading.Read.model_validate({"id": 1, "who": "women"}).who == ["women"]
-    assert reading.Read.model_validate({"id": 1, "who": None, "why": None}).who == []
+    whole = {"id": 1, "what": "a crash, over", "state": "over", "reach": "this_place", "visitor": True, "advice": "good_to_know", "who": ["drivers"]}
+    said = reading.Answers.model_validate({"stories": [
+        whole, {**whole, "id": 2, "state": "maybe"}, {**whole, "id": 3, "what": "x" * 400, "who": ["night", "alone", "women", "foreigners", "drivers", "walkers", "children"]},
+        "nonsense", {"id": 4}]})
+    assert [x.id for x in said.stories] == [1, 3]
+    first, third = (x.reading() for x in said.stories)
+    assert (first.state, first.where, first.visitor, first.do, first.who, first.why) == ("once", "spot", True, "know", ["drivers"], "a crash, over")
+    assert len(third.who) == 6 and len(third.why) == 160
+
+
+def test_what_a_model_leaves_out_is_no_answer():
+    """A story that came back with nothing but its number once counted as "goes on, stay away"."""
+    with pytest.raises(ValueError):
+        reading.Answers.model_validate({"stories": [{"id": 1}, {"id": 2, "state": "going_on"}]})      # the next model is asked
+    wire = wire_schema(reading.Answers)["properties"]["stories"]["items"]
+    assert set(wire["required"]) == set(reading.Said.model_fields) and list(wire["properties"])[:2] == ["id", "what"]
+
+
+def test_every_example_the_model_is_shown_is_a_whole_answer_and_in_no_test():
+    shown = reading.EXAMPLES
+    stories = json.loads((Path(__file__).parent / "worth_stories.json").read_text(encoding="utf-8"))
+    assert len(reading.Answers.model_validate({"stories": [{"id": i, **a} for i, (_, a) in enumerate(shown)]}).stories) == len(shown)
+    assert not {s for s, _ in shown} & {r["told"] for r in stories}
+
+
+@pytest.mark.parametrize("category, told, hours, outcome", [
+    ("fire_collapse", "People moved out after gas leaks from a cold store", 2, "zone"),
+    ("fire_collapse", "People moved out after gas leaks from a cold store", 9, "past"),
+    ("fire_collapse", "Fire in a godown put out within the hour", 2, "past"),
+    ("flood", "Family in a car carried off by a swollen stream at the causeway", 30, "past"),
+    ("flood", "The water has receded and the underpass is open again", 3, "nothing")])
+def test_over_said_a_model_of_something_that_may_still_be_there(category, told, hours, outcome):
+    r = worth.Reading(state="once", where="spot", visitor=True, do="know")
+    assert worth.decide(_event(category, hours, told), r, NOW).outcome == outcome
 
 
 def test_a_search_service_is_no_newspaper_and_a_video_is_little_proof():

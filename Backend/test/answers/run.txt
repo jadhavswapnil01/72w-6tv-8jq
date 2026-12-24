@@ -3,5 +3,6 @@
 # 79 with the first words after 14 s (longest 77), then 86 after 3.4 s (longest 20) with full models left alone. This run:
 # every plan and everything nearby, with places and times that nobody gave taken out: 96.
 # 3.3: words that were shown stay, so a sentence is checked before it appears. This run: 30 over all kinds.
-# 3.3.9: what a news story is worth, read by each model, against the word lists (test/worth_stories.json).
---stories
+# 3.3.9: what a news story is worth, read by each model, against the word lists (test/worth_stories.json). First run: 60 of 94
+# answered at best, and what a model left out had counted as "goes on, stay away". Now every answer must be whole.
+--stories --models gemma-4-31b-it,gemma-4-26b-a4b-it,gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-3.5-flash-lite=low,gemini-3.1-flash-lite=low

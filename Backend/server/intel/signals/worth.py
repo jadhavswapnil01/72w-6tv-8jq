@@ -36,7 +36,7 @@ PATTERN_M2 = 2e6                                # a place known less exactly tha
 DAY = timedelta(days=1)
 TOLD_FOR = timedelta(days=7)
 TOLD = {**dict.fromkeys(CRIME, TOLD_FOR), "road_hazard": TOLD_FOR, "nature": TOLD_FOR, "scam": TOLD_FOR,
-        "fire_collapse": DAY, "wildlife": DAY}
+        "fire_collapse": DAY, "wildlife": DAY, "flood": 2 * DAY, "landslide": 2 * DAY}
 CLEARED = DAY                                   # a crash on the road is no news after a day
 # How long a lasting risk is believed without a new report of it. The others end by their own timetable.
 KEPT = {"scam": 45 * DAY, "street_crime": 60 * DAY, "harassment": 60 * DAY, "violent_crime": 30 * DAY,
@@ -216,8 +216,11 @@ def decide(ev: Event, r: Reading, now: datetime, others: int = 0, wide: bool = F
         if was_a_crash(ev) and not _OVER.search(told(ev)):
             held_up = start + (BLOCKED if _SHUT.search(told(ev)) else JAMMED)
             return Worth("zone", held_up, mild) if now < held_up else _told_for("past", start, CLEARED, now)
-        if _OVER.search(told(ev)) and ev.category not in _ENDS:
+        ended = bool(_OVER.search(told(ev)))
+        if ended and ev.category not in _ENDS:
             return NOTHING                      # the road is open, the water is gone: as if nothing had been
+        if ev.category == "fire_collapse" and not ended and now < start + FRESH:
+            return Worth("zone", start + FRESH)  # smoke, gas or a loose wall may still be there
         return _told_for("past", start, TOLD.get(ev.category, timedelta(0)), now)
     keep = KEPT.get(ev.category)
     if keep and now >= last + keep:
