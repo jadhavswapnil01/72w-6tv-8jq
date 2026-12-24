@@ -79,13 +79,16 @@ def _fits(c: dict, look: Look, text: str, asked: str) -> bool:
 def _as_rows(places: list[dict], at: Optional[tuple[float, float]]) -> dict:
     """Several places in one answer: one list with a row each instead of a pile of cards."""
     from ..near import STREETS
-    rows = []
-    for p in places[:6]:
+    rows, seen = [], set()
+    for p in places[:8]:
+        if norm(p.get("name") or "") in seen:           # the map has some places twice
+            continue
+        seen.add(norm(p.get("name") or ""))
         d = int(km(at[0], at[1], p["lat"], p["lng"]) * 1000 * STREETS) if at and p.get("lat") is not None else None
         rows.append({k: v for k, v in {**{f: p.get(f) for f in ("place_id", "name", "category", "icon", "lat", "lng", "hours")},
                                        **({"distance_m": d, "rough": True} if d is not None and d < 60_000 else {})}.items()
                      if v is not None})
-    return blocks.place_list("Places in this answer", rows)
+    return blocks.place_list("Places in this answer", rows[:6])
 
 
 def pick(cards: list[dict], look: Look, text: str, *, message: str = "", shown: Iterable[str] = (),
@@ -94,7 +97,9 @@ def pick(cards: list[dict], look: Look, text: str, *, message: str = "", shown: 
     asked, shown = f"{message} {look.query}", set(shown)
     kept = [c for c in cards if c["type"] in KEEP]
     fit = [c for c in cards if c["type"] in ORDER and _fits(c, look, text, asked)
-           and (c["id"] not in shown or named(c.get("name") or "", message))]
+           and (c["id"] not in shown or c["type"] == "day_timeline" or named(c.get("name") or "", message))]
+    if days := [c for c in fit if c["type"] == "day_timeline"]:       # a plan has its places, the weather and the map on it
+        fit = days + [c for c in fit if c["type"] == "map_preview"]
     places = [c for c in fit if c["type"] == "place_card"]
     if len(places) > 1:
         fit = [c for c in fit if c["type"] != "place_card"]

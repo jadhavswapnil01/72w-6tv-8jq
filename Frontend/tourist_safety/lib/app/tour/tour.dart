@@ -33,6 +33,7 @@ class TourStop {
     this.hand = TourHand.none,
     this.live = false,
     this.time = const Duration(seconds: 10),
+    this.grace = const Duration(milliseconds: 500),
     this.before,
   });
 
@@ -51,6 +52,9 @@ class TourStop {
   /// How long the stop stays before the tour goes on by itself. Every touch gives it the whole time again.
   final Duration time;
 
+  /// How much longer than for the other items of its tab the tour waits for this one, before it goes on without it.
+  final Duration grace;
+
   /// Brings the item up before the stop shows (the right section of a tab). Does nothing when it is up already.
   final VoidCallback? before;
 }
@@ -58,12 +62,22 @@ class TourStop {
 /// The stops of one tab.
 @immutable
 class TourChapter {
-  const TourChapter({required this.tab, required this.title, required this.icon, required this.stops, this.empty});
+  const TourChapter({
+    required this.tab,
+    required this.title,
+    required this.icon,
+    required this.stops,
+    this.empty,
+    this.loading = 'Getting it ready',
+  });
 
   final int tab;
   final String title;
   final IconData icon;
   final List<TourStop> stops;
+
+  /// What is being done while the tab is not there yet.
+  final String loading;
 
   /// What the tab says while it has nothing in it yet; shown instead of [stops].
   final TourStop? empty;
@@ -148,7 +162,7 @@ class TourStage {
 
 /// Marks [child] as something the tour can point at.
 class TourSpot extends StatefulWidget {
-  const TourSpot(this.spot, {super.key, this.ready = true, this.show, required this.child});
+  const TourSpot(this.spot, {super.key, this.ready = true, this.show, this.open, required this.child});
 
   final Object spot;
 
@@ -157,6 +171,9 @@ class TourSpot extends StatefulWidget {
 
   /// What it does by itself while it is pointed at.
   final TourShow? show;
+
+  /// For an item that opens in place: whether it is open. The tour makes room for it, and closes it when it goes on.
+  final ValueNotifier<bool>? open;
   final Widget child;
 
   static final _here = <Object, List<_TourSpotState>>{};
@@ -170,6 +187,8 @@ class TourSpot extends StatefulWidget {
   static BuildContext? find(Object spot) => _of(spot)?.context;
 
   static TourShow? showOf(Object spot) => _of(spot)?.widget.show;
+
+  static ValueNotifier<bool>? openOf(Object spot) => _of(spot)?.widget.open;
 
   /// The item of [spot]; null while it is not there or its part of the app is hidden.
   static RenderBox? boxOf(Object spot) {

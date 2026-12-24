@@ -8,7 +8,7 @@ from typing import Optional
 
 from ..trips import plan as plan_mod
 from ..trips.plan import MODES, Item, Moment, Plan, at, day_of, has_time
-from . import memory, whereabouts
+from . import day_plan, memory, whereabouts
 from .route import Look
 
 LANGUAGES = {"en": "English", "hi": "Hindi", "ta": "Tamil", "kn": "Kannada", "te": "Telugu", "ml": "Malayalam",
@@ -25,8 +25,7 @@ THIS ANSWER
 {rules}
 
 ALWAYS
-- Begin with what they asked for: the name, the time, the amount, yes or no. The answer is complete as text; cards and
-  buttons appear under it by themselves and only add to it. Never write "see the card" or a link in place of the answer.
+- Begin with what they asked for: the name, the time, the amount, yes or no. {whole}
 - Fit the moment: the hour, where they are, what is on and what comes next. Nobody goes sightseeing from a moving train,
   and a place that closes at nine is no use at ten.
 - Times, prices, distances, seats, platforms, phone numbers and opening hours come from the facts above or from a tool,
@@ -41,6 +40,11 @@ ALWAYS
 - At most one question back, only when its answer would change yours. Otherwise answer and name what you assumed.
 - Bold for names and times, short lists where they help. No headings, tables or emojis.
 {close}Reply in {language}."""
+
+# What stands under the words: extras, or the plan itself.
+WHOLE = ('The answer is complete as text; cards and\n  buttons appear under it by themselves and only add to it. Never write "see the card" or a link in '
+         'place of the answer.')
+WHOLE_PLAN = "The plan stands under your\n  words by itself, step by step; your words go with it and do not repeat it."
 
 LENGTH = {
     "line": "One sentence, two at most, under 35 words.",
@@ -83,6 +87,15 @@ ABOUT = {
             "fit the hour. No list, no advice, no safety notes.",
     "other": "Outside what you do: say so kindly in one sentence, then one thing about their trip you can help with.",
 }
+# For apps that draw the plan themselves (day_plan.py): the text hands it over.
+PLAN_CARD = (
+    "Two or three sentences, 35 to 75 words.",
+    "plan_day works a day out: places that are open then, the ways, the weather, lunch and what their trip holds. They see it as a card "
+    "under your text, with times, a map and a button that puts it into their trip. Say what a friend says while handing it over: what makes "
+    "this a good day for them, with the two or three places it is built around in bold, then what to know or decide now (a closing day, a "
+    "ticket, the weather, what was left out and why). No list, no times of steps, not a word about the card. If they asked for more than a "
+    "plan (money, what to skip), answer that as well. To change a plan call plan_day with what changes, and say in one line what is "
+    "different now. Only when plan_day made no card: a plan as text under 200 words, one line per step with its time in bold.")
 EMERGENCY = ("They may be in danger. The first words are what to do right now. Tell them to call 112 (police, ambulance and fire "
              "anywhere in India). Then one or two short steps. No questions, no list of tips. The SOS button and a call button "
              "are already under your answer. If they speak of ending their life: warm, without judging, not alone now; 112, or "
@@ -211,6 +224,8 @@ def facts(ctx, look: Look, *, mem: Optional[list[dict]] = None, city_hint: Optio
         out.append("They told you about themselves: " + memory.prompt_line(mem) + ". Fit your answer to it without saying so.")
     if ctx.health:
         out.append("Health to keep in mind: " + ", ".join(ctx.health[:5]) + ".")
+    if ctx.last_day and not look.talk and look.intent not in ("app", "other"):
+        out.append(day_plan.on_screen(ctx.last_day, plan))
     out += _guide_lines(ctx) + _phone_lines(ctx, look)
     if earlier:
         out.append(earlier)
@@ -271,10 +286,13 @@ def language_name(code: str) -> str:
 
 
 def system(look: Look, facts_text: str, language: str = "en", *, message: str = "", can_ask: bool = True,
-           photo: bool = False) -> str:
+           photo: bool = False, plan_card: bool = False) -> str:
+    """[plan_card]: this answer hands over a plan that the app draws."""
     rules = [LENGTH[look.depth]]
     if look.emergency:
         rules = ["Two to four short sentences.", EMERGENCY]
+    elif plan_card:
+        rules = list(PLAN_CARD)
     else:
         about = ABOUT.get(look.intent)
         if about:
@@ -288,6 +306,7 @@ def system(look: Look, facts_text: str, language: str = "en", *, message: str = 
     if train and not look.talk and not look.emergency:
         rules.append(RAIL)
     return SYSTEM.format(facts=facts_text, rules="\n".join(rules), language=language_name(language),
+                         whole=WHOLE_PLAN if plan_card and not look.emergency else WHOLE,
                          close="" if look.talk or look.emergency else NEXT)
 
 

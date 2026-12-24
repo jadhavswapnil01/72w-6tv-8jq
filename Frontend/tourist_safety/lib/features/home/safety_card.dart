@@ -7,6 +7,7 @@ import 'package:saarthi_core/saarthi_core.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 
 import '../../app/theme/tokens.dart';
+import '../../core/ui/fold.dart';
 import '../../utils/app_colors.dart';
 import '../../widgets/loading_skeleton.dart';
 import '../../widgets/location_accuracy_note.dart';
@@ -57,6 +58,7 @@ class SafetyCard extends StatefulWidget {
     required this.onFix,
     this.areaName,
     this.onUseGps,
+    this.open,
     this.refreshing = false,
     this.loading = false,
   });
@@ -83,12 +85,16 @@ class SafetyCard extends StatefulWidget {
   /// One GPS fix on request (shown in the accuracy note only while the position is approximate).
   final Future<void> Function()? onUseGps;
 
+  /// Whether it is open, for whoever needs to know it or closes it (the tour): the same one for as long as it is there.
+  final ValueNotifier<bool>? open;
+
   @override
   State<SafetyCard> createState() => _SafetyCardState();
 }
 
 class _SafetyCardState extends State<SafetyCard> with SingleTickerProviderStateMixin {
-  late final AnimationController _open = AnimationController(vsync: this, duration: const Duration(milliseconds: 380))
+  late final ValueNotifier<bool> _wanted = widget.open ?? ValueNotifier(false);
+  late final AnimationController _open = AnimationController(vsync: this, value: _wanted.value ? 1 : 0)
     ..addStatusListener((s) {
       // All the way open the tiles leave the tree; all the way closed, the sections do.
       if ((s == AnimationStatus.dismissed || s == AnimationStatus.completed) && mounted) setState(() {});
@@ -111,7 +117,14 @@ class _SafetyCardState extends State<SafetyCard> with SingleTickerProviderStateM
     reverseCurve: const Interval(0, 0.5, curve: Curves.easeIn),
   );
   Future<Map<String, dynamic>>? _details;
-  bool get _isOpen => _open.status == AnimationStatus.forward || _open.status == AnimationStatus.completed;
+  bool get _isOpen => _wanted.value;
+
+  @override
+  void initState() {
+    super.initState();
+    _wanted.addListener(_onWanted);
+    if (_isOpen) _details = _loadDetails();
+  }
 
   @override
   void didChangeDependencies() {
@@ -131,6 +144,8 @@ class _SafetyCardState extends State<SafetyCard> with SingleTickerProviderStateM
 
   @override
   void dispose() {
+    _wanted.removeListener(_onWanted);
+    if (widget.open == null) _wanted.dispose();
     _open.dispose();
     super.dispose();
   }
@@ -145,15 +160,18 @@ class _SafetyCardState extends State<SafetyCard> with SingleTickerProviderStateM
 
   void _toggle() {
     HapticFeedback.selectionClick();
-    setState(() {
-      if (_isOpen) {
-        _open.reverse();
-      } else {
-        _details ??= _loadDetails();
-        _open.forward();
-      }
-    });
+    _wanted.value = !_isOpen;
   }
+
+  void _onWanted() => setState(() {
+    if (_isOpen) {
+      _details ??= _loadDetails();
+      _open.forward();
+    } else {
+      foldIntoView(context, duration: _open.duration!);
+      _open.reverse();
+    }
+  });
 
   @override
   Widget build(BuildContext context) {

@@ -92,6 +92,7 @@ class _HomeScreenState extends State<HomeScreen> with OnNetworkRestored<HomeScre
   final ApiService _apiService = ApiService();
 
   late ScrollController _mainScrollController;
+  final _safetyOpen = ValueNotifier(false);
   bool _showMiniScoreInHeader = false;
   final ProfilePhotoService _photoService = ProfilePhotoService();
   String? _profilePhotoPath;
@@ -292,6 +293,7 @@ Future<void> _refreshAll() async {
       sub.cancel();
     }
     _mainScrollController.dispose();
+    _safetyOpen.dispose();
     super.dispose();
   }
 
@@ -467,7 +469,9 @@ Widget _buildSafetyCard() => Consumer(
         return TourSpot(
           Spots.safety,
           ready: score != null,
+          open: _safetyOpen,
           child: SafetyCard(
+            open: _safetyOpen,
             score: score,
             status: status,
             now: DateTime.now(),

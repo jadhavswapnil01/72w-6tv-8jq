@@ -16,7 +16,7 @@ LOOSE = _NO_NAMES | frozenset("hotel hostel resort stay room station railway jun
 COMMON = frozenset("""the and for near temple fort palace museum lake park garden gardens beach market falls waterfall point view
 viewpoint hotel hostel restaurant cafe church mosque station road street city national old new shri sri shree gate hill hills
 dam bridge caves cave tower bazaar chowk ghat government railway junction bus stand""".split())
-_ANY_PLACE = LOOSE | COMMON | frozenset("""food foods veg pure vegetarian family dinner lunch breakfast dining bhojanalay dhaba mess khana
+ANY_PLACE = LOOSE | COMMON | frozenset("""food foods veg pure vegetarian family dinner lunch breakfast dining bhojanalay dhaba mess khana
 shop store stores mall centre center corner house kitchen bakery sweets juice tea coffee bar bank medical medicals pharmacy chemist
 clinic hospital petrol pump nagar peth colony area main central international domestic east west north south good best cheap fresh
 fast late night day morning evening open time world phone mobile charger laptop water wine cake music book books family people home
@@ -107,7 +107,7 @@ def names_it(said: str, place: str, kind: str = "", towns: Iterable[str] = ()) -
         return True
     drop = _NO_NAMES | set(_words(kind)) | {w for t in towns for w in _words(t)}
     words = [w for w in _words(place) if w not in drop]
-    own = [w for w in words if w not in _ANY_PLACE]
+    own = [w for w in words if w not in ANY_PLACE]
     own += [a + b for a, b in zip(words, words[1:]) if a in own or b in own]
     tokens = _joined([t for t in _words(said) if t not in drop])
     if words and all(w in LOOSE for w in words):          # "my hotel" has no name of its own: what it is, is enough
@@ -115,6 +115,27 @@ def names_it(said: str, place: str, kind: str = "", towns: Iterable[str] = ()) -
     return (any(w in _HUBS and w in tokens for w in words)
             or any(_alike(t, w, 0.85) for w in own for t in tokens)
             or any(_initials(t, words) for t in tokens if t not in _LITTLE))
+
+
+# Says nothing about which place it is, in names of sights.
+_GENERIC = frozenset("the and near government govt sri shri new old of".split())
+
+
+def telling(name: str, drop: Iterable[str] = ()) -> set[str]:
+    """The words of a sight's name that tell it from others, one form for one and many ("garden", "gardens")."""
+    words = {w[:-1] if w.endswith("s") and len(w) > 4 else w for w in re.findall(r"[a-z]{3,}", (name or "").lower())}
+    return words - _GENERIC - set(drop)
+
+
+def similar(a: str, b: str, town_words: Iterable[str] = ()) -> bool:
+    """One sight under two spellings: "Ooty Botanical Gardens" and "Government Botanical Garden"."""
+    na, nb = norm(a), norm(b)
+    if not na or not nb:
+        return False
+    if na == nb or ((na in nb or nb in na) and min(len(na), len(nb)) >= 8):
+        return True
+    ta, tb = telling(a, town_words), telling(b, town_words)
+    return bool(ta and tb) and len(ta & tb) / len(ta | tb) >= 0.6
 
 
 def same_place(said: str, found: str, *towns: Optional[str]) -> bool:

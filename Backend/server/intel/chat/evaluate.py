@@ -25,12 +25,13 @@ from pydantic import BaseModel, Field
 from ..llm import LLMError
 from ..llm.run import TRAIL, run_json
 from ..trips import plan as plan_mod
-from . import agent, claims, prompt, route, tools
+from . import agent, claims, day_plan, prompt, route, tools
 from .gate import rest
 
 CASES = Path(__file__).parents[3] / "test" / "answers" / "cases.json"
 # Words an answer of each length may have.
 WORDS = {"line": (1, 45), "short": (4, 85), "normal": (15, 160), "detailed": (70, 360), "plan": (25, 420)}
+CARD_WORDS = (12, 110)      # beside a day plan's card, which says the rest
 SLOW_S = 12                 # an answer that took longer is shown with who was asked and when
 
 
@@ -134,7 +135,7 @@ def context(case: dict) -> tools.Ctx:
     where = case.get("at") or {}
     ctx = tools.Ctx(s=None, user_id="judge", language=case.get("lang", "en"), health=case.get("health", []),
                     now=datetime.fromisoformat(case["now"]).replace(tzinfo=agent.IST), can_do={"place_reminder", "reminder"},
-                    can_ask=True, plan=plan_of(case))
+                    can_ask=True, plan=plan_of(case), draws_plan=True, last_day=case.get("last_day"))
     if where:
         ctx.city = SimpleNamespace(id=1, name=where["town"], aliases=[], state=None, kb_version=1)
         if "lat" in where:
@@ -161,6 +162,9 @@ def canned(case: dict):
             if name == "nearby" and not given[name].get("places"):                       # as t_nearby does
                 ctx.offered.add("open_map")
                 return given[name] | {"note": given[name].get("note", "") + tools.NONE_NEAR}
+            if name == "plan_day":                       # as day_plan.make does
+                ctx.offered.add("add_to_trip")
+                return given[name] | {"note": day_plan.WRITE_CARD}
             return given[name]
         if name == "trip_read":
             p = plan_of(case)
@@ -201,7 +205,7 @@ def check(case: dict, r: Result, raw: str, did: set[str], known: str = "") -> No
         rule(any(n in r.used for n in need.split("|")), f"did not use {need}")
     if case.get("did"):
         rule(set(case["did"]) <= did, "not done: " + ", ".join(set(case["did"]) - did))
-    n, (low, high) = len(r.text.split()), WORDS[case["depth"]]
+    n, (low, high) = len(r.text.split()), CARD_WORDS if "plan_day" in case.get("needs", []) else WORDS[case["depth"]]
     rule(low <= n <= high, f"{n} words for a {case['depth']}")
     false_claims = claims.unsupported(raw, did)
     rule(not false_claims, "claimed " + ", ".join(sorted(false_claims)))
@@ -241,7 +245,10 @@ async def one(case: dict, models: Optional[list[str]], judged: bool) -> Result:
     look = route.adjust(look, moving=bool(plan_mod.moment(ctx.plan, ctx.now).travelling))
     facts = prompt.facts(ctx, look, mem=mem, plan=ctx.plan)
     situation = facts + "\n" + plan_mod.brief(ctx.plan)
-    system = prompt.system(look, facts, ctx.language, message=case["q"], can_ask=True)
+    ctx.in_english, drawn = look.query, day_plan.is_drawn(ctx, look, case["q"])
+    if drawn and look.lane == "best" and not look.hard:
+        look.lane = "smart"
+    system = prompt.system(look, facts, ctx.language, message=case["q"], can_ask=True, plan_card=drawn)
     for attempt in range(3):                            # a minute's limit reached: wait for the next one
         try:
             async for ev in agent.think(ctx, list(contents), system, look, case["q"], facts=facts, models=models, live=True):

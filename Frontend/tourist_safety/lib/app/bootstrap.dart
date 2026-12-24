@@ -15,6 +15,7 @@ import '../features/ai/offline_setup.dart';
 import '../features/ai/rag/city_guides_service.dart';
 import '../features/feedback/thumbs.dart';
 import '../features/guardian/guardian_session.dart';
+import '../features/map/map_warmup.dart';
 import '../features/onboarding/protection_setup_screen.dart';
 import '../features/onboarding/travel_style.dart';
 import '../features/update/update_download.dart';
@@ -106,6 +107,7 @@ final StartupRunner _startup = StartupRunner([
       await CityGuidesService.start();
       await OfflineSetup.instance.resume();
     }),
+    StartupStep('map', () async => unawaited(MapWarmup.whenQuiet()), delay: const Duration(seconds: 3)),
   ],
 ]);
 

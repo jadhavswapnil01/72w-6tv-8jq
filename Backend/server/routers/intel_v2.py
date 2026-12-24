@@ -412,7 +412,8 @@ class ChatIn(BaseModel):
     language: Optional[str] = Field(None, max_length=10)
     image: Optional[ChatImage] = Field(None, description="one photo, from the guide sheet and app versions before 3.2")
     images: list[ChatImage] = Field(default_factory=list, max_length=3)
-    can_render: Optional[list[str]] = Field(None, max_length=40, description="card types the app draws")
+    can_render: Optional[list[str]] = Field(None, max_length=40, description="card types the app draws, and what else it can do "
+                                            "with an answer: plan = draws a day plan with its map and puts it into the trip")
     can_do: list[str] = Field(default_factory=list, max_length=20, description="what the app carries out by itself when "
                               "the traveller asks for it, shown with Undo (place_reminder, reminder)")
     can_locate: bool = Field(False, description="the app answers the event `where` by sending the message again with its "
@@ -490,6 +491,7 @@ async def chat_stream(body: ChatIn, user: Tourist = Depends(get_current_user), a
                                 language=body.language or "en",
                                 can_do=set(body.can_do) if "did" in (body.can_render or []) else set(),
                                 can_ask="ask" in (body.can_render or []), can_locate=body.can_locate,
+                                draws_plan="plan" in (body.can_render or []),
                                 phone={"guides": [g.strip()[:60] for g in body.phone.guides if g.strip()],
                                        "offline_model": body.phone.offline_model, "contacts": body.phone.contacts,
                                        "screen": (body.phone.screen or "").strip()[:40] or None}
@@ -572,6 +574,7 @@ class BlockEvent(BaseModel):
     conversation_id: str = Field(..., max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
     block_id: str = Field(..., max_length=80)
     summary: str = Field(..., min_length=2, max_length=500, description="what changed, in words")
+    card: Optional[dict] = Field(None, description="a changed day plan as it stands now, to go on from")
 
 
 @router.post("/chat/block-event")
@@ -579,7 +582,18 @@ async def chat_block_event(body: BlockEvent, user: Tourist = Depends(get_current
                            s: AsyncSession = Depends(intel_db.get_session)):
     """A card was edited on the phone ("moved Albert Hall to 5 pm"); the next answer knows."""
     _ready()
+    from ..intel.chat import day_plan
     from ..intel.models import ChatTurn
+    if body.card is not None:
+        if len(json.dumps(body.card)) > 60_000:
+            raise HTTPException(413, "the card is too large")
+        if (card := day_plan.clean(body.card)) is not None:
+            turns = (await s.execute(select(ChatTurn).where(ChatTurn.conversation_id == body.conversation_id, ChatTurn.user_id == _uid(user),
+                                                            ChatTurn.role == "assistant").order_by(ChatTurn.id.desc()).limit(30))).scalars()
+            for turn in turns:
+                if (kept := day_plan.with_card(turn.blocks, body.block_id, card)) is not None:
+                    turn.blocks = kept
+                    break
     s.add(ChatTurn(conversation_id=body.conversation_id, user_id=_uid(user), role="event",
                    text=re.sub(r"\s+", " ", body.summary).strip(), blocks=[{"id": body.block_id}]))
     await s.commit()

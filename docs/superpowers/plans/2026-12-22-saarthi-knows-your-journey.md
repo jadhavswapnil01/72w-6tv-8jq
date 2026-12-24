@@ -534,9 +534,16 @@ overview() -> list[dict]`, `history(name)`; its own process, `python -m server.i
 `require_dev`; `GET /v2/me/flags -> {dev: bool, switches: {...}}`; `GET/POST /v2/dev/jobs`, `/v2/dev/jobs/{name}/run`,
 `/v2/dev/feedback`, `/v2/dev/overview`.
 
-- [ ] Tests: `every /v2/dev address answers 404 to a normal account` (loop over all routes with that prefix); `the section
+- [x] Tests: `every /v2/dev address answers 404 to a normal account` (loop over all routes with that prefix); `the section
   is absent in the app without the flag`; `run now adds a run with status`; `turning a job off asks once more`.
-- [ ] Commit.
+- [x] Commit.
+
+Built as: `server/dev_access.py`, `pulse.py`, `intel/review.py`, `routers/dev_v2.py`; in the app `dev_api.dart`,
+`dev_widgets.dart`, `console_screen.dart`, `answers_page.dart`, `flow_view.dart`, `said_page.dart`, `jobs_page.dart`,
+`models_page.dart`, `errors_page.dart`. The server tests stand together in `test_dev_section.py`; the pages were looked at
+with real answers of the server and have no test of their own (the owner's wish).
+Rulings: somebody else's flow is readable only when they sent it along with a thumb, and then with positions rounded to
+about 100 m; a case has a fourth state, "for the test"; an error is one line with a count, kept for a week.
 
 ### Task 3.5: City guides in the developer section
 
@@ -563,6 +570,35 @@ overview() -> list[dict]`, `history(name)`; its own process, `python -m server.i
 
 - [ ] `DevSwitch('name')` in the app and `switch_on(uid, name)` on the server read one table; unfinished features are
   wrapped from here on. Test: `off for everyone, on for the developer account, on for all when released`. Commit.
+
+### Task 3.8: A plan from the chat goes into the trip
+
+Asked for on 24 December: "Plan tomorrow for me" gave a wall of text, one place twice, no day card and no way to put the day
+into the trip. The day card was only made when the model thought of its tool, and that tool knew no opening hours, closed
+days, weather or what is booked that day already.
+
+**Files:** `intel/plans/hours.py` (when a place is open on a day), `intel/plans/day.py` (the day calculated; no database),
+`intel/plans/when.py` (which day and which part of it they mean), `intel/plans/draft.py` (candidates from the guide, the map,
+the weather and the trip; the card), `routers/plan_v2.py`; modify `chat/agent.py`, `tools.py`, `prompt.py`, `blocks.py`,
+`cards.py`, `gate.py`, `evaluate.py`; app `lib/features/plans/` (`day_plan.dart`, `day_plan_card.dart`,
+`day_plan_editor.dart`), `trip_changes.dart`; tests `Backend/test/test_day_plan.py`, `test_day_hours.py`.
+**Interfaces:** `def open_on(day: date, *, osm: str, texts: Iterable[str]) -> Optional[list[tuple[int, int]]]` (minutes of the
+day; `[]`: closed; `None`: not known); `Stop(key, name, lat, lng, stay, value, open, best, at, must, kind)`; `def best(stops,
+start, end, *, here, way, most) -> Day(visits, left)`; `async def draft(s, city, ask: Ask, ...) -> Optional[Draft]`; card
+`day_timeline` with `city`, `days`, `totals`, `more`, `replaces` and per stop `km`, `closes`, `ticket`, `image`, `fixed`;
+`POST /v2/plan/day` works a day out again after a change; an app that draws all of it says `"plan"` in `can_render`.
+
+- [ ] The plan by code, the words by the model: a question for a day gets its day worked out while the guide is searched. The
+  model may ask for another one (slower, without temples, two more places); it writes two or three sentences, never the steps.
+- [ ] Tests: `closed on Monday is left out on Monday`; `nothing before it opens or after it closes`; `the train at 17:40 is
+  caught`; `lunch lies between 12 and half past 2`; `a viewpoint is there at sunset`; `the best of all orders in small days`;
+  opening hours as the map and as people write them; `kal`, `Sunday`, `25 Dec`, `three days`.
+- [ ] Add to my trip: one tap with Undo when nothing clashes, else the preview first. Adding twice changes nothing; a new plan
+  for the same hours takes the place of the one before. Then the card says "In your trip".
+- [ ] Change the day on a page of its own: order, start, day, remove, add one that would fit; times and opening are worked out
+  again. Without internet the phone estimates.
+- [ ] "Make it slower" changes the plan on their screen; it stands in the facts of the next answer.
+- [ ] No sentence and no place twice in an answer; the answers test asks whether a plan question has its card. Commit.
 
 ---
 
@@ -916,10 +952,9 @@ seen_at, seen_on)], for_whom, months, versions)`.
 
 ### Task 9.3: The day calculated
 
-- [ ] `solve.py` with OR-Tools: `def build(stops, matrix, hours, day, prefs) -> Day`; optional stops have a value, meals and
-  sunset are windows; how busy a place is at which hour comes from Chronos-2 where there is a history of it. Tests:
-  `nothing outside opening hours`; `closed on Friday is left out on Friday`; `a viewpoint wanted
-  at sunset is there at sunset`; `half a day keeps the most valuable stops`; under 5 s for 15 stops. Commit.
+- [ ] `plans/day.py` of Task 3.8 (no OR-Tools: a day of 15 places is worked out in a few milliseconds without it) also for
+  the stops of a researched plan; how busy a place is at which hour comes from Chronos-2 where there is a history of it.
+  Tests: `half a day keeps the most valuable stops`; `closed on Friday is left out on Friday`. Commit.
 
 ### Task 9.4: Versions and today's fit
 
@@ -1028,6 +1063,8 @@ list[Idea]`; `def sun(lat, lng, at) -> Sun(altitude, azimuth)`.
 | | Settings, App tour | One run through four pages; the light sits on its item; you can try the swipe |
 | R3 | Thumbs down on an answer, then Developer, Feedback | The whole flow is there |
 | | Switch a job off and on, Run now | History shows it |
+| | "Plan tomorrow for me", then Add to my trip, Undo, add again | Two or three sentences, then one day card with its map; it is in the trip once |
+| | "Make it slower", or Edit on the card | The same day with fewer stops; times fit again |
 | R4 | Travel somewhere with the app closed | State and reasons fit |
 | | Evening without a booked stay | One question, right buttons |
 | R5 | Tick, skip, move, undo | Page stays clear, right order |
@@ -1064,6 +1101,7 @@ list[Idea]`; `def sun(lat, lng, at) -> Sun(altitude, azimuth)`.
 | Trip icon moves | 1.3 |
 | Chat gap, small buttons, sources, offline note | 1.4 |
 | Better answers, right length, best models | 1.7, 2.1 to 2.5 |
+| A plan from the chat goes into the trip | 3.8, 9.3, 9.5 |
 | Buttons to share or add a ticket | 2.6 |
 | Understanding engine, server and phone, small models | 4.1 to 4.6 |
 | Questions through the day | 4.7 |

@@ -11,6 +11,7 @@ const _safety = TourStop(
   text: 'One number for where you are. Tap it to see why.',
   hand: TourHand.tap,
   live: true,
+  grace: Duration(seconds: 4), // the first one is worked out while the app starts
 );
 const _tickets = TourStop(
   Spots.tickets,
@@ -30,12 +31,16 @@ const _journey = TourStop(
   hand: TourHand.tap,
 );
 
+/// The other section of Chat slides in first.
+const _section = Duration(milliseconds: 1200);
+
 /// The tour as a new traveller sees it: what matters most in each tab, nothing that explains itself.
 List<TourChapter> appTour() => [
   const TourChapter(
     tab: ShellTabs.home,
     title: 'Home',
     icon: Iconsax.home_2,
+    loading: 'Checking how safe it is here',
     stops: [
       _safety,
       TourStop(
@@ -54,11 +59,13 @@ List<TourChapter> appTour() => [
     tab: ShellTabs.chat,
     title: 'Chat',
     icon: Iconsax.message_text_1,
+    loading: 'Opening your chat',
     stops: [
       TourStop(
         Spots.ask,
         title: 'Ask Saarthi anything',
         text: 'Places, trains, prices, your plan. Type, speak or send a photo.',
+        grace: _section,
         before: () => ChatSections.current.value = ChatSection.saarthi,
       ),
       TourStop(
@@ -67,6 +74,7 @@ List<TourChapter> appTour() => [
         text: 'They are right beside Saarthi, one swipe away.',
         hand: TourHand.swipe,
         time: const Duration(milliseconds: 5500),
+        grace: _section,
         before: () => ChatSections.current.value = ChatSection.saarthi,
       ),
       TourStop(
@@ -77,6 +85,7 @@ List<TourChapter> appTour() => [
           (Iconsax.wifi, 'With internet: there at once'),
           (Iconsax.bluetooth, 'Without: over Bluetooth to people nearby'),
         ],
+        grace: _section,
         before: () => ChatSections.current.value = ChatSection.messages,
       ),
     ],
@@ -85,6 +94,7 @@ List<TourChapter> appTour() => [
     tab: ShellTabs.trip,
     title: 'Trip',
     icon: Iconsax.routing_2,
+    loading: 'Looking for your trip',
     empty: TourStop(
       Spots.noTrip,
       title: 'No trip yet',
@@ -96,6 +106,7 @@ List<TourChapter> appTour() => [
     tab: ShellTabs.map,
     title: 'Map',
     icon: Iconsax.map_1,
+    loading: 'Loading the map',
     stops: [
       _journey,
       TourStop(

@@ -14,6 +14,7 @@ import '../../features/ai/assistant/city_context.dart';
 import '../../features/chat/chat_service.dart';
 import '../../features/chat/ui/chat_screen.dart';
 import '../../features/chat/ui/chat_sections.dart';
+import '../../features/dev/console/dev_api.dart';
 import '../../features/feedback/thumbs.dart';
 import '../../features/groups/group_repository.dart';
 import '../../features/mesh/mesh_keys_sync.dart';
@@ -36,6 +37,7 @@ abstract final class SessionCleanup {
     await _step('pending operations', PendingOps.instance.clear);
     await _step('group repository', GroupRepository.instance.reset);
     await _step('thumbs', Thumbs.instance.clear);
+    await _step('developer section', DevAccess.instance.clear);
 
     // 2. Caches on disk and in memory.
     await _step('photo caches', _clearPhotoCaches);
@@ -56,6 +58,7 @@ abstract final class SessionCleanup {
     if (!wiped) return;
     await _step('photo caches', _clearPhotoCaches);
     await _step('thumbs', Thumbs.instance.clear);
+    await _step('developer section', DevAccess.instance.clear);
     await _step('city context', CityContext.instance.clear);
     _resetUi();
   }

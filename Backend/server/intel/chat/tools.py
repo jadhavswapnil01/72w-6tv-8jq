@@ -30,6 +30,7 @@ from ..trips.plan import Plan
 from ..web.search import web_search
 from .. import near, trace
 from . import blocks, live, memory, whereabouts
+from . import day_plan as plans_of_a_day
 
 logger = logging.getLogger(__name__)
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -105,6 +106,10 @@ class Ctx:
     heard: list[str] = field(default_factory=list)     # their own messages of this chat, the new one last
     around: str = ""                                   # the landmark and the town the first look read in the message
     about: str = ""
+    last_day: Optional[dict] = None                    # the newest day plan of this chat, as it stands on their screen (day_plan.py)
+    draws_plan: bool = False                           # this app draws a plan with its own map and puts it into the trip
+    in_english: str = ""                               # what they asked for, in English, from the first look
+    about_them: dict[str, str] = field(default_factory=dict)       # what Saarthi remembers, by kind (memory.KEYS)
     wants: set[str] = field(default_factory=set)       # the reminder this message asks for (claims.wants)
     did: set[str] = field(default_factory=set)         # what was really done in this turn
     offered: set[str] = field(default_factory=set)     # what waits for a tap: a button or a preview
@@ -150,12 +155,18 @@ DECLARATIONS = [
     {"name": "web_search", "description": "Search the web for what the guide does not cover: news, events, "
      "current closures, opening of new places. Prefer search_guide for city knowledge.",
      "parameters": _s("", query_=STR, recent={"type": "boolean", "description": "only the last week"})},
-    {"name": "plan_day", "description": "Turn a list of places into a timed day plan in a sensible order, with travel "
-     "time between them. Choose the places first (from the guide or the traveller).",
-     "parameters": _s("", places_={"type": "array", "items": STR}, city=STR,
-                      start={**STR, "description": "HH:MM, default 09:00"},
-                      end={**STR, "description": "HH:MM, default 19:00"},
-                      date={**STR, "description": "YYYY-MM-DD"})},
+    {"name": "plan_day", "description": "Work out a day (or up to five) in a town, shown as a card they can put into their trip: "
+     "the best places that are open then, in a sensible order with times, ways, meals, the weather and what their trip holds that "
+     "day. Every parameter is optional: give only what they said. To change the plan on their screen call it again with the change.",
+     "parameters": _s("", places={"type": "array", "items": STR, "description": "only places they named, or that must stay; the "
+                                  "others are chosen for them"},
+                      city=STR, date={**STR, "description": "YYYY-MM-DD"}, days={**NUM, "description": "how many days, 1 to 5"},
+                      start={**STR, "description": "HH:MM"}, end={**STR, "description": "HH:MM"},
+                      pace={**STR, "enum": ["easy", "normal", "full"]},
+                      wishes={**STR, "description": "what the day should be about, in English: temples, street food, sunset"},
+                      without={"type": "array", "items": STR, "description": "places they do not want or have seen"},
+                      stay={"type": "array", "items": STR, "description": "how long they want to be somewhere, in minutes: 'Old Fort 120'"},
+                      keep_order={"type": "boolean", "description": "true: exactly these places in this order"})},
     {"name": "checklist", "description": "Show an editable checklist (packing, documents, things to do).",
      "parameters": _s("", title_=STR, items_={"type": "array", "items": STR})},
     {"name": "phrase_card", "description": "Show big text in the local language for the traveller to show someone "
@@ -198,7 +209,7 @@ DECLARATIONS = [
      "visits. The traveller sees a preview of every change and keeps it with one tap; nothing changes before. Use "
      "ids from trip_read to change or remove. Dates YYYY-MM-DD, times YYYY-MM-DDTHH:MM local.",
      "parameters": _s("", summary_={**STR, "description": "what the change does, in a few words"},
-                      changes_={"type": "array", "items": {"type": "object", "properties": {
+                      changes={"type": "array", "items": {"type": "object", "properties": {
                           "op": {**STR, "enum": ["add", "update", "remove"]},
                           "id": {**STR, "description": "item id, for update and remove"},
                           "kind": {**STR, "enum": ["travel", "stay", "visit"]},
@@ -208,7 +219,8 @@ DECLARATIONS = [
                           "from": {**STR, "description": "travel: where from"},
                           "to": {**STR, "description": "travel: where to"},
                           "start": STR, "end": STR, "carrier": STR, "number": STR, "ref": STR, "notes": STR},
-                          "required": ["op"]}})},
+                          "required": ["op"]}},
+                      day_plan={"type": "boolean", "description": "true: put the whole day plan on their screen into the trip"})},
     {"name": "app_action", "description": "Offer a button the traveller can tap: call a number, open the map, add a "
      "place to their trip, set a reminder at a time (reminder: date, time or minutes, note) or on reaching a place "
      "(place_reminder: note, place and/or city, reach = place for a shop or gate, area for about 1 km, city when "
@@ -637,23 +649,6 @@ async def t_web_search(ctx: Ctx, query: str, recent: bool = False) -> dict:
             "note": "Web results can be wrong or old; say where a claim comes from."}
 
 
-_DEFAULT_STAY = {"museum": 90, "park": 60, "viewpoint": 45, "heritage": 75, "religious": 40, "nature": 120,
-                 "market": 60, "zoo": 120, "activity": 120, "sight": 60, "transport": 20}
-
-
-def _minutes(text_: Optional[str]) -> Optional[int]:
-    if not text_:
-        return None
-    t = str(text_).lower()
-    h = re.search(r"(\d+(?:\.\d+)?)\s*(?:-|to)?\s*(?:\d+(?:\.\d+)?)?\s*(?:hours?|hrs?)", t)
-    m = re.search(r"(\d+)\s*(?:minutes?|mins?)", t)
-    if h:
-        return int(float(h.group(1)) * 60) + (int(m.group(1)) if m else 0)
-    if m:
-        return int(m.group(1))
-    return None
-
-
 def _hhmm(raw: Optional[str], default: str) -> datetime:
     t = re.match(r"^\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*$", (raw or default).lower()) or \
         re.match(r"(\d{1,2}):(\d{2})()", default)
@@ -661,77 +656,6 @@ def _hhmm(raw: Optional[str], default: str) -> datetime:
     if t.group(3) == "pm" and h < 12:
         h += 12
     return datetime(2000, 1, 1, min(h, 23), min(m, 59))
-
-
-async def t_plan_day(ctx: Ctx, places: list[str], city: Optional[str] = None, start: Optional[str] = None,
-                     end: Optional[str] = None, date: Optional[str] = None) -> dict:
-    c = await find_city(ctx, city)
-    found, missing = [], []
-    for name in (places or [])[:10]:
-        p = await find_place(ctx, name, c)
-        if p and p.lat is not None and p.id not in {x.id for x in found}:
-            found.append(p)
-        elif not p:
-            missing.append(name)
-    if not found:
-        return {"error": "None of those places are in the guide.", "missing": missing}
-    c = c or await ctx.s.get(City, found[0].city_id)
-    # Order: nearest next, starting from the traveller when they are in the city, else from the first place.
-    here = (ctx.lat, ctx.lng) if ctx.lat is not None and km(ctx.lat, ctx.lng, found[0].lat, found[0].lng) < 30 else None
-    pos = here or (found[0].lat, found[0].lng)
-    left, order = list(found), []
-    while left:
-        nxt = min(left, key=lambda p: km(pos[0], pos[1], p.lat, p.lng))
-        order.append(nxt)
-        left.remove(nxt)
-        pos = (nxt.lat, nxt.lng)
-    t, stop_at = _hhmm(start, "09:00"), _hhmm(end, "19:00")
-    stops, notes = [], []
-    prev = here
-    lunch_done = False
-    for p in order:
-        travel, mode = 0, None
-        if prev:
-            d = km(prev[0], prev[1], p.lat, p.lng) * 1.3          # roads are longer than straight lines
-            if d < 1.2:
-                travel, mode = int(d / 4.5 * 60) + 2, "walk"
-            else:
-                travel, mode = int(d / 20 * 60) + 8, "drive"     # city traffic; parking and finding a ride
-            travel = max(5, round(travel / 5) * 5)
-        t += timedelta(minutes=travel)
-        if not lunch_done and t.hour >= 13 and len(order) >= 3:
-            stops.append({"start": t.strftime("%H:%M"), "end": (t + timedelta(minutes=45)).strftime("%H:%M"),
-                          "name": "Lunch", "kind": "break", "note": "Somewhere near here"})
-            t += timedelta(minutes=45)
-            lunch_done = True
-        card = (p.details or {}).get("card") or {}
-        dur_fact = next((f for f in await _facts(ctx, place_id=p.id, limit=30) if f.key.startswith("duration")), None)
-        stay = _minutes(card.get("time_needed")) or _minutes(dur_fact.text if dur_fact else None) or \
-            _DEFAULT_STAY.get(p.category, 60)
-        stay = max(20, min(stay, 240))
-        if t + timedelta(minutes=stay) > stop_at:
-            notes.append(f"No time left for {p.name} before {stop_at:%H:%M}.")
-            continue
-        note = " ".join(x for x in [f"Open: {card['hours']}" if card.get("hours") else None,
-                                    f"Tickets: {card['tickets']}" if card.get("tickets") else None] if x)
-        stops.append({"start": t.strftime("%H:%M"), "end": (t + timedelta(minutes=stay)).strftime("%H:%M"),
-                      "name": p.name, "place_id": p.id, "lat": p.lat, "lng": p.lng, "category": p.category,
-                      "icon": blocks.CATEGORY_ICONS.get(p.category, "place"), "travel_min": travel or None,
-                      "mode": mode, "note": note or None})
-        t += timedelta(minutes=stay)
-        prev = (p.lat, p.lng)
-    if missing:
-        notes.append("Not in the guide: " + ", ".join(missing) + ".")
-    title = f"Day in {c.name}" if c else "Day plan"
-    ctx.add_block(blocks.day_timeline(title, date, stops, notes))
-    pins = [{"lat": s["lat"], "lng": s["lng"], "label": f"{i + 1}. {s['name']}", "icon": s["icon"]}
-            for i, s in enumerate([s for s in stops if s.get("lat") is not None])]
-    if pins:
-        ctx.add_block(blocks.map_preview((pins[0]["lat"], pins[0]["lng"]), pins,
-                                         line=[[p["lat"], p["lng"]] for p in pins], title=title))
-    return {"plan": [f"{s['start']}-{s['end']} {s['name']}" + (f" ({s['travel_min']} min {s['mode']} before)"
-                                                               if s.get("travel_min") else "") for s in stops],
-            "notes": notes}
 
 
 async def t_checklist(ctx: Ctx, title: str, items: list[str]) -> dict:
@@ -1074,7 +998,7 @@ def _trip_spot(name: Optional[str], city: Optional[str]):
     return Spot(name=name[:160], city=(city or None)) if name else None
 
 
-async def t_trip_change(ctx: Ctx, summary: str, changes: list) -> dict:
+async def t_trip_change(ctx: Ctx, summary: str, changes: Optional[list] = None, day_plan: bool = False) -> dict:
     from ..trips import advice, places
     from ..trips import plan as plan_mod
     from ..trips.plan import Item
@@ -1087,7 +1011,9 @@ async def t_trip_change(ctx: Ctx, summary: str, changes: list) -> dict:
     new = base.model_copy(deep=True)
     by_id = {it.id: it for it in new.items}
     errors = []
-    for c in changes[:20]:
+    if day_plan and ctx.last_day:                      # all of the plan they see, in place of an earlier one for that day
+        new.items = plans_of_a_day.into_trip(new.items, ctx.last_day)
+    for c in (changes or [])[:20]:
         if not isinstance(c, dict):
             continue
         op, cid = c.get("op"), str(c.get("id") or "")
@@ -1222,7 +1148,7 @@ async def t_ask_user(ctx: Ctx, question: str, options: list) -> dict:
 
 RUN = {
     "search_guide": t_search_guide, "place_info": t_place_info, "nearby": t_nearby, "safety_check": t_safety_check,
-    "weather": t_weather, "web_search": t_web_search, "plan_day": t_plan_day, "checklist": t_checklist,
+    "weather": t_weather, "web_search": t_web_search, "plan_day": plans_of_a_day.make, "checklist": t_checklist,
     "phrase_card": t_phrase_card, "remember": t_remember, "forget": t_forget, "app_action": t_app_action,
     "trip_read": t_trip_read, "trip_change": t_trip_change, "profile_change": t_profile_change,
     "start_tour": t_start_tour, "fare_check": t_fare_check, "safe_route": t_safe_route,

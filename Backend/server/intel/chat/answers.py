@@ -42,6 +42,7 @@ NOW_WORDS = re.compile(
     r"\b(now|right now|today|tonight|tomorrow|this (morning|evening|afternoon|week|weekend)|currently|current|"
     r"latest|news|open|opened|closed|closing|weather|rain|raining|temperature|traffic|crowd|crowded|queue|"
     r"strike|bandh|protest|price today|live|happening|update|near me|nearby|around me|here)\b", re.I)
+PLANS = re.compile(r"\bplan(?:s|ned|ning)?\b|\bitinerar", re.I)          # worked out for a day, never the same twice
 PERSONAL = re.compile(r"\b(my|mine|i am|i'm|we are|we're|our|me)\b", re.I)
 
 
@@ -57,7 +58,7 @@ def words(text: str) -> list[str]:
 def askable(message: str) -> bool:
     """Is this the kind of question whose answer does not depend on the moment or the person?"""
     m = (message or "").strip()
-    return 8 <= len(m) <= 300 and not NOW_WORDS.search(m) and not PERSONAL.search(m)
+    return 8 <= len(m) <= 300 and not NOW_WORDS.search(m) and not PERSONAL.search(m) and not PLANS.search(m)
 
 
 _POINTS = re.compile(

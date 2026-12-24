@@ -94,11 +94,12 @@ def weather_strip(place: str, w: dict, aqi: Optional[dict] = None) -> dict:
     return _block("weather_strip", fb.strip(), place=place, now=now, hours=(w.get("hours") or [])[:12], aqi=aqi)
 
 
-def day_timeline(title: str, date: Optional[str], stops: list[dict], notes: Optional[list[str]] = None) -> dict:
-    """stops: {start, end, name, place_id, lat, lng, note, travel_min, mode}. Editable on the phone; changes come
-    back as block events."""
+def day_timeline(title: str, date: Optional[str], stops: list[dict], notes: Optional[list[str]] = None, **more) -> dict:
+    """A day as plans/draft.card made it. stops: {key, start, end, name, place_id, lat, lng, category, icon, travel_min, mode, km,
+    closes, ticket, image, note, fixed, kind, usual, stay, at}; minutes: [usual] how long people stay where the day has them longer,
+    [stay] how long they chose; [at] when something booked begins that they would reach late. Editable on the phone; changes come back as block events."""
     fb = "; ".join(f"{s['start']} {s['name']}" for s in stops)
-    return _block("day_timeline", f"{title}: {fb}", title=title, date=date, stops=stops, notes=notes or [],
+    return _block("day_timeline", f"{title}: {fb}", title=title, date=date, stops=stops, notes=notes or [], **more,
                   editable=True)
 
 

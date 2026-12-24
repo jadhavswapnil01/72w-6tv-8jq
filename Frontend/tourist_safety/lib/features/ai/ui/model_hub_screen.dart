@@ -7,6 +7,7 @@ import 'package:saarthi_core/saarthi_core.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 
 import '../../../app/theme/tokens.dart';
+import '../../../core/ui/fold.dart';
 import '../../../utils/app_colors.dart';
 import '../engine/active_model.dart';
 import '../models/hf_search_service.dart';
@@ -413,7 +414,10 @@ class _TierModelsState extends State<_TierModels> {
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton.icon(
-              onPressed: () => setState(() => _more = !_more),
+              onPressed: () {
+                if (_more) foldIntoView(context, duration: const Duration(milliseconds: 220));
+                setState(() => _more = !_more);
+              },
               icon: AnimatedRotation(
                 turns: _more ? 0.5 : 0,
                 duration: const Duration(milliseconds: 200),
