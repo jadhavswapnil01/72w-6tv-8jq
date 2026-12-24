@@ -186,6 +186,11 @@ def test_an_old_position_is_not_the_present():
     early = upto(seen, "24T09:30")
     s = state(p, early, "24T12:30")                              # three hours later, nothing new: half as sure
     assert 0.4 < s.position.sure < 0.55
+    lies = [Motion(t("24T05:00") + timedelta(minutes=30 * k), "still") for k in range(16)]
+    s = state(p, early, "24T12:30", motions=lies)                # but it says that it lies still, last at half past twelve
+    assert s.position.sure > 0.9 and s.place.item == "h"
+    s = state(p, early, "24T12:30", motions=[*lies, Motion(t("24T11:10"), "walk"), Motion(t("24T11:20"), "still")])
+    assert s.position.sure < 0.75                                # they walked since: who knows where to
     s = state(p, upto(seen, "24T09:50"), "24T11:00")             # last seen on the way: that says little after an hour
     assert s.position.sure < 0.1 and s.phase == "place" and s.sure <= 0.5 and s.because[0].by == "plan"
 

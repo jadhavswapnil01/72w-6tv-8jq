@@ -22,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlin.math.max
+import com.example.saarthi_core.me.Outbox
 import com.example.saarthi_core.reminders.PlaceReminders
 
 /**
@@ -59,6 +60,18 @@ class GuardianRuntime private constructor(context: Context) {
         }
     }
     private val contributions = ArrayList<Contribution>()
+    internal val outbox = Outbox.get(appContext)
+
+    @Volatile
+    private var locatedAtMs = 0L
+
+    /** They began to move or stopped: a position now tells when they left and where they arrived. Only for accounts that have [Outbox]. */
+    fun movementChanged() {
+        val now = System.currentTimeMillis()
+        if (!outbox.on || now - locatedAtMs < LOCATE_GAP_MS || now - (store.lastEstimate?.atMs ?: 0) < LOCATE_FRESH_MS) return
+        locatedAtMs = now
+        scope.launch { engine.locate() }
+    }
 
     @Volatile
     private var zonesSyncing = false
@@ -110,6 +123,7 @@ class GuardianRuntime private constructor(context: Context) {
                 store.lastEstimate = value
                 value?.let {
                     CoreEvents.estimate(it)
+                    outbox.position(it)
                     // City guides for here and the next stop, while the app may be closed (throttled inside).
                     GuidePrefetch.maybeRun(appContext, scope, { store.config }, { store.tripPlaces }, it.lat, it.lon, online())
                 }
@@ -235,6 +249,9 @@ class GuardianRuntime private constructor(context: Context) {
     // ---- housekeeping after every evaluation ---------------------------------------------------
 
     suspend fun afterEvaluation() {
+        val now = System.currentTimeMillis()
+        outbox.stillHere(io.motion().current, now)
+        outbox.sendIfDue(now)
         syncZonesIfDue()
         flushContributionsIfDue()
         store.lastEstimate?.let {
@@ -354,6 +371,8 @@ class GuardianRuntime private constructor(context: Context) {
         private const val MAX_QUEUED = 200
         private const val FLUSH_AT = 25
         private const val FLUSH_AGE_MS = 30 * 60_000L
+        private const val LOCATE_GAP_MS = 5 * 60_000L
+        private const val LOCATE_FRESH_MS = 2 * 60_000L
 
         @Volatile
         private var instance: GuardianRuntime? = null

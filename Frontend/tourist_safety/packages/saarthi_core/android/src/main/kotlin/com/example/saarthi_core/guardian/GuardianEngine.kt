@@ -57,6 +57,9 @@ class GuardianEngine(private val io: EngineIo) {
         decideAndAct("position", userRefresh = false)
     }
 
+    /** Where are they now that they began to move, or stopped? */
+    suspend fun locate() = mutex.withLock { io.networkFix(force = false)?.let(::adopt) }
+
     /** An exact fix the user asked for in the app: adopt it and, with [refresh], re-score now. */
     suspend fun onExternalFix(fix: LocationEstimate, refresh: Boolean): SafetyScoreSnapshot? = mutex.withLock {
         adopt(fix)

@@ -33,7 +33,7 @@ class Activity(BaseModel):
 
 class Said(BaseModel):
     what: str
-    item: Optional[str] = Field(None, max_length=40, description="of the plan")
+    item: Optional[str] = Field(None, max_length=64, description="of the plan")
     name: Optional[str] = Field(None, max_length=120)
     lat: Optional[float] = Field(None, ge=-90, le=90)
     lng: Optional[float] = Field(None, ge=-180, le=180)
@@ -57,7 +57,8 @@ def read(items: list[Any], now: datetime, off: timedelta = timedelta()) -> list[
             o = Obs.model_validate(it)
             if o.at.tzinfo is None:
                 continue
-            o.at = (o.at + off).replace(microsecond=0)
+            o.at += off                                          # two answers may be tapped within one second, positions do not matter
+            o.at = o.at.replace(microsecond=0 if o.kind in ("position", "activity") else o.at.microsecond // 1000 * 1000)
             if o.kind in ("arrive", "leave"):
                 o.data = {**o.data, "what": "arrived" if o.kind == "arrive" else "left"}
             o.data = SHAPE[o.kind].model_validate(o.data).model_dump(exclude_none=True)

@@ -26,6 +26,7 @@ import 'package:tourist_safety/features/chat/ui/chat_tab.dart';
 import 'package:tourist_safety/features/dev/dev_access.dart';
 import 'package:tourist_safety/features/guardian/protection_health.dart';
 import 'package:tourist_safety/features/map/map_warmup.dart';
+import 'package:tourist_safety/features/me/me_store.dart';
 import 'package:tourist_safety/features/mesh/mesh_radio_status.dart';
 import 'package:tourist_safety/features/sos/sos_controller.dart';
 import 'package:tourist_safety/services/tour_service.dart';
@@ -120,7 +121,7 @@ class MainShellState extends ConsumerState<MainShell>
       _checkForUpdate();
       unawaited(DevAccess.instance.refresh());
     });
-    unawaited(DevAccess.instance.restore());
+    unawaited(DevAccess.instance.restore().then((_) => MeStore.instance.start()));
     Future.delayed(const Duration(seconds: 8), DevAccess.instance.refresh);
     Future.delayed(const Duration(seconds: 6), _checkProtection);
     Future.delayed(const Duration(seconds: 10), _checkForUpdate);

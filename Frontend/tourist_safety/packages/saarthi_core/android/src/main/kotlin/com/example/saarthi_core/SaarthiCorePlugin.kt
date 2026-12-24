@@ -20,6 +20,7 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.telephony.TelephonyManager
 import androidx.core.content.ContextCompat
+import com.example.saarthi_core.guardian.ActivityWatcher
 import com.example.saarthi_core.guardian.GuardianRuntime
 import com.example.saarthi_core.guardian.GuardianService
 import com.example.saarthi_core.guardian.GuardianStartPolicy
@@ -27,10 +28,15 @@ import com.example.saarthi_core.mesh.MeshIdentity
 import com.example.saarthi_core.mesh.MeshPeer
 import com.example.saarthi_core.mesh.MeshRuntime
 import com.example.saarthi_core.mesh.SosChannel
+import com.example.saarthi_core.me.Outbox
 import com.example.saarthi_core.quick.QuickSosPrefs
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.MethodChannel
 import java.util.Locale
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import com.example.saarthi_core.reminders.PlaceReminders
 
 /**
@@ -42,6 +48,7 @@ class SaarthiCorePlugin : FlutterPlugin, ActivityAware, SaarthiCoreHostApi {
     private lateinit var store: CoreStore
     private var locationChannel: MethodChannel? = null
     private var remindersChannel: MethodChannel? = null
+    private var meChannel: MethodChannel? = null
 
     /** Location switched on or off changes what blocks live scores: tell the app at once. */
     private val locationModeReceiver = object : BroadcastReceiver() {
@@ -56,6 +63,8 @@ class SaarthiCorePlugin : FlutterPlugin, ActivityAware, SaarthiCoreHostApi {
             }
         }
     }
+
+    private val meScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     /** This engine's event handler (see CoreEvents.forEngine). */
     private var events: CoreEventsStreamHandler? = null
@@ -117,6 +126,34 @@ class SaarthiCorePlugin : FlutterPlugin, ActivityAware, SaarthiCoreHostApi {
                 }
             }
         }
+        // What the phone saw of the traveller's day (me/Outbox), for accounts that have it.
+        meChannel = MethodChannel(binding.binaryMessenger, "saarthi_core/me").also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                val outbox = Outbox.get(context)
+                when (call.method) {
+                    "switch" -> {
+                        val on = call.arguments as? Boolean ?: false
+                        val begins = on && !outbox.on
+                        outbox.switch(on)
+                        if (begins) {
+                            ActivityWatcher.state(context).let { outbox.motion(it.current, maxOf(it.sinceMs, System.currentTimeMillis() - 3600_000L)) }
+                            store.lastEstimate?.let(outbox::position)
+                        }
+                        result.success(null)
+                    }
+                    "note" -> {
+                        outbox.note(call.arguments as String)
+                        result.success(null)
+                    }
+                    "since" -> meScope.launch { result.success(outbox.since((call.arguments as Number).toLong())) }
+                    "send" -> meScope.launch {
+                        outbox.sendIfDue(System.currentTimeMillis(), now = true)
+                        result.success(outbox.on)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
         locationChannel = MethodChannel(binding.binaryMessenger, "saarthi_core/location").also { channel ->
             channel.setMethodCallHandler { call, result ->
                 val runtime = GuardianRuntime.get(context)
@@ -159,6 +196,8 @@ class SaarthiCorePlugin : FlutterPlugin, ActivityAware, SaarthiCoreHostApi {
         remindersChannel = null
         locationChannel?.setMethodCallHandler(null)
         locationChannel = null
+        meChannel?.setMethodCallHandler(null)
+        meChannel = null
         context.unregisterReceiver(locationModeReceiver)
         context.unregisterReceiver(bluetoothReceiver)
     }
@@ -167,6 +206,7 @@ class SaarthiCorePlugin : FlutterPlugin, ActivityAware, SaarthiCoreHostApi {
         val change = ConfigChange.of(store.config, config)
         store.config = config
         if (change.newUser) {
+            Outbox.get(context).switch(false)
             store.lastScore = null
             store.lastEstimate = null
             store.nearbyZones = emptyList()
@@ -217,6 +257,10 @@ class SaarthiCorePlugin : FlutterPlugin, ActivityAware, SaarthiCoreHostApi {
 
     override fun wipeUserData() {
         GuardianService.stop(context)
+        Outbox.get(context).run {
+            switch(false)
+            clear()
+        }
         store.guardianEnabled = false
         store.meshIdentity = null
         store.meshPeers = emptyList()

@@ -104,7 +104,13 @@ class Seen:
         start, half = (0.99, 180.0) if f.acc <= 50 else (0.9, 120.0) if f.acc <= ROUGH_M else (0.6, 60.0)
         if self.stay is None or self.feels in ("vehicle", "cycle"):
             half = 15.0
-        return start * 0.5 ** (max(0.0, _minutes(self.now - f.at)) / half)
+        return start * 0.5 ** (max(0.0, _minutes(self.now - self.lay_until(f))) / half)
+
+    def lay_until(self, f: Fix) -> datetime:
+        """Until when the phone surely lay where [f] saw it: it says so twice an hour while it lies still (one that is off does not)."""
+        after = [m for m in self.motions if m.at > f.at]
+        n = next((i for i, m in enumerate(after) if m.how != "still"), len(after))
+        return after[n - 1].at if n and moving(self.motions, f.at) == "still" else f.at
 
     def town_trust(self, f: Optional[Fix]) -> float:
         """The same for the town: one stays longer in a town than at a corner of it."""

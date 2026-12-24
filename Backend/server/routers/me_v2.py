@@ -35,10 +35,11 @@ class ObserveIn(BaseModel):
 class SaidIn(BaseModel):
     """An answer to a question of Saarthi's, or a correction: "Not right"."""
     what: Literal["arrived", "left", "aboard", "missed", "done", "skipped", "later", "here", "not_here", "over", "going"]
-    item: Optional[str] = Field(None, max_length=40)
+    item: Optional[str] = Field(None, max_length=64)
     name: Optional[str] = Field(None, max_length=120)
     lat: Optional[float] = Field(None, ge=-90, le=90)
     lng: Optional[float] = Field(None, ge=-180, le=180)
+    at: Optional[datetime] = Field(None, description="when it was tapped, by the phone's clock: the phone notes it too, and it counts once")
 
 
 async def theirs(user: Tourist = Depends(get_current_user)) -> Tourist:
@@ -80,7 +81,8 @@ async def state(user: Tourist = Depends(theirs), s: AsyncSession = Depends(intel
 async def said(body: SaidIn, user: Tourist = Depends(theirs), s: AsyncSession = Depends(intel_db.get_session)):
     """What they tapped counts before what the phone thinks. The state after it."""
     now = datetime.now(timezone.utc)
-    items = observe.read([{"kind": "answer", "at": now, "source": "you", "data": body.model_dump(exclude_none=True)}], now)
+    at = now if body.at is None or body.at.tzinfo is None else min(now, body.at + observe.clock_off(body.at, now))
+    items = observe.read([{"kind": "answer", "at": at, "source": "you", "data": body.model_dump(exclude_none=True, exclude={"at"})}], now)
     await keep.add(s, _uid(user), items, now)
     return await _state(s, user, now)
 

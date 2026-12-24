@@ -12,6 +12,7 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
+import com.example.saarthi_core.me.Outbox
 import com.google.android.gms.location.ActivityRecognition
 import com.google.android.gms.location.ActivityTransition
 import com.google.android.gms.location.ActivityTransitionRequest
@@ -126,11 +127,13 @@ object ActivityWatcher {
         val nowElapsed = SystemClock.elapsedRealtimeNanos()
         for (event in result.transitionEvents) {
             val atMs = nowWall - (nowElapsed - event.elapsedRealTimeNanos) / 1_000_000
+            val before = state.current
             state.onTransition(
                 Motion.fromDetected(event.activityType),
                 entered = event.transitionType == ActivityTransition.ACTIVITY_TRANSITION_ENTER,
                 atMs = atMs,
             )
+            if (state.current != before) Outbox.get(context).motion(state.current, atMs)
         }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putString(KEY, state.save()) }
         Log.i(TAG, "motion ${state.current} since ${state.sinceMs}")

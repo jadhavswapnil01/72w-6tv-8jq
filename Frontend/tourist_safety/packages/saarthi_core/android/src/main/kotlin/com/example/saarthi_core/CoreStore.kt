@@ -176,6 +176,11 @@ internal class CoreStore(context: Context) {
         get() = prefs.getBoolean(K_SHARE_CELLS, false)
         set(value) = prefs.edit { putBoolean(K_SHARE_CELLS, value) }
 
+    /** This account has "Saarthi understands your day": the phone notes where it was (me/Outbox). */
+    var understanding: Boolean
+        get() = prefs.getBoolean(K_UNDERSTANDING, false)
+        set(value) = prefs.edit { putBoolean(K_UNDERSTANDING, value) }
+
     /** The watchdog found the guardian dead and Android would not let it restart (see GuardianService.RESTART_HINT). */
     var restartBlocked: Boolean
         get() = prefs.getBoolean(K_RESTART_BLOCKED, false)
@@ -217,5 +222,6 @@ internal class CoreStore(context: Context) {
         const val K_NEARBY_ZONES = "nearbyZones"
         const val K_ZONES_MARK = "zonesMark"
         const val K_DEV_FLAGS = "devFlags"
+        const val K_UNDERSTANDING = "understanding"
     }
 }

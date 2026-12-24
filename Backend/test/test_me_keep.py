@@ -159,6 +159,9 @@ async def test_only_whoever_has_it_is_asked_for_more(s, monkeypatch):
         assert got["kept"] == 13 and got["go_on"] and got["state"]["place"]["item"] == "g"
         got = (await c.post("/v2/me/said", json={"what": "done", "item": "g"})).json()
         assert got["today"] == [{**got["today"][0], "item": "g", "state": "done"}]
+        tapped = (datetime.now(timezone.utc) + timedelta(minutes=1)).replace(microsecond=0).isoformat()      # a clock that is a little fast
+        got = (await c.post("/v2/me/said", json={"what": "skipped", "item": "g", "at": tapped})).json()
+        assert got["today"][0]["state"] == "skipped"
         assert (await c.put("/v2/me/pause", params={"yes": True})).status_code == 204
         assert not (await c.post("/v2/me/observe", json=batch)).json()["go_on"]
         assert (await c.get("/v2/me/history")).json()["paused"]
