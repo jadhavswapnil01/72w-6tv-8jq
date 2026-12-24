@@ -9,7 +9,8 @@ import 'package:go_router/go_router.dart';
 import '../core/deeplinks/deep_link_service.dart';
 import '../features/dev/console/answers_page.dart';
 import '../features/dev/console/console_screen.dart';
-import '../features/dev/console/dev_api.dart';
+import '../features/dev/console/switches_page.dart';
+import '../features/dev/dev_access.dart';
 import '../features/dev/console/errors_page.dart';
 import '../features/dev/console/flow_view.dart';
 import '../features/dev/console/guide_raw_page.dart';
@@ -495,6 +496,10 @@ GoRouter buildRouter(AuthState auth) {
                         JobPage(state.pathParameters['name']!),
                   ),
                 ],
+              ),
+              GoRoute(
+                path: 'switches',
+                builder: (context, state) => const SwitchesPage(),
               ),
               GoRoute(
                 path: 'guides',

@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import pulse
+from .. import pulse, switches
 from ..db import Tourist
 from ..dev_access import allowed, require_dev
 from ..intel import clock, db as intel_db, review, trace
@@ -30,8 +30,9 @@ State = Literal["open", "fixed", "test", "aside"]
 
 @me.get("/flags")
 async def flags(user: Tourist = Depends(get_current_user)):
-    """What this account sees that others do not."""
-    return {"dev": allowed(user)}
+    """What this account sees that others do not, and which unfinished things are on for it."""
+    await switches.begin(user)
+    return {"dev": allowed(user), "on": [name for name in switches.ALL if switches.on(name)]}
 
 
 def _ago(**span) -> datetime:
@@ -65,9 +66,11 @@ async def overview():
         pulse.checks(), _else(None, clock.overview()), quota.usage_report(), _else(None, pulse.errors_since(86400)), _else(None, _answers()),
         _else(None, backstage.brief()))
     models = use.get("models", {})
+    await switches.look()
     return {
         "at": datetime.now(timezone.utc).isoformat(), "version": trace.version(), "up_s": int(time.time() - pulse.BEGAN),
         "checks": checks, "machine": pulse.machine(), "answers": answers, "errors": kinds, "guides": guides_now,
+        "switches": [s.title for s in switches.ALL.values() if switches.who(s.name) == "developers"],
         "jobs": None if jobs is None else {
             "all": len(jobs), "off": [j["title"] for j in jobs if not j["enabled"]],
             "failing": [j["title"] for j in jobs if (j["last"] or {}).get("state") in ("failed", "lost", "dropped")]},
@@ -95,6 +98,27 @@ async def models():
     names = {real: name for name, real in catalog.snapshot()["mapped"].items()}
     return {"google": [{"name": m, "stands_for": names.get(m), **u} for m, u in use.get("models", {}).items()],
             "keys": use.get("keys", []), "tasks": use["tasks"], "small": shelf.state(), "memory": pulse.machine()}
+
+
+# ---- switches --------------------------------------------------------------------------------------------------------
+
+class SwitchIn(BaseModel):
+    who: switches.Who
+
+
+@router.get("/switches")
+async def all_switches():
+    return {"switches": await switches.overview()}
+
+
+@router.post("/switches/{name}")
+async def change_switch(name: str, body: SwitchIn):
+    from ..intel.small import shelf
+    if name not in switches.ALL:
+        raise HTTPException(404, "No such switch")
+    await switches.choose(name, body.who)
+    shelf.warm()                                        # a model it needs is loaded now, not while somebody waits
+    return {"switches": await switches.overview()}
 
 
 # ---- jobs ------------------------------------------------------------------------------------------------------------

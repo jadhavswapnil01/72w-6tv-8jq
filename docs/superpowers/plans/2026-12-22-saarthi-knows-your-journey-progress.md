@@ -26,7 +26,7 @@ R2, task by task:
 | 2.11 City guides | Done: downloads, filling, one list, only towns in use get work | `2162078`, `a4bed7f`, and the two after it |
 | 2.12 New tour | Done: one run through Home, Chat, Trip and Map | the commit "A new tour" |
 | 2.13 Small models on the server | Done, the measuring pipeline uses them too | `ba9567a` |
-| 2.14 Teach our own models | The server is ready for both (`small/reader.py`, `small/grounded.py`) and uses the ready-made ones until a pack is there. The sentences are written on the laptop; teaching comes next | `e96e805`, `ddee922` |
+| 2.14 Teach our own models | Both are taught on the laptop, their packs are not on the server yet. The server is ready for them (`small/reader.py`, `small/grounded.py`), at first only for the developer's accounts (3.7), and uses the ready-made ones for everybody else | `e96e805`, `ddee922` |
 | 2.15 Fixes from the second measurement | Done | `4b1d78e` to `8cac788` |
 | 2.16 Words as they are written | Done | the commit "Answers appear while they are written" |
 | 2.17 The right passage first | Measured, not needed (design 23.5) | |
@@ -42,7 +42,7 @@ R3, task by task:
 | 3.4 Developer section | Done: Settings > Developer shows answers with a timeline, what people said, jobs, models and errors, only to the accounts the server names | `b69002e`, `e160e87`, `4e7fb9e` |
 | 3.5 City guides in the developer section | Done: how far each town is, what is built next and why, every step with its time, models and gain, all that is kept with its sources; build now, pause, hide, one section again, delete | the commit "City guides in the developer section" |
 | 3.6 Safer storage | Done: questions of Saarthi's and trips being read stand encrypted in Postgres and go on after a restart, Redis is split into what keeps and what may be dropped, the overview says how old the last backup is | `3a53c47`, `ca98ccb` |
-| 3.7 Switches | Open | |
+| 3.7 Switches | Done: what is not finished is only there for the developer's accounts until it is switched on for everyone. The first two: our own Reader and Checker | the commit "Switches for what is not finished" |
 | 3.8 A plan from the chat goes into the trip | Done: worked out by code before the answer is written, drawn as a card with a map, put into the trip with one tap, changed by hand or in words, also in the middle of the day | `56bf849`, `0fc0366`, `1ad1a3c`, `91bb7f7`, `d1db27b`, `f0d77b8` |
 | Found on the way: what a guide takes for a sight, and photos that cost nothing | Done: offices and car hires are out, no sight is there twice, and the known ones have a free photo with its author, in the guide, the chat, the day plan and the tour | `8d61b16`, `50349ae`, the commit "See it before you go" |
 | Asked for: more room to read | Done: slimmer bars, and the chat's top bar steps aside while somebody reads | `a5aaaa0` |

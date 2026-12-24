@@ -589,8 +589,16 @@ given up with a word. Deadlines of check-ins that are missing in Redis are put b
 
 ### Task 3.7: Switches
 
-- [ ] `DevSwitch('name')` in the app and `switch_on(uid, name)` on the server read one table; unfinished features are
+- [x] `DevSwitch('name')` in the app and `switch_on(uid, name)` on the server read one table; unfinished features are
   wrapped from here on. Test: `off for everyone, on for the developer account, on for all when released`. Commit.
+
+Built as: `server/switches.py` (each switch is declared there and appears in the list by itself; the table `switches` keeps only
+what was chosen), `/v2/dev/switches`, `/v2/me/flags` (`on`), app `lib/features/dev/dev_access.dart` and the page
+`console/switches_page.dart`; test `test_switches.py`.
+Rulings: a request says once who asks (`switches.begin(user)`), and `switches.on("name")` knows it anywhere below, instead of
+handing the account through every function. Three choices: nobody, developers, everyone. The first two switches are our own
+Reader and Checker: their packs can go to the server now and answer only the developer's account until they have proved
+themselves on real messages; everybody else keeps the models of today.
 
 ### Task 3.8: A plan from the chat goes into the trip
 

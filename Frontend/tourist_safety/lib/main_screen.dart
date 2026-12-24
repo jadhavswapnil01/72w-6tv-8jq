@@ -23,6 +23,7 @@ import 'package:tourist_safety/screens/main_page_screens/home_screen.dart';
 import 'package:tourist_safety/screens/main_page_screens/enhanced_map_view_screen.dart';
 import 'package:tourist_safety/features/trips/trip_screen.dart';
 import 'package:tourist_safety/features/chat/ui/chat_tab.dart';
+import 'package:tourist_safety/features/dev/dev_access.dart';
 import 'package:tourist_safety/features/guardian/protection_health.dart';
 import 'package:tourist_safety/features/map/map_warmup.dart';
 import 'package:tourist_safety/features/mesh/mesh_radio_status.dart';
@@ -117,7 +118,10 @@ class MainShellState extends ConsumerState<MainShell>
     _life = AppLifecycleListener(onResume: () {
       _checkProtection();
       _checkForUpdate();
+      unawaited(DevAccess.instance.refresh());
     });
+    unawaited(DevAccess.instance.restore());
+    Future.delayed(const Duration(seconds: 8), DevAccess.instance.refresh);
     Future.delayed(const Duration(seconds: 6), _checkProtection);
     Future.delayed(const Duration(seconds: 10), _checkForUpdate);
 

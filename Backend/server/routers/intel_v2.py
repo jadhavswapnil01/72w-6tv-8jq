@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from server.db import Authority, AuthorityRole, Tourist
 from server.routers.auth import get_current_authority, get_current_user
 
+from .. import switches
 from ..intel import db as intel_db, feedback, trace
 from ..intel.common import cache as cache_mod
 from ..intel.cities import active_cities
@@ -490,6 +491,7 @@ async def chat_stream(body: ChatIn, user: Tourist = Depends(get_current_user), a
         from ..intel.chat import agent, tools
         from ..intel.kb import prefetch
         try:
+            await switches.begin(user)
             async with intel_db.session() as s:
                 ctx = tools.Ctx(s=s, user_id=uid, account_id=user.id, trip=[t.model_dump() for t in body.trip],
                                 use_trip=bool(body.trip) if body.use_trip is None else body.use_trip,

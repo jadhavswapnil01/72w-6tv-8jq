@@ -15,6 +15,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Optional
 
+from ... import switches
 from . import shelf
 
 logger = logging.getLogger(__name__)
@@ -57,11 +58,12 @@ def _load():
     return session, tokenizer, json.loads((folder / "labels.json").read_text(encoding="utf-8"))
 
 
-_model = shelf.lazy(_load, "reader", wanted=lambda: ready())
+_model = shelf.lazy(_load, "reader", wanted=lambda: shelf.enabled() and shelf.has_own(JOB) and switches.who("own_reader") != "nobody")
 
 
 def ready() -> bool:
-    return shelf.enabled() and shelf.has_own(JOB)
+    """For the one who asks (server/switches.py)."""
+    return shelf.enabled() and shelf.has_own(JOB) and switches.on("own_reader")
 
 
 def _keep(parts: list[Optional[int]], most: int) -> list[int]:

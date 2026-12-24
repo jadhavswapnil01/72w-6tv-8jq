@@ -34,6 +34,7 @@ class ConsoleScreen extends StatelessWidget {
       final open = answers.number('open') ?? 0, errors = d.number('errors') ?? 0;
       String of(num? free, num? all, String unit) => free == null || all == null ? 'unknown' : '$free of $all $unit';
       String gb(num? mb) => mb == null ? '' : (mb / 1024).toStringAsFixed(1);
+      final hidden = d.words('switches');
       final backup = checks.where((c) => c['name'] == 'backup').firstOrNull;
 
       return [
@@ -109,6 +110,12 @@ class ConsoleScreen extends StatelessWidget {
               title: 'Models',
               subtitle: '${count(models.number('calls'))} calls today${models.words('resting').isEmpty ? '' : ', ${models.words('resting').length} resting'}',
               onTap: () => context.push(Routes.devModels),
+            ),
+            DevRow(
+              icon: Iconsax.toggle_on_circle,
+              title: 'Switches',
+              subtitle: hidden.isEmpty ? 'Nothing is hidden from others' : 'Only for developers: ${hidden.join(', ')}',
+              onTap: () => context.push(Routes.devSwitches),
             ),
             DevRow(
               icon: Iconsax.warning_2,

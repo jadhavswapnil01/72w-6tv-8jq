@@ -22,6 +22,7 @@ from typing import Any, Optional
 
 from pydantic import BaseModel, Field
 
+from ... import switches
 from ..llm import LLMError
 from ..llm.run import TRAIL, run_json
 from ..trips import plan as plan_mod
@@ -240,6 +241,7 @@ async def one(case: dict, models: Optional[list[str]], judged: bool) -> Result:
     TRAIL.set(trail := [])
     begun = started = time.monotonic()
     first = None
+    switches.as_developer()                                     # with all that is ready, also what others do not have yet
     r.look = look = await route.look(case["q"], moment=prompt.moment_text(ctx, ctx.plan), before=list(case.get("history", [])))
     r.looked = time.monotonic() - started
     look = route.adjust(look, moving=bool(plan_mod.moment(ctx.plan, ctx.now).travelling))

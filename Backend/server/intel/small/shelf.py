@@ -243,7 +243,9 @@ def prepare() -> None:
 async def prefetch(delay_s: float = 45) -> None:
     """For a process that answers people, once at its start."""
     global _answers_here
+    from ... import switches
     _answers_here = True
+    await switches.look()                                       # they say which of our own are used at all
     warm()                                                      # what is here already, before the first one asks
     await asyncio.sleep(delay_s)
     await asyncio.to_thread(prepare)

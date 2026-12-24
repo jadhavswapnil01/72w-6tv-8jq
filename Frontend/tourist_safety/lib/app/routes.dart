@@ -46,6 +46,7 @@ abstract final class Routes {
   static const devModels = '$dev/models';
   static const devErrors = '$dev/errors';
   static const devGuides = '$dev/guides';
+  static const devSwitches = '$dev/switches';
   static String devAnswer(String id) => '$devAnswers/${_seg(id)}';
   static String devCase(String key) => '$devSaid/${_seg(key)}';
   static String devJob(String name) => '$devJobs/${_seg(name)}';

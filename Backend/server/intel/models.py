@@ -479,6 +479,15 @@ class KbStep(IntelBase):
     error = Column(Text)
 
 
+class SwitchChoice(IntelBase):
+    """Who has a thing that is not finished (server/switches.py), where somebody chose it."""
+    __tablename__ = "switches"
+
+    name = Column(String(40), primary_key=True)
+    who = Column(String(12), nullable=False)                         # nobody | developers | everyone
+    at = Column(DateTime(timezone=True), nullable=False)
+
+
 class Kept(IntelBase):
     """What must outlive a restart and an emptied cache (common/kept.py): a question of Saarthi's that waits for its answer, a
     trip that is being read. What it says is encrypted; it goes when its time is over."""
