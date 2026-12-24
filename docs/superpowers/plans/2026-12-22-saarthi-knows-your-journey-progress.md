@@ -11,8 +11,8 @@
 | R1 Repairs (3.1.0) | Merged and live since 23 December 2026, pull request 22 |
 | R2 Answers you can trust (3.2.0) | Merged and live since 23 December 2026, pull request 23; our own taught models (2.14) follow without a deploy |
 | R3 Foundations (3.3) | 3.3.0 to 3.3.3 merged and live since 23 December 2026 (pull requests 24, 25, 26): flows, thumbs and what the owner asked for on the way. 3.3.4 (27) writes the whole answer first and its cards after it. The clock (28) and the server side of the developer section (29) are live since 24 December, its pages with 3.3.7 (30). 3.3.8 (31) brings the plan for a day, 3.3.9 (32) photos of sights, the numbered pins and the new judgement of areas |
-| R4 Saarthi understands (3.4) | Built and tested, pull request 34, on top of 3.3.10 (33), both waiting to be merged. Behind the switch `understanding` (first only the developer), except the train ticket card, which everybody gets. Open: the two steps of 4.5 that need our own taught models on the phone |
-| R5 The new Trip page (3.5) | Begun, pull request 35 on top of 34: marks (5.1) are done, the server knows several trips (5.2), the page follows |
+| R4 Saarthi understands (3.4) | Built and tested, pull request 34, live since 24 December. Behind the switch `understanding` (first only the developer), except the train ticket card, which everybody gets. Open: the two steps of 4.5 that need our own taught models on the phone |
+| R5 The new Trip page (3.5) | Under way: marks and the server side of several trips are live with 3.5.0 (35), the rest is on 3.5.1: marks (5.1), several trips (5.2), the order of the day (5.3) and the page (5.4) are done; managing the day (5.5) and tickets, money, memories (5.6) follow |
 | R6 to R10 | Not started, but for the judgement of areas (7.1); each task is read again against the code before it begins |
 
 R2, task by task:
@@ -308,6 +308,19 @@ Each line: what was decided, why, and what it costs if it was wrong.
 - Nights and ways between two trips are no gaps any more: they are at home then.
 - A fresh start did not empty the tables of R4 (observations, claims, pauses, questions). It does now, and a test compares its
   list and that of "Delete account" with every table that is about a person.
+
+- The page is good from the plan alone. What Saarthi saw counts before the clock where it is at least 0.6 sure, and then the card shows
+  how sure it is and how it knows.
+- Until four in the morning the page still shows the evening's day. The day strip, "Tomorrow" and tonight's bed go by the same rule.
+- The open question stands right under the card, not below tonight: it is about now.
+- "All done" is said only when everything was ticked or skipped. Places whose time went by without a tick read "1 of 3 done", and their
+  circles stay clear.
+- A warning about something of today stands on its own line and nowhere else; only what is about later days or the whole trip comes under
+  "Needs a look".
+- "To do around" and "Must see here" became one strip of pictures without what is on the plan already.
+- Edits, moves and removals of the page go through `TripChanges`, so each has Undo; the question "Remove from the trip?" is gone.
+- No app tests were written for the page (owner's rule); it was drawn at 412 and 320 px, light and dark, text 1.0 and 1.6, and the card
+  in thirteen situations.
 
 ## Small things left for later
 

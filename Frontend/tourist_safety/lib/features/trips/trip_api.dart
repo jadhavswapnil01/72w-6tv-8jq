@@ -16,6 +16,51 @@ import 'trip_line.dart';
 import 'trip_marks.dart';
 import 'trip_plan.dart';
 
+/// One of several trips: the plan holds one after the other, and the server cuts them apart and names them after their towns
+/// (Backend/server/intel/trips/split.py).
+@immutable
+class TripBrief {
+  const TripBrief({
+    required this.id,
+    required this.title,
+    this.named = false,
+    this.closed = false,
+    this.from,
+    this.to,
+    this.items = const {},
+    this.visits = 0,
+    this.done = 0,
+    this.skipped = 0,
+  });
+
+  factory TripBrief.fromJson(Map<String, Object?> j) => TripBrief(
+    id: '${j['id']}',
+    title: '${j['title'] ?? 'Your trip'}',
+    named: j['named'] == true,
+    closed: j['state'] == 'closed',
+    from: tripDay(j['from'] as String?),
+    to: tripDay(j['to'] as String?),
+    items: {for (final i in (j['items'] as List? ?? const [])) '$i'},
+    visits: (j['visits'] as num?)?.toInt() ?? 0,
+    done: (j['done'] as num?)?.toInt() ?? 0,
+    skipped: (j['skipped'] as num?)?.toInt() ?? 0,
+  );
+
+  final String id, title;
+
+  /// They gave it this name.
+  final bool named;
+
+  /// It is over and no longer on the plan.
+  final bool closed;
+  final DateTime? from, to;
+  final Set<String> items;
+  final int visits, done, skipped;
+
+  int get days => from == null ? 0 : daysBetween(from!, to ?? from!) + 1;
+  bool isOn(DateTime day) => !closed && from != null && !day.isBefore(from!) && !day.isAfter(to ?? from!);
+}
+
 /// The trip as the server sees it: the plan, the numbers at the top, and the suggestions.
 @immutable
 class TripView {
@@ -26,6 +71,7 @@ class TripView {
     this.tipsPending = false,
     this.missing = const [],
     this.rail = const {},
+    this.trips = const [],
     this.keptAt,
   });
 
@@ -42,6 +88,7 @@ class TripView {
       for (final MapEntry(:key, :value) in (j['rail'] as Map? ?? const {}).entries)
         if (value is Map) '$key': RailTicket.fromJson(value.cast<String, Object?>()),
     },
+    trips: [for (final t in (j['trips'] as List? ?? const []).whereType<Map>()) TripBrief.fromJson(t.cast<String, Object?>())],
     keptAt: keptAt,
   );
 
@@ -56,8 +103,25 @@ class TripView {
   /// Train tickets ahead, by item.
   final Map<String, RailTicket> rail;
 
+  /// The trips the plan holds, in their order.
+  final List<TripBrief> trips;
+
   /// Set when this is the copy kept on the phone (no network).
   final DateTime? keptAt;
+
+  /// The trip [day] is about: the one they are on, one that ended the day before, the next one, else the last.
+  TripBrief? tripOn(DateTime day) =>
+      trips.where((t) => t.isOn(day)).firstOrNull ??
+      trips.where((t) => t.to != null && daysBetween(t.to!, day) == 1).firstOrNull ??
+      trips.where((t) => t.from?.isAfter(day) ?? false).firstOrNull ??
+      trips.lastOrNull;
+
+  /// What is on [trip]. What no trip has yet (just added) belongs to the one that is looked at.
+  List<TripItem> itemsOf(TripBrief? trip) {
+    if (trip == null || trips.length < 2) return plan.items;
+    final others = {for (final t in trips) if (t.id != trip.id) ...t.items};
+    return [for (final i in plan.items) if (!others.contains(i.id)) i];
+  }
 
   List<TripSuggestion> forItem(String id) => [for (final s in suggestions) if (s.item == id) s];
 }
@@ -198,8 +262,11 @@ class TripApi {
       if (await kept(asNow: true) case final v?) return v;
     }
     try {
-      final v = await _take(await _chat.send('GET', '/v2/trip'));
+      final had = (await kept())?.plan.items.length ?? 0;
+      // Trips that are over leave the plan; they stay under "Your trips".
+      final v = await _take(await _chat.send('GET', '/v2/trip', query: const {'trips': 'true'}));
       _reached = true;
+      if (v.plan.items.length < had) unawaited(_syncStops());
       return v;
     } catch (_) {
       _reached = false;
@@ -230,8 +297,8 @@ class TripApi {
   Future<TripView> save(TripPlan plan, {required int rev, bool force = false}) async {
     try {
       final j = await _chat.send('PUT', '/v2/trip', body: {'rev': rev, 'plan': plan.toJson(), 'force': force});
-      _marked = null;
       final view = await _take(j);
+      _marked = DateTime.now(); // it is the newest there is: nobody has to ask for it again
       await _syncStops();
       changed.value++;
       return view;
@@ -239,6 +306,33 @@ class TripApi {
       if (e.message.contains('changed on another device')) throw const TripConflict();
       rethrow;
     }
+  }
+
+  /// Every trip: what is on and to come, then those that are over, the newest first.
+  Future<List<TripBrief>> trips() async {
+    final j = (await _chat.send('GET', '/v2/trips') as Map).cast<String, Object?>();
+    return [for (final t in (j['trips'] as List? ?? const []).whereType<Map>()) TripBrief.fromJson(t.cast<String, Object?>())];
+  }
+
+  /// A trip that is over, to look at.
+  Future<TripView> past(String trip) async =>
+      TripView.fromJson((await _chat.send('GET', '/v2/trips/$trip') as Map).cast<String, Object?>());
+
+  /// Without a [title] it is named after its towns again.
+  Future<void> nameTrip(String trip, String? title) async => _moved(await _chat.send('PUT', '/v2/trips/$trip', body: {'title': title}));
+
+  /// It is over: off the plan, and to be found under "Your trips". [openTrip] takes that back.
+  Future<void> closeTrip(String trip) async => _moved(await _chat.send('POST', '/v2/trips/$trip/close'));
+  Future<void> openTrip(String trip) async => _moved(await _chat.send('POST', '/v2/trips/$trip/open'));
+
+  /// A trip that is over goes for good.
+  Future<void> dropTrip(String trip) => _chat.send('DELETE', '/v2/trips/$trip');
+
+  Future<void> _moved(Object? view) async {
+    await _take(view);
+    _marked = DateTime.now();
+    unawaited(_syncStops());
+    changed.value++;
   }
 
   Future<TripPreview> preview(TripPlan plan) async {

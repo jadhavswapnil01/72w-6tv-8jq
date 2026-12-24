@@ -767,7 +767,7 @@ trips_list.dart`; test `Backend/test/test_trip_store.py`.
 `async def close(uid, trip_id)`; `GET /v2/trips`, `POST /v2/trips`, `POST /v2/trips/{id}/close`; `/v2/trip` serves the
 active one.
 
-- [ ] Tests: `one item is one trip`; `two trips touching on one day: every item in exactly one`; `undated items stay with the
+- [x] Tests: `one item is one trip`; `two trips touching on one day: every item in exactly one`; `undated items stay with the
   active trip`; `closes 12 h after the last item`; `the present plan is moved once, and the old copy stays readable for a
   month`. Commit.
 
@@ -777,7 +777,7 @@ active one.
 **Interfaces:** `TripSections sectionsOf(TripPlan plan, MeState me, DateTime now)` with `now, today, tonight, question,
 coming, earlier, anyDay, progress`.
 
-- [ ] Tests: `day four: today first, three earlier days closed at the end`; `after 18:00 tomorrow is open`; `00:30 still
+- [x] Tests: `day four: today first, three earlier days closed at the end`; `after 18:00 tomorrow is open`; `00:30 still
   shows the evening's day` (review focus 2); `items without a date under Any day`; `nothing left today: tonight and
   tomorrow`; `trip over: recap first`. Commit.
 
@@ -786,9 +786,9 @@ coming, earlier, anyDay, progress`.
 **Files:** replace `trip_screen.dart` body; create `trip_header.dart`, `now_faces.dart`, `today_list.dart`,
 `day_line.dart`; test `test/features/trips/trip_page_test.dart`.
 
-- [ ] Tests: `each of the 12 phases draws its face without overflow at 320 and 412 px, text 1.0 and 1.6`; `no paragraph
+- [x] Tests: `each of the 12 phases draws its face without overflow at 320 and 412 px, text 1.0 and 1.6`; `no paragraph
   longer than two lines before a tap`; `every line has a spoken label`.
-- [ ] Follow the picture in design section 7; use `glance.dart` parts and the tokens. Commit.
+- [x] Follow the picture in design section 7; use `glance.dart` parts and the tokens. Commit.
 
 ### Task 5.5: Managing it
 

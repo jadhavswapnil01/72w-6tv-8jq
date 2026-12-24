@@ -61,7 +61,7 @@ import 'package:tourist_safety/features/trips/trip_changes.dart';
 import 'package:tourist_safety/features/trips/trip_next_up.dart';
 import 'package:tourist_safety/features/trips/trip_marks.dart';
 import 'package:tourist_safety/features/trips/trip_plan.dart';
-import 'package:tourist_safety/features/trips/trip_screen.dart' show TripItemSheet;
+import 'package:tourist_safety/features/trips/trip_item_sheet.dart' show TripItemSheet;
 import 'package:tourist_safety/main_screen.dart';
 import 'package:tourist_safety/providers/sse_providers.dart';
 import 'package:tourist_safety/services/api_service.dart';
