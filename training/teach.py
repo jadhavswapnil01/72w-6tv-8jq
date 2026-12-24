@@ -2,6 +2,7 @@
 only some of them; the others are left out of its loss.
 
     training/out/env/Scripts/python training/teach.py mmbert-small [--epochs 5] [--as name] [--rows 2000]
+                                                      [--after small3,muril3]   learns what these think, on average, as well
 
 Needs training/data.py to have run. The round that does best on the checking set is kept; the hand-labelled messages are
 looked at once, at the end. Writes training/out/reader/<name>/: model.pt, the tokenizer, scores.json.
@@ -27,7 +28,7 @@ from server.intel.small.reader import _spans  # noqa: E402
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 from torch import nn  # noqa: E402
-from transformers import AutoModel, AutoTokenizer  # noqa: E402
+from transformers import AutoConfig, AutoModel, AutoTokenizer  # noqa: E402
 from transformers.utils import logging as hf_logging  # noqa: E402
 
 hf_logging.set_verbosity_error()
@@ -36,6 +37,7 @@ MAX_TOKENS = 160                                  # the message and what was sai
 WEIGHT = {"asks": 1.0, "length": 0.4, "kind": 0.6, "needs": 0.6, "flags": 0.6, "feels": 0.4, "said": 0.4, "likes": 0.3, "marks": 0.4}
 MISSED = {"danger": 4.0}                          # one danger that is not seen counts as much as so many false ones
 FROM_JUDGE = 0.25                                 # how much of the second reader's doubt is taught along with the label
+FROM_TEACHERS = 0.5                               # how much counts what the Readers taught before think, where there is a label
 WARM = 1 / 12                                     # of all rounds, in which it learns faster and faster
 ROOM = 3072                                       # words and fill in one batch
 OTHER_TOPIC = 0.3                                 # of the messages that stand alone, so many follow an unrelated exchange
@@ -60,6 +62,7 @@ def encode(tok, r: dict, before=None) -> dict:
         item[head] = values.index(r[head]) if r.get(head) in values else -100
     chances = r.get("chances") or {}
     item["soft"] = [chances.get(k, 0.0) for k in L.ASKS] if chances and item["asks"] >= 0 else None
+    item["teachers"] = r.get("teachers")
     for head, values in L.MANY.items():
         if head == "flags":
             item[head] = [float(r.get(f) or 0) for f in values]
@@ -119,10 +122,40 @@ def batches(items: list[dict], size: int, pad: int, rng: random.Random | None = 
         for head in L.MANY:
             b[head] = torch.tensor([p[head] for p in part])
             b[head + "_known"] = torch.tensor([p[head + "_known"] for p in part])
+        if any(p["teachers"] is not None for p in part):
+            b["taught"] = torch.tensor([float(p["teachers"] is not None) for p in part])
+            b["teachers"] = torch.tensor(np.stack([p["teachers"] if p["teachers"] is not None else np.zeros(HEADS_WIDE, np.float32) for p in part]))
         # What there is to learn in it, found here: asking the graphics card for it would stop it a dozen times a step.
         b["has"] = ({h for h in L.SINGLE if any(p[h] >= 0 for p in part)} | {h for h in L.MANY if any(any(p[h + "_known"]) for p in part)}
                     | {"marks" for p in part if any(m != -100 for m in p["marks"])})
         yield b
+
+
+PLACES, HEADS_WIDE = {}, 0                        # where each output stands in a row of what the teachers think
+for _head, _values in {**L.SINGLE, **L.MANY}.items():
+    PLACES[_head] = slice(HEADS_WIDE, HEADS_WIDE + len(_values))
+    HEADS_WIDE += len(_values)
+
+
+def think(names: list[str], rows: list[dict], device) -> np.ndarray:
+    """What the Readers taught before think of each row, as chances, on average."""
+    total = np.zeros((len(rows), HEADS_WIDE), np.float32)
+    for name in names:
+        folder, started = OUT / "reader" / name, time.monotonic()
+        tok = AutoTokenizer.from_pretrained(folder)
+        model = Reader(AutoModel.from_config(AutoConfig.from_pretrained(folder), attn_implementation="sdpa")).to(device)
+        model.load_state_dict(torch.load(folder / "model.pt", map_location=device, weights_only=True))
+        t = json.loads((folder / "scores.json").read_text(encoding="utf-8"))["temperature"]
+        order = sorted(range(len(rows)), key=lambda i: len(rows[i]["text"]) + len("".join(rows[i].get("before") or ())))
+        for s in range(0, len(order), 4096):
+            some = order[s:s + 4096]
+            got = answers_of(model, [encode(tok, rows[i]) for i in some], tok.pad_token_id, device)
+            for head, at in PLACES.items():
+                z = np.stack(got[head])
+                total[some, at] += softmax(z / (t if head == "asks" else 1.0)) if head in L.SINGLE else 1 / (1 + np.exp(-z))
+        del model
+        print(f"  {name} has read {len(rows)} messages in {time.monotonic() - started:.0f} s", flush=True)
+    return total / len(names)
 
 
 def onto(b: dict, device) -> dict:
@@ -149,8 +182,23 @@ class Reader(nn.Module):
         return out
 
 
-def loss_of(out: dict, b: dict, weights: dict) -> torch.Tensor:
+def from_teachers(out: dict, b: dict) -> torch.Tensor:
+    """How far the answers are from what the teachers think. Where there is no label they are all there is to learn from."""
     total = 0.0
+    for head, at in PLACES.items():
+        z, target = out[head].float(), b["teachers"][:, at]
+        if head in L.SINGLE:
+            each = -(target * nn.functional.log_softmax(z, 1)).sum(1)
+        else:
+            each = nn.functional.binary_cross_entropy_with_logits(z, target, reduction="none").mean(1)
+        total = total + WEIGHT[head] * (each * b["taught"]).sum() / b["taught"].sum()
+    return total
+
+
+def loss_of(out: dict, b: dict, weights: dict) -> torch.Tensor:
+    if "teachers" in b:
+        return FROM_TEACHERS * from_teachers(out, b) + (1 - FROM_TEACHERS) * loss_of(out, {k: v for k, v in b.items() if k != "teachers"}, weights)
+    total = torch.zeros((), device=out["asks"].device)
     for head in L.SINGLE:
         if head not in b["has"]:
             continue
@@ -307,7 +355,8 @@ def danger_report(model, tok, device, show: bool = True) -> dict:
     return out
 
 
-def main(base: str, epochs: int, name: str, rows: int, size: int, rate: float, words: bool = False, seed: int = 13) -> None:
+def main(base: str, epochs: int, name: str, rows: int, size: int, rate: float, words: bool = False, seed: int = 13,
+         after: list[str] | None = None) -> None:
     random.seed(seed)
     torch.manual_seed(seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -317,6 +366,13 @@ def main(base: str, epochs: int, name: str, rows: int, size: int, rate: float, w
     train_rows, val_rows = (read(OUT / "data" / "reader" / f"{n}.jsonl") for n in ("train", "val"))
     if rows:
         train_rows, val_rows = train_rows[:rows], val_rows[:max(200, rows // 10)]
+    if after:
+        import data
+        aside = data.set_aside(train_rows, val_rows)[:rows or None]
+        for r, chances in zip(train_rows + aside, think(after, train_rows + aside, device)):
+            r["teachers"] = chances
+        print(f"  {len(aside)} messages without a label are taught along", flush=True)
+        train_rows = train_rows + aside
     hand_rows = write.hand_labelled()
     val, hand = [encode(tok, r) for r in val_rows], [encode(tok, r) for r in hand_rows]
     exchanges = collections.defaultdict(list)                     # unrelated talk to put before messages that stand alone
@@ -374,7 +430,7 @@ def main(base: str, epochs: int, name: str, rows: int, size: int, rate: float, w
     t = certainty(val_out, val)
     print(f"  certainty is divided by {t:.2f}; the hand-labelled messages, never taught:")
     hand_out = answers_of(model, hand, pad, device)
-    scores = {"base": base, "taught": len(train_rows), "rounds": epochs, "rate": rate, "words": words, "temperature": t, "check": score(val_out, val),
+    scores = {"base": base, "after": after or [], "taught": len(train_rows), "rounds": epochs, "rate": rate, "words": words, "temperature": t, "check": score(val_out, val),
               "hand": hand_report(softmax(np.stack(hand_out["asks"]) / t), hand_rows),
               "leans": score(hand_out, [h | {"flags": [0, 0, float(r.get("leans", r["asks"] == "follow"))], "flags_known": [0, 0, 1.0]}
                                         for h, r in zip(hand, hand_rows)]).get("leans")}
@@ -400,5 +456,6 @@ if __name__ == "__main__":
     a.add_argument("--rate", type=float, default=5e-5)
     a.add_argument("--words", action="store_true", help="teach the word table too: slower, twice the memory")
     a.add_argument("--seed", type=int, default=13)
+    a.add_argument("--after", default="", help="names of Readers taught before, with commas")
     a = a.parse_args()
-    main(a.base, a.epochs, a.name or a.base, a.rows, a.batch, a.rate, a.words, a.seed)
+    main(a.base, a.epochs, a.name or a.base, a.rows, a.batch, a.rate, a.words, a.seed, [n for n in a.after.split(",") if n])

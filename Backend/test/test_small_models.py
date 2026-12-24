@@ -90,9 +90,11 @@ async def test_the_reader_understands_what_leans_on_the_message_before(monkeypat
     async def second(name, text):
         return got["second"]
     monkeypatch.setattr(heads, "read", second)
-    reads("fact", needs={"guide": 0.9})
     got["second"] = [("trip line trip", 0.9), ("fact line guide", 0.1)]
-    assert await route.own_look("is it open on Monday?", said) is None, "two readings that differ are not sure"
+    reads("fact", needs={"guide": 0.9})
+    assert (await route.own_look("is it open on Monday?", said)).intent == "fact", "it is sure by itself"
+    reads("fact", 0.7, needs={"guide": 0.9})
+    assert await route.own_look("is it open on Monday?", said) is None, "not sure, and the other one reads it differently"
     got["second"] = [("follow line -", 0.8), ("fact line guide", 0.19), ("trip line trip", 0.01)]
     assert (await route.own_look("is it open on Monday?", said)).intent == "fact", "with what was said before nothing stands alone"
     got["second"] = []

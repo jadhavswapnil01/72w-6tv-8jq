@@ -26,7 +26,7 @@ R2, task by task:
 | 2.11 City guides | Done: downloads, filling, one list, only towns in use get work | `2162078`, `a4bed7f`, and the two after it |
 | 2.12 New tour | Done: one run through Home, Chat, Trip and Map | the commit "A new tour" |
 | 2.13 Small models on the server | Done, the measuring pipeline uses them too | `ba9567a` |
-| 2.14 Teach our own models | Both are taught on the laptop, their packs are not on the server yet. The server is ready for them (`small/reader.py`, `small/grounded.py`), at first only for the developer's accounts (3.7), and uses the ready-made ones for everybody else | `e96e805`, `ddee922` |
+| 2.14 Teach our own models | Both are taught on the laptop, their packs are not on the server yet. The Reader (learned from the four before it, 270 MB, 15 ms) alone is sure of 79 of 100 test messages and right on each of them, so the older part is asked only when it is not (3.4.0); it sees 23 of 26 dangers in plain words, 1 of 27 calm messages is taken for one. The server is ready for them (`small/reader.py`, `small/grounded.py`), at first only for the developer's accounts (3.7), and uses the ready-made ones for everybody else | `e96e805`, `ddee922` |
 | 2.15 Fixes from the second measurement | Done | `4b1d78e` to `8cac788` |
 | 2.16 Words as they are written | Done | the commit "Answers appear while they are written" |
 | 2.17 The right passage first | Measured, not needed (design 23.5) | |
