@@ -252,6 +252,29 @@ def test_the_day_goes_on_where_and_when_something_booked_ends():
     assert m.here == (PLACES[9].lat, PLACES[9].lng) and m.plan.visits[0].start >= 15 * 60 and "Puppet show" not in names(m)
 
 
+def test_what_is_going_on_now_stands_in_the_day():
+    show = Plan(items=[booked("b", "Puppet show", "13:30", "15:00", i=9)])
+    stops = draft.card(town(), made(THU, plan=show, now=TWO))["stops"]
+    assert [stops[0][k] for k in ("name", "start", "end", "fixed", "item_id")] == ["Puppet show", "13:30", "15:00", True, "b"] and stops[1]["start"] >= "15:00"
+    # their own list has it after the fort: they are late for it, and it stays where they have it
+    late = made(THU, plan=show, now=TWO, start=14 * 60, on_time=True, here=(LAT, LNG), order=["p1", "t:b"], only={"p1", "t:b"})[0]
+    assert names(late) == ["Old Fort", "Puppet show"] and late.plan.visits[1].trouble == "late"
+
+
+def test_what_has_begun_of_an_earlier_plan_stays_in_the_trip():
+    trip = Plan(items=[Item(id=f"day_2026-12-24_p{i}", kind="visit", place=Spot(name=PLACES[i - 1].name, city="Pune", lat=PLACES[i - 1].lat, lng=PLACES[i - 1].lng, place_id=i),
+                            start=f"2026-12-24T{h}", source="saarthi") for i, h in ((5, "09:00"), (3, "16:00"))])
+    m = made(THU, plan=trip, now=TWO)[0]
+    assert m.replaces == ["day_2026-12-24_p3"] and "Ganesh Temple" not in names(m)
+
+
+def test_when_everything_known_is_on_other_days_that_is_said():
+    trip = Plan(items=[Item(id=f"day_2026-12-26_p{p.id}", kind="visit", place=Spot(name=p.name, city="Pune", lat=p.lat, lng=p.lng, place_id=p.id),
+                            start="2026-12-26T10:00", source="saarthi") for p in PLACES])
+    m = made(FRI, plan=trip)[0]
+    assert not any(v.stop.kind != "meal" for v in m.plan.visits) and any("other days" in n["text"] for n in m.notes)
+
+
 def test_what_has_begun_stays_and_only_the_rest_is_planned():
     rows = [{"key": "p6", "place_id": 6, "name": "Rose Garden", "start": "09:30", "end": "10:30", "lat": 18.51, "lng": 73.86},
             {"key": "lunch", "kind": "break", "name": "Lunch", "start": "12:30", "end": "13:15"}]

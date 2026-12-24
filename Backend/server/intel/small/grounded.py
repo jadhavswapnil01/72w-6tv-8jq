@@ -192,6 +192,10 @@ DAYS = {"en": "monday tuesday wednesday thursday friday saturday sunday", "hing"
         "ml": "തിങ്കളാഴ്ച ചൊവ്വാഴ്ച ബുധനാഴ്ച വ്യാഴാഴ്ച വെള്ളിയാഴ്ച ശനിയാഴ്ച ഞായറാഴ്ച", "ur": "سوموار منگل بدھ جمعرات جمعہ سنیچر اتوار"}
 
 
+# "Shaniwar Wada", "Raviwar Peth": a place that is named after a day.
+NOT_A_PLACE = r"(?!\s*(?:(?:[wv]aa?da|peth|tala[ovb]|chowk)\b|वाड|वाडा|पेठ|तलाव|तालाब|चौक))"
+
+
 def _any_of(*lists: dict[str, str]) -> str:
     """Latin and Arabic words stand alone, the others are beginnings."""
     words = {w for words in lists for w in " ".join(words.values()).split()}
@@ -203,8 +207,8 @@ _STATE = re.compile(rf"{_any_of(OPEN, CLOSED, FREE)}|\b(?:allowed|banned|prohibi
 # The same for the ready-made checker, which was not tried on the other languages.
 _OPEN_OR_NOT = re.compile(r"\b(?:closed|shut|open|free|allowed|banned|prohibited|forbidden)\b|बंद|खुला|खुली|मुफ़्त|मना", re.I)
 _NOT_THAT = re.compile(r"\bnot (?:allowed|open|permitted|needed|required|closed|free)\b", re.I)
-_DAY = re.compile(rf"{_any_of({k: v for k, v in DAYS.items() if k not in ('en', 'hing')})}|\b(?:mon|tues|wednes|thurs|fri|satur|sun)days?\b|"
-                  r"\b(?:som|mangal|budh|guru|shukra|shani|ravi)[wv]?aa?r\b", re.I)
+_DAY = re.compile(rf"(?:{_any_of({k: v for k, v in DAYS.items() if k not in ('en', 'hing')})}|\b(?:mon|tues|wednes|thurs|fri|satur|sun)days?\b|"
+                  rf"\b(?:som|mangal|budh|guru|shukra|shani|ravi)[wv]?aa?r\b){NOT_A_PLACE}", re.I)
 # Numbers everybody may be told, only as they are and never as a price.
 _HELPLINES = {float(n) for n in helplines.NUMBERS}
 _MIDNIGHT = 1e6

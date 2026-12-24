@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Optional
 
-from ..small.grounded import DAYS
+from ..small.grounded import DAYS, NOT_A_PLACE
 from . import hours
 
 MOST_DAYS = 5
@@ -47,9 +47,11 @@ _HALF = re.compile(r"\bhalf(?: a|[- ])? ?day\b|\baa?dha din\b|आधा दि�
 _HOURS = re.compile(r"\b(\d{1,2}(?:\.5)?)\s*(?:hours?|hrs?|ghant[ae]|घंटे|घंटा|तास)", re.I)
 _COUNT = re.compile(r"\b(\d{1,2}|two|three|four|five|do|teen|char|दो|तीन|चार|पाँच|दोन)[ -]*(?:full |whole )?(?:days?|din|दिन|दिवस|நாள்|రోజు)", re.I)
 _COUNTS = {"two": 2, "do": 2, "दो": 2, "दोन": 2, "three": 3, "teen": 3, "तीन": 3, "four": 4, "char": 4, "चार": 4, "five": 5, "पाँच": 5}
-_WEEKDAYS = [re.compile(_words(" ".join(v.split()[i] for v in DAYS.values() if len(v.split()) == 7),
-                               ("mon mondays", "tue tues tuesdays", "wed wednesdays", "thu thur thurs thursdays", "fri fridays",
-                                "sat saturdays", "sun sundays")[i]), re.I) for i in range(7)]
+_SPOKEN = ("som", "mangal", "budh", "guru|brihaspati", "shukra", "shani", "ravi|it")              # Hindi and Marathi in Latin letters: "ravivarcha"
+_WEEKDAYS = [re.compile("(?:" + _words(" ".join(v.split()[i] for v in DAYS.values() if len(v.split()) == 7),
+                                       ("mon mondays", "tue tues tuesdays", "wed wednesdays", "thu thur thurs thursdays", "fri fridays",
+                                        "sat saturdays", "sun sundays")[i]) +
+                        rf"|\b(?:{_SPOKEN[i]})[wv]aa?r(?:i|la|cha|chi|che)?\b){NOT_A_PLACE}", re.I) for i in range(7)]
 _NEXT = re.compile(r"\b(?:next|coming|agle|agla)\b|अगले|अगला|पुढच्या", re.I)
 
 _MONTHS = ("jan|january|जनवरी|जानेवारी feb|february|फरवरी|फ़रवरी|फेब्रुवारी mar|march|मार्च apr|april|अप्रैल|एप्रिल may|मई "

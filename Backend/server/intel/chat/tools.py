@@ -1012,7 +1012,7 @@ async def t_trip_change(ctx: Ctx, summary: str, changes: Optional[list] = None, 
     by_id = {it.id: it for it in new.items}
     errors = []
     if day_plan and ctx.last_day:                      # all of the plan they see, in place of an earlier one for that day
-        new.items = plans_of_a_day.into_trip(new.items, ctx.last_day)
+        new.items = plans_of_a_day.into_trip(new.items, ctx.last_day, ctx.now.replace(tzinfo=None))
     for c in (changes or [])[:20]:
         if not isinstance(c, dict):
             continue

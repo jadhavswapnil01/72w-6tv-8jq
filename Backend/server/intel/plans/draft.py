@@ -207,6 +207,7 @@ class _Trip:
     here: Optional[Point] = None                                         # where they sleep
     on: Optional[Point] = None                                           # where the day goes on from: they arrive there, or are there now
     fixed: list[tuple[Any, Stop]] = field(default_factory=list)          # their own items of the day
+    begun: list[tuple[Any, Stop]] = field(default_factory=list)          # those that have begun by now, or are over
     others: list[Spot] = field(default_factory=list)                     # what they see on other days
     replaces: list[str] = field(default_factory=list)
 
@@ -229,8 +230,8 @@ def _minute(v: str) -> int:
     return t.hour * 60 + t.minute
 
 
-def _trip_on(plan: Optional[Plan], day: date, city: Any, now: int = -1) -> _Trip:
-    """What their trip holds on that day. [now]: the minute, when it is today: what is over has no say in the rest of it."""
+def _trip_on(plan: Optional[Plan], day: date, city: Any, now: int = -1, still: Iterable[str] = ()) -> _Trip:
+    """What their trip holds on that day. [now]: the minute, when it is today; [still]: what the plan on their screen has ahead."""
     out = _Trip()
     if plan is None or not plan.items:
         return out
@@ -242,26 +243,26 @@ def _trip_on(plan: Optional[Plan], day: date, city: Any, now: int = -1) -> _Trip
         if it.status == "cancelled" or it.kind == "stay":
             continue
         today, sp = day_of(it.start) == day, it.spot()
-        if it.id.startswith("day_") and today:
-            out.replaces.append(it.id)
+        if it.id.startswith("day_") and today:           # an earlier plan from the chat makes way, but not what has begun of it
+            if not has_time(it.start) or _minute(it.start) > now:
+                out.replaces.append(it.id)
+            elif sp is not None and it.id[15:] not in still:
+                out.others.append(sp)
         elif it.kind == "visit" and today and sp is not None and _there(sp, city):
             begins = _minute(it.start) if has_time(it.start) else None
             stay = max(15, _minute(it.end) - begins if begins is not None and has_time(it.end) and day_of(it.end) == day else 60)
-            if begins is not None and begins <= now:
-                out.others.append(sp)
-                if begins + stay > now:
-                    out.start, out.on = max(out.start or 0, begins + stay), _point(sp) or out.on
-                continue
-            out.fixed.append((it, Stop(f"t:{it.id}", it.title or sp.name, sp.lat, sp.lng, stay=stay, value=1.0, at=begins, must=True)))
+            (out.fixed if begins is None or begins > now else out.begun).append(
+                (it, Stop(f"t:{it.id}", it.title or sp.name, sp.lat, sp.lng, stay=stay, value=1.0, at=begins, must=True)))
         elif it.kind == "visit" and sp is not None:
             out.others.append(sp)
         elif it.kind == "travel":
-            if today and has_time(it.start) and _there(it.origin, city) and _minute(it.start) > now:
+            if today and has_time(it.start) and _there(it.origin, city):
                 early, leaves = EARLY_MIN.get(it.mode or "", 10), _minute(it.start)
                 o = it.origin
-                out.fixed.append((it, Stop(f"t:{it.id}", o.name if o else it.label(), o.lat if o else None, o.lng if o else None, stay=early,
-                                           at=leaves - early, kind="leave", must=True)))
-                out.end = min(out.end or leaves, leaves)
+                (out.fixed if leaves > now else out.begun).append(
+                    (it, Stop(f"t:{it.id}", o.name if o else it.label(), o.lat if o else None, o.lng if o else None, stay=early,
+                              at=leaves - early, kind="leave", must=True)))
+                out.end = min(out.end or leaves, leaves) if leaves > now else out.end
             if day_of(it.end) == day and has_time(it.end) and it.to is not None and _there(it.to, city) and \
                     (out_by := _minute(it.end) + (45 if it.mode == "flight" else 30)) > now:
                 out.start, out.on = max(out.start or 0, out_by), _point(it.to) or out.on
@@ -319,13 +320,18 @@ def _soon(now: datetime) -> int:
     return -(-(now.hour * 60 + now.minute + 15) // 5) * 5
 
 
-def _window(ask: Ask, trip: _Trip, day: date, now: datetime) -> tuple[int, int]:
+def _ends(rows: Iterable[dict]) -> int:
+    """When the last of these steps ends."""
+    return max((_of_day(r["end"]) for r in rows), default=0)
+
+
+def _window(ask: Ask, trip: _Trip, day: date, now: datetime, over: int) -> tuple[int, int]:
+    """From when to when the day is planned. [over]: when what has begun of it ends."""
     start, end = ask.when.start, ask.when.end
     if start is None:
         start = 9 * 60 + 30 if ask.pace == "easy" else WHOLE[0]
     if day == now.date():
-        rows = (ask.begun or {}).get("stops")
-        start = max(start, _of_day(rows[-1]["end"]) if rows else 0, 0 if ask.on_time and ask.order else _soon(now))
+        start = max(start, over, 0 if ask.on_time and ask.order else _soon(now))
     start = max(start, trip.start or 0)
     if end is None:                                      # who begins in the afternoon goes on into the evening
         end = max(WHOLE[1], min(22 * 60, start + 240)) if start >= 16 * 60 else WHOLE[1]
@@ -338,24 +344,16 @@ def _rainy(weather: Optional[dict]) -> bool:
 
 def _one_day(town: Town, ask: Ask, day: date, now: datetime, here: Optional[Point], plan: Optional[Plan], known: dict, used: set[str]) -> Made:
     city, light, today = town.city, hours.light_of(town.city.lat, town.city.lng, day), day == now.date()
-    trip, wx = _trip_on(plan, day, city, now.hour * 60 + now.minute if today else -1), town.weather.get(day.isoformat())
-    begun, here = (ask.begun, here if here is not None and km(*here, city.lat, city.lng) <= AROUND_KM else None) if today else (None, None)
-    here = trip.on or here or trip.here
-    out = Made(day, Day(), here, wx, replaces=trip.replaces, begun=begun, chosen=ask.only is not None)
-    over = {r.get("key") for r in (begun or {}).get("stops", [])}
-    used = used | over
-    start, end = _window(ask, trip, day, now)
-    if end - start < 60 and ask.order is None:
-        leaves = next((it for it, s in trip.fixed if s.kind == "leave"), None)
-        out.notes.append({"icon": "schedule", "text": f"No time for a plan: {leaves.label()} leaves at {_clock(_minute(leaves.start))}" if leaves
-                          else "The day is nearly over: tomorrow is free to plan"})
-        return out
-    wet = _rainy(wx) or ask.wet and day == now.date()
+    minute = now.hour * 60 + now.minute if today else -1
+    trip, wx = _trip_on(plan, day, city, minute, ask.before | {*(ask.only or ())}), town.weather.get(day.isoformat())
+    out = Made(day, Day(), None, wx, replaces=trip.replaces, chosen=ask.only is not None)
+    wet = _rainy(wx) or ask.wet and today
     hot = bool(wx and (wx.get("max_c") or 0) >= 35)
     wished = _wished(_unnamed(ask.wishes, [p.name for p in town.places if p.id in town.named]))
     most, longer = PACE.get(ask.pace or "normal", PACE["normal"])
     morning = datetime.combine(day, datetime.min.time(), tzinfo=IST).replace(hour=9)
     towns = [city.name, *(city.aliases or [])]
+    places = _once(town.places, town.facts)
 
     def stop_of(p: Any, **more) -> Stop:
         facts = town.facts.get(p.id, [])
@@ -366,20 +364,51 @@ def _one_day(town: Town, ask: Ask, day: date, now: datetime, here: Optional[Poin
                        "value": _value(p, town, ask, wished, wet, climb), "kind": "" if p.category in wished else p.category, "open": spans,
                        "suits": _suits(p, facts, light, hot, wet), "must": p.id in town.named, **more})
 
-    stops, own, places = [], set(), _once(town.places, town.facts)
-    for it, s in trip.fixed:                             # their own plans of that day; with what the guide knows of the place
-        if s.key in over:
-            continue
+    def theirs(it: Any, s: Stop) -> tuple[Any, Stop]:
+        """One of their own plans of that day, with what the guide knows of the place."""
         p = next((p for p in places if it.kind == "visit" and _is(it.place, p)), None)
-        if ask.wet and wet and it.kind == "visit" and ((p is not None and p.category in OUTDOOR) or p is None and _OUTSIDE.search(s.name)):
-            out.instead.append({"item_id": it.id, "name": s.name})
-            out.notes.append({"icon": "umbrella", "text": f"{s.name} is outdoors: left out while it rains"})
-            continue
         if p is not None:
-            own.add(p.id)
             s = replace(stop_of(p), at=s.at, stay=s.stay if s.at is not None else stop_of(p).stay, must=True)
             s = replace(s, open=None) if s.at is not None else s
         out.about.setdefault(s.key, {}).update(item=it)
+        return p, s
+
+    rows = list((ask.begun or {}).get("stops", [])) if today else []
+    for it, s in trip.begun:                             # what has begun of their own plans
+        _, known_as = theirs(it, s)
+        if known_as.key in (ask.order or ()):            # late for it, and by their own list still on the way there
+            trip.fixed.append((it, s))
+            continue
+        if it.kind == "visit":
+            trip.others.append(it.place)
+        if s.kind != "leave" and s.at + s.stay > minute and known_as.key not in {r.get("key") for r in rows}:         # they are there now
+            rows.append(_row(town, out, 0, Visit(known_as, s.at, s.at + s.stay, None, 0, None), ""))
+            trip.on = _point(it.place) or trip.on
+    if rows:
+        rows.sort(key=lambda r: r["start"])
+        out.begun = {**(ask.begun or {}), "stops": rows}
+    over = {r.get("key") for r in rows}
+    used = used | over
+    here = here if today and here is not None and km(*here, city.lat, city.lng) <= AROUND_KM else None
+    here = out.here = trip.on or here or trip.here
+    start, end = _window(ask, trip, day, now, _ends(rows))
+    if end - start < 60 and ask.order is None:
+        leaves = next((it for it, s in trip.fixed if s.kind == "leave"), None)
+        out.notes.append({"icon": "schedule", "text": f"No time for a plan: {leaves.label()} leaves at {_clock(_minute(leaves.start))}" if leaves
+                          else "The day is nearly over: tomorrow is free to plan"})
+        return out
+
+    stops, own = [], set()
+    for it, s in trip.fixed:
+        name, (p, s) = s.name, theirs(it, s)
+        if s.key in over:
+            continue
+        if ask.wet and wet and it.kind == "visit" and ((p is not None and p.category in OUTDOOR) or p is None and _OUTSIDE.search(name)):
+            out.instead.append({"item_id": it.id, "name": name})
+            out.notes.append({"icon": "umbrella", "text": f"{name} is outdoors: left out while it rains"})
+            continue
+        if p is not None:
+            own.add(p.id)
         stops.append(s)
     free = []
     for p in places:
@@ -397,6 +426,8 @@ def _one_day(town: Town, ask: Ask, day: date, now: datetime, here: Optional[Poin
             continue
         free.append(stop_of(p))
     free += [s for s in town.others if s.key not in used and not any(norm(s.name) == norm(x.name) for x in free)]
+    if not (free or stops) and ask.only is None and any(f"p{p.id}" in used or any(_is(sp, p) for sp in trip.others) for p in places):
+        out.notes.append({"icon": "event_available", "text": f"All I know in {city.name} is on your other days already"})
     one = {f"p{next(iter(town.named))}": ask.named_at} if ask.named_at is not None and len(town.named) == 1 else {}
     free = [replace(s, stay=ask.stays.get(s.key, s.stay), firm=s.key in ask.stays, at=ask.at.get(s.key, one.get(s.key))) for s in free]
 
@@ -703,7 +734,7 @@ def _day_card(town: Town, m: Made, diet: str) -> dict:
     stops, here = [_row(town, m, i, v, diet) for i, v in enumerate(m.plan.visits)], {"lat": m.here[0], "lng": m.here[1]} if m.here else None
     if m.begun:
         before, here = m.begun["stops"], m.begun.get("from")
-        if stops and (free := m.plan.visits[0].start - stops[0].get("travel_min", 0) - _of_day(before[-1]["end"])) >= 25:
+        if stops and (free := m.plan.visits[0].start - stops[0].get("travel_min", 0) - _ends(before)) >= 25:
             stops[0]["wait_min"] = free
         stops = [*before, *stops]
     costs = [t for v in m.plan.visits if (t := m.about.get(v.stop.key, {}).get("ticket")) is not None]

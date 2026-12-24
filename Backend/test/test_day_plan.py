@@ -184,6 +184,10 @@ D = {n: date(2026, 12, n) for n in range(20, 32)}
     ("What should we do this evening?", WED_10AM, [23], (17 * 60, 22 * 60)),
     ("plan tonight", WED_6PM, [23], (18 * 60, 22 * 60 + 30)),
     ("plan friday", WED_10AM, [25], None),
+    ("shaniwar ko plan banao", WED_10AM, [26], None),
+    ("ravivarcha plan banva", WED_10AM, [27], None),
+    ("a day with Shaniwar Wada and Raviwar Peth", WED_10AM, [23], None),            # places, not days
+    ("शनिवार वाडा आणि पर्वती बघायची आहे", WED_10AM, [23], None),
     ("a plan for next wednesday", WED_10AM, [30], None),
     ("plan the weekend in Pune", WED_10AM, [26, 27], None),
     ("make a plan for 26 december", WED_10AM, [26], None),
