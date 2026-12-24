@@ -33,6 +33,7 @@ from .notifications import send_notification_to_user
 logger = logging.getLogger(__name__)
 
 DUE_KEY = "checkin:due"
+RELIST_KEY, RELIST_S = "checkin:relist", 300
 GRACE_S = 300                  # after the deadline, before the groups are told
 SHOW_FOR_S = 3 * 3600          # how long the groups can follow once told
 MIN_MIN, MAX_MIN = 5, 240
@@ -113,6 +114,16 @@ async def _schedule(sid: str, at_ms: int) -> None:
 
 async def _unschedule(sid: str) -> None:
     await cache.redis().zrem(DUE_KEY, sid)
+
+
+async def relist() -> int:
+    """The list of deadlines stands in Redis, the check-in itself in its session: what is missing in the list (Redis was emptied) is
+    put back from there."""
+    async with get_db_session() as db:
+        open_ones = (await db.execute(select(LiveShareSession).where(LiveShareSession.status == SessionStatus.ACTIVE))).scalars().all()
+    due = {s.id: int(s.shared_with.get("ends_at") or 0) if c.get("state") == "escalated" else int(c["deadline"])
+           for s in open_ones if (c := state_of(s))}
+    return await cache.redis().zadd(DUE_KEY, due, nx=True) if due else 0
 
 
 async def current(db, uid: str) -> Optional[LiveShareSession]:
@@ -311,6 +322,8 @@ async def tick() -> dict:
     r = cache.redis()
     if not await r.set("checkin:tick", "1", nx=True, ex=25):
         return {"skipped": True}
+    if await r.set(RELIST_KEY, "1", nx=True, ex=RELIST_S) and (n := await relist()):
+        logger.warning("checkin: %d deadline(s) were missing and are back", n)
     now = _now_ms()
     due = await r.zrangebyscore(DUE_KEY, 0, now, start=0, num=200)
     stats = {"asked": 0, "escalated": 0, "ended": 0}

@@ -1,5 +1,6 @@
 """Free pictures of sights: only ones that may be shown, small on our own server, always with whoever took them."""
 import io
+import os
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace as N
 
@@ -199,6 +200,32 @@ async def test_the_address_is_open_and_kept_for_good(tmp_path, monkeypatch):
     with pytest.raises(HTTPException) as no:
         await tour_v2.picture("ffffffffffffffff.webp")
     assert no.value.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_files_no_place_shows_any_more_go(tmp_path, monkeypatch):
+    from server.intel import db
+    from server.intel.cities import upsert
+    from server.intel.models import City, Place
+    monkeypatch.setattr(pictures, "DIR", str(tmp_path))
+    shown, over, new = (pictures._keep(b, b"small") for b in (b"shown", b"over", b"new"))
+    (tmp_path / "notes.txt").write_text("not a picture")
+    long_ago = datetime.now().timestamp() - 3 * 86400
+    for f in tmp_path.iterdir():
+        if not f.name.startswith(new):
+            os.utime(f, (long_ago, long_ago))
+    async with db.session() as s:
+        try:
+            town = await upsert(s, {"key": "test:pictures", "name": "Testnagar", "lat": 10.0, "lng": 70.0}, None)
+            await s.flush()
+            s.add(Place(city_id=town.id, name="City Palace", category="heritage", lat=10.0, lng=70.0, details={"picture": {"id": shown}}))
+            await s.commit()
+            assert await pictures.tidy() == 2
+            assert {f.name for f in tmp_path.iterdir()} == {f"{n}{end}.webp" for n in (shown, new) for end in ("", "-s")} | {"notes.txt"}
+        finally:
+            await s.rollback()
+            await s.execute(delete(City).where(City.key == "test:pictures"))
+            await s.commit()
 
 
 def test_a_place_without_one_has_none():

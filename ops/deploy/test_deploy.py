@@ -197,6 +197,26 @@ def test_only_the_seven_newest_backups_are_kept(box):
     assert len([f for f in backups.glob("dtid_db-*.sql.gz")]) == 7
 
 
+def test_a_backup_writes_down_how_it_went(box):
+    note = box.data / "storage" / "backup.json"
+
+    def backup(**env):
+        r = subprocess.run([BASH, (HERE / "backup.sh").as_posix()], capture_output=True, text=True, env={
+            **os.environ, "PATH": f"{box.fake.as_posix()}{os.pathsep}{os.environ['PATH']}", "FAKE_DIR": box.fake.as_posix(),
+            "FAKE_LOG": box.log.as_posix(), "SAARTHI_DATA": box.data.as_posix(), "PYTHON": Path(sys.executable).as_posix(),
+            "CURL": (box.fake / "curl").as_posix(), **env})
+        return r.returncode, json.loads(note.read_text())
+    code, said = backup()
+    assert (code, said["copied"], said["whole"]) == (0, "nowhere", True)
+    assert backup(BACKUP_BUCKET="b")[1]["copied"] == "no"                # the machine gave no token
+    (box.fake / "curl").write_text("#!/usr/bin/env bash\necho '{\"access_token\": \"t\"}'\n", newline="\n")
+    assert backup(BACKUP_BUCKET="b")[1]["copied"] == "yes"
+    good = json.loads(note.read_text())["at"]
+    (box.fake / "backup_fail").write_text("")
+    code, said = backup()
+    assert code == 1 and said["at"] == good and said["failed_at"] >= good
+
+
 def test_an_unhealthy_version_is_rolled_back_to_the_previous_images_and_code(box):
     deployed_first(box)
     old = box.deployed()

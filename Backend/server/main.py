@@ -82,7 +82,6 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from server.geofencing import init_geofence_db
 from server.geofencing.scraper import news_scraper
 from .routers import geofencing  # Import the geofencing router
-from server.redis_client import redis_cache
 from .routers import authority_alerts
 from .routers import knowledge_base
 from .routers import mesh as mesh_router  # Saarthi BLE mesh keys + relay uplink
@@ -231,18 +230,11 @@ async def lifespan(app: FastAPI):
         # The old hourly news scraper is off: it never ran (an async function called from a thread) and placed
         # zones at a city centre plus a random shift. Signals now come from server.intel (its clock, intel/clock.py).
         scheduler = BackgroundScheduler()
-        scheduler.add_job(
-            redis_cache.clear_expired,
-            'interval',
-            hours=6,
-            id='cache_cleaner',
-            max_instances=1
-        )
         # Heavy models load on first use; free them after ten idle minutes.
         from server.lazy_model import release_idle_models
         scheduler.add_job(release_idle_models, 'interval', minutes=1, id='model_release', max_instances=1)
         scheduler.start()
-        logger.info("Scheduler started (cache cleaning every 6h, idle model release)")
+        logger.info("Scheduler started (idle model release)")
         
         # Store scheduler in app state for shutdown
         app.state.scheduler = scheduler
@@ -262,6 +254,12 @@ async def lifespan(app: FastAPI):
         decide.start()
     except Exception as e:
         logger.error(f"Decisions loop failed to start: {e}")
+    try:
+        # Trips whose reading a restart cut off are read on.
+        from server.intel.trips import extract
+        extract.watch()
+    except Exception as e:
+        logger.error(f"Trip imports are not watched: {e}")
     try:
         # Check-in timers ("Walk me home"): asked at the deadline, the chosen groups told after the grace.
         from server import checkin

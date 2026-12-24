@@ -10,9 +10,9 @@ from datetime import datetime
 from geoalchemy2 import Geometry
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (ARRAY, BigInteger, Boolean, Column, Date, DateTime, Float, ForeignKey, Index, Integer,
-                        SmallInteger, String, Text, UniqueConstraint, func)
+                        LargeBinary, SmallInteger, String, Text, UniqueConstraint, func)
 from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
-from sqlalchemy.orm import declarative_base
+from sqlalchemy.orm import declarative_base, deferred
 
 IntelBase = declarative_base()
 
@@ -477,6 +477,26 @@ class KbStep(IntelBase):
     stages = Column(JSONB, nullable=False, default=list)
     gained = Column(JSONB, nullable=False, default=dict)             # {"facts": 12, "sections": 2}
     error = Column(Text)
+
+
+class Kept(IntelBase):
+    """What must outlive a restart and an emptied cache (common/kept.py): a question of Saarthi's that waits for its answer, a
+    trip that is being read. What it says is encrypted; it goes when its time is over."""
+    __tablename__ = "kept"
+    __table_args__ = (UniqueConstraint("user_id", "once"), Index("ix_kept_user", "user_id", "kind", "at"),
+                      Index("ix_kept_due", "kind", "state", "due_at"))
+
+    id = Column(String(24), primary_key=True)
+    user_id = Column(String(64), nullable=False)                     # the same hash as in chat rows
+    kind = Column(String(12), nullable=False)                        # decision | import | mark
+    state = Column(String(12), nullable=False)                       # asked | kept | done | undone | failed; running
+    once = Column(String(120))                                       # the same thing is asked only once
+    at = Column(DateTime(timezone=True), nullable=False)
+    due_at = Column(DateTime(timezone=True))                         # when somebody has to look at it again
+    tries = Column(SmallInteger, nullable=False, default=1)
+    body = Column(LargeBinary, nullable=False)                       # what it says
+    files = deferred(Column(LargeBinary))                            # what a trip is read from; gone once it is read
+    expires_at = Column(DateTime(timezone=True), nullable=False, index=True)
 
 
 # Statements create_all cannot express; all idempotent.

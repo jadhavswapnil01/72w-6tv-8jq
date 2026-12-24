@@ -16,7 +16,7 @@ die() { printf '[diagnose] %s\n' "$*"; exit 1; }
 compose() { (cd "$REPO/Backend" && docker compose -f docker-compose.prod.yml --env-file "$DATA/env/compose.env" "$@"); }
 
 service="${1:-all}"; minutes="${2:-60}"; lines="${3:-100}"; encoded="${4:-}"
-case "$service" in all|backend|worker|scheduler|nginx|db|redis|postgres|ganache|ipfs) ;; *) die "unknown service: $service";; esac
+case "$service" in all|backend|worker|scheduler|nginx|db|redis|redis_cache|postgres|ganache|ipfs) ;; *) die "unknown service: $service";; esac
 [[ "$minutes" =~ ^[0-9]+$ ]] && [ "$minutes" -ge 1 ] && [ "$minutes" -le 1440 ] || die "minutes must be 1 to 1440"
 [[ "$lines" =~ ^[0-9]+$ ]] && [ "$lines" -ge 1 ] && [ "$lines" -le 300 ] || die "max-lines must be 1 to 300"
 

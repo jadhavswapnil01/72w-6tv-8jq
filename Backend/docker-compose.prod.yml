@@ -17,6 +17,7 @@ x-app-env: &app-env
     MYSQL_URI: mysql+aiomysql://root:${DB_ROOT_PASSWORD:?run bootstrap.sh}@db:3306/dtid_db
     GEOFENCE_DATABASE_URL: postgresql+asyncpg://postgres:${PG_PASSWORD:?run bootstrap.sh}@postgres:5432/geofencing_db
     REDIS_URL: redis://redis:6379/0
+    REDIS_CACHE_URL: redis://redis_cache:6379/0
     CELERY_BROKER_URL: redis://redis:6379/1
     CELERY_RESULT_BACKEND: redis://redis:6379/2
     RPC_URL: http://ganache:8545
@@ -75,13 +76,30 @@ services:
       timeout: 5s
       retries: 5
 
+  # The store that keeps: what is due, who was told what, locks, counters, the worker's queue. It never drops anything to make
+  # room; long before it is full the developer section says so.
   redis:
     image: redis:7-alpine
     container_name: dtid_redis
     restart: unless-stopped
-    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    command: redis-server --appendonly yes --maxmemory 512mb --maxmemory-policy noeviction
     volumes:
       - redis_data:/data
+    networks: [dtid_network]
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # The cache: only what can be fetched again. The least used goes when it is full, and nothing is written to the disk. Nobody
+  # waits for it to be well: without it everything still works, only slower.
+  redis_cache:
+    image: redis:7-alpine
+    container_name: dtid_redis_cache
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
     networks: [dtid_network]
     logging: *logging
     healthcheck:
@@ -146,6 +164,7 @@ services:
     depends_on:
       db: {condition: service_healthy}
       redis: {condition: service_healthy}
+      redis_cache: {condition: service_started}
       postgres: {condition: service_healthy}
       ganache: {condition: service_started}
     networks: [dtid_network]

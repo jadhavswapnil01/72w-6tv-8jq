@@ -89,7 +89,7 @@ async def test_the_group_sees_a_missed_check_in_and_nothing_before(people, http)
         s.shared_with = {**s.shared_with, "checkin": c}
         await db.commit()
     await mysql_async_engine.dispose()
-    await cache.redis().zadd(checkin.DUE_KEY, {sid: 0})
+    await cache.redis().delete(checkin.DUE_KEY, checkin.RELIST_KEY)      # Redis was emptied: the deadline holds all the same
     for _ in range(40):
         await cache.redis().delete("checkin:tick")
         await checkin.tick()

@@ -148,13 +148,15 @@ async def alerts_run():
     return await alerts.run()
 
 
-@job("tidy", "Tidying up", "What was kept for its time goes: flows, thumbs, runs of jobs, guide steps", at="03:11", timeout_s=280, task="intel.traces.clean",
+@job("tidy", "Tidying up", "What was kept for its time goes: flows, thumbs, questions, runs of jobs, guide steps, unused pictures", at="03:11", timeout_s=280, task="intel.traces.clean",
      off="Data stays longer than the app promises.")
 async def traces_clean():
     """How answers came about is kept for 30 days, what was said about them for a year."""
     from server.intel import clock, feedback, trace
-    from server.intel.kb import backstage
-    return {"thumbs": await feedback.clean(), "flows": await trace.clean(), "runs": await clock.clean(), "guide steps": await backstage.clean()}
+    from server.intel.common import kept
+    from server.intel.kb import backstage, pictures
+    return {"thumbs": await feedback.clean(), "flows": await trace.clean(), "questions": await kept.clean(), "runs": await clock.clean(),
+            "guide steps": await backstage.clean(), "pictures": await pictures.tidy()}
 
 
 @job("history", "Past events", "Ten years of news per town from GDELT; it is read when missing or a month old", at="03:41", timeout_s=2300,
