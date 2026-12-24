@@ -28,6 +28,7 @@ from . import db
 from .cities import km
 from .common import cache
 from .models import Event, Zone
+from .signals import whom
 from .signals.taxonomy import CATEGORIES
 from .signals.zones import level_now
 
@@ -46,6 +47,8 @@ POSITION_FRESH_S = 3 * 3600
 GEO_KEY = "intel:watch:geo"
 TRIP_KEY = "intel:watch:trip"
 CURSOR_KEY = "intel:alerts:cursor"
+BEGAN_KEY = "intel:alerts:began"
+HALF_HOUR = 1800                 # the steps in which areas begin and end (zones.STEP)
 
 
 def _wkey(uid: str) -> str:
@@ -270,6 +273,18 @@ async def _push(uid: str, title: str, body: str, zone_id: int, critical: bool) -
                                    f"zone-{zone_id}")
 
 
+async def _passing(uid: str, now: datetime) -> bool:
+    """On a train or a road at this moment: what lies beside it is behind them before they have read it."""
+    from . import trace
+    from .me import keep
+    try:
+        async with db.session() as s:
+            return await keep.riding(s, trace.who(uid), now)
+    except Exception as exc:  # noqa: BLE001
+        logger.info("alerts: whether they ride is not known: %s", type(exc).__name__)
+        return False
+
+
 async def _inbox(uid: str, item: dict) -> None:
     r = cache.redis()
     k = f"intel:inbox:{uid}"
@@ -321,6 +336,8 @@ async def _deliver(z: Zone, now: datetime, stats: dict) -> None:
             continue
         cat_w = (await weights(uid)).get(z.category, 1.0)
         s = score(z, w, now, cat_w)
+        if s is not None and whom.PEOPLE & set(z.who or ()) and s["relevance"] >= INBOX_AT / whom.MORE:
+            s["relevance"] = round(s["relevance"] * whom.factor(z.who, await asyncio.to_thread(whom.of_account, uid)), 3)
         if s is None or s["relevance"] < INBOX_AT and not s["critical"]:
             continue
         told_raw = await r.hget(f"intel:told:{uid}", str(z.id))
@@ -331,7 +348,7 @@ async def _deliver(z: Zone, now: datetime, stats: dict) -> None:
         pushed = False
         if s["critical"]:
             pushed = await _push(uid, title, body, z.id, True)
-        elif s["relevance"] >= PUSH_AT and not _in_quiet(w, now):
+        elif s["relevance"] >= PUSH_AT and not _in_quiet(w, now) and not (s["why"] == "near" and await _passing(uid, now)):
             used = await cache.incr_window(f"intel:pushes:{uid}:{day}", 26 * 3600)
             if used <= DAILY_PUSHES:
                 pushed = await _push(uid, title, body, z.id, False)
@@ -373,8 +390,20 @@ async def _cleared(z: Zone, now: datetime, stats: dict) -> None:
     await r.delete(f"intel:zone_told:{z.id}")
 
 
+async def _beginning(s, now: datetime) -> list[Zone]:
+    """Areas that come into force at this half hour: a street that is unsafe after dark was no news when it was found at noon."""
+    r = cache.redis()
+    half = datetime.fromtimestamp(now.timestamp() // HALF_HOUR * HALF_HOUR, timezone.utc).isoformat()
+    last = await r.getset(BEGAN_KEY, half)
+    if (last.decode() if isinstance(last, bytes) else last) in (None, half):
+        return []
+    rows = (await s.execute(select(Zone).where(Zone.deleted.is_(False), Zone.valid_until > now, Zone.schedule.contains([{"from": half}]))
+                            .order_by(Zone.id).limit(400))).scalars().all()
+    return [z for z in rows if not any(x["to"] == half for x in z.schedule)]
+
+
 async def run() -> dict:
-    """One pass over the zones changed since the last pass."""
+    """One pass over the zones that changed since the last pass, or begin now."""
     r = cache.redis()
     if not await r.set("intel:lock:alerts", "1", nx=True, ex=600):
         return {"skipped": "running"}
@@ -400,6 +429,14 @@ async def run() -> dict:
                 except Exception as exc:  # noqa: BLE001
                     logger.warning("alerts: zone %s failed: %s", z.id, exc)
                 await r.set(CURSOR_KEY, z.seq)
+            done = {z.id for z in zones}
+            for z in await _beginning(s, now):
+                if z.id not in done:
+                    stats["zones"] += 1
+                    try:
+                        await _deliver(z, now, stats)
+                    except Exception as exc:  # noqa: BLE001
+                        logger.warning("alerts: zone %s, beginning now, failed: %s", z.id, exc)
         if stats["zones"]:
             logger.info("alerts: %s", stats)
         return stats

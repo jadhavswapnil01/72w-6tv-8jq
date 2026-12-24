@@ -5,9 +5,10 @@ from pathlib import Path
 
 import pytest
 
+from server.intel import alerts
 from server.intel.llm.run import wire_schema
 from server.intel.models import Event, Signal, Zone
-from server.intel.signals import events, extract, reading, worth, zones
+from server.intel.signals import events, extract, reading, whom, worth, zones
 from server.intel.signals.taxonomy import CATEGORIES
 
 NOW = datetime(2026, 12, 23, 14, 0, tzinfo=timezone.utc)
@@ -205,3 +206,18 @@ def test_a_scam_by_phone_is_told_under_its_own_name():
     assert zones._title(ev, CATEGORIES["scam"], "note") == "Scams: digital arrest"
     assert zones._title(ev, CATEGORIES["scam"], "explicit") == "Scams: Testpur East"
     assert "1930" in zones._advice_for(ev, CATEGORIES["scam"], "note", None)
+
+
+def test_a_night_only_risk_is_quiet_at_noon_and_told_to_everybody_after_dark():
+    noon = datetime(2026, 12, 23, 6, 30, tzinfo=timezone.utc)
+    ev = _event("harassment", 40, "Men follow women from the bus stand to the lane every night")
+    ev.evidence = [reading.entry(ev, worth.Reading(state="again", do="careful", who=["women", "night"]), "a-model", noon)]
+    dark = whom.only_after_dark(["women", "night"], ev.category)
+    steps, _, until = zones.schedule(ev, CATEGORIES[ev.category], noon, False, may_be_danger=False, dark=dark)
+    z = Zone(id=1, kind="explicit", level="avoid", schedule=steps, valid_until=until, center_lat=18.5, center_lng=73.8, radius_m=150, confidence=0.8)
+    told = lambda at: alerts.score(z, {"lat": 18.5, "lng": 73.8, "pos_at": at.isoformat()}, at)  # noqa: E731
+    assert told(noon) is None
+    after_dark = told(noon + timedelta(hours=9))["relevance"]
+    # Whoever it does not concern still finds it in the app; it only does not ring.
+    assert after_dark * whom.factor(["women", "night"], {"women": False}) >= alerts.INBOX_AT
+    assert whom.factor(["women", "night"], {}) == whom.factor(["two-wheelers"], {"women": False}) == 1.0

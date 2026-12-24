@@ -130,6 +130,16 @@ class ZoneV2 {
   List<String> get reasons => [
     for (final r in (json['reasons'] as List? ?? const [])) '$r',
   ];
+
+  /// Whom it concerns most, in the server's words: women, foreigners, children, alone, two-wheelers, drivers, walkers,
+  /// swimmers, night.
+  List<String> get who => [
+    for (final w in (json['who'] as List? ?? const [])) '$w',
+  ];
+
+  /// Only the town is known: there is no spot to keep away from.
+  bool get wholeTown => kind == 'town';
+  double get radius => (json['radius_m'] as num?)?.toDouble() ?? 0;
   List<Map<String, Object?>> get sources => [
     for (final s in (json['sources'] as List? ?? const []).whereType<Map>())
       s.cast<String, Object?>(),

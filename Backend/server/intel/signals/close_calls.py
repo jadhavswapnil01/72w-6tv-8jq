@@ -2,7 +2,7 @@
 
 same_event.py knows a copy at a glance; "Toll in jeep accident goes up to four" and "Two killed as jeep falls into gorge" share
 hardly a word, and two chain thefts at one temple share nearly all. On 96 pairs of that sort (test/same_stories.json) the words
-were right on 55, and neither the meaning model nor a small reranker told them apart better. So every new story that is no copy is
+were right on 54, and neither the meaning model nor a small reranker told them apart better. So every new story that is no copy is
 shown with the few earlier ones it could belong to, eight stories in one call. When no model answers, the words decide.
 """
 from __future__ import annotations
@@ -43,13 +43,15 @@ The same happening:
 - one crash, theft, fire or fall told by another paper in other words, with other details or another number of victims
 - its next chapter: a victim dies, somebody is arrested, the road opens again, the search goes on
 - one trouble that goes on: the same animal around the same place, the same strike on its next day, the same broken road
+- one trouble of a whole town told from another corner of it: high water in two quarters, one heat wave, one festival crowd at two gates
 
 Another happening, so 0:
 - a second theft, crash, fraud or drowning of the same kind, also at the same spot: another victim, another vehicle, another sum
 - different people with different reasons in the same place on the same day
 
 Papers give places roughly: up to a kilometre says nothing. The time beside a story is when it happened, as far as the paper says.
-First write in at most 12 words what tells them apart or holds them together, then the number. In doubt, 0. Answer for every id once.
+When neither story says enough, think how often such a thing comes. A big fire, a drowning, a wild animal, a landslip or a rescue at one place within three days is hardly ever a second one: the same, unless what burnt, who fell or which animal is plainly another. Thefts, snatchings, frauds, fights and crashes come every day: the same only when a detail joins them (the victim, the sum, the vehicle, how many were hurt, an arrest for it).
+First write in at most 12 words what holds them together or tells them apart, then the number. Answer for every id once.
 
 Examples:
 """
@@ -202,10 +204,11 @@ async def compare(path: Path, models: Optional[list[str]] = None) -> str:
 
     def marks(name: str, got: dict[int, tuple[int, str, str]], took: str = "") -> str:
         wrong = [i for i in got if got[i][0] != pairs[i][2]]
+        fresh = [i for i in got if rows[i].get("fresh")]
         joined = [i for i in wrong if got[i][0]]
         return "\n".join([f"{name}: {len(got) - len(wrong)} of {len(got)} right, {len(joined)} put where they do not belong, "
-                          f"{len(wrong) - len(joined)} not recognised{took}",
-                          *(f"  {rows[i]['id']:<20} said {got[i][0]}, right {pairs[i][2]}: {got[i][1]}" for i in wrong)])
+                          f"{len(wrong) - len(joined)} not recognised; of the {len(fresh)} fresh ones {len(set(fresh) - set(wrong))} right{took}",
+                          *(f"  {rows[i]['id']:<20}{'fresh ' if rows[i].get('fresh') else ''}said {got[i][0]}, right {pairs[i][2]}: {got[i][1]}" for i in wrong)])
 
     def by_words(new: Story, old: list[Story]) -> int:
         score, n = max((alike(o, new), n) for n, o in enumerate(old, 1))

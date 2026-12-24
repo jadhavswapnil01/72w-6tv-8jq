@@ -595,7 +595,8 @@ async def t_safety_check(ctx: Ctx, place: Optional[str] = None, city: Optional[s
         cat = CATEGORIES.get(z.category)
         zones_out.append({"id": z.id, "level": lvl, "title": z.title, "distance_m": int(d), "whole_town": z.kind == "town",
                           "when": zone_mod.when_text(cat) if cat else None,
-                          "reasons": (z.reasons or [])[:2], "advice": z.advice, "icon": cat.icon if cat else "warning"})
+                          "reasons": (z.reasons or [])[:2], "advice": z.advice, "icon": cat.icon if cat else "warning",
+                          **({"concerns_most": z.who} if z.who else {})})
         here = d <= 50
         eff = lvl if here else ("caution" if LEVELS.index(lvl) >= 2 else lvl)
         if LEVELS.index(eff) > LEVELS.index(top):

@@ -31,7 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..geo import shapes
 from ..models import City, Event, Signal, Zone
 from . import events as ev_mod
-from . import worth
+from . import whom, worth
 from .taxonomy import CATEGORIES, LASTING, TOWNWIDE, Category
 
 logger = logging.getLogger(__name__)
@@ -97,8 +97,9 @@ def cap_level(lvl: Optional[str], checking: bool, may_be_danger: bool) -> Option
 
 
 def schedule(ev: Event, cat: Category, now: datetime, checking: bool, lasting: bool = True, may_be_danger: bool = True,
-             stop: Optional[datetime] = None) -> tuple[list[dict], float, Optional[datetime]]:
-    """([{from, to, level}], best score in the span, when the zone stops mattering). [stop]: over by then for sure."""
+             stop: Optional[datetime] = None, dark: bool = False) -> tuple[list[dict], float, Optional[datetime]]:
+    """([{from, to, level}], best score in the span, when the zone stops mattering). [stop]: over by then for sure. [dark]: by day
+    it is a place like any other."""
     base = peak_score(ev, cat)
     planned = bool((ev.recurrence or {}).get("planned"))
     t0 = anchor(now)
@@ -106,7 +107,8 @@ def schedule(ev: Event, cat: Category, now: datetime, checking: bool, lasting: b
     t = t0
     while t < t0 + SPAN:
         sc = base * intensity(ev, t + STEP / 2, planned) * hour_weight(cat, t + STEP / 2, lasting)
-        lvl = cap_level(level_for(sc, cat), checking, may_be_danger) if stop is None or t < stop else None
+        sleeps = dark and not whom.is_dark(t + STEP / 2)
+        lvl = cap_level(level_for(sc, cat), checking, may_be_danger) if (stop is None or t < stop) and not sleeps else None
         best = max(best, sc)
         steps.append((t, lvl))
         t += STEP
@@ -134,14 +136,14 @@ def hour_cap(cat: Category) -> float:
 
 
 def hourly_pattern(ev: Event, cat: Category, checking: bool, lasting: bool = True,
-                   may_be_danger: bool = True) -> Optional[dict]:
+                   may_be_danger: bool = True, dark: bool = False) -> Optional[dict]:
     """Level per hour of day for lasting risks after the 48-hour schedule (phones apply it until valid_until)."""
     if not lasting or cat.key not in LASTING:
         return None
     base = peak_score(ev, cat)
     levels = []
     for h in range(24):
-        lvl = level_for(base * max(0.35, min(1.8, cat.hours[h])), cat)
+        lvl = level_for(base * max(0.35, min(1.8, cat.hours[h])), cat) if not dark or h >= whom.DARK_FROM or h < whom.DARK_TO else None
         levels.append(cap_level(lvl, checking, may_be_danger))
     return {"tz": "Asia/Kolkata", "hourly": levels, "decay_half_life_h": ev.half_life_h,
             "ends_at": ev.time_end.isoformat() if ev.time_end else None}
@@ -227,7 +229,7 @@ def days_ago(t: Optional[datetime], now: datetime) -> str:
     return "today" if days <= 0 else "yesterday" if days == 1 else f"{days} days ago"
 
 
-def _reasons(ev: Event, cat: Category, kind: str = "explicit", pattern: Optional[worth.Pattern] = None) -> list[str]:
+def _reasons(ev: Event, cat: Category, kind: str = "explicit", pattern: Optional[worth.Pattern] = None, dark: bool = False) -> list[str]:
     reasons = []
     if any(x.get("r", 0) >= 0.95 for x in ev.sources or []):
         reasons.append("Official alert")
@@ -245,7 +247,7 @@ def _reasons(ev: Event, cat: Category, kind: str = "explicit", pattern: Optional
         reasons.append(f"Only {papers[0]} so far; being checked" if ev.status == "checking" else f"Reported by {papers[0]}")
     if (day := _date_line(ev)) is not None:
         reasons.append(day)
-    when = when_text(cat) if cat.key in LASTING else None
+    when = "after dark" if dark else when_text(cat) if cat.key in LASTING else None
     if when:
         reasons.append(f"Most relevant {when}")
     return reasons
@@ -330,12 +332,15 @@ async def build_for_events(s: AsyncSession, events: list[Event], now: Optional[d
         in_words = value.outcome in TOLD
         # "Stay away" needs an event that is dangerous in itself, or an official word for it; a crime needs that word.
         may_be_danger = official or (ev.severity >= 0.6 and cat.key not in worth.CRIME)
+        said = None if by_authority else worth.reading_of(ev)
+        who = said.who if said else []
+        dark = not in_words and whom.only_after_dark(who, cat.key)
         sched, best, until, pattern = [], 0.0, value.until or now, None
         if value.outcome == "zone":
             sched, best, until = schedule(ev, cat, now, checking or value.mild, lasting=not feed, may_be_danger=may_be_danger,
-                                          stop=value.until)
+                                          stop=value.until, dark=dark)
             if value.until is None or value.until > now + HORIZON:
-                pattern = hourly_pattern(ev, cat, checking or value.mild, lasting=not feed, may_be_danger=may_be_danger)
+                pattern = hourly_pattern(ev, cat, checking or value.mild, lasting=not feed, may_be_danger=may_be_danger, dark=dark)
         future = [x for x in sched if datetime.fromisoformat(x["to"]) > now]
         if not in_words and not future and not (pattern and until and until > now + HORIZON):
             if until is not None and until <= now:
@@ -358,11 +363,13 @@ async def build_for_events(s: AsyncSession, events: list[Event], now: Optional[d
             "score": round(best, 3), "confidence": round(ev.confidence, 3), "schedule": sched,
             "recurrence": pattern, "valid_from": ev.time_start,
             "valid_until": max([t for t in (until, last_to) if t] or [now + HORIZON]),
-            "reasons": _reasons(ev, cat, kind, cases),
+            "reasons": _reasons(ev, cat, kind, cases, dark),
             "sources": [{**{k: x.get(k) for k in ("url", "title", "published_at", "kind")},
                          "outlet": ev_mod.paper_name(x.get("outlet"), x.get("url"))}
                         for x in (ev.sources or [])][-6:],
         }
+        if who:                                  # only then: an area that says nothing new must not look new to the phones
+            payload["who"] = who
         fp = _fingerprint({**payload, "geom": poly.wkt[:20000]})
         if z is None:
             z = Zone(city_id=ev.city_id, event_id=ev.id, geom=from_shape(poly, srid=4326), seq=await next_seq(s),
@@ -370,7 +377,7 @@ async def build_for_events(s: AsyncSession, events: list[Event], now: Optional[d
             s.add(z)
             stats["created"] += 1
         elif z.fingerprint != fp:
-            for k, v in payload.items():
+            for k, v in {"who": None, **payload}.items():
                 setattr(z, k, v)
             z.geom = from_shape(poly, srid=4326)
             z.version += 1
@@ -422,7 +429,7 @@ def zone_json(z: Zone, detail: bool = False, at: Optional[datetime] = None) -> d
         "rings": shapes.rings(g), "schedule": z.schedule or [], "pattern": z.recurrence,
         "valid_from": z.valid_from.isoformat() if z.valid_from else None,
         "valid_until": z.valid_until.isoformat() if z.valid_until else None,
-        "confidence": z.confidence, "score": z.score, "reasons": z.reasons or [],
+        "confidence": z.confidence, "score": z.score, "reasons": z.reasons or [], "who": z.who or [],
         "sources": (z.sources or [])[-3:], "city_id": z.city_id,
         "updated_at": z.updated_at.isoformat() if z.updated_at else None,
     }

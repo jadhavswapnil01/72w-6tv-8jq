@@ -3,3 +3,4 @@
 # notification assistant group health offline update). At most eight lines are used.
 Found without GPS :: Saarthi now knows the phone towers of all of India, not only around a few towns :: location
 Open data, named :: About Saarthi shows whose maps, guides and pictures it is made with :: update
+Risk areas, clearer :: Each one says what happened, how far away it is, when and for whom it matters, and which paper said so :: shield

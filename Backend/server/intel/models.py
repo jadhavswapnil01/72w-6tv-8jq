@@ -166,6 +166,7 @@ class Zone(IntelBase):
     valid_from = Column(DateTime(timezone=True))
     valid_until = Column(DateTime(timezone=True))
     reasons = Column(JSONB, nullable=False, default=list)    # ["3 reports of chain snatching after 9 pm", ...]
+    who = Column(JSONB)                                       # whom it concerns most: ["women", "night"] (signals/worth.py WHO)
     sources = Column(JSONB, nullable=False, default=list)
     h3_cells = Column(ARRAY(String))                          # diffuse zones: the cells they were built from
     fingerprint = Column(String(40))                          # hash of what phones see; unchanged = no new seq
@@ -597,4 +598,7 @@ POST_CREATE_SQL = [
     "CREATE INDEX IF NOT EXISTS ix_cities_name_trgm ON cities USING gin (lower(name) gin_trgm_ops)",
     "CREATE INDEX IF NOT EXISTS ix_facts_key ON facts (city_id, place_id, key)",
     "ALTER TABLE guide_sections ADD COLUMN IF NOT EXISTS points JSONB",
+    # Asked first: the bare statement would wait for every reader of the areas at each start.
+    "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'zones' "
+    "AND column_name = 'who') THEN ALTER TABLE zones ADD COLUMN who JSONB; END IF; END $$",
 ]
