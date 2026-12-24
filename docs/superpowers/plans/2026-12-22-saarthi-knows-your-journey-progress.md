@@ -43,6 +43,9 @@ R3, task by task:
 | 3.5 to 3.7 | Open: guides in the section, safer storage, switches | |
 | 3.8 A plan from the chat goes into the trip | Done: worked out by code before the answer is written, drawn as a card with a map, put into the trip with one tap, changed by hand or in words, also in the middle of the day | `56bf849`, `0fc0366`, `1ad1a3c`, `91bb7f7`, `d1db27b`, `f0d77b8` |
 | Found on the way: what a guide takes for a sight, and photos that cost nothing | Done: offices and car hires are out, no sight is there twice, and the known ones have a free photo with its author, in the guide, the chat, the day plan and the tour | `8d61b16`, `50349ae`, the commit "See it before you go" |
+| Asked for: more room to read | Done: slimmer bars, and the chat's top bar steps aside while somebody reads | `a5aaaa0` |
+| Asked for: the numbered pins on every map, photos in a place's card, the dot where the phone was last | Done | `612c9cb` |
+| 7.1 Does it deserve a place on the map? | Done (reported: two areas that were none): a model reads each story once, code decides what it is worth | `20b9ef3`, `9a83bc2`, `b3af6c0`, `238ccf0` |
 | Reported: the safety card closed out of sight in the tour, "Map" with nothing happening | Done: what folds comes back into view, the tour makes room and says what is loading, the map is made ready ahead | `070f5ad` |
 | Quick also when Google is busy | A silent model gets a resting one beside it at once, nobody is waited for longer than 8 s, and the models stand in the order of how often they answer. To be measured after the next free allowance | `56d3250` |
 | Alerts from the worker | They never left the server: the worker had no key for pushes. Done | `b2f359a` |
@@ -217,6 +220,36 @@ Each line: what was decided, why, and what it costs if it was wrong.
 - In the app the free photo comes first and Google's follow behind it, so a photo of Google's, which costs, is loaded only when
   somebody swipes on. Rows and small cards never ask Google. On Wi-Fi the small photos of the 40 best known sights of a needed
   guide are fetched ahead (about 1 MB) and stay for 120 days, so they are there without internet.
+
+- The bottom bar is 54 high and never hides, because SOS sits in it. The chat's top bar is 85 high and 33 while somebody reads
+  on; scrolling back, a new question, the other section or the tab bring it back.
+- Pins are the numbered pictures the owner gave, on every map alike, 28 to 44 wide by how close the stops stand. Where they
+  would cover each other they lean apart, then stand off with a line to their spot; stops on one spot open like a fan, and
+  only what no longer fits shares a pin with "+2". What is over is grey. A stop without a number gets a pin with its icon.
+- With Location off the dot stands where the phone was last, with a small clock, and the card says how long ago that was. The
+  card about the accuracy goes after three seconds; "My location" or a tap on the dot brings it back.
+- Photos in a place's card: the free one, then every photo this phone has loaded before. Only when there is none, one is asked
+  from Google, and the others on "More photos". Google does not allow keeping its photos on our server, so what all
+  travellers share are the free ones.
+
+- What a story is worth: a model reads it once and answers five questions (does it go on, come back, is it over; is it tied to
+  the spot; could a visitor meet it; what can one do; whom it concerns), and code draws the conclusion. The answer is kept with
+  the event and asked for again when the story goes on. Three things no model can change: one theft is no pattern, the
+  hours right after violence stay an area, and a scam asks for care at most.
+- Measured with the real models (24 December, 151 invented stories in `Backend/test/worth_stories.json`, 57 of them worded like
+  real headlines, written after the question to the models and labelled before any model saw them): the word lists alone 131
+  right and 13 areas too many; Gemini 3.5 Flash-Lite 149 right, 3.1 Flash-Lite 148, neither one area too many. They are asked
+  in this order; Gemma answered 20 of 94, or none, in the time given. Real news will be harder than invented stories.
+- Two faults the first measurement showed, both in our own code: a field the model left out counted as "goes on, stay away",
+  and a news item it skipped counted as unimportant for good. Now an answer is whole or none, and what was skipped is asked again.
+- "Good to know" has a second kind, `note`, for what has no place to keep away from: a scam by phone, an illness going round,
+  buses that leave from another stand. It is told for a week on Home (three at a time) and in the chat, and is in no map, score,
+  route, notification or list of areas. An app that does not know it never gets it.
+- What is over still teaches where the place is as it was: after a drowning the advice about the water stays, after a theft it
+  does not. A story that was closed and is told on is judged again.
+- The search service that found a page had counted as the paper that wrote it, so one report looked like two. Videos and posts
+  now count for little. Paid-for searches go only to stories that may become an area.
+- Papers file a robbery under theft or under violence: both count together, and the newest of them carries the area.
 
 ## Small things left for later
 

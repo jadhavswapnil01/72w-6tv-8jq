@@ -97,7 +97,11 @@ _PRIVATE = _words(rf"by (?:his |her |their )?(?:\w+ )?{_KIN}", rf"{_KIN} (?:kill
                   r"at (?:his|her|their) (?:home|house|flat|residence|apartment|office)", r"burgl",
                   r"(?:broke|break|broken) into (?:\w+ ){0,3}(?:house|flat|home|shop|office|apartment)",
                   r"(?:hostel|school|college|factory|construction site|under construction|mess)\b", r"workers? (?:dies?|died|killed|falls?)")
-_SERIES = _words(r"every (?:day|night|evening|morning|week|weekend)\b", r"daily\b(?! wage)", r"nightly\b", r"often\b", r"frequent(?:ly)?\b",
+_WHILE = r"(?:in|within|this|since) (?:\w+ ){0,2}(?:hours?|days?|weeks?|fortnight|months?)\b"
+_SERIES = _words(rf"(?:third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|\d+th) (?:[\w-]+ ){{1,3}}{_WHILE}",
+                 rf"(?:three|four|five|six|seven|eight|nine|ten|a dozen|\d+) (?:[\w-]+ ){{0,3}}(?:thefts|robberies|snatchings|burglaries|assaults|"
+                 rf"attacks|muggings|cases|incidents|complaints) (?:[\w-]+ ){{0,3}}?{_WHILE}",
+                 r"every (?:day|night|evening|morning|week|weekend)\b", r"daily\b(?! wage)", r"nightly\b", r"often\b", r"frequent(?:ly)?\b",
                  r"regularly\b", r"repeated (?:thefts?|robber|snatch|incidents?|cases?|attacks?)", r"(?:series|spate|string|wave) of\b",
                  r"(?:rise|surge|spurt) in\b", r"(?:second|third|fourth|fifth|sixth|seventh|tenth|\d+(?:rd|th)) "
                  r"(?:crash|accident|death|drowning|tourist|visitor|victim|case|incident|attack)")

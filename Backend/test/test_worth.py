@@ -66,6 +66,19 @@ def test_a_model_cannot_talk_away_fresh_violence_or_make_one_theft_a_pattern():
     assert worth.judge(theft, NOW).outcome == "past"
 
 
+@pytest.mark.parametrize("told, outcome", [
+    ("Third chain snatching in a week on the lake promenade, morning walkers afraid", "zone"),
+    ("Tourist loses bag to bikers, the fourth such robbery this month near the night market", "zone"),
+    ("Five phone thefts within two days around the ghats", "zone"),
+    ("Third accused in the bazaar theft named", "past"),
+    ("Thieves enter a shop from the third floor, two days after it opened", "past"),
+])
+def test_a_series_is_told_by_counting_too(told, outcome):
+    ev = _event("street_crime", 20, told)
+    ev.evidence = [reading.entry(ev, worth.Reading(state="again", where="spot", visitor=True, do="careful"), "a-model", NOW)]
+    assert worth.judge(ev, NOW).outcome == outcome
+
+
 def test_a_closed_story_that_is_told_on_is_judged_again():
     def told_on(quiet_days: float, ends_in: float) -> str:
         ev = _event("traffic", 90, "The market road is closed for a new drain")

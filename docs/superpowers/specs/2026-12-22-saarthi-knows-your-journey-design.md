@@ -512,8 +512,13 @@ Five tests; a story must pass all to become a zone.
 4. **Can a visitor meet it?** A credit card fraud against a resident fails; fake taxi touts at the station pass.
 5. **Can the traveller do something?** Avoid, wait, or be careful in a certain way.
 
-Outcomes: *zone*, *town note* (in the guide under Safety, for scams seen town-wide), *trip note* (only on your route
-and dates), or *nothing*.
+A small model reads each story once and only answers questions: does it go on, come back or is it over; is it tied to the
+spot; could a visitor meet it; what can be done; whom it concerns. Code draws the conclusion, and three things no model can
+change: an authority has the last word, one theft is no pattern, and the hours right after violence stay an area.
+
+Outcomes (since 3.3.9): *zone*; *past*, what is over, told with its place; *note*, good to know without a place to keep away
+from (a scam by phone, an illness going round, buses that leave from another stand), in no map, score, route or notification;
+or *nothing*.
 
 **Same story or not?** Meaning, place and date must agree, and a small model answers yes or no for close pairs.
 Different thefts are not "7 sources confirm": they become "3 thefts reported here since October".
