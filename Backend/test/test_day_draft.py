@@ -142,7 +142,7 @@ def test_what_the_phone_gets():
     assert fort["place_id"] == 1 and fort["ticket"] == "₹25" and fort["closes"] == "17:30" and fort["key"] == "p1"
     assert fort["start"] < fort["end"] and len(fort["start"]) == 5
     lunch = next(s for s in c["stops"] if s["name"] == "Lunch")
-    assert lunch["kind"] == "break" and "lat" not in lunch                        # as apps before 3.3.8 know it
+    assert lunch["kind"] == "break" and "lat" not in lunch                        # as apps before 3.3.7 know it
     assert c["date"] == "2026-12-25" and c["totals"]["cost"] == 25 and c["totals"]["places"] == sum("place_id" in s for s in c["stops"])
     assert all(s.get("travel_min") is None or s["km"] > 0 for s in c["stops"])
     two = draft.card(town(), made((FRI, SAT)))
@@ -180,6 +180,23 @@ def test_their_own_order_keeps_its_places_and_says_what_is_wrong():
     c = draft.card(town(), made(MON, order=keys, only=set(keys)))
     assert [s["key"] for s in c["stops"]] == keys and c["stops"][0]["name"] == "Breakfast"
     assert c["stops"][1]["warn"] == "Closed that day" and "warn" not in c["stops"][3]
+
+
+def test_the_card_tells_a_length_they_chose_from_one_that_only_fills_the_day():
+    show = Plan(items=[Item(id="s", kind="visit", place=Spot(name="Puppet show", city="Pune", lat=LAT, lng=LNG), start="2026-12-25T14:15", end="2026-12-25T15:15")])
+    keys = ["p3", "p1", "t:s"]
+    fort, chosen = (next(s for s in draft.card(town(), made(plan=show, order=keys, only=set(keys), stays=stays))["stops"] if s["key"] == "p1")
+                    for stays in ({}, {"p1": 45}))
+    assert (fort["start"], fort["end"], fort["usual"]) == ("11:45", "14:00", 90) and "stay" not in fort
+    assert (chosen["start"], chosen["end"], chosen["stay"]) == ("11:45", "12:30", 45) and "usual" not in chosen
+
+
+def test_a_booking_reached_late_keeps_its_own_time_on_the_card():
+    show = Plan(items=[Item(id="s", kind="visit", place=Spot(name="Puppet show", city="Pune", lat=LAT, lng=LNG), start="2026-12-25T13:00", end="2026-12-25T14:00")])
+    keys = ["p3", "p1", "t:s"]
+    late = draft.card(town(), made(plan=show, order=keys, only=set(keys)))["stops"][-1]
+    assert late["start"] > "13:00" and late["at"] == "13:00" and late["warn"] == "You would arrive late"
+    assert "at" not in draft.card(town(), made(plan=show, order=keys[1:], only=set(keys[1:])))["stops"][-1]
 
 
 def test_the_model_hears_what_does_not_work():

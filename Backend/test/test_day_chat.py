@@ -111,6 +111,24 @@ def test_a_new_time_for_one_of_them():
     assert day_plan.reading("Visit the museum at 11", CARD).at == {"p3": 11 * 60}
 
 
+@pytest.mark.parametrize("message, stays", [
+    ("More time at the fort", {"p1": 135}), ("2 hours at the museum please", {"p3": 120}), ("Stay at the fort for 3 hours", {"p1": 180}),
+    ("Only half an hour for lunch", {"lunch": 30}), ("Less time in the museum", {"p3": 60}), ("An hour and a half at the museum", {"p3": 90}),
+    ("Make the museum shorter", {"p3": 60}), ("Spend 45 minutes in the museum", {"p3": 45}),
+    ("Is 2 hours at the museum enough?", {}), ("More time at the palace", {}), ("We have 5 hours in Pune", {})])
+def test_how_long_they_want_to_be_somewhere(message, stays):
+    r = day_plan.reading(message, CARD)
+    assert r.stays == stays and (r.start, r.end) == (None, None) if stays else r.stays == {}
+    assert (day_plan.asked(ctx(CARD), look("chat"), message) is not None) is bool(stays)
+
+
+def test_a_length_they_chose_stays_when_the_plan_changes():
+    chosen = {**CARD, "stops": [{**CARD["stops"][0], "stay": 150}, *CARD["stops"][1:]]}
+    assert day_plan.reading("Make it slower", chosen).stays == {"p1": 150}
+    assert day_plan.reading("Less time at the fort", {**chosen, "stops": [{**chosen["stops"][0], "end": "11:30"}, *CARD["stops"][1:]]}).stays == {"p1": 90}
+    assert day_plan.clean(chosen)["stops"][0]["stay"] == 150
+
+
 def test_one_place_for_another():
     other = day_plan.reading("Swap the fort for the Rail Museum", CARD)
     assert other.orders is None and other.without == ["Old Fort"] and "Rail Museum" in other.rest and other.wishes == "history"

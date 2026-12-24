@@ -155,6 +155,15 @@ def test_their_own_order_is_kept_and_what_does_not_fit_is_said():
     assert [v.trouble for v in d.visits] == [None, None, "closed", "hours"]
 
 
+def test_free_time_becomes_a_longer_stay_unless_they_chose_how_long():
+    fort, ride_ = at("fort", 1, stay=90), at("ride", 2, stay=60, at=12 * 60)
+    for work in (best, in_order):
+        longer, chosen = work([fort, ride_], NINE, SIX, here=HOTEL), work([replace(fort, firm=True), ride_], NINE, SIX, here=HOTEL)
+        assert visit(longer, "fort").end - visit(longer, "fort").start > 90 and visit(longer, "ride").start == 12 * 60
+        assert visit(chosen, "fort").end - visit(chosen, "fort").start == 90
+        assert visit(longer, "ride").wait < visit(chosen, "ride").wait
+
+
 def test_road_times_that_are_known_are_used():
     a, b = at("a", 1), at("b", 2)
     slow = {((a.lat, a.lng), (b.lat, b.lng)): day_mod.Way(55, 9.0, "drive")}

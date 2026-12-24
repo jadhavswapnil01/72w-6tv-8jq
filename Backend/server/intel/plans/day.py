@@ -34,6 +34,7 @@ class Stop:
     suits: tuple[tuple[int, int, float], ...] = ()      # hours at which it is worth more (+) or less (-)
     at: Optional[int] = None                            # booked: it begins then, and the day is built around it
     must: bool = False                                  # they named it
+    firm: bool = False                                  # they chose how long
 
 
 @dataclass(frozen=True)
@@ -244,11 +245,12 @@ def _minutes(way: Callable, a: Stop, b: Stop) -> int:
 
 
 def _ease(visits: list[Visit]) -> list[Visit]:
-    """Waiting becomes time at the place before it, up to half as long again as people usually stay and never past closing."""
+    """Waiting becomes time at the place before it, up to half as long again as people usually stay, never past closing and not
+    where they chose how long."""
     out = list(visits)
     for i in range(1, len(out)):
         v, before = out[i], out[i - 1]
-        if v.wait < 10 or before.stop.at is not None or before.stop.kind == "meal":
+        if v.wait < 10 or before.stop.at is not None or before.stop.firm or before.stop.kind == "meal" or before.trouble:
             continue
         closes = next((b for a, b in before.stop.open or () if a <= before.start < b), 24 * 60)
         more = min(v.wait, before.stop.stay // 2, closes - before.end) // 5 * 5
@@ -292,4 +294,5 @@ def in_order(stops: Iterable[Stop], start: int, end: int, *, here: Optional[Poin
             trouble = "time"
         out.visits.append(Visit(s, begin, begin + s.stay, w, begin - there if out.visits else 0, trouble))
         t, pos = begin + s.stay, spot or pos
+    out.visits = _ease(out.visits)
     return out

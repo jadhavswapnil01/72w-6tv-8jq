@@ -165,6 +165,7 @@ DECLARATIONS = [
                       pace={**STR, "enum": ["easy", "normal", "full"]},
                       wishes={**STR, "description": "what the day should be about, in English: temples, street food, sunset"},
                       without={"type": "array", "items": STR, "description": "places they do not want or have seen"},
+                      stay={"type": "array", "items": STR, "description": "how long they want to be somewhere, in minutes: 'Old Fort 120'"},
                       keep_order={"type": "boolean", "description": "true: exactly these places in this order"})},
     {"name": "checklist", "description": "Show an editable checklist (packing, documents, things to do).",
      "parameters": _s("", title_=STR, items_={"type": "array", "items": STR})},

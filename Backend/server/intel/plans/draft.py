@@ -373,7 +373,7 @@ def _one_day(town: Town, ask: Ask, day: date, now: datetime, here: Optional[Poin
         free.append(stop_of(p))
     free += [s for s in town.others if s.key not in used and not any(norm(s.name) == norm(x.name) for x in free)]
     one = {f"p{next(iter(town.named))}": ask.named_at} if ask.named_at is not None and len(town.named) == 1 else {}
-    free = [replace(s, stay=ask.stays.get(s.key, s.stay), at=ask.at.get(s.key, one.get(s.key))) for s in free]
+    free = [replace(s, stay=ask.stays.get(s.key, s.stay), firm=s.key in ask.stays, at=ask.at.get(s.key, one.get(s.key))) for s in free]
 
     def way(a: Point, b: Point) -> Way:
         return known.get((a, b)) or _guess(a, b, known.get("slower", 1.0))
@@ -392,7 +392,7 @@ def _one_day(town: Town, ask: Ask, day: date, now: datetime, here: Optional[Poin
 def _ordered(ask: Ask, fixed: list[Stop], free: list[Stop]) -> list[Stop]:
     """The day in the order they gave it, with their meals; what their trip holds comes in at its time."""
     have = {s.key: s for s in [*fixed, *free, replace(day_mod.LUNCH, open=None), replace(day_mod.DINNER, open=None)]}
-    out = [replace(have[k], stay=ask.stays.get(k, have[k].stay), at=ask.at.get(k, have[k].at)) for k in ask.order if k in have]
+    out = [replace(have[k], stay=ask.stays.get(k, have[k].stay), firm=k in ask.stays, at=ask.at.get(k, have[k].at)) for k in ask.order if k in have]
     if out and out[-1].key == "dinner" and out[-1].at is None:      # nobody has dinner at five because the last place closed
         out[-1] = replace(out[-1], open=((day_mod.DINNER.open[0][0], 24 * 60),))
     for s in fixed:
@@ -626,6 +626,10 @@ def _row(town: Town, m: Made, i: int, v: Visit, diet: str) -> dict:
         row.update(travel_min=v.way.minutes, mode=v.way.mode, km=max(0.1, v.way.km))
     if v.wait >= 25:
         row["wait_min"] = v.wait
+    if s.firm:                                          # a change by hand or in the chat keeps what they chose; the rest may give way
+        row["stay"] = s.stay
+    elif v.end - v.start > s.stay:
+        row["usual"] = s.stay
     if warn := _trouble(town, m.day, v, about):
         row["warn"] = warn
     if s.kind == "meal":
@@ -641,6 +645,8 @@ def _row(town: Town, m: Made, i: int, v: Visit, diet: str) -> dict:
     p, it = about.get("place"), about.get("item")
     if it is not None:
         row.update(fixed=True, item_id=it.id, icon=it.icon())
+        if s.at is not None and v.start != s.at:
+            row["at"] = _hhmm(s.at)                     # when it really begins: the next change counts from there
         if s.kind == "leave":
             row.update(kind="leave", note=f"{it.label()} at {_hhmm(v.end)}")
     if p is not None:

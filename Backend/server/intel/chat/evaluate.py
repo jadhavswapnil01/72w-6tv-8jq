@@ -31,6 +31,7 @@ from .gate import rest
 CASES = Path(__file__).parents[3] / "test" / "answers" / "cases.json"
 # Words an answer of each length may have.
 WORDS = {"line": (1, 45), "short": (4, 85), "normal": (15, 160), "detailed": (70, 360), "plan": (25, 420)}
+CARD_WORDS = (12, 110)      # beside a day plan's card, which says the rest
 SLOW_S = 12                 # an answer that took longer is shown with who was asked and when
 
 
