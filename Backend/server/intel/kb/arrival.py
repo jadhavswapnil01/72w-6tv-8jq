@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..cities import note
 from ..llm import LLMError, run_json
 from ..models import City, Fact, GuideSection, Place
 from .guide import POINT_ICONS, _fact_line
@@ -140,7 +141,7 @@ async def write(s: AsyncSession, city: City, force: bool = False) -> dict:
         brief = from_sections(sections)
         if empty(brief):
             return {"thin": len(facts)}
-        city.meta = {**m, "kb_arrival": {**brief, "source": "guide"}, "kb_arrival_at": now.isoformat()}
+        await note(s, city, kb_arrival={**brief, "source": "guide"}, kb_arrival_at=now.isoformat())
         await s.commit()
         return {"from_guide": True}
     names = {}
@@ -155,14 +156,13 @@ async def write(s: AsyncSession, city: City, force: bool = False) -> dict:
     except LLMError as exc:
         logger.info("arrival %s failed: %s", city.name, exc)
         brief = m.get("kb_arrival") or {**from_sections(sections), "source": "guide"}
-        city.meta = {**m, "kb_arrival": brief, "kb_arrival_try": now.isoformat()}
+        await note(s, city, kb_arrival=brief, kb_arrival_try=now.isoformat())
         await s.commit()
         return {"failed": str(exc)[:120]}
     brief = tidy(res.data, set(ids))
     if empty(brief):
         brief = from_sections(sections)
-    city.meta = {**(city.meta or {}), "kb_arrival": {**brief, "source": "facts"}, "kb_arrival_ids": ids,
-                 "kb_arrival_try": None, "kb_arrival_at": now.isoformat()}
+    await note(s, city, kb_arrival={**brief, "source": "facts"}, kb_arrival_ids=ids, kb_arrival_try=None, kb_arrival_at=now.isoformat())
     await s.commit()
     return {"written": True, "facts": len(ids)}
 

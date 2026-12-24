@@ -23,7 +23,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import db
-from ..cities import enrich, km
+from ..cities import enrich, km, note
 from ..common import cache
 from ..common.http import client
 from ..geo import google, osm
@@ -505,7 +505,7 @@ async def build(city_id: int) -> dict:
                 {"place_id": heir.id} if heir else {"status": "outdated"}))
         if city.kb_status == "none":
             city.kb_status = "skeleton"
-        city.meta = {**(city.meta or {}), "kb_skeleton_at": datetime.now(timezone.utc).isoformat(), "kb_half": things is None}
+        await note(s, city, kb_skeleton_at=datetime.now(timezone.utc).isoformat(), kb_half=things is None)
         await s.commit()
     out = {"city": city.name, "places": len(places), "sights": len(sights), "listings": len(listings),
            "created": created, "updated": updated, "gone": len(dropped)}

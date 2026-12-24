@@ -18,7 +18,7 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..cities import norm
+from ..cities import norm, note
 from ..common import cache
 from ..common.http import client
 from ..llm import LLMError, run_json
@@ -175,7 +175,8 @@ async def discover(s: AsyncSession, city: City, max_queries: int = 12) -> dict:
         ids += await search(q, lang, dur)
         done.add(tag)
         ran += 1
-    city.meta = {**(city.meta or {}), "yt_queries_done": sorted(done)[-200:]}
+    await note(s, city, yt_queries_done=sorted(done)[-200:])
+    await s.commit()
     if not ids:
         return {"queries": ran, "found": 0}
     known = set((await s.execute(select(KbVideo.video_id).where(KbVideo.city_id == city.id))).scalars().all())

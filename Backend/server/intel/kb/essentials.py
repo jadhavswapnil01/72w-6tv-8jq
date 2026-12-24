@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..cities import note
 from ..llm import LLMError, run_json
 from ..models import City, Fact, Place
 from .guide import POINT_ICONS, _fact_line
@@ -171,7 +172,7 @@ async def write(s: AsyncSession, city: City, force: bool = False) -> dict:
     if not force and tried and now - datetime.fromisoformat(tried) < timedelta(hours=RETRY_HOURS):
         return {"waiting": True}
     if len(facts) < 4:
-        city.meta = {**m, "kb_essentials": {}, "kb_essentials_ids": ids}
+        await note(s, city, kb_essentials={}, kb_essentials_ids=ids)
         await s.commit()
         return {"thin": len(facts)}
     pids = {f.place_id for f in facts if f.place_id}
@@ -183,10 +184,9 @@ async def write(s: AsyncSession, city: City, force: bool = False) -> dict:
                                                   icons=", ".join(POINT_ICONS)))
     except LLMError as exc:
         logger.info("essentials %s failed: %s", city.name, exc)
-        city.meta = {**m, "kb_essentials_try": now.isoformat()}
+        await note(s, city, kb_essentials_try=now.isoformat())
         await s.commit()
         return {"failed": str(exc)[:120]}
-    city.meta = {**(city.meta or {}), "kb_essentials": tidy(res.data, set(ids)), "kb_essentials_ids": ids,
-                 "kb_essentials_try": None, "kb_essentials_at": now.isoformat()}
+    await note(s, city, kb_essentials=tidy(res.data, set(ids)), kb_essentials_ids=ids, kb_essentials_try=None, kb_essentials_at=now.isoformat())
     await s.commit()
     return {"written": True, "facts": len(ids)}

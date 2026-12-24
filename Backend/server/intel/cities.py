@@ -15,9 +15,10 @@ import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from typing import Iterable, Optional
 
-from sqlalchemy import case, func, select, text
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import Text, case, func, literal, select, text, update
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import set_committed_value
 
 from . import db
 from .geo import google, osm
@@ -259,13 +260,26 @@ def register_in_background(destinations: list[dict]) -> None:
     task.add_done_callback(_pending.discard)
 
 
+async def note(s: AsyncSession, city: City, gone: Iterable[str] = (), **values) -> None:
+    """Keeps [values] in the town's state, and takes the keys in [gone] out of it, in the database as it stands now. Several
+    jobs work on one town at the same time (its guide, its news, the developer), each with its own copy of it: a whole copy
+    written back would undo what the others noted. Commit soon after, the others wait until then."""
+    meta = City.meta
+    if gone := list(gone):
+        meta = meta.op("-", return_type=JSONB)(literal(gone, ARRAY(Text)))
+    meta = meta.op("||", return_type=JSONB)(literal(values, JSONB))
+    now = (await s.execute(update(City).where(City.id == city.id).values(meta=meta).returning(City.meta).execution_options(
+        synchronize_session=False))).scalar_one()
+    set_committed_value(city, "meta", now)
+
+
 async def enrich(city_id: int) -> None:
     """Boundary polygon (OSM), Wikipedia/Wikidata ids and the Wikivoyage page title, once per city."""
     async with db.session() as s:
         city = await s.get(City, city_id)
         if not city:
             return
-        meta = dict(city.meta or {})
+        meta, new = city.meta or {}, {}
         if city.boundary is None and city.kind != "destination_area":
             hits = []
             for n in [city.name, *(a for a in (city.aliases or []) if a != city.name)][:4]:
@@ -293,11 +307,10 @@ async def enrich(city_id: int) -> None:
             page = await wiki.extract(f"{city.name}", "wikipedia", chars=300)
             if page and page.get("wikidata"):
                 city.wikidata_qid = page["wikidata"]
-                meta["wikipedia_title"] = page["title"]
+                new["wikipedia_title"] = page["title"]
         if city.wikidata_qid and not meta.get("local_names"):
-            meta["local_names"] = await _wikidata_local_names(city.wikidata_qid, city.languages or [])
-        meta["enriched_at"] = datetime.now(timezone.utc).isoformat()
-        city.meta = meta
+            new["local_names"] = await _wikidata_local_names(city.wikidata_qid, city.languages or [])
+        await note(s, city, **new, enriched_at=datetime.now(timezone.utc).isoformat())
         await s.commit()
 
 
@@ -341,9 +354,7 @@ async def seed_pilots() -> list[int]:
             r["kind"] = "city"
             city = await upsert(s, r, pilot=True)
             city.languages = p["languages"]
-            meta = dict(city.meta or {})
-            meta["local_names"] = {**p.get("local_names", {}), **(meta.get("local_names") or {})}
-            city.meta = meta
+            await note(s, city, local_names={**p.get("local_names", {}), **((city.meta or {}).get("local_names") or {})})
             if not city.wikivoyage_title:
                 city.wikivoyage_title = p["wikivoyage"]
             await s.commit()
