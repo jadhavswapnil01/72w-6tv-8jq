@@ -2,29 +2,34 @@
 bookings, itinerary photos and handwritten notes, pasted messages and plans, and voice notes, all in one go so one
 input can fill in another ("the 9 pm train" in a note is the ticket's Nilgiri Express).
 
-An import runs in the background (it can take a minute) and its result waits in Redis for the phone: the plan as it
-would become, one change per item for the preview, questions where the inputs disagree, and suggestions.
+An import runs in the background (it can take a minute) and its result waits for the phone (common/kept.py): the plan as
+it would become, one change per item for the preview, questions where the inputs disagree, and suggestions. What it is read
+from waits there too, encrypted, until it is read: when the server is restarted in between, the reading starts again.
 """
 from __future__ import annotations
 
 import asyncio
 import io
+import json
 import re
 import logging
 import secrets
 import time
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
-from ..common import cache
+from ..common import kept
 from .plan import MODES, Item, Plan, Spot, brief
 
 logger = logging.getLogger(__name__)
 IST = timezone(timedelta(hours=5, minutes=30))
+KIND = "import"
 JOB_TTL = 24 * 3600      # the result waits a day for a traveller who left the screen
+LEASE_S = 90             # who gave no sign of life for so long does not read any more (the server was restarted)
+TRIES = 3
 
 IMAGE = ("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif")
 AUDIO = ("audio/wav", "audio/x-wav", "audio/mp3", "audio/mpeg", "audio/aac", "audio/ogg", "audio/flac",
@@ -431,17 +436,33 @@ async def read(inputs: list[Input], base: Plan, note=None, here: Optional[dict] 
 
 # ------------------------------------------------------------------------------------------------------ jobs
 
-def _key(job: str) -> str:
-    return f"intel:tripjob:{job}"
-
-
 async def job_get(job: str, uid: str) -> Optional[dict]:
-    j = await cache.get_json(_key(job))
-    return j if j and j.get("uid") == uid else None
+    it = await kept.get(job)
+    return it.data if it is not None and it.kind == KIND and it.data["uid"] == uid else None
+
+
+async def latest(uid: str) -> Optional[tuple[str, dict]]:
+    """Their most recent import, for a phone that lost track of it."""
+    return next(((it.id, it.data) for it in await kept.of(uid, KIND, limit=1)), None)
 
 
 async def _put(job: str, data: dict) -> None:
-    await cache.set_json(_key(job), data, JOB_TTL)
+    await kept.change(job, data["status"], data, due=time.time() + LEASE_S if data["status"] == "running" else None)
+
+
+def _pack(inputs: list[Input], base: Plan, here: Optional[dict], prior: Optional[dict]) -> bytes:
+    """All that a reading starts from, in one piece: a line of JSON, then the files one after the other."""
+    head = {"inputs": [{**asdict(i), "data": len(i.data)} for i in inputs], "base": base.model_dump(mode="json"), "here": here, "prior": prior}
+    return b"\n".join([json.dumps(head, ensure_ascii=False, default=str).encode(), b"".join(i.data for i in inputs)])
+
+
+def _unpack(packed: bytes) -> tuple[list[Input], Plan, Optional[dict], Optional[dict]]:
+    head, _, files = packed.partition(b"\n")
+    said, inputs, at_ = json.loads(head), [], 0
+    for i in said["inputs"]:
+        inputs.append(Input(**{**i, "data": files[at_:at_ + i["data"]]}))
+        at_ += i["data"]
+    return inputs, Plan.model_validate(said["base"]), said["here"], said["prior"]
 
 
 def _shown(inputs: list[Input]) -> list[dict]:
@@ -454,18 +475,66 @@ async def start(uid: str, inputs: list[Input], base: Plan, here: Optional[dict] 
                 prior: Optional[dict] = None) -> str:
     """Starts reading [inputs] against the traveller's plan; poll job_get for the result. [prior] is the finished job
     these inputs answer (its items and questions are carried on), [here] where the traveller is."""
-    from ..common import jobs
     job = secrets.token_urlsafe(9)
-    await _put(job, {"uid": uid, "status": "running", "step": "reading", "started": time.time(),
-                     "inputs": _shown(inputs)})
-    await jobs.remember("trip_import", uid, job, JOB_TTL)
-    task = asyncio.create_task(_run(job, uid, inputs, base, here, prior))
-    _RUNNING.add(task)
-    task.add_done_callback(_RUNNING.discard)
+    first = {"uid": uid, "status": "running", "step": "reading", "started": time.time(), "inputs": _shown(inputs)}
+    await kept.put(job, KIND, "running", first, keep_s=JOB_TTL, due=time.time() + LEASE_S,
+                   files=await asyncio.to_thread(_pack, inputs, base, here, prior))
+    _go(job, uid, inputs, base, here, prior)
     return job
 
 
-_RUNNING: set[asyncio.Task] = set()
+_RUNNING: dict[str, asyncio.Task] = {}
+
+
+def _go(job: str, *about: object) -> None:
+    task = _RUNNING[job] = asyncio.create_task(_run(job, *about))
+    task.add_done_callback(lambda _: _RUNNING.pop(job, None))
+
+
+async def carry_on() -> int:
+    """Imports nobody reads any more are read again, from the start; after the third time they are given up. How many it took up."""
+    n = 0
+    for it in await kept.take(KIND, "running", LEASE_S):
+        if it.id in _RUNNING:                       # only its sign of life got lost
+            continue
+        uid = it.data["uid"]
+        if it.tries > TRIES or not it.files:
+            failed = {**it.data, "status": "failed", "error": "Saarthi was interrupted while reading these."}
+            await _put(it.id, failed)
+            await _tell(it.id, uid, failed)
+            continue
+        logger.info("trip import: %s goes on, attempt %d", it.id, it.tries)
+        _go(it.id, uid, *await asyncio.to_thread(_unpack, it.files))
+        n += 1
+    return n
+
+
+_watch: Optional[asyncio.Task] = None
+
+
+def watch() -> None:
+    """From the API's lifespan: looks twice a minute whether an import was left behind."""
+    global _watch
+
+    async def loop() -> None:
+        while True:
+            await asyncio.sleep(30)
+            try:
+                await carry_on()
+            except Exception as exc:  # noqa: BLE001
+                logger.info("trip imports: %r", exc)
+
+    if _watch is None or _watch.done():
+        _watch = asyncio.create_task(loop())
+
+
+async def _alive(job: str) -> None:
+    while True:
+        await asyncio.sleep(LEASE_S / 3)
+        try:
+            await kept.alive(job, "running", LEASE_S)
+        except Exception as exc:  # noqa: BLE001
+            logger.info("trip import: no sign of life: %r", exc)
 
 
 def _asked(ex_questions: list[XQuestion], gaps: list[dict], first: int = 1) -> list[dict]:
@@ -481,13 +550,19 @@ async def _run(job: str, uid: str, inputs: list[Input], base: Plan, here: Option
     """Reads and places them, with its flow recorded: which part was read as what."""
     from .. import trace
     async with trace.flow(trace.who(uid), "import", {"inputs": _shown(inputs), "text": [x.text for x in inputs if x.text][:4]}) as f:
-        await _read_trip(job, uid, inputs, base, here, prior, f.id)
-        j = await cache.get_json(_key(job)) or {}
+        beat = asyncio.create_task(_alive(job))
+        try:
+            j = await _read_trip(job, uid, inputs, base, here, prior, f.id)
+            await _put(job, j)
+        finally:
+            beat.cancel()
         r = j.get("result") or {}
-        f.out({"text": {k: r.get(k) for k in ("changes", "questions", "missing", "unread")}, "status": j.get("status"), "error": j.get("error")})
+        f.out({"text": {k: r.get(k) for k in ("changes", "questions", "missing", "unread")}, "status": j["status"], "error": j.get("error")})
+    await _tell(job, uid, j)
 
 
-async def _read_trip(job: str, uid: str, inputs: list[Input], base: Plan, here: Optional[dict], prior: Optional[dict], flow_id: str) -> None:
+async def _read_trip(job: str, uid: str, inputs: list[Input], base: Plan, here: Optional[dict], prior: Optional[dict], flow_id: str) -> dict:
+    """What came out; on the way the phone sees how far it is."""
     from .. import db
     from ..llm import LLMError
     from . import advice, places
@@ -503,17 +578,14 @@ async def _read_trip(job: str, uid: str, inputs: list[Input], base: Plan, here: 
             ex, items = await read(inputs, Plan(items=before) if prior else base, note, here, refine=bool(prior))
         except LLMError as exc:
             logger.info("trip import: %s", exc)
-            await _put(job, {**state, "status": "failed",
-                             "error": "Saarthi could not read these right now. Try again in a minute."})
-            return
+            return {**state, "status": "failed", "error": "Saarthi could not read these right now. Try again in a minute."}
         everything = merge(Plan(), before + items)[0].items if prior else items
         tz_today = datetime.now(IST).date()
         asked = list((prior or {}).get("asked", []))
         if not everything:
-            await _put(job, {**state, "status": "done", "result": {
+            return {**state, "status": "done", "result": {
                 "plan": dump(base), "changes": [], "suggestions": [], "missing": [], "nothing": True,
-                "questions": _asked(ex.questions, [])}})
-            return
+                "questions": _asked(ex.questions, [])}}
         await _put(job, {**state, "step": "placing", "found": len(everything)})
         async with db.session() as s:
             missing = await places.resolve_plan(s, everything)
@@ -528,22 +600,18 @@ async def _read_trip(job: str, uid: str, inputs: list[Input], base: Plan, here: 
         asked += [g["id"] for g in gaps]
         logger.info("trip import: %d items, %d changes, %d questions (%d model, %d gaps)", len(everything),
                     len(changes), len(questions), len(questions) - len(gaps), len(gaps))
-        await _put(job, {**state, "status": "done", "items": [i.model_dump() for i in everything], "asked": asked,
-                         "result": {"plan": dump(plan), "base_rev": base.rev, "changes": changes,
-                                    "questions": questions, "suggestions": adv["suggestions"],
-                                    "missing": missing, "unread": ex.no_trip,
-                                    "here": here and {"name": here["label"]}}})
+        return {**state, "status": "done", "items": [i.model_dump() for i in everything], "asked": asked,
+                "result": {"plan": dump(plan), "base_rev": base.rev, "changes": changes, "questions": questions,
+                           "suggestions": adv["suggestions"], "missing": missing, "unread": ex.no_trip,
+                           "here": here and {"name": here["label"]}}}
     except Exception as exc:  # noqa: BLE001 - the phone hears that it failed instead of waiting
         logger.exception("trip import failed: %s", exc)
-        await _put(job, {**state, "status": "failed", "error": "Something went wrong while reading these."})
-    finally:
-        await _tell(job, uid)
+        return {**state, "status": "failed", "error": "Something went wrong while reading these."}
 
 
-async def _tell(job: str, uid: str) -> None:
+async def _tell(job: str, uid: str, j: dict) -> None:
     """A notification for a traveller who left the screen: what came out, and a tap back to it."""
     from ..common import jobs
-    j = await cache.get_json(_key(job)) or {}
     route = f"/trip/import?job={job}"
     if j.get("status") == "done":
         r = j.get("result") or {}

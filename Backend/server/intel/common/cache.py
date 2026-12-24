@@ -1,4 +1,6 @@
-"""Small JSON cache on Redis that never breaks the caller: when Redis is down, reads miss and writes are skipped."""
+"""Redis, in two stores. What must stay stands in the one that never drops anything (`redis()`: locks, counters, what is due, who was
+told what, the worker's queue). What can be fetched again stands in the cache (`droppable()`), which throws the least used away when it
+is full; the JSON functions here use only that one and never break the caller: when it is down, reads miss and writes are skipped."""
 from __future__ import annotations
 
 import asyncio
@@ -14,16 +16,31 @@ import redis.asyncio as aioredis
 logger = logging.getLogger(__name__)
 
 REDIS_URL = os.getenv("REDIS_URL", "redis://redis:6379/0")
-_clients: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, aioredis.Redis]" = weakref.WeakKeyDictionary()
+CACHE_URL = os.getenv("REDIS_CACHE_URL") or REDIS_URL             # without one of its own (development, checks) both are the same
+_clients: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, dict[str, aioredis.Redis]]" = weakref.WeakKeyDictionary()
+
+
+def _client(url: str) -> aioredis.Redis:
+    mine = _clients.setdefault(asyncio.get_running_loop(), {})
+    if url not in mine:
+        mine[url] = aioredis.Redis.from_url(url, decode_responses=True, socket_timeout=3, socket_connect_timeout=3)
+    return mine[url]
 
 
 def redis() -> aioredis.Redis:
-    loop = asyncio.get_running_loop()
-    r = _clients.get(loop)
-    if r is None:
-        r = aioredis.Redis.from_url(REDIS_URL, decode_responses=True, socket_timeout=3, socket_connect_timeout=3)
-        _clients[loop] = r
-    return r
+    """The store that keeps."""
+    return _client(REDIS_URL)
+
+
+def droppable() -> aioredis.Redis:
+    """The cache: anything in it may be gone the next moment."""
+    return redis() if CACHE_URL == REDIS_URL else _client(CACHE_URL)
+
+
+async def close_clients() -> None:
+    """Those of the running loop."""
+    for r in _clients.pop(asyncio.get_running_loop(), {}).values():
+        await r.aclose()
 
 
 def redis_of(url: str) -> aioredis.Redis:
@@ -38,16 +55,25 @@ def key(prefix: str, *parts: Any) -> str:
 
 async def get_json(k: str) -> Optional[Any]:
     try:
-        raw = await redis().get(k)
+        raw = await droppable().get(k) or await _from_before(k)
         return json.loads(raw) if raw else None
     except Exception as exc:  # noqa: BLE001 - cache must never fail a request
         logger.debug("cache get %s failed: %s", k, exc)
         return None
 
 
+async def _from_before(k: str) -> Optional[str]:
+    """Until 3.3.9 there was one store for everything: what was cached there moves over when it is asked for. (Can go in spring 2027.)"""
+    if CACHE_URL == REDIS_URL or not (raw := await redis().get(k)):
+        return None
+    await droppable().set(k, raw, ex=max(1, await redis().ttl(k)))
+    await redis().delete(k)
+    return raw
+
+
 async def set_json(k: str, value: Any, ttl: int) -> None:
     try:
-        await redis().set(k, json.dumps(value, ensure_ascii=False, default=str), ex=max(1, int(ttl)))
+        await droppable().set(k, json.dumps(value, ensure_ascii=False, default=str), ex=max(1, int(ttl)))
     except Exception as exc:  # noqa: BLE001
         logger.debug("cache set %s failed: %s", k, exc)
 

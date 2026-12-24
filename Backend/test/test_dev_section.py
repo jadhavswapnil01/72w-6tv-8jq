@@ -50,7 +50,7 @@ async def test_for_everybody_else_these_addresses_do_not_exist(monkeypatch):
                 assert (got.status_code, got.json()) == (404, like), (method, path)
             assert (await http.get("/v2/me/flags", headers=bearer(normal))).json()["dev"] is False
             assert (await http.get("/v2/me/flags", headers=bearer(dev))).json()["dev"] is True
-            for path in ("overview", "jobs", "jobs/news", "flows", "speed", "feedback", "models", "errors"):
+            for path in ("overview", "jobs", "jobs/news", "flows", "speed", "feedback", "models", "errors", "guides", "switches"):
                 got = await http.get(f"/v2/dev/{path}", headers=bearer(dev))
                 assert got.status_code == 200, (path, got.text[:300])
             jobs = (await http.get("/v2/dev/jobs", headers=bearer(dev))).json()["jobs"]

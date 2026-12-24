@@ -56,23 +56,10 @@ def test_trip_import_says_what_came_out(monkeypatch):
     _, sent = _setup(monkeypatch)
 
     async def go():
-        await cache.set_json(extract._key("a"), {"uid": "u1", "status": "done", "result": {
-            "changes": [{}, {}, {}], "questions": [{}]}}, 60)
-        await extract._tell("a", "u1")
-        await cache.set_json(extract._key("b"), {"uid": "u1", "status": "failed", "error": "Saarthi could not read these."}, 60)
-        await extract._tell("b", "u1")
-        await cache.set_json(extract._key("c"), {"uid": "u1", "status": "done", "result": {"nothing": True}}, 60)
-        await extract._tell("c", "u1")
+        await extract._tell("a", "u1", {"status": "done", "result": {"changes": [{}, {}, {}], "questions": [{}]}})
+        await extract._tell("b", "u1", {"status": "failed", "error": "Saarthi could not read these."})
+        await extract._tell("c", "u1", {"status": "done", "result": {"nothing": True}})
     asyncio.run(go())
     assert sent[0]["title"] == "Your trip is read" and "3 changes" in sent[0]["body"] and "1 question" in sent[0]["body"]
     assert sent[1]["title"] == "Could not read your trip" and sent[1]["data"]["ok"] == "0"
     assert sent[2]["title"] == "Nothing to add from those"
-
-
-def test_the_latest_job_is_found_again(monkeypatch):
-    _setup(monkeypatch)
-
-    async def go():
-        await jobs.remember("trip_import", "u1", "j9", 60)
-        return await jobs.latest("trip_import", "u1"), await jobs.latest("trip_import", "u2")
-    assert asyncio.run(go()) == ("j9", None)

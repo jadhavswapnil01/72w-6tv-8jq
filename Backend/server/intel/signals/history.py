@@ -37,7 +37,7 @@ from shapely.ops import unary_union
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from ..cities import active_cities, in_use
+from ..cities import active_cities, in_use, note
 from ..common import cache
 from ..common.http import client
 from ..geo import shapes
@@ -397,8 +397,7 @@ async def _store_city(s, city: City, result: dict, now: datetime) -> dict:
     for z in unused.values():
         z.deleted, z.seq, z.version = True, await next_seq(s), z.version + 1
         stats["retired"] += 1
-    city.meta = {**(city.meta or {}), "history": {"at": now.isoformat(), "features": result["features"],
-                                                  "zones": len(result["zones"])}}
+    await note(s, city, history={"at": now.isoformat(), "features": result["features"], "zones": len(result["zones"])})
     return stats
 
 

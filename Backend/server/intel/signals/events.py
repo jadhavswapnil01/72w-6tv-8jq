@@ -17,6 +17,7 @@ from shapely.geometry.base import BaseGeometry
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..cities import note
 from ..geo import shapes
 from ..models import City, Event, RawItem, Signal
 from .same_event import FAR_M, JOIN_AT, SPAN_DEFAULT_H, SPAN_H, Story, alike
@@ -283,8 +284,8 @@ async def regroup(s: AsyncSession, city: City, now: Optional[datetime] = None) -
             for sig in sigs:
                 sig.event_id = g.id
             made += 1
-    city.meta = {**(city.meta or {}), "events_rule": JOIN_RULE}
     await s.flush()
+    await note(s, city, events_rule=JOIN_RULE)
     if made:
         logger.info("events %s: %d stories taken out of events they did not belong to", city.name, made)
     return made

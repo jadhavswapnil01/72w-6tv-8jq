@@ -14,10 +14,11 @@ class ConsoleScreen extends StatelessWidget {
   static const _parts = {
     'accounts': ('Accounts', Iconsax.profile_2user),
     'knowledge': ('Guides', Iconsax.book_1),
-    'memory': ('Cache', Iconsax.flash_1),
+    'memory': ('Store', Iconsax.box_1),
     'clock': ('Clock', Iconsax.timer_1),
     'worker': ('Worker', Iconsax.setting_2),
     'push': ('Alerts', Iconsax.notification),
+    'backup': ('Backup', Iconsax.archive_tick),
   };
 
   @override
@@ -29,9 +30,12 @@ class ConsoleScreen extends StatelessWidget {
       final today = answers.part('today'), first = answers.part('first');
       final machine = d.part('machine'), push = checks.firstWhere((c) => c['name'] == 'push', orElse: () => const {});
       final failing = jobs.words('failing'), off = jobs.words('off');
+      final guides = d.part('guides');
       final open = answers.number('open') ?? 0, errors = d.number('errors') ?? 0;
       String of(num? free, num? all, String unit) => free == null || all == null ? 'unknown' : '$free of $all $unit';
       String gb(num? mb) => mb == null ? '' : (mb / 1024).toStringAsFixed(1);
+      final hidden = d.words('switches');
+      final backup = checks.where((c) => c['name'] == 'backup').firstOrNull;
 
       return [
         _Health(checks: checks, failing: failing, version: d.text('version'), upS: d.number('up_s'), parts: _parts),
@@ -49,6 +53,22 @@ class ConsoleScreen extends StatelessWidget {
             Glance(Iconsax.task_square, 'Jobs waiting', '${checks.firstWhere((c) => c['name'] == 'worker', orElse: () => const {})['waiting'] ?? 'unknown'}'),
             Glance(Iconsax.cpu, 'Memory free', of(num.tryParse(gb(machine.number('memory_free_mb'))), num.tryParse(gb(machine.number('memory_mb'))), 'GB')),
             Glance(Iconsax.driver, 'Disk free', of(machine.number('disk_free_gb')?.round(), machine.number('disk_gb')?.round(), 'GB')),
+            if (backup != null)
+              Glance(
+                Iconsax.archive_tick,
+                switch (backup['copied']) {
+                  'yes' => 'Last backup, also in the bucket',
+                  'nowhere' => 'Last backup, only on the server',
+                  _ => 'Last backup',
+                },
+                switch (backup.number('ago_s')) {
+                  _ when !backup.yes('ok') => backup.text('why') ?? 'unknown',
+                  null => 'the first one comes tonight',
+                  final s => '${ago(DateTime.now().subtract(Duration(seconds: s.toInt())))}, ${backup['mb']} MB',
+                },
+                color: backup.yes('ok') ? null : AppColors.error,
+                wide: true,
+              ),
           ]),
         ),
         SettingsGroup(
@@ -77,10 +97,25 @@ class ConsoleScreen extends StatelessWidget {
               onTap: () => context.push(Routes.devJobs),
             ),
             DevRow(
+              icon: Iconsax.book_1,
+              title: 'Guides',
+              subtitle: [
+                if (guides.words('building').isNotEmpty) 'Being built: ${guides.words('building').join(', ')}',
+                if (guides.number('offered') case final n?) '$n offered to travellers' else 'How far each town is, and all that is in it',
+              ].join('\n'),
+              onTap: () => context.push(Routes.devGuides),
+            ),
+            DevRow(
               icon: Iconsax.cpu,
               title: 'Models',
               subtitle: '${count(models.number('calls'))} calls today${models.words('resting').isEmpty ? '' : ', ${models.words('resting').length} resting'}',
               onTap: () => context.push(Routes.devModels),
+            ),
+            DevRow(
+              icon: Iconsax.toggle_on_circle,
+              title: 'Switches',
+              subtitle: hidden.isEmpty ? 'Nothing is hidden from others' : 'Only for developers: ${hidden.join(', ')}',
+              onTap: () => context.push(Routes.devSwitches),
             ),
             DevRow(
               icon: Iconsax.warning_2,
@@ -150,7 +185,7 @@ class _Health extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              for (final c in checks)
+              for (final c in checks.where((c) => c['name'] != 'backup'))
                 Expanded(
                   child: Semantics(
                     label: '${parts[c['name']]?.$1 ?? c['name']}: ${c.yes('ok') ? 'answers' : c['why']}',

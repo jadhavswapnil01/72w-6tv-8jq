@@ -23,6 +23,7 @@ from urllib.parse import unquote, urlsplit
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .. import db as intel_db
 from ..common import cache
 from ..common.http import client
 from ..geo.names import same_sight
@@ -157,6 +158,19 @@ async def sight(s: AsyncSession, name: str, lat: float, lng: float, *, place_id:
         if any(same_sight(name, known, far, re.findall(r"[a-z]+", town.lower())) for known in (p.name, *(p.aliases or ()))):
             fits.append((far, p.id, p))
     return min(fits)[2] if fits else None
+
+
+async def tidy() -> int:
+    """Files no place shows any more go. A new one is left alone for a day: its place may not be written yet."""
+    async with intel_db.session() as s:
+        used = set((await s.execute(select(Place.details["picture"]["id"].astext).where(Place.details["picture"]["id"].astext.isnot(None)))).scalars())
+
+    def go() -> int:
+        old = [f for f in Path(DIR).glob("*.webp") if _NAME.fullmatch(f.name) and f.name[:16] not in used and f.stat().st_mtime < time.time() - 86400]
+        for f in old:
+            f.unlink(missing_ok=True)
+        return len(old)
+    return await asyncio.to_thread(go)
 
 
 # ------------------------------------------------------------------------------------------------- Commons

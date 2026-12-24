@@ -2,9 +2,6 @@
 //
 // What the developer section asks the server (`/v2/dev`). The server decides who may see it: for every other account
 // these addresses do not exist, and the app shows no trace of the section.
-import 'package:flutter/foundation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-
 import '../../ai/assistant/chat_v2_api.dart';
 
 typedef Json = Map<String, Object?>;
@@ -39,39 +36,4 @@ class DevApi {
         final Map m => m.cast<String, Object?>(),
         _ => const {},
       };
-}
-
-/// Whether this account sees the section. What the server said last stays on the phone, so the row in Settings does not
-/// come and go; signing out forgets it.
-class DevAccess {
-  DevAccess._();
-
-  static final instance = DevAccess._();
-  static const _kept = 'dev_section';
-
-  final ValueNotifier<bool> shown = ValueNotifier(false);
-  DateTime? _asked;
-
-  Future<void> refresh() async {
-    final now = DateTime.now();
-    if (_asked != null && now.difference(_asked!) < const Duration(minutes: 10)) return;
-    _asked = now;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      shown.value = prefs.getBool(_kept) ?? false;
-      final flags = await ChatV2Api.instance.send('GET', '/v2/me/flags');
-      if (flags is! Map) return;
-      shown.value = flags['dev'] == true;
-      await (shown.value ? prefs.setBool(_kept, true) : prefs.remove(_kept));
-    } catch (e) {
-      _asked = null; // no internet: what is known stays, and the next visit asks again
-      debugPrint('[dev] $e');
-    }
-  }
-
-  Future<void> clear() async {
-    _asked = null;
-    shown.value = false;
-    await (await SharedPreferences.getInstance()).remove(_kept);
-  }
 }

@@ -16,7 +16,7 @@ on:
         required: true
         default: all
         type: choice
-        options: [all, backend, worker, scheduler, nginx, db, redis, postgres, ganache, ipfs]
+        options: [all, backend, worker, scheduler, nginx, db, redis, redis_cache, postgres, ganache, ipfs]
       minutes:
         description: "How many minutes back (1 to 1440)"
         required: true

@@ -50,7 +50,7 @@ class ModelsPage extends StatelessWidget {
             title: 'Our own computer',
             children: [
               if (free != null && all != null)
-                _Used(
+                Used(
                   title: 'Memory',
                   figure: '${((all - free) / 1024).toStringAsFixed(1)} of ${(all / 1024).toStringAsFixed(1)} GB',
                   share: (all - free) / all,
@@ -83,7 +83,7 @@ class _Google extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final used = model.number('used_today') ?? 0, limit = model.number('limit_per_day') ?? 0, keys = model.rows('keys').length;
-    return _Used(
+    return Used(
       title: modelName(model.text('name')),
       figure: '${count(used)} of ${count(limit)}',
       share: limit > 0 ? used / limit : 0,
@@ -95,46 +95,4 @@ class _Google extends StatelessWidget {
       onTap: () => showRaw(context, '${model['name']}', model),
     );
   }
-}
-
-/// A name, how much is used, and the same as a bar.
-class _Used extends StatelessWidget {
-  const _Used({required this.title, required this.figure, required this.share, this.note, this.onTap});
-
-  final String title, figure;
-  final double share;
-  final String? note;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) => InkWell(
-    onTap: onTap,
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: AppSpacing.md),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodyLarge)),
-              const SizedBox(width: AppSpacing.sm),
-              Text(figure, style: TextStyle(fontSize: 13, color: AppColors.textSecondary)),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          Meter(share),
-          if (note != null) ...[
-            const SizedBox(height: 6),
-            Row(
-              children: [
-                Icon(Iconsax.pause_circle, size: 14, color: AppColors.warning),
-                const SizedBox(width: 6),
-                Expanded(child: Text(note!, style: TextStyle(fontSize: 12, color: AppColors.textSecondary))),
-              ],
-            ),
-          ],
-        ],
-      ),
-    ),
-  );
 }

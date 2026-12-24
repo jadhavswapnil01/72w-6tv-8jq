@@ -323,11 +323,7 @@ async def answer_import(job: str, user: Tourist = Depends(get_current_user),
 @router.get("/import/latest")
 async def import_latest(user: Tourist = Depends(get_current_user)):
     """The traveller's most recent import (running or finished), for a phone that lost track of it."""
-    from ..intel.common import jobs
-    job = await jobs.latest("trip_import", user.id)
-    j = await extract.job_get(job, user.id) if job else None
-    if j is None:
-        return {"job": None}
+    job, j = await extract.latest(user.id) or (None, {})
     return {"job": job, **{k: v for k, v in j.items() if k not in ("uid", "items", "asked")}}
 
 

@@ -324,6 +324,13 @@ class GuideSync {
       ];
       if (plan != null) {
         _planned = PlannedGuide.listFrom(plan);
+        // Taken back on the server: the phone puts them away too.
+        for (final id in (plan['gone'] as List? ?? const []).whereType<num>()) {
+          await guides.removePack(id.toInt());
+        }
+        for (final name in (plan['gone_names'] as List? ?? const []).whereType<String>()) {
+          if (guides.states.value.containsKey(name)) await guides.remove(name);
+        }
         for (final p in _planned) {
           final have = packs.containsKey(p.cityId);
           if (p.packVersion == 0 && !have) missing.add(PackProblem(p.city, PackProblem.notMade));

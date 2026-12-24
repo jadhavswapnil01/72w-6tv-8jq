@@ -14,7 +14,7 @@ import '../../features/ai/assistant/city_context.dart';
 import '../../features/chat/chat_service.dart';
 import '../../features/chat/ui/chat_screen.dart';
 import '../../features/chat/ui/chat_sections.dart';
-import '../../features/dev/console/dev_api.dart';
+import '../../features/dev/dev_access.dart';
 import '../../features/feedback/thumbs.dart';
 import '../../features/groups/group_repository.dart';
 import '../../features/mesh/mesh_keys_sync.dart';

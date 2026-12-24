@@ -9,6 +9,8 @@ Kinds:
   trip_retime the day is drifting (intel/drift.py): running late, so move the rest of today later; or a stop was
               missed, so move it to tomorrow. Default Keep: nothing moves without a Yes.
 
+A question stands in Postgres (common/kept.py): it outlives a restart, its default comes at the deadline all the same.
+
 Runs inside the API process (`start()` from the app's lifespan): one tick a minute, under a Redis lock so only one
 worker acts. Applying a change writes the encrypted profile, which the API process already does every request.
 """
@@ -19,35 +21,28 @@ import logging
 import secrets
 import time
 from datetime import datetime, timedelta, timezone
-from typing import Any, Callable, Optional
+from typing import Optional
 
-from .common import cache
+from .common import cache, kept
 from .alerts import IST
 from .trips.plan import Plan, Spot, at, day_of, has_time
 
 logger = logging.getLogger(__name__)
 
+KIND = "decision"
 TTL = 3 * 86400
-DUE = "intel:decisions:due"
 ASK_FROM, ASK_TO = (6, 45), (10, 30)        # India time: the day's swap questions go out in the morning
 KEEP_DONE = 24 * 3600                        # how long an answered decision stays on Home (for Undo)
-
-
-def _key(did: str) -> str:
-    return f"intel:decision:{did}"
-
-
-def _ukey(uid: str) -> str:
-    return f"intel:decisions:u:{uid}"
+TRIES, AGAIN_S = 3, 180                      # a default that could not be applied (a database was away) is tried again
 
 
 async def get(did: str) -> Optional[dict]:
-    d = await cache.get_json(_key(did))
-    return d if isinstance(d, dict) else None
+    it = await kept.get(did)
+    return it.data if it is not None and it.kind == KIND else None
 
 
-async def _put(d: dict) -> None:
-    await cache.set_json(_key(d["id"]), d, TTL)
+async def _of(uid: str) -> list[dict]:
+    return [it.data for it in await kept.of(uid, KIND)]
 
 
 def view(d: dict) -> dict:
@@ -61,18 +56,14 @@ def view(d: dict) -> dict:
 async def create(uid: str, kind: str, *, title: str, line: str, icon: str, yes: str, no: str, default: str,
                  deadline: float, action: dict, undo: Optional[dict] = None, once: Optional[str] = None,
                  push: bool = True) -> Optional[dict]:
-    """Asks [uid] (a notification with [yes] and [no]); [default] ("yes" or "no") happens at [deadline]."""
-    r = cache.redis()
-    if once and not await r.set(f"intel:decision:once:{uid}:{once}", "1", nx=True, ex=2 * 86400):
-        return None
+    """Asks [uid] (a notification with [yes] and [no]); [default] ("yes" or "no") happens at [deadline]. None when the same thing
+    ([once]) was asked before."""
     now = time.time()
     d = {"id": secrets.token_urlsafe(9), "uid": uid, "kind": kind, "title": title, "line": line, "icon": icon,
          "yes": yes, "no": no, "default": default, "deadline": int(deadline), "created": int(now), "state": "asked",
          "action": action, "undo": undo}
-    await _put(d)
-    await r.zadd(_ukey(uid), {d["id"]: now})
-    await r.expire(_ukey(uid), TTL)
-    await r.zadd(DUE, {d["id"]: deadline})
+    if not await kept.put(d["id"], KIND, "asked", d, keep_s=TTL, due=deadline, once=once):
+        return None
     if push:
         mins = max(1, int((deadline - now) // 60))
         when = f"in {mins} min" if mins < 90 else datetime.fromtimestamp(deadline, IST).strftime("at %-I:%M %p")
@@ -84,75 +75,57 @@ async def create(uid: str, kind: str, *, title: str, line: str, icon: str, yes: 
 
 async def mine(uid: str) -> list[dict]:
     """Waiting decisions, then those answered in the last day (newest first)."""
-    r = cache.redis()
-    ids = await r.zrevrange(_ukey(uid), 0, 20)
-    out = []
-    for did in ids:
-        did = did.decode() if isinstance(did, bytes) else did
-        d = await get(did)
-        if d is None:
-            await r.zrem(_ukey(uid), did)
-            continue
-        if d["state"] == "asked" or time.time() - (d.get("decided_at") or 0) < KEEP_DONE:
-            out.append(view(d))
+    out = [view(d) for d in await _of(uid) if d["state"] == "asked" or time.time() - (d.get("decided_at") or 0) < KEEP_DONE]
     out.sort(key=lambda v: (v["state"] != "asked", -(v.get("decided_at") or 0)))
     return out
 
 
-_BUSY = object()
+def _theirs(it: Optional[kept.Row], uid: str) -> Optional[dict]:
+    return it.data if it is not None and it.kind == KIND and it.data["uid"] == uid else None
 
 
-async def _locked(did: str, fn: Callable[[], Any]) -> Any:
-    """[fn] alone on this decision; _BUSY while another answer is being applied."""
-    r = cache.redis()
-    if not await r.set(f"intel:decision:lock:{did}", "1", nx=True, ex=60):
-        return _BUSY
-    try:
-        return await fn()
-    finally:
-        await r.delete(f"intel:decision:lock:{did}")
-
-
-async def _own(uid: str, did: str) -> Optional[dict]:
-    d = await get(did)
-    return d if d is not None and d["uid"] == uid else None
+def _end(it: kept.Row, state: str, result: str, **said: object) -> dict:
+    it.data.update(state=state, result=result, **said)
+    it.state, it.due = state, None
+    return it.data
 
 
 async def answer(uid: str, did: str, ans: str, by: str = "user") -> Optional[dict]:
     """Yes applies the change, no keeps things as they are. A second answer changes nothing."""
-    async def go() -> Optional[dict]:
-        d = await get(did)
-        if d is None or d["uid"] != uid:
-            return None
-        if d["state"] != "asked":
+    async with kept.alone(did) as it:
+        d = _theirs(it, uid)
+        if d is None or d["state"] != "asked":
             return d
-        d.update(answer=ans, by=by, decided_at=int(time.time()))
-        if ans == "yes":
-            ok, result = await _apply(d)
-            d["state"], d["result"] = ("done", result) if ok else ("failed", result)
-        else:
-            d["state"], d["result"] = "kept", "Kept as it was"
-        await _put(d)
-        await cache.redis().zrem(DUE, did)
-        return d
-    d = await _locked(did, go)
-    return await _own(uid, did) if d is _BUSY else d
+        said = {"answer": ans, "by": by, "decided_at": int(time.time())}
+        if ans != "yes":
+            return _end(it, "kept", "Kept as it was", **said)
+        ok, result = await _apply(d)
+        return _end(it, "done" if ok else "failed", result, **said)
 
 
 async def undo(uid: str, did: str) -> Optional[dict]:
-    async def go() -> Optional[dict]:
-        d = await get(did)
-        if d is None or d["uid"] != uid:
-            return None
-        if d["state"] != "done" or not d.get("undo"):
+    async with kept.alone(did) as it:
+        d = _theirs(it, uid)
+        if d is None or d["state"] != "done" or not d.get("undo"):
             return d
         ok, result = await _revert(d)
-        if ok:
-            d["state"], d["result"] = "undone", result
-            await _put(d)
-        return d
-    d = await _locked(did, go)
-    return await _own(uid, did) if d is _BUSY else d
+        return _end(it, "undone", result) if ok else d
+
+
+async def _at_its_deadline(did: str) -> Optional[dict]:
+    """Nobody answered: the default happens. None when it could not be done now; it is tried again, and given up after a few times."""
+    d = await get(did)
+    if d is None:
+        return None
+    try:
+        return await answer(d["uid"], did, d["default"], by="auto")
+    except Exception as exc:  # noqa: BLE001 - one question never stops the others
+        logger.warning("decision %s: %r", did, exc)
+        if await kept.later(did, AGAIN_S) > TRIES:
+            async with kept.alone(did) as it:
+                if it is not None and it.state == "asked":
+                    _end(it, "failed", "Saarthi could not make this change", answer=d["default"], by="auto", decided_at=int(time.time()))
+        return None
 
 
 # ----------------------------------------------------------------------------------------------- the kinds
@@ -237,17 +210,15 @@ async def ask_swaps(uid: str, now: datetime) -> int:
                          icon="alt_route", yes="Swap", no="Keep", default="yes", deadline=deadline.timestamp(),
                          action={"item": it.id, "from": frm, "to": to}, undo={"kind": "swap_back"},
                          once=f"swap:{today.isoformat()}:{it.id}")
-        if d:
-            await cache.redis().set(f"intel:decision:place:{uid}:{today.isoformat()}:{it.place.name.lower()}", "1",
-                                    ex=2 * 86400)
-            asked += 1
+        asked += bool(d)
     return asked
 
 
 async def asked_about(uid: str, day: str, place: str) -> bool:
     """A swap question about [place] went out today (the morning brief leaves its Plan B line out)."""
     try:
-        return bool(await cache.redis().exists(f"intel:decision:place:{uid}:{day}:{place.lower()}"))
+        return any(d["kind"] == "trip_swap" and d["action"]["from"]["name"].lower() == place.lower()
+                   and datetime.fromtimestamp(d["created"], IST).date().isoformat() == day for d in await _of(uid))
     except Exception:  # noqa: BLE001
         return False
 
@@ -268,14 +239,10 @@ async def tick() -> dict:
     if not await r.set("intel:decide:tick", "1", nx=True, ex=50):
         return {"skipped": True}
     stats = {"applied": 0, "kept": 0, "asked": 0}
-    now = time.time()
-    for did in await r.zrangebyscore(DUE, 0, now, start=0, num=50):
-        did = did.decode() if isinstance(did, bytes) else did
-        d = await get(did)
-        if d is None or d["state"] != "asked":
-            await r.zrem(DUE, did)
+    for did in await kept.due(KIND, "asked"):
+        d = await _at_its_deadline(did)
+        if d is None:
             continue
-        d = await answer(d["uid"], did, d["default"], by="auto") or d
         if d.get("state") == "done":
             stats["applied"] += 1
             await _push(d["uid"], f"Done: {d['result']}", "No answer came, so Saarthi made the change. Undo it in "
@@ -317,6 +284,10 @@ def start() -> None:
 
     async def loop() -> None:
         await asyncio.sleep(20)
+        try:
+            await kept.from_redis()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("decisions: what waited in redis stays there: %r", exc)
         while True:
             try:
                 s = await tick()

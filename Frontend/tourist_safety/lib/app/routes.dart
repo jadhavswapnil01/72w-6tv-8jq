@@ -45,9 +45,14 @@ abstract final class Routes {
   static const devJobs = '$dev/jobs';
   static const devModels = '$dev/models';
   static const devErrors = '$dev/errors';
+  static const devGuides = '$dev/guides';
+  static const devSwitches = '$dev/switches';
   static String devAnswer(String id) => '$devAnswers/${_seg(id)}';
   static String devCase(String key) => '$devSaid/${_seg(key)}';
   static String devJob(String name) => '$devJobs/${_seg(name)}';
+  static String devGuide(String town) => '$devGuides/${_seg(town)}';
+  static String devGuideSection(String town, String slug) => '${devGuide(town)}/sections/${_seg(slug)}';
+  static String devGuideRaw(String town, String what) => '${devGuide(town)}/raw/${_seg(what)}';
 
   static const settingsSafety = '/settings/safety';
   static const settingsPermissions = '/settings/permissions';

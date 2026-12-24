@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field, field_validator, validator
 from sqlalchemy import delete, func, update
 from sqlalchemy.orm import Session
 import jwt
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from sqlalchemy.exc import IntegrityError
 from .. import desk_access
 from ..db import Authority, AuthorityRole, AuthorityStatus
@@ -927,10 +927,10 @@ async def delete_account(
     try:
         from sqlalchemy import delete as sa_delete
         from ..intel import db as intel_db
-        from ..intel.models import ChatTurn, Feedback, Trace, UserMemory
+        from ..intel.models import ChatTurn, Feedback, Kept, Trace, UserMemory
         from .intel_v2 import _uid
         async with intel_db.session() as s:
-            for m in (ChatTurn, UserMemory, Trace, Feedback):
+            for m in (ChatTurn, UserMemory, Trace, Feedback, Kept):
                 await s.execute(sa_delete(m).where(m.user_id == _uid(current_user)))
             await s.commit()
     except Exception as e:
@@ -972,11 +972,15 @@ async def update_consent(
 
 
 async def _saarthi_data(user: Tourist) -> Dict[str, Any]:
-    """What the intelligence database holds about them: what Saarthi remembers, the chat, and the thumbs they gave."""
+    """What the intelligence database holds about them: what Saarthi remembers, the chat, the thumbs they gave, what it asked them
+    and which of their tickets and notes it read."""
     try:
         from ..intel import db as intel_db
+        from ..intel.common import kept
         from ..intel.models import ChatTurn, Feedback, UserMemory
         from .intel_v2 import _uid
+        asked = [q.data for q in await kept.of(user.id, "decision", limit=500)]
+        read = [i.data for i in await kept.of(user.id, "import", limit=500)]
         async with intel_db.session() as s:
             async def mine(model, order):
                 return (await s.execute(select(model).where(model.user_id == _uid(user)).order_by(order))).scalars().all()
@@ -985,6 +989,10 @@ async def _saarthi_data(user: Tourist) -> Dict[str, Any]:
                 "chat": [{"by": t.role, "text": t.text, "at": t.created_at} for t in await mine(ChatTurn, ChatTurn.id)],
                 "feedback": [{"about": f.place, "helpful": f.up, "reason": f.reason, "text": f.text, "at": f.at}
                              for f in await mine(Feedback, Feedback.at)],
+                "questions": [{"asked": q["title"], "about": q["line"], "answer": q.get("answer"), "by": q.get("by"),
+                               "result": q.get("result"), "at": datetime.fromtimestamp(q["created"], timezone.utc)} for q in asked],
+                "trips_read": [{"from": i.get("inputs"), "status": i["status"], "plan": (i.get("result") or {}).get("plan"),
+                                "at": datetime.fromtimestamp(i["started"], timezone.utc)} for i in read],
             }
     except Exception as e:
         logger.warning(f"[export_data] Saarthi's part left out: {e}")

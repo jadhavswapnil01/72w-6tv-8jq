@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import logging
 import os
 import queue
@@ -23,6 +24,7 @@ from .intel.common import cache
 logger = logging.getLogger(__name__)
 BEGAN = time.time()
 WEEK, MOST = 7 * 86400, 200
+BACKUP_NOTE, BACKUP_S = "storage/backup.json", 30 * 3600         # one a night, and time for a late one
 HOW = ("sent", "failed", "gone")                # gone: the app is no longer on that phone
 _process = "server"                             # who this is; [listen] says so
 
@@ -207,8 +209,40 @@ async def _knowledge() -> None:
         await s.execute(text("SELECT 1"))
 
 
-async def _memory() -> None:
-    await cache.redis().ping()
+async def _memory() -> dict:
+    """The store that keeps drops nothing to make room, so once it is full it takes nothing more: that is said long before."""
+    m = await cache.redis().info("memory")
+    used, most = round(m["used_memory"] / 2**20), round(m["maxmemory"] / 2**20)
+    if used > 0.8 * most > 0:
+        raise Down(f"{used} of {most} MB are in use")
+    if cache.CACHE_URL != cache.REDIS_URL:
+        try:
+            await cache.droppable().ping()
+        except Exception:  # noqa: BLE001
+            raise Down("The cache is away, so everything is fetched anew") from None
+    return {"used_mb": used, "of_mb": most}
+
+
+async def _backup() -> dict:
+    """The nightly copy of both databases, as ops/deploy/backup.sh wrote it down."""
+    try:
+        with open(BACKUP_NOTE) as f:
+            said = json.load(f)
+    except (OSError, ValueError):
+        said = {}
+    last, failed = said.get("at"), said.get("failed_at", 0)
+    if last is None:
+        if failed or time.time() - BEGAN > BACKUP_S:
+            raise Down("There is none yet")
+        return {}
+    ago = time.time() - last
+    if failed > last or ago > BACKUP_S:
+        raise Down(f"The last good one is {round(ago / 3600)} hours old")
+    if not said["whole"]:
+        raise Down("The guides and chats are missing in it")
+    if said["copied"] == "no":
+        raise Down("It did not reach the bucket")
+    return {"ago_s": int(ago), "mb": said["mb"], "copied": said["copied"]}
 
 
 async def _clock() -> dict:
@@ -243,6 +277,9 @@ async def _push() -> dict:
 
 
 async def checks() -> list[dict]:
-    """Every part the app cannot do without, all asked at the same time."""
-    return list(await asyncio.gather(_asked("accounts", _accounts), _asked("knowledge", _knowledge), _asked("memory", _memory),
-                                     _asked("clock", _clock), _asked("worker", _worker), _asked("push", _push)))
+    """Every part the app cannot do without, all asked at the same time. Backups are only made of the real server."""
+    asked = [_asked("accounts", _accounts), _asked("knowledge", _knowledge), _asked("memory", _memory), _asked("clock", _clock),
+             _asked("worker", _worker), _asked("push", _push)]
+    if os.getenv("ENVIRONMENT") == "production":
+        asked.append(_asked("backup", _backup))
+    return list(await asyncio.gather(*asked))

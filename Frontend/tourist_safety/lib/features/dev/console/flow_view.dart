@@ -23,18 +23,16 @@ const _tools = {
   'safe_route': 'Safest way', 'fare_check': 'Fare', 'price_check': 'Prices', 'app_action': 'Button', 'checklist': 'Checklist',
 };
 
-String _plain(String name) => name.isEmpty ? name : '${name[0].toUpperCase()}${name.substring(1).replaceAll('_', ' ')}';
-
 const _asks = {
   'near': 'Something close by', 'fact': 'A fact', 'idea': 'What to do', 'way': 'How to get there', 'plan': 'A plan', 'trip': 'Their trip',
   'app': 'The app', 'do': 'Do something', 'safety': 'Is it safe', 'trouble': 'Something went wrong', 'chat': 'Small talk', 'other': 'Something else',
 };
 
 /// What a question is about: "near" is "Something close by".
-String askName(String? intent) => _asks[intent] ?? _plain(intent ?? '');
+String askName(String? intent) => _asks[intent] ?? plain(intent ?? '');
 
 /// "chat_look" is "Understands", "nearby" is "Places nearby".
-String stepName(String? name) => _tasks[name] ?? _tools[name] ?? _plain(name ?? '');
+String stepName(String? name) => _tasks[name] ?? _tools[name] ?? plain(name ?? '');
 
 IconData featureIcon(String? feature) => switch (feature) {
   'near' => Iconsax.location,
@@ -171,10 +169,10 @@ List<Widget> flowParts(BuildContext context, Json flow) {
             if (value != null)
               DevRow(
                 icon: null,
-                title: _plain(key),
+                title: plain(key),
                 subtitle: value is Map ? value.keys.join(', ') : value is List ? '${value.length} of them' : '$value',
                 lines: 4,
-                onTap: value is Map || value is List ? () => showRaw(context, _plain(key), value) : null,
+                onTap: value is Map || value is List ? () => showRaw(context, plain(key), value) : null,
               ),
         ],
       ),
@@ -187,14 +185,14 @@ List<Widget> flowParts(BuildContext context, Json flow) {
             DevRow(
               icon: Iconsax.document_text,
               title: 'The result',
-              subtitle: result.isEmpty ? '$output' : [for (final k in result.keys) if (result[k] != null) _plain(k)].join(', '),
+              subtitle: result.isEmpty ? '$output' : [for (final k in result.keys) if (result[k] != null) plain(k)].join(', '),
               onTap: () => showRaw(context, 'The result', output),
             ),
           if (cards.isNotEmpty)
             DevRow(
               icon: Iconsax.element_3,
               title: '${cards.length} ${cards.length == 1 ? 'card' : 'cards'}',
-              subtitle: {for (final c in cards) c.text('title') ?? _plain('${c['type']}')}.join(', '),
+              subtitle: {for (final c in cards) c.text('title') ?? plain('${c['type']}')}.join(', '),
               onTap: () => showRaw(context, 'Cards', cards),
             ),
         ],
@@ -239,7 +237,7 @@ List<Widget> flowParts(BuildContext context, Json flow) {
   'not a place they named' => (Iconsax.location_cross, 'Not a place they named'),
   'found' => (Iconsax.search_normal_1, 'Found'),
   'broke off' => (Iconsax.warning_2, 'Broke off'),
-  _ => (Iconsax.arrow_right_1, _plain(step)),
+  _ => (Iconsax.arrow_right_1, plain(step)),
 };
 
 String _short(String step, Object? data) {
@@ -262,7 +260,8 @@ String _short(String step, Object? data) {
 
 // ---- the timeline --------------------------------------------------------------------------------------------------------
 
-typedef _Bar = ({String name, String? by, double from, double to, bool lookup, bool dim, Json data});
+/// One bar on a line of time. [second]: in the second colour. [dim]: overtaken or failed.
+typedef TimeBar = ({String name, String? by, double from, double to, bool second, bool dim, Json data});
 
 /// Every model call and every lookup on one line of time. A paler bar was overtaken or failed.
 class FlowTimeline extends StatelessWidget {
@@ -270,11 +269,11 @@ class FlowTimeline extends StatelessWidget {
 
   final Json flow;
 
-  List<_Bar> _bars() {
+  List<TimeBar> _bars() {
     double n(Json j, String k) => (j.number(k) ?? 0).toDouble();
     return [
       for (final m in flow.rows('models'))
-        (name: stepName(m.text('for')), by: modelName(m.text('model')), from: n(m, 'at'), to: n(m, 'at') + n(m, 'took'), lookup: false, dim: m['how'] != 'answered', data: m),
+        (name: stepName(m.text('for')), by: modelName(m.text('model')), from: n(m, 'at'), to: n(m, 'at') + n(m, 'took'), second: false, dim: m['how'] != 'answered', data: m),
       for (final s in flow.rows('steps'))
         if (s['name'] == 'tool')
           (
@@ -282,7 +281,7 @@ class FlowTimeline extends StatelessWidget {
             by: null,
             from: math.max(0, n(s, 'at') - n(s.part('data'), 'took')),
             to: n(s, 'at'),
-            lookup: true,
+            second: true,
             dim: s.part('data').part('result').containsKey('error'),
             data: s,
           ),
@@ -290,10 +289,33 @@ class FlowTimeline extends StatelessWidget {
   }
 
   @override
+  Widget build(BuildContext context) => TimeBars(
+    _bars(),
+    names: const ('Model', 'Lookup'),
+    least: (flow.number('took_s') ?? 0.1).toDouble(),
+    first: _stepOf(flow, 'words').number('first')?.toDouble(),
+  );
+}
+
+/// What took how long, one under the other on the same line of time.
+class TimeBars extends StatelessWidget {
+  const TimeBars(this.bars, {super.key, required this.names, this.least = 0.1, this.first});
+
+  final List<TimeBar> bars;
+
+  /// What the first and the second colour stand for.
+  final (String, String) names;
+
+  /// The line goes on at least this long, in seconds.
+  final double least;
+
+  /// When the first words were there: a line from top to bottom.
+  final double? first;
+
+  @override
   Widget build(BuildContext context) {
-    final bars = _bars(), first = _stepOf(flow, 'words').number('first')?.toDouble();
-    final end = bars.fold((flow.number('took_s') ?? 0.1).toDouble(), (m, b) => math.max(m, b.to));
-    final model = Tones.first(context), lookup = Tones.second(context), quiet = TextStyle(fontSize: 12, color: AppColors.textSecondary);
+    final end = bars.fold(least, (m, b) => math.max(m, b.to));
+    final one = Tones.first(context), two = Tones.second(context), quiet = TextStyle(fontSize: 12, color: AppColors.textSecondary);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -303,9 +325,9 @@ class FlowTimeline extends StatelessWidget {
           spacing: AppSpacing.lg,
           runSpacing: AppSpacing.xs,
           children: [
-            for (final (color, name) in [(model, 'Model'), (lookup, 'Lookup')])
+            for (final (color, name) in [(one, names.$1), (two, names.$2)])
               Row(mainAxisSize: MainAxisSize.min, children: [Swatch(color), const SizedBox(width: 6), Text(name, style: quiet)]),
-            if (first != null)
+            if (first case final first?)
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -319,7 +341,7 @@ class FlowTimeline extends StatelessWidget {
         const SizedBox(height: AppSpacing.sm),
         Stack(
           children: [
-            if (first != null) Positioned.fill(child: CustomPaint(painter: _Marker(first / end, AppColors.textSecondary))),
+            if (first case final first?) Positioned.fill(child: CustomPaint(painter: _Marker(first / end, AppColors.textSecondary))),
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -353,7 +375,7 @@ class FlowTimeline extends StatelessWidget {
                                   width: math.max(4, (b.to - b.from) / end * box.maxWidth),
                                   margin: EdgeInsets.only(left: math.min(b.from / end * box.maxWidth, box.maxWidth - 4)),
                                   decoration: BoxDecoration(
-                                    color: (b.lookup ? lookup : model).withValues(alpha: b.dim ? 0.35 : 1),
+                                    color: (b.second ? two : one).withValues(alpha: b.dim ? 0.35 : 1),
                                     borderRadius: BorderRadius.circular(4),
                                   ),
                                 ),

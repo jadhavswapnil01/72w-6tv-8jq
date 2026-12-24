@@ -36,6 +36,10 @@ redis_pool = ConnectionPool.from_url(
     decode_responses=True,  # Automatically decode bytes to strings
 )
 
+# What can be fetched again has a store of its own (server/intel/common/cache.py says why).
+CACHE_URL = os.getenv("REDIS_CACHE_URL") or REDIS_URL
+cache_pool = redis_pool if CACHE_URL == REDIS_URL else ConnectionPool.from_url(CACHE_URL, max_connections=20, decode_responses=True)
+
 # ============================================
 # Redis Client Factory
 # ============================================
@@ -78,7 +82,7 @@ class RedisCache:
     """
     
     def __init__(self):
-        self.pool = redis_pool
+        self.pool = cache_pool
         self.default_ttl = 3600  # 1 hour default
     
     async def _get_client(self) -> Redis:
@@ -209,35 +213,6 @@ class RedisCache:
 
     async def invalidate_active_geofences(self):
         await self.delete("geofences:active")
-    
-    async def clear_expired(self):
-        """
-        Clear expired cache entries.
-        Redis handles TTL automatically, but this can be used
-        for manual cleanup of pattern-matched keys.
-        """
-        client = await self._get_client()
-        try:
-            # Redis automatically expires keys with TTL
-            # This method can be used for pattern-based cleanup
-            logger.info("Cache cleanup triggered - Redis handles TTL automatically")
-            
-            # Optional: Scan and log cache stats
-            cursor = 0
-            total_keys = 0
-            while True:
-                cursor, keys = await client.scan(cursor, count=100)
-                total_keys += len(keys)
-                if cursor == 0:
-                    break
-            
-            logger.info(f"Cache status: {total_keys} active keys")
-            return {"status": "ok", "active_keys": total_keys}
-        except Exception as e:
-            logger.error(f"Cache cleanup error: {e}")
-            return {"status": "error", "error": str(e)}
-        finally:
-            await client.aclose()
 
 
 # Global cache instance

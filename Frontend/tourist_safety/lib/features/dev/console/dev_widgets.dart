@@ -66,7 +66,20 @@ String coming(DateTime? t) {
   return DateFormat('d MMM, HH:mm').format(t);
 }
 
+/// "today", "23 Dec", "4 Mar 2025".
+String day(DateTime? t) {
+  if (t == null) return '';
+  final now = DateTime.now();
+  return DateUtils.isSameDay(t, now) ? 'today' : DateFormat(t.year == now.year ? 'd MMM' : 'd MMM y').format(t);
+}
+
 String clock(DateTime? t) => t == null ? '' : DateFormat(DateUtils.isSameDay(t, DateTime.now()) ? 'HH:mm' : 'd MMM, HH:mm').format(t);
+
+/// The name of a thing as people write it: "how_to_reach" is "How to reach".
+String plain(String name) => name.isEmpty ? name : '${name[0].toUpperCase()}${name.substring(1).replaceAll('_', ' ')}';
+
+/// "298 KB", "1.2 MB".
+String size(num? bytes) => bytes == null ? '' : bytes < 1000000 ? '${(bytes / 1000).ceil()} KB' : '${(bytes / 1000000).toStringAsFixed(1)} MB';
 
 String count(num? n) => n == null ? '' : NumberFormat.decimalPattern('en').format(n);
 
@@ -297,6 +310,118 @@ class DevRow extends StatelessWidget {
   );
 }
 
+/// A row that does something, and says so from the tap until it is done. [busy]: the server is at it.
+class DoRow extends StatefulWidget {
+  const DoRow({super.key, required this.icon, required this.title, required this.subtitle, required this.run, this.busy = false, this.color});
+
+  final IconData icon;
+  final String title, subtitle;
+  final Future<void> Function() run;
+  final bool busy;
+  final Color? color;
+
+  @override
+  State<DoRow> createState() => _DoRowState();
+}
+
+class _DoRowState extends State<DoRow> {
+  bool _asking = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final busy = widget.busy || _asking;
+    return DevRow(
+      icon: widget.icon,
+      color: widget.color,
+      title: widget.title,
+      subtitle: widget.subtitle,
+      trailing: busy ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2.4)) : const SizedBox.shrink(),
+      onTap: busy
+          ? null
+          : () async {
+              setState(() => _asking = true);
+              try {
+                await widget.run();
+              } finally {
+                if (mounted) setState(() => _asking = false);
+              }
+            },
+    );
+  }
+}
+
+/// A switch that flips under the finger, and back when the server did not take it. [sure] may ask first.
+class SwitchRow extends StatefulWidget {
+  const SwitchRow({super.key, required this.icon, required this.title, required this.subtitle, required this.value, required this.change, this.sure});
+
+  final IconData icon;
+  final String title, subtitle;
+  final bool value;
+  final Future<void> Function(bool on) change;
+  final Future<bool> Function(bool on)? sure;
+
+  @override
+  State<SwitchRow> createState() => _SwitchRowState();
+}
+
+class _SwitchRowState extends State<SwitchRow> {
+  bool? _wanted;
+
+  Future<void> _flip(bool on) async {
+    if (widget.sure != null && !await widget.sure!(on)) return;
+    if (!mounted) return;
+    HapticFeedback.selectionClick();
+    setState(() => _wanted = on);
+    try {
+      await widget.change(on);
+    } finally {
+      if (mounted) setState(() => _wanted = null);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => SwitchListTile(
+    secondary: SettingsIcon(widget.icon),
+    title: Text(widget.title),
+    subtitle: Text(widget.subtitle),
+    value: _wanted ?? widget.value,
+    onChanged: _wanted == null ? _flip : null,
+  );
+}
+
+/// A group whose first rows show, and the others on a tap.
+class LongGroup extends StatefulWidget {
+  const LongGroup({super.key, required this.title, required this.children, this.first = 6});
+
+  final String title;
+  final List<Widget> children;
+  final int first;
+
+  @override
+  State<LongGroup> createState() => _LongGroupState();
+}
+
+class _LongGroupState extends State<LongGroup> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final all = widget.children, short = !_open && all.length > widget.first + 1;
+    return SettingsGroup(
+      title: widget.title,
+      children: [
+        ...short ? all.take(widget.first) : all,
+        if (short)
+          ListTile(
+            title: Text('Show all ${all.length}', style: TextStyle(fontWeight: FontWeight.w600, color: Theme.of(context).colorScheme.primary)),
+            trailing: const Icon(Iconsax.arrow_down_1, size: 18),
+            onTap: () => setState(() => _open = true),
+          ),
+      ],
+    );
+  }
+}
+
 // ---- raw data -----------------------------------------------------------------------------------------------------------
 
 Future<void> copyRaw(BuildContext context, Object? data, {String what = 'Copied'}) async {
@@ -325,6 +450,48 @@ Future<void> showRaw(BuildContext context, String title, Object? data) => showQu
     ],
   ),
 );
+
+/// A name, how much is used, and the same as a bar.
+class Used extends StatelessWidget {
+  const Used({super.key, required this.title, required this.figure, required this.share, this.note, this.onTap});
+
+  final String title, figure;
+  final double share;
+  final String? note;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    onTap: onTap,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: AppSpacing.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodyLarge)),
+              const SizedBox(width: AppSpacing.sm),
+              Text(figure, style: TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Meter(share),
+          if (note != null) ...[
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Icon(Iconsax.pause_circle, size: 14, color: AppColors.warning),
+                const SizedBox(width: 6),
+                Expanded(child: Text(note!, style: TextStyle(fontSize: 12, color: AppColors.textSecondary))),
+              ],
+            ),
+          ],
+        ],
+      ),
+    ),
+  );
+}
 
 /// How much of the whole, as a bar: the rest of the track is a paler step of the same colour. Its number stands beside it.
 class Meter extends StatelessWidget {

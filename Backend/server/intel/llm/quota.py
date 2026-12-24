@@ -11,6 +11,7 @@ An empty slot is the single-key layout (kept for callers that name none).
 """
 from __future__ import annotations
 
+import contextvars
 import json
 import logging
 import os
@@ -202,8 +203,15 @@ async def exhaust_day(model: str, slot: str = "") -> None:
         await _incr(f"intel:llm:rpd:{_p(slot)}{model}:{pacific_day()}", q.rpd, seconds_to_pacific_midnight() + 60)
 
 
+# When set to a dict: what a piece of work asks of the models, {name: [calls, tokens in, tokens out]} (kb/steps.py).
+SPENT: contextvars.ContextVar[Optional[dict]] = contextvars.ContextVar("llm_spent", default=None)
+
+
 async def record_usage(task: str, model: str, tokens_in: int, tokens_out: int, ok: bool, cached: bool = False,
                        escalated: bool = False) -> None:
+    if (spent := SPENT.get()) is not None and not cached:
+        sums = spent.setdefault(model, [0, 0, 0])
+        sums[0], sums[1], sums[2] = sums[0] + 1, sums[1] + int(tokens_in or 0), sums[2] + int(tokens_out or 0)
     day = datetime.utcnow().strftime("%Y-%m-%d")
     key = f"intel:llm:usage:{day}"
     try:

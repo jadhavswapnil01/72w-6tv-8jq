@@ -7,7 +7,6 @@ while nobody watches sends a push instead.
 from __future__ import annotations
 
 import logging
-from typing import Optional
 
 from . import cache
 
@@ -32,16 +31,6 @@ async def is_watched(kind: str, job: str) -> bool:
         return bool(await cache.redis().exists(_watch_key(kind, job)))
     except Exception:  # noqa: BLE001
         return False
-
-
-async def latest(kind: str, uid: str) -> Optional[str]:
-    """The traveller's most recent job of this kind, for a phone that lost track of it."""
-    j = await cache.get_json(f"intel:joblast:{kind}:{uid}")
-    return j.get("job") if isinstance(j, dict) else None
-
-
-async def remember(kind: str, uid: str, job: str, ttl: int) -> None:
-    await cache.set_json(f"intel:joblast:{kind}:{uid}", {"job": job}, ttl)
 
 
 async def finished(uid: str, kind: str, job: str, *, title: str, body: str, route: str, ok: bool = True) -> bool:

@@ -31,11 +31,13 @@ from typing import Optional
 from sqlalchemy import case, func, or_, select
 
 from .. import db
-from ..cities import active_cities, in_use
+from ..cities import active_cities, in_use, note
 from ..common import cache
 from ..llm.run import quota_hit
-from ..models import City, Fact, GuideSection, KbVideo, Place
+from ..models import City, Fact, GuideSection, KbStep, KbVideo, Place
 from . import arrival, essentials, export, facts, guide, pictures, skeleton, tour, youtube
+from .export import written
+from .steps import Step
 from .topics import GUIDE_SECTIONS
 
 logger = logging.getLogger(__name__)
@@ -86,10 +88,20 @@ def rank(cities: list[CityNeed], now: datetime) -> list[CityNeed]:
 
 
 def set_aside(city: City) -> bool:
-    """Nothing to build a guide from (a hamlet on the way): the nearest bigger town's guide serves here."""
+    """Nothing to build a guide from (a hamlet on the way), or the guide is hidden: the nearest other town's serves here."""
     m = city.meta or {}
-    return _aside(int((m.get("kb_counts") or {}).get("places", 1)), int(m.get("kb_tries") or 0),
+    return "kb_hidden" in m or _aside(int((m.get("kb_counts") or {}).get("places", 1)), int(m.get("kb_tries") or 0),
                   _ts(m.get("kb_step_at")), datetime.now(timezone.utc))
+
+
+def waits_until(city: City, places: int) -> Optional[datetime]:
+    """When the next step is worth a try, if that is still to come."""
+    m, now = city.meta or {}, datetime.now(timezone.utc)
+    last, tries = _ts(m.get("kb_step_at")), int(m.get("kb_tries") or 0)
+    if last is None:
+        return None
+    until = last + (timedelta(days=ASIDE_DAYS) if _aside(places, tries, last, now) else timedelta(hours=_WAIT_H[min(tries, len(_WAIT_H) - 1)]))
+    return until if until > now else None
 
 
 def _ts(raw: Optional[str]) -> Optional[datetime]:
@@ -148,7 +160,7 @@ async def _queued(s, ids: list[int]) -> dict[int, int]:
     return dict(rows.all())
 
 
-async def _counts(s, ids: list[int]) -> dict[int, dict[str, int]]:
+async def counts(s, ids: list[int]) -> dict[int, dict[str, int]]:
     """What each town's guide has: places, facts, written sections, place cards, videos watched."""
     out = {i: {"places": 0, "facts": 0, "sections": 0, "cards": 0, "videos": 0} for i in ids}
     if not ids:
@@ -171,8 +183,8 @@ async def _counts(s, ids: list[int]) -> dict[int, dict[str, int]]:
     return out
 
 
-async def next_city() -> Optional[tuple[int, str, list[str]]]:
-    """(city id, why, stages due) of the city to work on now, or None."""
+async def queue() -> list[tuple[City, str, list[str]]]:
+    """The towns worth a step now, the one that needs it most first: (town, why, stages due). A paused or hidden one is none."""
     wanted = await wanted_ids()
     last = [int(x) for x in await cache.redis().lrange(LAST, 0, IN_ROW - 1)]
     async with db.session() as s:
@@ -182,8 +194,9 @@ async def next_city() -> Optional[tuple[int, str, list[str]]]:
                 c = await s.get(City, cid)
                 if c and in_use(c):
                     cities[cid] = c
+        cities = {i: c for i, c in cities.items() if not (c.meta or {}).get("kb_paused") and "kb_hidden" not in (c.meta or {})}
         queued = await _queued(s, list(cities))
-        counts = await _counts(s, list(cities))
+        has = await counts(s, list(cities))
     soon = date.today() + timedelta(days=3)
     due, needs, why = {}, [], {}
     for c in cities.values():
@@ -193,36 +206,51 @@ async def next_city() -> Optional[tuple[int, str, list[str]]]:
         people, why[c.id] = (3, "a phone asks for it") if c.id in wanted else \
             (2, "trip starting soon") if c.next_trip_start and c.next_trip_start <= soon else \
             (1, "on a trip") if c.trip_count else (0, "a traveller is there")
-        m, n = c.meta or {}, counts[c.id]
+        m, n = c.meta or {}, has[c.id]
         row = next((i for i, x in enumerate(last) if x != c.id), len(last))
         needs.append(CityNeed(c.id, people, n["sections"], n["places"], int(m.get("kb_tries") or 0),
                               _ts(m.get("kb_step_at")), row))
-    best = rank(needs, datetime.now(timezone.utc))
-    return (best[0].id, why[best[0].id], due[best[0].id]) if best else None
+    return [(cities[x.id], why[x.id], due[x.id]) for x in rank(needs, datetime.now(timezone.utc))]
 
 
-async def step(city_id: int, budget_s: int = STEP_SECONDS, force: Optional[list[str]] = None) -> dict:
-    """One bounded step of work on a city. force: stages to run even if not due."""
-    r = cache.redis()
+async def locked(city_id: int, seconds: int):
+    """One step at a time on a town: the key to give back, or None while another one is at it."""
     lock = f"intel:kb:lock:{city_id}"
-    if not await r.set(lock, "1", nx=True, ex=budget_s + 600):
+    return lock if await cache.redis().set(lock, "1", nx=True, ex=seconds) else None
+
+
+async def step(city_id: int, budget_s: int = STEP_SECONDS, force: Optional[list[str]] = None, why: Optional[str] = None,
+               asked: Optional[int] = None) -> dict:
+    """One bounded step of work on a city. force: stages to run even if not due. asked: the row of a step the developer asked
+    for."""
+    lock = await locked(city_id, budget_s + 600)
+    if not lock:
+        await _refused(asked)
         return {"busy": True}
     started = time.monotonic()
     left = lambda: budget_s - (time.monotonic() - started)  # noqa: E731
     out: dict = {"city_id": city_id}
+    log, before, gained = Step(city_id, why, asked=asked), None, {}
     try:
         async with db.session() as s:
             city = await s.get(City, city_id)
             if city is None:
                 return {"error": "no such city"}
             due = set(stages_due(city, (await _queued(s, [city_id])).get(city_id, 0))) | set(force or [])
-            before = (await _counts(s, [city_id]))[city_id]
-            city.meta = {**(city.meta or {}), "kb_step_at": _now()}
+            before = (await counts(s, [city_id]))[city_id]
+            await note(s, city, kb_step_at=_now())
             await s.commit()
         out["due"] = sorted(due)
+        await log.begin()
+
+        async def do(name: str, work) -> dict:
+            """Runs one stage and keeps what it reports, under its name in the log."""
+            async with log.stage(name) as told:
+                told["got"] = got = await work
+            return got
 
         if "skeleton" in due:
-            out["skeleton"] = await skeleton.build(city_id)
+            out["skeleton"] = await do("places", skeleton.build(city_id))
 
         async with db.session() as s:
             city = await s.get(City, city_id)
@@ -233,75 +261,141 @@ async def step(city_id: int, budget_s: int = STEP_SECONDS, force: Optional[list[
             if "text" in due or "skeleton" in due:
                 if int(m.get("kb_rules") or 1) < RULES:
                     out["put_right"] = await facts.put_right(s, city)
-                    city.meta = {**(city.meta or {}), "kb_rules": RULES}
-                st = await facts.from_skeleton(s, city)
-                out["text"] = st
+                    await note(s, city, kb_rules=RULES)
+                    await s.commit()
+                st = out["text"] = await do("texts", facts.from_skeleton(s, city))
                 tries = int(m.get("kb_text_tries") or 0) + 1
                 # Done when every source was read; after 3 tries the rest waits for the next skeleton.
-                if not st.get("errors") or tries >= 3:
-                    city.meta = {**(city.meta or {}), "kb_text_facts_at": _now(), "kb_text_tries": 0}
-                else:
-                    city.meta = {**(city.meta or {}), "kb_text_tries": tries}
+                done = not st.get("errors") or tries >= 3
+                await note(s, city, **({"kb_text_facts_at": _now(), "kb_text_tries": 0} if done else {"kb_text_tries": tries}))
                 await s.commit()
 
             if youtube.key() and left() > 300:
                 if "discover" in due:
-                    out["discover"] = await youtube.discover(s, city)
-                    city.meta = {**(city.meta or {}), "kb_discover_at": _now()}
+                    out["discover"] = await do("search", youtube.discover(s, city))
+                    await note(s, city, kb_discover_at=_now())
                     await s.commit()
-                watched = []
                 pause = _ts((city.meta or {}).get("kb_video_pause"))
-                paused = pause is not None and datetime.now(timezone.utc) < pause
-                while not paused and len(watched) < VIDEOS_PER_STEP and left() > 300:
-                    batch = await youtube.process_queue(s, city, limit=1)
-                    if not batch:
-                        break
-                    watched += batch
-                    if batch[-1].get("skipped"):
-                        # Video budget or model quota used up for now: videos wait three hours.
-                        city.meta = {**(city.meta or {}), "kb_video_pause": (
-                            datetime.now(timezone.utc) + timedelta(hours=3)).isoformat()}
-                        await s.commit()
-                        break
-                if watched:
-                    out["videos"] = watched
+                if pause is None or datetime.now(timezone.utc) > pause:
+                    watched = await _watch(s, city, left, log)
+                    if watched:
+                        out["videos"] = watched
 
-            out["sections"] = await guide.write_sections(s, city)
+            out["sections"] = await do("sections", guide.write_sections(s, city))
             # Sections that had the facts but no model: another step soon, not at the next refresh in weeks.
-            city.meta = {**(city.meta or {}), "kb_unwritten": out["sections"].get("failed", 0)}
-            out["cards"] = await guide.write_cards(s, city)
+            await note(s, city, kb_unwritten=out["sections"].get("failed", 0))
+            await s.commit()
+            out["cards"] = await do("cards", guide.write_cards(s, city))
             if left() > 120:
-                out["arrival"] = await arrival.write(s, city)
+                out["arrival"] = await do("arrival", arrival.write(s, city))
             if left() > 180:
-                out["essentials"] = await essentials.write(s, city)
+                out["essentials"] = await do("essentials", essentials.write(s, city))
             if left() > 240:
-                out["tours"] = await tour.warm(s, city)
-            if "pictures" in stages_due(city) and left() > 120:
-                out["pictures"] = await pictures.find(s, city, budget_s=left() - 60)
-                city.meta = {**(city.meta or {}), "kb_pictures_at": _now(), "kb_pictures_left": out["pictures"]["left"]}
+                out["tours"] = await do("tours", tour.warm(s, city))
+            if "pictures" in (due if "pictures" in (force or []) else stages_due(city)) and left() > 120:
+                out["pictures"] = await do("pictures", pictures.find(s, city, budget_s=left() - 60))
+                await note(s, city, kb_pictures_at=_now(), kb_pictures_left=out["pictures"].get("left", 0))
                 await s.commit()
-            out["chunks"] = await guide.index(s, city)
-            out["publish"] = await export.publish(s, city)
-            after = (await _counts(s, [city_id]))[city_id]
-            gained = [k for k in after if after[k] > before[k]]
-            city.meta = {**(city.meta or {}), "kb_counts": after,
-                         "kb_tries": 0 if gained else int((city.meta or {}).get("kb_tries") or 0) + 1}
+            out["publish"] = await do("publish", _publish(s, city))
+            after = (await counts(s, [city_id]))[city_id]
+            gained = {k: after[k] - before[k] for k in after if after[k] > before[k]}
+            await note(s, city, kb_counts=after, kb_tries=0 if gained else int((city.meta or {}).get("kb_tries") or 0) + 1)
             out["gained"] = gained
-            if after["sections"] >= READY_SECTIONS and city.kb_version > 0:
+            if after["sections"] >= READY_SECTIONS and written(city) > 0:
                 if city.kb_status != "ready":
                     city.kb_status = "ready"
-                    await r.zrem(WANTED, str(city.id))
+                    await cache.redis().zrem(WANTED, str(city.id))
             await s.commit()
             out["status"] = city.kb_status
-            out["version"] = city.kb_version
+            out["version"] = written(city)
     except Exception as exc:  # noqa: BLE001 - the next step resumes
         out["error"] = str(exc)[:300]
         out["paused_for_quota"] = quota_hit(exc)
         logger.warning("kb step %s stopped: %s", city_id, exc)
+        gained = await _gained(city_id, before)
     finally:
-        await r.delete(lock)
+        await cache.redis().delete(lock)
         out["seconds"] = round(time.monotonic() - started)
+        if before is not None:
+            await log.end(gained, out.get("error"))
     logger.info("kb step %s", {k: v for k, v in out.items() if k not in ("videos",)})
+    return out
+
+
+async def _gained(city_id: int, before: Optional[dict]) -> dict:
+    """What a step brought that broke off: its stages commit as they go."""
+    if before is None:
+        return {}
+    async with db.session() as s:
+        after = (await counts(s, [city_id]))[city_id]
+    return {k: after[k] - before[k] for k in after if after[k] > before[k]}
+
+
+async def _refused(asked: Optional[int]) -> None:
+    if asked:
+        async with db.session() as s:
+            if row := await s.get(KbStep, asked):
+                row.state, row.took_s, row.error = "failed", 0.0, "Another step on this town was still running"
+                await s.commit()
+
+
+async def _watch(s, city: City, left, log: Step) -> list[dict]:
+    """The best videos not watched yet, one after the other while there is time."""
+    watched: list[dict] = []
+    async with log.stage("videos") as told:
+        while len(watched) < VIDEOS_PER_STEP and left() > 300:
+            batch = await youtube.process_queue(s, city, limit=1)
+            if not batch:
+                break
+            watched += batch
+            if batch[-1].get("skipped"):
+                # Video budget or model quota used up for now: videos wait three hours.
+                await note(s, city, kb_video_pause=(datetime.now(timezone.utc) + timedelta(hours=3)).isoformat())
+                await s.commit()
+                break
+        told["got"] = {"watched": sum(1 for v in watched if not (v.get("skipped") or v.get("error"))),
+                       "facts": sum(int(v.get("facts") or 0) for v in watched),
+                       **({"waits": watched[-1]["skipped"]} if watched and watched[-1].get("skipped") else {})}
+    return watched
+
+
+async def _publish(s, city: City) -> dict:
+    """The passages Saarthi answers from, and the guide phones download."""
+    await s.refresh(city, ["meta", "kb_version"])            # hidden or shown while this step was running?
+    n = 0 if "kb_hidden" in (city.meta or {}) else await guide.index(s, city)
+    return {"passages": n, **(await export.publish(s, city))}
+
+
+async def rewrite(city_id: int, slug: str, asked: Optional[int] = None) -> dict:
+    """One section written again from its facts, in other words than before, and the guide published. The others stay."""
+    if slug not in {x for x, *_ in GUIDE_SECTIONS}:
+        raise ValueError(f"no section {slug}")
+    lock = await locked(city_id, 900)
+    if not lock:
+        await _refused(asked)
+        return {"busy": True}
+    out: dict = {"city_id": city_id, "section": slug}
+    log = Step(city_id, "asked", slug, asked)
+    try:
+        await log.begin()
+        async with db.session() as s:
+            city = await s.get(City, city_id)
+            async with log.stage("sections") as told:
+                told["got"] = out["sections"] = await guide.write_sections(s, city, again=slug)
+            if out["sections"]["failed"]:
+                out["error"] = "No model was free to write it"
+            elif out["sections"]["empty"]:
+                out["error"] = "There are too few facts to write it from"
+            else:
+                async with log.stage("publish") as told:
+                    told["got"] = out["publish"] = await _publish(s, city)
+    except Exception as exc:  # noqa: BLE001
+        out["error"] = str(exc)[:300]
+        logger.warning("kb rewrite %s of %s stopped: %s", slug, city_id, exc)
+    finally:
+        await cache.redis().delete(lock)
+        await log.end({"sections": 1} if out.get("sections", {}).get("written") else {}, out.get("error"))
+    logger.info("kb rewrite %s", out)
     return out
 
 
@@ -315,14 +409,14 @@ async def tick() -> dict:
             filled = await guide.fill_meanings(s, most=200)
         if filled:
             logger.info("kb: %d passages can now be found by meaning", filled)
-        pick = await next_city()
-        if not pick:
+        rows = await queue()
+        if not rows:
             return {"idle": True}
-        cid, why, due = pick
-        await r.lpush(LAST, str(cid))
+        city, why, due = rows[0]
+        await r.lpush(LAST, str(city.id))
         await r.ltrim(LAST, 0, IN_ROW - 1)
-        logger.info("kb: city %s (%s), due %s", cid, why, due)
-        return {"why": why, **(await step(cid))}
+        logger.info("kb: city %s (%s), due %s", city.id, why, due)
+        return {"why": why, **(await step(city.id, why=why))}
     finally:
         await r.delete("intel:kb:tick")
 
@@ -344,7 +438,7 @@ async def guides(s) -> list[dict]:
     rows = [c for c in (await s.execute(select(City).where(City.kind != "destination_area", or_(
         City.kb_version > 0, City.kb_status.in_(("skeleton", "building")))).order_by(City.name).limit(300))).scalars()
             if not set_aside(c) and ((c.kb_version or 0) > 0 or in_use(c))]
-    n = await _counts(s, [c.id for c in rows])
+    n = await counts(s, [c.id for c in rows])
     return [guide_row(c, n[c.id]["sections"], n[c.id]["cards"]) for c in rows]
 
 

@@ -16,6 +16,7 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from typing import NamedTuple, Optional
 
+from ... import switches
 from .. import helplines
 from . import shelf
 
@@ -23,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 DOUBT = 0.9
 MOST_TOKENS = 1100
-_model = shelf.model(shelf.GROUNDED, "onnx/model_quantized.onnx", "onnx/tokenizer.json", wanted=lambda: ready() and not own_ready())
+_model = shelf.model(shelf.GROUNDED, "onnx/model_quantized.onnx", "onnx/tokenizer.json", wanted=lambda: ready() and not (_here() and switches.who("own_checker") == "everyone"))
 _CLOCK = re.compile(r"(?<![\d:.])([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?(?!\d|\s*[ap]\.?m)", re.I)
 
 
@@ -41,7 +42,7 @@ def _load_own():
     return session, tokenizer, float(json.loads((folder / "labels.json").read_text(encoding="utf-8"))["from"])
 
 
-_own = shelf.lazy(_load_own, "checker", wanted=lambda: own_ready())
+_own = shelf.lazy(_load_own, "checker", wanted=lambda: _here() and switches.who("own_checker") != "nobody")
 _READERS = ThreadPoolExecutor(2, "checker")            # so many sentences are read at a time: the others need the processor too
 
 
@@ -49,8 +50,13 @@ def ready() -> bool:
     return shelf.enabled() and shelf.GROUNDED.ready()
 
 
-def own_ready() -> bool:
+def _here() -> bool:
     return shelf.enabled() and shelf.has_own(JOB)
+
+
+def own_ready() -> bool:
+    """For the one who asks (server/switches.py)."""
+    return _here() and switches.on("own_checker")
 
 
 # A distance as the maps give it: "distance_m": 2400, "2400 m".

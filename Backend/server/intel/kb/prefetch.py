@@ -162,7 +162,12 @@ async def plan(s: AsyncSession, lat: Optional[float], lng: Optional[float], trip
         })
     items.sort(key=lambda x: ({"now": 0, "wifi": 1, "later": 2}[x["download"]],
                               {"here": 0, "near": 0, "next": 1, "trip": 2}[x["reason"]]))
+    # Hidden, deleted or unknown here: the phone puts it away (names: the same guides in their older form).
+    held = {c.id: c for c in (await s.execute(select(City).where(City.id.in_(list(have))))).scalars()} if have else {}
+    gone = [i for i in have if i not in held or "kb_hidden" in (held[i].meta or {}) or (
+        not held[i].kb_version and "kb_last" in (held[i].meta or {}))]
+    names = {n for i in gone if i in held for n in [((held[i].meta or {}).get("kb_legacy") or {}).get("name"), held[i].name, *(held[i].aliases or [])] if n}
     # Phones check again sooner while a guide they need is being built, or when the next stop is close.
     near_next = any(x["reason"] == "next" and x["download"] != "now" for x in items) and lat is not None
     return {"cities": items, "check_again_s": 900 if building else (1800 if near_next else 6 * 3600),
-            "near_km": NEAR_KM, "server_time": datetime.now(timezone.utc).isoformat()}
+            "gone": gone, "gone_names": sorted(names), "near_km": NEAR_KM, "server_time": datetime.now(timezone.utc).isoformat()}

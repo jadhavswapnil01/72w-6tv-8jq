@@ -13,7 +13,7 @@ import '../../app/routes.dart';
 import '../../services/tour_service.dart';
 import '../../utils/app_colors.dart';
 import '../ai/ui/model_hub_logic.dart' show sizeLabel;
-import '../dev/console/dev_api.dart' show DevAccess;
+import '../dev/dev_access.dart';
 import '../guardian/guardian_providers.dart';
 import 'settings_device.dart';
 import 'settings_page.dart';

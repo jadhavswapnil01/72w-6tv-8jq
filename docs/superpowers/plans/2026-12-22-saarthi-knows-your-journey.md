@@ -550,9 +550,19 @@ about 100 m; a case has a fourth state, "for the test"; an error is one line wit
 **Files:** `lib/features/dev/console/guides_page.dart`, `guide_raw_page.dart`; `dev_v2.py`; `kb/build.py` writes a
 `KbStep(city_id, at, stage, took_s, model, tokens, gained)`.
 
-- [ ] Tests: `progress is sections ready of 12`; `raw shows section text, facts with sources, places, videos, essentials`;
+- [x] Tests: `progress is sections ready of 12`; `raw shows section text, facts with sources, places, videos, essentials`;
   `pause, build now, redo section, hide, delete act on one town`.
-- [ ] Commit.
+- [x] Commit.
+
+Built as: `kb/steps.py` (writes a step down while it runs), `kb/backstage.py` (what the pages show, and the five things that
+can be done with a town), `/v2/dev/guides` in `dev_v2.py`; the pages have no test of their own, the server's tests are in
+`test_kb_backstage.py`.
+Rulings: one row per step with its stages inside, not one row per stage: a step is what somebody looks for, and its stages
+belong side by side on one time line. A hidden guide keeps its number and goes on being built, only nobody is offered it, and
+phones that have it put it away. A deleted one starts from nothing, but its next edition has a higher number, so that phones
+take it. While a step runs or waits its town cannot be deleted.
+Found on the way: the guide's steps, the news and the enrichment each wrote a town's whole state back from their own copy, so
+one undid what the other had noted. Now every note is merged in the database (`cities.note`).
 
 ### Task 3.6: Safer storage
 
@@ -561,15 +571,34 @@ about 100 m; a case has a fourth state, "for the test"; an error is one line wit
 `intel/db.py`; job `backup` calling `ops/deploy/backup.sh` through a host timer; tests `Backend/test/test_state_store.py`,
 `ops/tests/test_backup_timer.py`.
 
-- [ ] Decisions, questions and import jobs live in Postgres; live positions and locks in `redis_state`. Running items are
+- [x] Decisions, questions and import jobs live in Postgres; live positions and locks in `redis_state`. Running items are
   copied on the first start. Tests: `a decision survives emptying the cache`; `an import continues after a restart`.
-- [ ] The developer overview shows the age of the last nightly backup and whether it reached the bucket.
-- [ ] Commit.
+- [x] The developer overview shows the age of the last nightly backup and whether it reached the bucket.
+- [x] Commit.
+
+Built as: `intel/common/kept.py` (one encrypted table `kept` for questions and imports), `cache.redis()` (keeps) and
+`cache.droppable()` (the cache), service `redis_cache`, `storage/backup.json` written by `ops/deploy/backup.sh` and read by
+`server/pulse.py`; tests `test_state_store.py`, `ops/deploy/test_deploy.py`.
+Rulings: the Redis that was there became the one that keeps, and the new one is the cache: this way nothing that waits has to
+be moved while the server runs, and a rollback loses at most the open questions of that day. Questions and imports share one
+table, because both need the same: an owner, a time when somebody has to look at them, and an end. The timer for the nightly
+backup was there already; what was missing is that it says how it went. Live positions stay in Redis only, as promised to the
+travellers.
+Found on the way: one question whose change could not be made held up all others for good. Now it is tried three times and then
+given up with a word. Deadlines of check-ins that are missing in Redis are put back from the check-ins themselves.
 
 ### Task 3.7: Switches
 
-- [ ] `DevSwitch('name')` in the app and `switch_on(uid, name)` on the server read one table; unfinished features are
+- [x] `DevSwitch('name')` in the app and `switch_on(uid, name)` on the server read one table; unfinished features are
   wrapped from here on. Test: `off for everyone, on for the developer account, on for all when released`. Commit.
+
+Built as: `server/switches.py` (each switch is declared there and appears in the list by itself; the table `switches` keeps only
+what was chosen), `/v2/dev/switches`, `/v2/me/flags` (`on`), app `lib/features/dev/dev_access.dart` and the page
+`console/switches_page.dart`; test `test_switches.py`.
+Rulings: a request says once who asks (`switches.begin(user)`), and `switches.on("name")` knows it anywhere below, instead of
+handing the account through every function. Three choices: nobody, developers, everyone. The first two switches are our own
+Reader and Checker: their packs can go to the server now and answer only the developer's account until they have proved
+themselves on real messages; everybody else keeps the models of today.
 
 ### Task 3.8: A plan from the chat goes into the trip
 
