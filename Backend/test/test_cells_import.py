@@ -2,7 +2,7 @@
 
     docker exec -w /app dtid_backend python -m pytest test/test_cells_import.py -q
 """
-from scripts.import_opencellid import parse_rows
+from server.cells.country import rows
 
 SAMPLE = [
     "radio,mcc,net,area,cell,unit,lon,lat,range,samples,changeable,created,updated,averageSignal",
@@ -13,15 +13,17 @@ SAMPLE = [
 
 
 def test_lte_row_key_and_accuracy():
-    assert next(parse_rows(SAMPLE)) == {
-        "key": "lte:404:22:65010:63461449", "lat": 18.52, "lon": 73.85, "accuracy_m": 1200, "samples": 40, "radio": "lte",
+    assert next(rows(SAMPLE, 0)) == {
+        "key": "lte:404:22:65010:63461449", "lat": 18.52, "lon": 73.85, "accuracy_m": 1200, "samples": 40,
     }
 
 
 def test_cdma_skipped_and_mnc_has_no_leading_zero():
-    keys = [r["key"] for r in parse_rows(SAMPLE)]
+    keys = [r["key"] for r in rows(SAMPLE, 0)]
     assert keys == ["lte:404:22:65010:63461449", "gsm:404:5:123:456"]
 
 
-def test_small_range_floored_to_300():
-    assert list(parse_rows(SAMPLE))[1]["accuracy_m"] == 300
+def test_a_rounded_position_is_not_said_to_be_exact():
+    assert list(rows(SAMPLE, 0))[1]["accuracy_m"] == 800
+    exact = SAMPLE[3].replace("73.0,18.0", "73.01234,18.01234")
+    assert next(rows([exact], 0))["accuracy_m"] == 300

@@ -10,6 +10,7 @@ import 'package:tourist_safety/core/net/connectivity_service.dart';
 import 'package:tourist_safety/features/dev/dev_flags.dart';
 import 'package:tourist_safety/features/dev/developer_page.dart';
 import 'package:tourist_safety/features/guardian/guardian_providers.dart';
+import 'package:tourist_safety/features/settings/about_card.dart';
 import 'package:tourist_safety/features/settings/settings_screen.dart';
 import 'package:tourist_safety/providers/sse_providers.dart';
 
@@ -70,7 +71,7 @@ void main() {
       await t.pump(const Duration(milliseconds: 100));
     }
     await t.pumpAndSettle();
-    expect(find.byType(AboutDialog), findsNothing, reason: 'tapping the version counts; it does not open About');
+    expect(find.byType(AboutCard), findsNothing, reason: 'tapping the version counts; it does not open About');
 
     await t.scrollUntilVisible(find.text('Developer'), 300);
     await Scrollable.ensureVisible(t.element(find.text('Developer')), alignment: 0.5);

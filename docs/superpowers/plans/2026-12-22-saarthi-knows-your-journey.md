@@ -865,9 +865,12 @@ done, metresLeft, left, rough}`; `LiveWay.instance {start, end, resume, again, a
 
 ### Task 6.6: Cell towers from country files
 
-- [ ] Job `cells.country` downloads the daily files for India (codes 404, 405), loads changed rows, stops all area
-  requests. Tests: `columns named as in the download`; `towers not seen for 18 months go`; `credit line on the About page`.
-  Commit.
+**Files:** `Backend/server/cells/country.py` (`rows`, `build`, `load`, `find(keys)`, `within(tile)`, `tick`), `packs.py`,
+`routers/cells.py`; `lib/features/settings/about_card.dart` (`showAbout(context, version)`).
+
+- [x] Job `cells` reads the files for India (codes 404, 405, 406) once a week; the area requests are gone. When the country files do
+  not come, the file of the whole world is read and only India kept. Towers not seen for 18 months go. Commit.
+- [x] Whose open data the app is made with, each with its licence and a link: About Saarthi, in Settings and Profile.
 
 ---
 

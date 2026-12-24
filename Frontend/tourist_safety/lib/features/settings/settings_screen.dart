@@ -15,6 +15,7 @@ import '../../utils/app_colors.dart';
 import '../ai/ui/model_hub_logic.dart' show sizeLabel;
 import '../dev/dev_access.dart';
 import '../guardian/guardian_providers.dart';
+import 'about_card.dart';
 import 'settings_device.dart';
 import 'settings_page.dart';
 import 'tracking_presets.dart';
@@ -331,14 +332,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                   _version == null ? 'Version, licenses' : 'Version $_version',
                 ),
               ),
-              onTap: () => showAboutDialog(
-                context: context,
-                applicationName: 'Saarthi',
-                applicationVersion: _version,
-                applicationLegalese:
-                    'Your travel companion: explore, plan and get around like a local, with safety that works even offline.\n\n'
-                    'Cell tower locations: OpenCelliD (CC BY-SA 4.0). Place names: GeoNames (CC BY 4.0).',
-              ),
+              onTap: () => showAbout(context, _version),
             ),
             ValueListenableBuilder(
               valueListenable: DevAccess.instance.shown,

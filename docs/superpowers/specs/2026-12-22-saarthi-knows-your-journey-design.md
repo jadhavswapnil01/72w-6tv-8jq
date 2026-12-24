@@ -439,7 +439,7 @@ wins. Thumbs down cases join the set.
 - If only approximate location is allowed, the app explains it and asks for exact. (Android 17's own location button
   exists, but its library is still a first test version.)
 - Cell tower data: the server uses 8 to 10 times OpenCelliD's standard daily allowance (1,000 credits) because it asks
-  area by area. Whole-country files (rebuilt daily) replace that.
+  area by area. Whole-country files replace that, read once a week into a small file beside the databases.
 
 ---
 

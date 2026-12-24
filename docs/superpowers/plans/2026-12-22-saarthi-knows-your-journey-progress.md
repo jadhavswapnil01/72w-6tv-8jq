@@ -12,8 +12,8 @@
 | R2 Answers you can trust (3.2.0) | Merged and live since 23 December 2026, pull request 23; our own taught models (2.14) follow without a deploy |
 | R3 Foundations (3.3) | 3.3.0 to 3.3.3 merged and live since 23 December 2026 (pull requests 24, 25, 26): flows, thumbs and what the owner asked for on the way. 3.3.4 (27) writes the whole answer first and its cards after it. The clock (28) and the server side of the developer section (29) are live since 24 December, its pages with 3.3.7 (30). 3.3.8 (31) brings the plan for a day, 3.3.9 (32) photos of sights, the numbered pins and the new judgement of areas |
 | R4 Saarthi understands (3.4) | Built and tested, pull request 34, live since 24 December. Behind the switch `understanding` (first only the developer), except the train ticket card, which everybody gets. Open: the two steps of 4.5 that need our own taught models on the phone |
-| R5 The new Trip page (3.5) | Done (5.1 to 5.6); the last part is in #37 |
-| R6 Map and live directions (3.6) | Under way: roads by zoom and day (6.1) the one place card (6.2), the journey sheet (6.3) what the map shows (6.4) and the way you are on (6.5) done |
+| R5 The new Trip page (3.5) | Done (5.1 to 5.6), merged with pull requests 35 to 37 on 24 December |
+| R6 Map and live directions (3.6) | Done: roads by zoom and day (6.1), the one place card (6.2), the journey sheet (6.3), what the map shows (6.4) and the way you are on (6.5) merged with pull request 37; cell towers from country files (6.6) follow with 3.6.0 |
 | R7 to R10 | Not started, but for the judgement of areas (7.1); each task is read again against the code before it begins |
 
 R2, task by task:
@@ -405,6 +405,15 @@ Each line: what was decided, why, and what it costs if it was wrong.
   (middle 78 m after the turn), 300 of 300 took another way that was offered and were followed there. Sitting 50 m beside it for ten minutes: 3 of 100
   are told they left it.
 - By car the time counts the traffic, 1,100 requests a day (35,000 a month are free in India), after that without.
+
+**6.6 Cell towers from country files**
+- Not in MySQL, as planned, but in a file of their own (`storage/cells/india.db`), built aside and put in place at once: hundreds of thousands
+  of rows would be written anew each week and be in every nightly backup. What is gone from the files is gone here, without deleting.
+- Once a week instead of daily: phones keep a tile for 30 days. A file with less than half of the towers known before is refused.
+- A position rounded to two decimals never claims to be better than 800 m. A tracking area has one middle for the whole country; before, each
+  tile had its own and the last one read won. Towers five travellers' measurements placed go before the files.
+- Tried against a stand-in with 500,000 towers: 6 s, 47 MB; a tile of a big town 440 kB. A refused, cut or tiny file leaves the old one, and no
+  message holds the key. The real answer for India's files is only seen on the server.
 
 ### The conversation (asked for on 24 December 2026)
 
