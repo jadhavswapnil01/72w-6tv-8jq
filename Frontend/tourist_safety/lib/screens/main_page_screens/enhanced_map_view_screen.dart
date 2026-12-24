@@ -36,6 +36,7 @@ import 'package:tourist_safety/features/map/geofence_repository.dart';
 import 'package:tourist_safety/features/map/google_maps.dart';
 import 'package:tourist_safety/features/map/journey_sheet.dart';
 import 'package:tourist_safety/features/map/map_camera.dart';
+import 'package:tourist_safety/features/map/map_days.dart';
 import 'package:tourist_safety/features/map/map_loading.dart';
 import 'package:tourist_safety/features/map/map_pieces.dart';
 import 'package:tourist_safety/features/map/map_warmup.dart';
@@ -46,6 +47,7 @@ import 'package:tourist_safety/features/map/stop_card.dart';
 import 'package:tourist_safety/features/map/stop_markers.dart';
 import 'package:tourist_safety/features/map/stop_pins.dart';
 import 'package:tourist_safety/features/map/trip_lines.dart';
+import 'package:tourist_safety/features/map/trip_map_model.dart';
 import 'package:tourist_safety/features/map/trip_roads.dart';
 import 'package:tourist_safety/features/map/way_on_map.dart';
 import 'package:tourist_safety/features/map/zone_sheet.dart';
@@ -71,6 +73,8 @@ import 'package:tourist_safety/utils/theme_manager.dart';
 import 'package:tourist_safety/utils/trip_dates.dart';
 import 'package:tourist_safety/widgets/app_feedback.dart';
 import 'package:uuid/uuid.dart';
+
+typedef _TripStop = ({LatLng at, int number, bool behind, Map<String, dynamic> stop});
 
 /// What is open over the map: the day list, a stop of the trip, any other place, or an alert.
 enum ViewMode { overview, journey, stop, spot, zone }
@@ -203,10 +207,28 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
       if (mounted) setState(() {});
     },
   );
-  List<({LatLng at, int number, bool behind, Map<String, dynamic> stop})> _tripStops = const [];
+  List<_TripStop> _tripStops = const [];
 
-  /// Done, today or still to come, for every leg drawn.
-  List<LegWhen> _legWhen = const [];
+  /// The day picked in the strip; null: the whole trip.
+  DateTime? _day;
+
+  /// Its places and the one that is open, or all of them: what the numbered pins stand for. The others are small dots meanwhile.
+  List<_TripStop> get _shownStops {
+    final day = _day, open = _viewMode == ViewMode.stop ? _stopId : null;
+    if (day == null) return _tripStops;
+    return [
+      for (final s in _tripStops)
+        if (_isOn(s.stop, day) || '${s.stop['id']}' == open) s,
+    ];
+  }
+
+  Set<Marker> _otherDays = {};
+
+  /// The ways of the trip with their roads, and the zoom they are drawn for.
+  List<TripWay> _ways = const [];
+  List<RoadLeg?> _roads = const [];
+  double _drawnFor = 14;
+  Set<Marker> _journeys = {};
 
   late final TabActivity _activity;
 
@@ -376,7 +398,10 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
 
   void _onThemeChanged() {
     _updateMapStyle();
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {});
+    if (_ways.isNotEmpty) _drawWays();
+    if (_day != null) unawaited(_drawOtherDays());
   }
 
   Future<void> _updateMapStyle() async {
@@ -552,8 +577,46 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
     return lat == null || lng == null || (lat == 0 && lng == 0) ? null : LatLng(lat, lng);
   }
 
-  /// The traveller and the whole trip.
-  void _fitEverything() => _fit([?_currentPosition, for (final d in _itinerary) ?_pointOf(d)], zoom: 14);
+  /// The traveller and the whole trip, or the day that is picked.
+  void _fitEverything() {
+    if (_day case final day? when _dayStops == null) return _fitDay(day);
+    _fit([?_currentPosition, for (final d in _itinerary) ?_pointOf(d)], zoom: 14);
+  }
+
+  /// A day's places and the ways between them; today with the traveller when they are close.
+  void _fitDay(DateTime day) {
+    final points = [
+      for (final s in _tripStops)
+        if (_isOn(s.stop, day)) s.at,
+      for (final w in _ways)
+        if (w.on(day)) ...[w.a, w.b],
+    ];
+    final me = _currentPosition;
+    final close =
+        me != null &&
+        day == DateUtils.dateOnly(DateTime.now()) &&
+        points.any((p) => distanceM(p.latitude, p.longitude, me.latitude, me.longitude) < 30000);
+    _fit([...points, if (close) me], zoom: 15);
+  }
+
+  /// A stop belongs to its day; a stay to each day from the way in to the way out.
+  static bool _isOn(Map<String, dynamic> stop, DateTime day) {
+    final from = tripDay('${stop['date_range_start'] ?? ''}'), to = tripDay('${stop['date_range_end'] ?? ''}');
+    return from != null && !day.isBefore(from) && !day.isAfter(to ?? from);
+  }
+
+  /// The days on which something begins, for the strip.
+  List<DateTime> get _days => {
+    for (final s in _tripStops) ?tripDay('${s.stop['date_range_start'] ?? ''}'),
+    for (final w in _ways) ?w.day,
+  }.toList()..sort();
+
+  void _pickDay(DateTime? day) {
+    setState(() => _day = day);
+    _drawPins();
+    _drawWays();
+    _fitEverything();
+  }
 
   /// Today's places, else what is still to come, else the whole trip.
   void _fitTrip() {
@@ -592,8 +655,37 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
       if (day != null)
         for (final (i, s) in day.indexed) (at: s.at, number: i + 1, behind: false)
       else
-        for (final s in _tripStops) (at: s.at, number: s.number, behind: s.behind),
+        for (final s in _shownStops) (at: s.at, number: s.number, behind: s.behind),
     ], open: _openPin);
+    unawaited(_drawOtherDays());
+  }
+
+  /// The places of the days that are not picked: a dot each, there to find and to tap.
+  Future<void> _drawOtherDays() async {
+    final day = _dayStops == null ? _day : null, dpr = MediaQuery.devicePixelRatioOf(context), color = AppColors.primary;
+    if (day == null && _otherDays.isEmpty) return;
+    final dots = day == null
+        ? const <Marker>{}
+        : {
+            for (final s in _tripStops)
+              if (!_isOn(s.stop, day))
+                Marker(
+                  markerId: MarkerId('other_${s.number}'),
+                  position: s.at,
+                  icon: await MarkerIconCache.instance.painted(
+                    'dot|${color.toARGB32()}',
+                    Rect.fromCircle(center: Offset.zero, radius: 14), // as large as a finger needs
+                    dpr,
+                    (canvas) => canvas
+                      ..drawCircle(Offset.zero, 5.5, Paint()..color = Colors.white)
+                      ..drawCircle(Offset.zero, 4, Paint()..color = color.withValues(alpha: 0.55)),
+                  ),
+                  anchor: const Offset(0.5, 0.5),
+                  consumeTapEvents: true,
+                  onTap: () => _openStop(s.stop),
+                ),
+          };
+    if (mounted && day == (_dayStops == null ? _day : null)) setState(() => _otherDays = dots);
   }
 
   /// Whose card is open, among the numbered places.
@@ -601,7 +693,7 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
     final day = _dayStops, spot = _spot;
     final i = switch (_viewMode) {
       ViewMode.spot when day != null && spot != null => day.indexWhere((s) => s.at == spot.at),
-      ViewMode.stop when day == null => _tripStops.indexWhere((s) => '${s.stop['id']}' == _stopId),
+      ViewMode.stop when day == null => _shownStops.indexWhere((s) => '${s.stop['id']}' == _stopId),
       _ => -1,
     };
     return i < 0 ? null : i;
@@ -609,11 +701,12 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
 
   /// A numbered pin was tapped. One that stands for several opens them up, or lists them when they are at one place.
   Future<void> _openStops(List<int> of) async {
-    final day = _dayStops;
-    void open(int i) => day == null ? _openStop(_tripStops[i].stop) : _openSpot(MapSpot.ofDay(day[i]));
+    final day = _dayStops, stops = _shownStops;
+    if (day == null && of.any((i) => i >= stops.length)) return; // the trip changed under the finger
+    void open(int i) => day == null ? _openStop(stops[i].stop) : _openSpot(MapSpot.ofDay(day[i]));
     if (of.length == 1) return open(of.first);
     unawaited(HapticFeedback.selectionClick());
-    final at = [for (final i in of) day == null ? _tripStops[i].at : day[i].at];
+    final at = [for (final i in of) day == null ? stops[i].at : day[i].at];
     final wide = at.map((p) => distanceM(p.latitude, p.longitude, at.first.latitude, at.first.longitude)).reduce(math.max);
     if (wide > 30) return _fit(at, zoom: 19);
     final i = await showQuickCard<int>(
@@ -623,9 +716,9 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
         for (final i in of)
           (
             index: i,
-            number: day == null ? _tripStops[i].number : i + 1,
-            name: day == null ? '${_tripStops[i].stop['name'] ?? 'Stop'}' : day[i].name,
-            when: day == null ? _whenOf(_tripStops[i].stop) : null,
+            number: day == null ? stops[i].number : i + 1,
+            name: day == null ? '${stops[i].stop['name'] ?? 'Stop'}' : day[i].name,
+            when: day == null ? _whenOf(stops[i].stop) : null,
           ),
       ]),
     );
@@ -680,6 +773,7 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
       _trip = kept ?? _trip;
       _cleared = cleared;
     });
+    unawaited(_findWays());
   }
 
   /// The plan as the server has it now.
@@ -694,6 +788,7 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
         _cleared = cleared;
         _tripProblem = null;
       });
+      unawaited(_findWays());
     } catch (e) {
       debugPrint('[map] trip: $e');
       if (mounted) setState(() => _tripProblem = 'Your trip could not be read. Check the internet and try again.');
@@ -789,9 +884,8 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
   // ----------------------------------------------------------------------------------------------- what is drawn
 
   Future<void> _buildMapObjects() async {
-    final gen = ++_buildGen;
     final now = DateTime.now();
-    final stops = [
+    _tripStops = [
       for (final (i, dest) in _itinerary.indexed)
         if (_pointOf(dest) case final at?)
           (
@@ -801,34 +895,100 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
             stop: dest,
           ),
     ];
-    final points = [for (final s in stops) s.at];
-    final arrivals = [for (final s in stops) legWhen(s.stop, now)]; // when each stop on the map is reached
-    _tripStops = stops;
-    if (mounted) _drawPins();
-
-    final known = points.length > 1
-        ? await TripRoads.instance.known([for (var k = 0; k + 1 < points.length; k++) (a: points[k], b: points[k + 1])])
-        : <RoadLeg?>[];
-    if (!mounted || gen != _buildGen) return;
-    setState(() {
-      _legWhen = arrivals.skip(1).toList();
-      _polylines = _tripLines(points, known);
-    });
-    unawaited(_loadRoads(points, gen));
+    if (!mounted) return;
+    _drawPins();
+    await _findWays();
   }
 
-  /// The trip's legs, thin and dashed: today's strong, done ones grey (see [MapLines]).
-  Set<Polyline> _tripLines(List<LatLng> points, List<RoadLeg?> legs) =>
-      _lines.trip(points, legs, when: _legWhen, color: AppColors.primary, doneColor: AppColors.textHint);
-
-  /// Asks for the roads that are not known yet and redraws the legs as they arrive.
-  Future<void> _loadRoads(List<LatLng> points, int gen) async {
-    if (points.length < 2) return;
-    final legs = await TripRoads.instance.legs([
-      for (var k = 0; k + 1 < points.length; k++) (a: points[k], b: points[k + 1]),
-    ]);
+  /// The ways between the places, from the plan with its trains and flights; without one from the places alone. First with the
+  /// roads the phone has, then with those it asks for.
+  Future<void> _findWays() async {
+    final gen = ++_buildGen;
+    final plan = _trip?.plan;
+    final items = plan != null && !plan.isEmpty && _tripStops.any((s) => plan.items.any((i) => i.id == '${s.stop['id']}'))
+        ? plan.items
+        : [
+            for (final s in _tripStops)
+              TripItem(
+                id: '${s.stop['id']}',
+                kind: ItemKind.visit,
+                place: TripSpot(name: '${s.stop['name'] ?? ''}', lat: s.at.latitude, lng: s.at.longitude),
+                start: s.stop['date_range_start'] as String?,
+                end: s.stop['date_range_end'] as String?,
+              ),
+          ];
+    final ways = waysOf(items, DateTime.now()), asks = [for (final w in ways) w.ask];
+    var roads = await TripRoads.instance.along(asks, ask: false);
     if (!mounted || gen != _buildGen) return;
-    setState(() => _polylines = _tripLines(points, legs));
+    _ways = ways;
+    _roads = roads;
+    if (_day != null && !_days.contains(_day)) {
+      _day = null; // nothing is left on it
+      _drawPins();
+    }
+    _drawWays();
+    if (![for (final (i, a) in asks.indexed) a != null && roads[i] == null].contains(true)) return;
+    roads = await TripRoads.instance.along(asks);
+    if (!mounted || gen != _buildGen) return;
+    _roads = roads;
+    _drawWays();
+  }
+
+  void _drawWays() {
+    _drawnFor = _camZoom;
+    final model = TripMapModel.of(_ways, _roads, zoom: _camZoom, day: _day);
+    setState(() => _polylines = _lines.trip(model.lines, color: AppColors.primary, doneColor: AppColors.textHint));
+    unawaited(_drawJourneys(model.journeys));
+  }
+
+  /// A small sign on the middle of each journey: the train, the flight, the bus. A tap opens it.
+  Future<void> _drawJourneys(List<JourneyMark> marks) async {
+    final gen = _buildGen, dpr = MediaQuery.devicePixelRatioOf(context);
+    final out = {
+      for (final m in marks)
+        Marker(
+          markerId: MarkerId('journey_${m.item.id}'),
+          position: m.at,
+          icon: await _journeySign(m, dpr),
+          anchor: const Offset(0.5, 0.5),
+          zIndexInt: 60,
+          consumeTapEvents: true,
+          onTap: () => unawaited(_openItem(m.item)),
+        ),
+    };
+    if (mounted && gen == _buildGen) setState(() => _journeys = out);
+  }
+
+  Future<BitmapDescriptor> _journeySign(JourneyMark m, double dpr) {
+    final done = m.when == LegWhen.done && !m.strong;
+    final ink = done ? AppColors.textSecondary : AppColors.primary, back = AppColors.surface, icon = m.item.mode!.icon;
+    return MarkerIconCache.instance.painted(
+      'journey|${icon.codePoint}|${ink.toARGB32()}|${back.toARGB32()}',
+      Rect.fromCircle(center: Offset.zero, radius: 17),
+      dpr,
+      (canvas) {
+        canvas
+          ..drawCircle(
+            const Offset(0, 1),
+            13,
+            Paint()
+              ..color = const Color(0x40000000)
+              ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2),
+          )
+          ..drawCircle(Offset.zero, 13, Paint()..color = ink)
+          ..drawCircle(Offset.zero, 11.5, Paint()..color = back);
+        final sign = TextPainter(
+          text: TextSpan(
+            text: String.fromCharCode(icon.codePoint),
+            style: TextStyle(fontSize: 15, height: 1, fontFamily: icon.fontFamily, package: icon.fontPackage, color: ink),
+          ),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        sign
+          ..paint(canvas, -sign.size.center(Offset.zero))
+          ..dispose();
+      },
+    );
   }
 
   /// The way from where the traveller is to [to], by car and on foot: shown on its card, and the chosen one drawn on
@@ -916,7 +1076,7 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
       _cardKey = GlobalKey();
       if (mode == ViewMode.journey) _sheet = DraggableScrollableController();
     });
-    _pins.open(_openPin);
+    _day == null ? _pins.open(_openPin) : _drawPins();
     _debounce?.cancel();
     _searchController.clear();
     if (!search) FocusScope.of(context).unfocus();
@@ -979,10 +1139,12 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
 
   /// One day of the list on the map.
   void _showDay(List<TripItem> items) {
-    final ids = {for (final i in items) i.id};
+    final day = items.map((i) => tripDay(i.start) ?? tripDay(i.end)).nonNulls.firstOrNull;
     if (_sheet.isAttached && _sheet.size > JourneySheet.opensAt) {
       unawaited(_sheet.animateTo(JourneySheet.opensAt, duration: AppMotion.medium, curve: AppMotion.standard));
     }
+    if (day != null && _days.contains(day)) return _pickDay(day);
+    final ids = {for (final i in items) i.id};
     _fit([
       for (final d in _itinerary)
         if (ids.contains('${d['id']}')) ?_pointOf(d),
@@ -1664,6 +1826,28 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
                 ),
               ),
             ),
+            if (_days case final days when days.length > 1 && _dayStops == null)
+              Positioned(
+                bottom: _foot + 28 + 6,
+                left: AppSpacing.lg + 48 + AppSpacing.sm,
+                right: AppSpacing.lg,
+                child: AnimatedSlide(
+                  duration: AppMotion.medium,
+                  curve: AppMotion.standard,
+                  offset: Offset(0, _viewMode == ViewMode.overview ? 0 : 0.6),
+                  child: AnimatedOpacity(
+                    duration: AppMotion.medium,
+                    opacity: _viewMode == ViewMode.overview && !_searchOpen ? 1 : 0,
+                    child: IgnorePointer(
+                      ignoring: _viewMode != ViewMode.overview || _searchOpen,
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: MapDays(days: days, picked: _day, onPick: _pickDay),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             // Small notes under the bar: the map stays usable below them.
             Positioned(top: top, left: AppSpacing.lg, right: 80, child: _unlessSearching(_notes())),
             _cards(),
@@ -1690,7 +1874,15 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
       });
     },
     initialCameraPosition: CameraPosition(target: _currentPosition ?? const LatLng(28.6139, 77.2090), zoom: 14),
-    markers: {..._pastMarks, ..._pins.markers, ..._nearMarkers, ?_spotMarker, ..._shownRouteMarkers(), if (_showOwnDot) _ownMarker()},
+    markers: {
+      ..._pastMarks,
+      if (_dayStops == null) ...[..._journeys, ..._otherDays],
+      ..._pins.markers,
+      ..._nearMarkers,
+      ?_spotMarker,
+      ..._shownRouteMarkers(),
+      if (_showOwnDot) _ownMarker(),
+    },
     polylines: {if (_dayStops == null) ..._polylines, ..._wayLines, ..._shownRouteLines()},
     circles: {..._geofenceCircles, if (_showOwnDot) _ownAccuracyCircle()},
     polygons: _zonePolygons,
@@ -1712,6 +1904,7 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
     },
     onCameraIdle: () {
       if (_cam case final at?) _pins.look(at, still: true);
+      if (_ways.isNotEmpty && (_camZoom - _drawnFor).abs() >= 0.8) _drawWays();
       _onCameraIdle();
     },
     padding: _mapPadding,

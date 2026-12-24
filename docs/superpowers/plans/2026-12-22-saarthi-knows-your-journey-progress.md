@@ -12,8 +12,8 @@
 | R2 Answers you can trust (3.2.0) | Merged and live since 23 December 2026, pull request 23; our own taught models (2.14) follow without a deploy |
 | R3 Foundations (3.3) | 3.3.0 to 3.3.3 merged and live since 23 December 2026 (pull requests 24, 25, 26): flows, thumbs and what the owner asked for on the way. 3.3.4 (27) writes the whole answer first and its cards after it. The clock (28) and the server side of the developer section (29) are live since 24 December, its pages with 3.3.7 (30). 3.3.8 (31) brings the plan for a day, 3.3.9 (32) photos of sights, the numbered pins and the new judgement of areas |
 | R4 Saarthi understands (3.4) | Built and tested, pull request 34, live since 24 December. Behind the switch `understanding` (first only the developer), except the train ticket card, which everybody gets. Open: the two steps of 4.5 that need our own taught models on the phone |
-| R5 The new Trip page (3.5) | Under way: marks and the server side of several trips are live with 3.5.0 (35), the rest is on 3.5.1: marks (5.1), several trips (5.2), the order of the day (5.3) and the page (5.4) are done; managing the day (5.5) and tickets, money, memories (5.6) follow |
-| R6 to R10 | Not started, but for the judgement of areas (7.1); each task is read again against the code before it begins |
+| R5 The new Trip page (3.5) | Done (5.1 to 5.6); the last part is in #37 |
+| R6 to R10 | Under way: roads by zoom and day (6.1) |
 
 R2, task by task:
 
@@ -342,6 +342,24 @@ Each line: what was decided, why, and what it costs if it was wrong.
   accounts. Who gets money shows a code with the amount. Only a tap says that something was paid.
 - The phone shows Money once the server has sent purses: an app that is newer than its server would lose what is entered.
 - Pictures under Memories are the free ones of our guides only.
+
+### R6
+
+**6.1 Roads by zoom and day**
+- The trip's ways come from the plan, not from the row of pins: the way to the station, the train, the hotel. A day begins where they slept.
+  Nothing leads to a place without a day while others have one.
+- Trains follow their railway: Google's public transport routes with trains only, asked for the same hour of the week as on the ticket.
+  Its pages do not say whether these lines follow the tracks, so this has to be looked at on the server ("rail line:" in the log). Where
+  nothing is known, and for flights, a gentle bow is drawn.
+- Google allows its route points to be kept for 30 days: the phone kept them without end, now 29 days, as an encoded line. A road that could
+  not be drawn is asked for again the next day; before, it stayed missing for good.
+- Long roads are thinned by their bends (600 points at most) instead of every n-th point: 20 m off instead of 137 m in the worst case tried.
+- One colour. The picked day (or today) is strong, the others stand back, done is grey. A colour for each day would compete with the
+  colours of the risk zones.
+- The numbers on the pins stay those of the whole trip on every day, and the pins stay as they are from far away (the owner's wish).
+- "Order without times is the shortest one" is left to Arrange and to the question "Is that your order?": the map draws the trip's order,
+  else its numbers and lines would say something else than the Trip page.
+- Two ways on one road are drawn once, so nothing has to be shifted.
 
 ### The conversation (asked for on 24 December 2026)
 

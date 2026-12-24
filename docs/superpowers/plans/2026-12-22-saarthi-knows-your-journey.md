@@ -819,7 +819,7 @@ arc for flights); test `test/features/map/trip_map_model_test.dart`.
 **Interfaces:** `TripMapModel.of(plan, roads, me, {String? day, required double zoom}) -> (pins, lines, bounds)`; levels:
 under 9 trip, 9 to 13 town, over 13 street.
 
-- [ ] Tests: `whole trip: one line per pair of towns`; `town: today strong, others faint`; `a road used twice is drawn once`;
+- [x] Tests: `whole trip: one line per pair of towns`; `town: today strong, others faint`; `a road used twice is drawn once`;
   `lines stop at the pin's edge`; `at most 400 points per line at any level`; `order without times is the shortest sensible
   one`. Day strip under the map. Commit.
 
