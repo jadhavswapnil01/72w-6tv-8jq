@@ -81,6 +81,16 @@ def find(plan: Plan, item: Optional[str], text: Optional[str] = None) -> Optiona
     return waiting[0] if len(waiting) == 1 else None
 
 
+def number(item: str, pnr: str) -> Callable[[Plan], Optional[Plan]]:
+    def do(p: Plan) -> Optional[Plan]:
+        it = next((i for i in p.items if i.id == item), None)
+        if it is None:
+            return None
+        it.ref = pnr
+        return p
+    return do
+
+
 def put(item: str, got: PnrStatus) -> Callable[[Plan], Optional[Plan]]:
     """Puts what was found on the plan. When only some have a place it still counts as waiting, and the seats say who."""
     def do(p: Plan) -> Optional[Plan]:

@@ -959,12 +959,12 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
     final looks = _trip?.forItem(it.id) ?? const <TripSuggestion>[];
     final act = await showQuickCard<String>(
       context,
-      builder: (_) => TripItemSheet(item: it, suggestions: looks),
+      builder: (_) => TripItemSheet(item: it, suggestions: looks, rail: _trip?.rail[it.id]),
     );
     if (!mounted || act == null) return;
     switch (act) {
       case 'edit':
-        await _editItem(it);
+        await _editItem(_trip?.plan.items.where((i) => i.id == it.id).firstOrNull ?? it); // a check may have changed it
       case 'remove':
         await TripChanges.instance.remove(context, it);
       default:

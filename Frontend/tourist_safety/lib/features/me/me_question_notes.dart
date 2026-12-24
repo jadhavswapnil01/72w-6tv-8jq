@@ -18,7 +18,7 @@ import 'me_question.dart';
 class QuestionNotes {
   QuestionNotes._();
 
-  static const prefix = 'question:', openStay = 'question-open:add_stay', openChat = 'question-open:chat';
+  static const prefix = 'question:', openStay = 'question-open:add_stay', openChat = 'question-open:chat', openRail = 'question-open:rail';
 
   static String _tag(String kind) => 'q-$kind';
 
@@ -37,7 +37,7 @@ class QuestionNotes {
         for (final a in answers.take(3))
           a.open == null
               ? AndroidNotificationAction('$prefix${a.word}', a.label)
-              : AndroidNotificationAction(a.open == 'chat' ? openChat : openStay, a.label, showsUserInterface: true),
+              : AndroidNotificationAction(switch (a.open) { 'chat' => openChat, 'rail' => openRail, _ => openStay }, a.label, showsUserInterface: true),
       ],
     );
   }

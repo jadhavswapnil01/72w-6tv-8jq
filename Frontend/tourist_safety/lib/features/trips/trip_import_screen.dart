@@ -11,6 +11,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 
+import '../../app/router.dart' show rootNavigatorKey;
 import '../../app/routes.dart';
 import '../../app/theme/tokens.dart';
 import '../../core/jobs/background_jobs.dart';
@@ -18,6 +19,8 @@ import '../../core/ui/glance.dart';
 import '../../core/ui/presentation.dart';
 import '../../utils/app_colors.dart';
 import '../ai/assistant/chat_v2_api.dart' show ChatV2Exception;
+import 'rail.dart';
+import 'rail_card.dart';
 import 'trip_api.dart';
 import 'share_inbox.dart';
 import 'trip_preview_screen.dart';
@@ -85,6 +88,7 @@ class _TripImportScreenState extends State<TripImportScreen> {
       if (shared.text != null) {
         _text.text = shared.text!;
         _typing = true;
+        if (shared.files.isEmpty && looksLikeReply(shared.text!)) unawaited(_perhapsReply(shared.text!));
       }
     } else {
       unawaited(_resume());
@@ -97,6 +101,19 @@ class _TripImportScreenState extends State<TripImportScreen> {
     // The notification for another import was tapped while this screen was open.
     final job = widget.job;
     if (job != null && job != old.job && job != _job && _stage != _Stage.working) unawaited(_resume());
+  }
+
+  /// The reply of 139 about a ticket that is on the trip already: that is all there is to it. Anything else is imported as usual.
+  Future<void> _perhapsReply(String text) async {
+    try {
+      final got = await TripApi.instance.railCheck(text: text);
+      if (!mounted || _stage != _Stage.pick) return;
+      context.go(Routes.trip);
+      final root = rootNavigatorKey.currentContext;
+      if (root != null && root.mounted) await showRailTicket(root, got.item);
+    } catch (e) {
+      debugPrint('[trip] not a ticket of this trip: $e');
+    }
   }
 
   /// Picks up an import that was running (or finished) while the traveller was away.

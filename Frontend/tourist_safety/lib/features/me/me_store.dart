@@ -76,6 +76,7 @@ class MeStore with WidgetsBindingObserver {
     final taps = AppNotifications.instance.dispatcher;
     taps.onAction(QuestionNotes.openStay, () => _open('add_stay'));
     taps.onAction(QuestionNotes.openChat, () => _open('chat'));
+    taps.onAction(QuestionNotes.openRail, () => _open('rail'));
     TripApi.instance.changed.addListener(() => unawaited(refresh(now: true)));
     _onSwitch();
   }
@@ -110,8 +111,8 @@ class MeStore with WidgetsBindingObserver {
   void _open(String what) {
     final context = rootNavigatorKey.currentContext;
     if (context == null) return;
-    final ask = state.value?.question?.answers.where((a) => a.open == what).firstOrNull?.ask;
-    unawaited(openForAnswer(context, what, ask));
+    final q = state.value?.question, ask = q?.answers.where((a) => a.open == what).firstOrNull?.ask;
+    unawaited(openForAnswer(context, what, ask, item: q?.item));
   }
 
   /// The phone notes something only for accounts that have it and did not pause it.

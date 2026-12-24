@@ -136,6 +136,7 @@ def test_what_a_check_puts_on_the_plan():
 
 @pytest.mark.asyncio
 async def test_the_reply_of_139_changes_the_trip(monkeypatch):
+    monkeypatch.setattr(ticket, "_ahead", lambda it, now: True)
     from fastapi import HTTPException
 
     from server.routers import trip_v2 as t
@@ -163,5 +164,8 @@ async def test_the_reply_of_139_changes_the_trip(monkeypatch):
     await says(422, item="t", text="hello")
     await says(503, item="t")
     await says(404, text="PNR 1111111111 CNF")
+    got = await t.rail_check(t.RailIn(item="t", pnr="1234567899"), user)
+    assert got["state"] is None and got["trip"]["rail"] == {"t": {**got["trip"]["rail"]["t"], "sms": "PNR 1234567899"}}
+    await t.rail_check(t.RailIn(item="t", pnr="1234567890"), user)
     got = await t.rail_check(t.RailIn(text="PNR 1234567890 P1 CNF S4 12"), user)
     assert (got["item"], got["state"], got["seats"]) == ("t", "confirmed", "S4 12") and got["trip"]["plan"]["items"][0]["status"] == "confirmed"

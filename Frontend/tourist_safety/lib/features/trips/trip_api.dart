@@ -11,6 +11,7 @@ import '../../core/location/app_location.dart';
 import '../../services/api_service.dart';
 import '../../services/database_service.dart';
 import '../ai/assistant/chat_v2_api.dart';
+import 'rail.dart';
 import 'trip_line.dart';
 import 'trip_plan.dart';
 
@@ -23,6 +24,7 @@ class TripView {
     this.suggestions = const [],
     this.tipsPending = false,
     this.missing = const [],
+    this.rail = const {},
     this.keptAt,
   });
 
@@ -35,6 +37,10 @@ class TripView {
     ],
     tipsPending: j['tips_pending'] == true,
     missing: [for (final m in (j['missing'] as List? ?? const [])) '$m'],
+    rail: {
+      for (final MapEntry(:key, :value) in (j['rail'] as Map? ?? const {}).entries)
+        if (value is Map) '$key': RailTicket.fromJson(value.cast<String, Object?>()),
+    },
     keptAt: keptAt,
   );
 
@@ -45,6 +51,9 @@ class TripView {
 
   /// Names that could not be put on the map.
   final List<String> missing;
+
+  /// Train tickets ahead, by item.
+  final Map<String, RailTicket> rail;
 
   /// Set when this is the copy kept on the phone (no network).
   final DateTime? keptAt;
@@ -196,6 +205,23 @@ class TripApi {
     return TripPreview.fromJson((j as Map).cast<String, Object?>());
   }
 
+  /// Whether the ticket [item] can be looked up, and what still works today when it does not confirm.
+  Future<RailWays> rail(String item) async {
+    final j = (await _chat.send('GET', '/v2/trip/rail/$item') as Map).cast<String, Object?>();
+    return (
+      canAsk: j['can_ask'] == true,
+      options: [for (final o in (j['options'] as List? ?? const []).whereType<Map>()) RailOption.of(o.cast<String, Object?>())],
+    );
+  }
+
+  /// What became of a ticket: read from [text] (the reply of 139), else looked up. The trip holds it afterwards.
+  Future<RailFound> railCheck({String? item, String? text, String? pnr}) async {
+    final j = (await _chat.send('POST', '/v2/trip/rail/check', body: {'item': ?item, 'text': ?text, 'pnr': ?pnr}) as Map).cast<String, Object?>();
+    await _keep(j['trip']);
+    changed.value++;
+    return (item: '${j['item']}', state: j['state'] as String?, view: TripView.fromJson((j['trip'] as Map).cast<String, Object?>()));
+  }
+
   /// A typed name as a place on the map, or null.
   Future<TripSpot?> resolve(String name, {String? city, String? code, String role = 'visit'}) async {
     try {
@@ -316,6 +342,11 @@ class TripApi {
     }
   }
 }
+
+typedef RailWays = ({bool canAsk, List<RailOption> options});
+
+/// [state]: confirmed, rac, waitlist, partly, cancelled; null when only the PNR was kept.
+typedef RailFound = ({String item, String? state, TripView view});
 
 /// An import's state: running (with a step, and what it is doing now), done (with a preview) or failed.
 typedef ImportStatus = ({

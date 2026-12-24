@@ -15,12 +15,13 @@ import '../../utils/app_colors.dart';
 import '../../widgets/app_feedback.dart';
 import '../ai/assistant/assistant_screen.dart';
 import '../dev/dev_access.dart';
+import '../trips/rail_card.dart';
 import '../trips/trip_editor.dart';
 import '../trips/trip_plan.dart';
 import 'me_state.dart';
 import 'me_store.dart';
 
-/// Something to tap. With [open] it is not an answer yet: the app opens that (add_stay, chat with [ask]).
+/// Something to tap. With [open] it is not an answer yet: the app opens that (add_stay, rail, chat with [ask]).
 @immutable
 class MeAnswer {
   const MeAnswer(this.word, this.label, {this.open, this.ask});
@@ -82,11 +83,13 @@ class MeQuestion {
   Map<String, Object?> toJson() => {'kind': kind, 'item': ?item, 'text': text, 'line': ?line, 'answers': [for (final a in answers) a.toJson()]};
 }
 
-/// Opens what an answer needs first.
-Future<void> openForAnswer(BuildContext context, String open, String? ask) async {
+/// Opens what an answer needs first. [item]: what the question is about.
+Future<void> openForAnswer(BuildContext context, String open, String? ask, {String? item}) async {
   switch (open) {
     case 'add_stay':
       await addToTripByHand(context, kind: ItemKind.stay);
+    case 'rail':
+      await showRailTicket(context, item);
     case 'chat':
       AssistantScreen.ask(context, ask ?? 'Good places to stay near me for tonight');
   }
@@ -111,8 +114,9 @@ class _QuestionBoxState extends State<QuestionBox> {
   Future<void> _tap(MeAnswer a) async {
     if (_answering != null) return;
     unawaited(HapticFeedback.selectionClick());
-    if (a.open != null) return openForAnswer(context, a.open!, a.ask);
+    if (a.open != null) return openForAnswer(context, a.open!, a.ask, item: widget.question.item);
     await _send(a.word);
+    if (widget.question.kind == 'ticket' && a.word == 'waiting' && mounted) await showRailTicket(context, widget.question.item); // what works now
   }
 
   Future<void> _send(String? word) async {
@@ -200,6 +204,7 @@ class _QuestionBoxState extends State<QuestionBox> {
                   avatar: switch (a.open) {
                     'add_stay' => Icon(Iconsax.location_add, size: 16, color: AppColors.primary),
                     'chat' => Icon(Iconsax.building, size: 16, color: AppColors.primary),
+                    'rail' => Icon(Icons.fact_check_outlined, size: 16, color: AppColors.primary),
                     _ => null,
                   },
                   label: Text(a.label),

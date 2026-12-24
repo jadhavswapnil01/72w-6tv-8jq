@@ -5,3 +5,4 @@ Saarthi understands your day :: Being tried by the developer first: where you ar
 You can put it right :: See how Saarthi knows, say what is right, and pause or delete your days :: shield
 One question at the right moment :: Where you sleep, whether you arrived: one tap in the notification, on Home or in the trip :: notification
 Say it in the chat :: "We missed the train" and Saarthi goes on from there :: chat
+Your train ticket :: When the chart comes, what cancelling gives back, and what works if it does not confirm :: update

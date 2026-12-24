@@ -182,6 +182,7 @@ async def preview(body: PreviewIn, user: Tourist = Depends(get_current_user)):
 class RailIn(BaseModel):
     item: Optional[str] = Field(None, max_length=64)
     text: Optional[str] = Field(None, max_length=4000, description="the reply of 139 or a copied page; without it the ticket is looked up")
+    pnr: Optional[str] = Field(None, pattern=r"^\d{10}$", description="kept with the ticket first")
 
 
 @router.get("/rail/{item}")
@@ -197,7 +198,8 @@ async def rail(item: str, user: Tourist = Depends(get_current_user)):
 
 @router.post("/rail/check")
 async def rail_check(body: RailIn, user: Tourist = Depends(get_current_user)):
-    """What became of a ticket, put on the plan. {"state": confirmed|rac|waitlist|partly|cancelled, "seats", "chart", "trip"}."""
+    """What became of a ticket, put on the plan. {"state": confirmed|rac|waitlist|partly|cancelled, "seats", "chart", "trip"}.
+    With only a [pnr], and nothing to look it up with, it is kept and "state" is null."""
     await _limit(user.id, "rail", 30)
     plan, *_ = await load(user)
     it = ticket.find(plan, body.item, body.text)
@@ -210,7 +212,9 @@ async def rail_check(body: RailIn, user: Tourist = Depends(get_current_user)):
         if (got := rail_status.read_reply(body.text)) is None:
             raise HTTPException(422, "That does not say what became of the ticket. Copy the whole message")
     else:
-        if (pnr := rail_status.pnr_in(it.ref)) is None:
+        if body.pnr and (kept := await change_for(user.id, ticket.number(it.id, body.pnr))) is not None and not rail_status.can_ask():
+            return {"item": it.id, "state": None, "seats": None, "chart": None, "trip": await _view(kept)}
+        if (pnr := body.pnr or rail_status.pnr_in(it.ref)) is None:
             raise HTTPException(422, "Add the PNR to this ticket first")
         try:
             got = await rail_status.ask(user.id, pnr)
