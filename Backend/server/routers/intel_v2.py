@@ -313,6 +313,7 @@ async def place_detail(place_id: int, _: Tourist = Depends(get_current_user),
                        s: AsyncSession = Depends(intel_db.get_session)):
     """One place: its card and every fact known about it, each with where it came from and when."""
     _ready()
+    from ..intel.kb import pictures
     from ..intel.kb.export import cites
     p = await s.get(Place, place_id)
     if p is None:
@@ -322,7 +323,7 @@ async def place_detail(place_id: int, _: Tourist = Depends(get_current_user),
     d = p.details or {}
     return {"id": p.id, "city_id": p.city_id, "name": p.name, "aliases": p.aliases, "category": p.category,
             "lat": p.lat, "lng": p.lng, "popularity": p.popularity, "summary": p.summary, "card": d.get("card"),
-            "phone": d.get("phone"), "website": d.get("website"), "hours_osm": d.get("opening_hours"),
+            "phone": d.get("phone"), "website": d.get("website"), "hours_osm": d.get("opening_hours"), "picture": pictures.shown(p),
             "facts": [{"id": f.id, "topic": f.topic, "key": f.key, "text": f.text, "value": f.value,
                        "confidence": f.confidence, "status": f.status, "sources": f.n_sources,
                        "seen": f.observed_at.isoformat() if f.observed_at else None,

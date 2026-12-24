@@ -149,7 +149,7 @@ async def osm_places(city: City) -> list[dict]:
                 "wikipedia": tags.get("wikipedia"), "service": kind == "service",
                 "details": {k: tags[k] for k in ("opening_hours", "fee", "charge", "wheelchair", "phone",
                                                   "website", "ele", "emergency", "operator", "denomination",
-                                                  "religion") if tags.get(k)},
+                                                  "religion", "wikimedia_commons") if tags.get(k)},
                 "score": _score_tags(tags),
             })
     return out
@@ -257,7 +257,7 @@ def merge_wikivoyage(places: list[dict], listings: list[dict], city: City) -> li
             if close and (similar(p["name"], li["name"], city_words) or spelt_alike(p["name"], li["name"])):
                 match = p
                 break
-        wv = {k: li[k] for k in ("directions", "hours", "price", "content", "address", "phone", "url", "lastedit")
+        wv = {k: li[k] for k in ("directions", "hours", "price", "content", "address", "phone", "url", "lastedit", "image")
               if li.get(k)}
         if match:
             match["details"] = {**match["details"], "wikivoyage": wv}

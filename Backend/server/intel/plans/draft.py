@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..cities import km, norm
 from ..geo import names
-from ..kb import guide
+from ..kb import guide, pictures
 from ..models import City, Fact, Place, Zone
 from ..now import OUTDOOR, _bad_zone, _zones_near
 from ..trips.advice import EARLY_MIN
@@ -721,7 +721,7 @@ def _row(town: Town, m: Made, i: int, v: Visit, diet: str) -> dict:
     if p is not None:
         closes = next((b for a, b in about["open"] if a <= v.start < b), None) if about["sure"] else None
         ticket = about.get("ticket")
-        row.update(place_id=p.id, category=p.category, icon=CATEGORY_ICONS.get(p.category, "place"), image=p.image_url)
+        row.update(place_id=p.id, category=p.category, icon=CATEGORY_ICONS.get(p.category, "place"), picture=pictures.shown(p))
         if closes and closes < 23 * 60:
             row["closes"] = _hhmm(closes)
         if ticket is not None:

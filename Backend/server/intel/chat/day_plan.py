@@ -17,6 +17,7 @@ from sqlalchemy import select
 
 from ..cities import km, norm
 from ..geo import names, towns
+from ..kb import pictures
 from ..models import City
 from ..plans import draft
 from ..plans.day import Stop
@@ -448,7 +449,7 @@ def into_trip(items: Iterable[Item], card: dict, now: datetime) -> list[Item]:
 
 
 # What a day card may carry when a phone sends it back, with the longest text each field needs.
-_ROW = {"key": 90, "start": 5, "end": 5, "name": 160, "kind": 12, "icon": 40, "note": 200, "category": 32, "image": 600, "closes": 5, "ticket": 20,
+_ROW = {"key": 90, "start": 5, "end": 5, "name": 160, "kind": 12, "icon": 40, "note": 200, "category": 32, "closes": 5, "ticket": 20,
         "item_id": 64, "gplace": 200, "mode": 12, "warn": 60, "at": 5}
 _HEAD = {"title": 160, "date": 10, "city": 120, "credit": 40, "why": 12}
 
@@ -467,7 +468,8 @@ def clean(card: Any) -> Optional[dict]:
     def day(d: dict) -> dict:
         rows = []
         for r in [r for r in d.get("stops") or [] if isinstance(r, dict)][:24]:
-            row = {**text(r, _ROW), **numbers(r, "lat", "lng", "travel_min", "km", "wait_min", "place_id", "usual", "stay"), **({"fixed": True} if r.get("fixed") is True else {})}
+            row = {**text(r, _ROW), **numbers(r, "lat", "lng", "travel_min", "km", "wait_min", "place_id", "usual", "stay"), **({"fixed": True} if r.get("fixed") is True else {}),
+                   **({"picture": p} if (p := pictures.ours(r.get("picture"))) else {})}
             if row.get("name") and re.fullmatch(r"\d\d:\d\d", row.get("start", "")) and re.fullmatch(r"\d\d:\d\d", row.get("end", "")):
                 rows.append(row)
         lists = {"tips": [t for x in listed(d, "tips", 8) if (t := text(x, {"icon": 40, "text": 200})).get("text")],

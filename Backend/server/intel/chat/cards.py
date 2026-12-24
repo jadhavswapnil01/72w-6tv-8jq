@@ -85,7 +85,7 @@ def _as_rows(places: list[dict], at: Optional[tuple[float, float]]) -> dict:
             continue
         seen.add(norm(p.get("name") or ""))
         d = int(km(at[0], at[1], p["lat"], p["lng"]) * 1000 * STREETS) if at and p.get("lat") is not None else None
-        rows.append({k: v for k, v in {**{f: p.get(f) for f in ("place_id", "name", "category", "icon", "lat", "lng", "hours")},
+        rows.append({k: v for k, v in {**{f: p.get(f) for f in ("place_id", "name", "category", "icon", "lat", "lng", "hours", "picture")},
                                        **({"distance_m": d, "rough": True} if d is not None and d < 60_000 else {})}.items()
                      if v is not None})
     return blocks.place_list("Places in this answer", rows[:6])

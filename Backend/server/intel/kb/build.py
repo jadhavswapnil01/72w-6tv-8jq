@@ -6,7 +6,8 @@ A step walks the stages in order and does only what is due:
   3. videos     YouTube discovery (every 14 days), then the best videos watched, a few per step
   4. guide      sections, place cards and the arrival brief rewritten where their facts changed, search
                 chunks rebuilt
-  5. publish    the phone pack and the legacy guide, when the content changed
+  5. pictures   free ones of the best known sights, small copies on our server (after each skeleton)
+  6. publish    the phone pack and the legacy guide, when the content changed
 Model calls are cached and quotas are shared with the rest of the server, so a step that runs out of quota
 stops where it is and the next one carries on.
 
@@ -34,7 +35,7 @@ from ..cities import active_cities, in_use
 from ..common import cache
 from ..llm.run import quota_hit
 from ..models import City, Fact, GuideSection, KbVideo, Place
-from . import arrival, essentials, export, facts, guide, skeleton, tour, youtube
+from . import arrival, essentials, export, facts, guide, pictures, skeleton, tour, youtube
 from .topics import GUIDE_SECTIONS
 
 logger = logging.getLogger(__name__)
@@ -133,6 +134,9 @@ def stages_due(city: City, queued_videos: int = 0) -> list[str]:
         due.append("videos")
     if city.kb_status != "ready" or "kb_essentials" not in m or m.get("kb_unwritten"):
         due.append("guide")
+    seen = _ts(m.get("kb_pictures_at"))
+    if seen is None or (sk and seen < sk) or _older(m.get("kb_pictures_at"), 1 if m.get("kb_pictures_left") else pictures.KEEP_DAYS):
+        due.append("pictures")
     return due
 
 
@@ -272,6 +276,10 @@ async def step(city_id: int, budget_s: int = STEP_SECONDS, force: Optional[list[
                 out["essentials"] = await essentials.write(s, city)
             if left() > 240:
                 out["tours"] = await tour.warm(s, city)
+            if "pictures" in stages_due(city) and left() > 120:
+                out["pictures"] = await pictures.find(s, city, budget_s=left() - 60)
+                city.meta = {**(city.meta or {}), "kb_pictures_at": _now(), "kb_pictures_left": out["pictures"]["left"]}
+                await s.commit()
             out["chunks"] = await guide.index(s, city)
             out["publish"] = await export.publish(s, city)
             after = (await _counts(s, [city_id]))[city_id]

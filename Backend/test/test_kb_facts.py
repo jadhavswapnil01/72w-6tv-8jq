@@ -91,6 +91,7 @@ def test_towns_read_by_the_old_rules_are_read_again_once():
     from datetime import datetime, timezone
     now = datetime.now(timezone.utc).isoformat()
     meta = {"kb_skeleton_at": now, "kb_text_facts_at": now, "kb_discover_at": now, "kb_essentials": {}}
+    meta["kb_pictures_at"] = now
     old, new = N(meta=meta, kb_status="ready"), N(meta=meta | {"kb_rules": RULES}, kb_status="ready")
     assert "skeleton" in stages_due(old) and "text" in stages_due(old)
     assert stages_due(new) == []
