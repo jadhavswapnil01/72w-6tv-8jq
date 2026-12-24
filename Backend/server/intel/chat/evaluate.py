@@ -359,8 +359,13 @@ def main() -> None:
     a.add_argument("--show", type=int, default=12)
     a.add_argument("--no-judge", action="store_true")
     a.add_argument("--at-once", type=int, default=5)
+    a.add_argument("--same", action="store_true", help="judge which news stories tell of one happening (test/same_stories.json) instead of answers")
     a.add_argument("--stories", action="store_true", help="judge the news stories of test/worth_stories.json instead of answers")
     o = a.parse_args()
+    if o.same:
+        from ..signals import close_calls
+        print(asyncio.run(close_calls.compare(Path("test/same_stories.json"), [m for m in o.models.split(",") if m])))
+        return
     if o.stories:
         from ..signals import reading
         print(asyncio.run(reading.compare(Path("test/worth_stories.json"), [m for m in o.models.split(",") if m])))

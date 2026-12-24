@@ -227,7 +227,7 @@ def days_ago(t: Optional[datetime], now: datetime) -> str:
     return "today" if days <= 0 else "yesterday" if days == 1 else f"{days} days ago"
 
 
-def _reasons(ev: Event, cat: Category, kind: str = "explicit", others: int = 0) -> list[str]:
+def _reasons(ev: Event, cat: Category, kind: str = "explicit", pattern: Optional[worth.Pattern] = None) -> list[str]:
     reasons = []
     if any(x.get("r", 0) >= 0.95 for x in ev.sources or []):
         reasons.append("Official alert")
@@ -235,8 +235,8 @@ def _reasons(ev: Event, cat: Category, kind: str = "explicit", others: int = 0) 
     if kind in TOLD:
         first = _happened(ev) if kind == "past" else f"In the news on {_day(ev.time_start or datetime.now(IST))}"
         return [first, *([f"Reported by {' and '.join(papers[:2])}"] if papers else [])]
-    if others + 1 >= worth.PATTERN:
-        reasons.append(f"{others + 1} different cases here in three months")
+    if pattern is not None and pattern.shown:
+        reasons.append(pattern.in_words(datetime.now(timezone.utc)))
     if len(papers) > 2:
         reasons.append(f"Reported by {papers[0]}, {papers[1]} and {len(papers) - 2} more")
     elif len(papers) == 2:
@@ -311,11 +311,11 @@ async def build_for_events(s: AsyncSession, events: list[Event], now: Optional[d
         checking = ev.status == "checking" and ev.confidence < 0.5 and not official
         wide = ev.geom is not None and not feed and not authority and town_only(ev)
         by_authority = official or feed or authority
-        value, others, newest = worth.NOTHING, 0, True
+        value, cases = worth.NOTHING, worth.Pattern()
         if cat is not None and ev.geom is not None and ev.status != "refuted":
             if not by_authority:
-                others, newest = await worth.others_near(s, ev, now)
-            value = worth.judge(ev, now, by_authority, others, wide, newest)
+                cases = await worth.others_near(s, ev, now)
+            value = worth.judge(ev, now, by_authority, cases.others, wide, cases.newest)
         # Known only by its town: there is no area to draw, but what has no place anyway is told.
         lost = value.outcome != "note" and (cat is None or ev.geom is None or ev.status == "refuted" or
                                             (wide and (cat.key not in TOWNWIDE or ev.status == "checking")))
@@ -358,7 +358,7 @@ async def build_for_events(s: AsyncSession, events: list[Event], now: Optional[d
             "score": round(best, 3), "confidence": round(ev.confidence, 3), "schedule": sched,
             "recurrence": pattern, "valid_from": ev.time_start,
             "valid_until": max([t for t in (until, last_to) if t] or [now + HORIZON]),
-            "reasons": _reasons(ev, cat, kind, others),
+            "reasons": _reasons(ev, cat, kind, cases),
             "sources": [{**{k: x.get(k) for k in ("url", "title", "published_at", "kind")},
                          "outlet": ev_mod.paper_name(x.get("outlet"), x.get("url"))}
                         for x in (ev.sources or [])][-6:],

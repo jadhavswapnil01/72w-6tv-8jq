@@ -27,7 +27,7 @@ from ..geo import shapes
 from ..geo.resolve import Resolved, city_area, resolve
 from ..models import City, Event, RawItem, Signal, Zone
 from . import events as ev_mod
-from . import extract, reading, sources, zones
+from . import close_calls, extract, reading, sources, zones
 from .taxonomy import CATEGORIES, LASTING, TOWNWIDE, looks_like_incident
 
 logger = logging.getLogger(__name__)
@@ -151,6 +151,7 @@ async def extract_city(s: AsyncSession, city: City, cities: list[City], limit: i
         else:
             it.status = "skipped"
     await extract.add_article_texts(todo)
+    fresh: dict[int, Event] = {}
     for i in range(0, len(todo), extract.BATCH):
         batch = todo[i:i + extract.BATCH]
         results = await extract.extract_batch(city, batch)
@@ -193,14 +194,17 @@ async def extract_city(s: AsyncSession, city: City, cities: list[City], limit: i
                              extraction=x.model_dump())
                 s.add(sig)
                 await s.flush()
-                await ev_mod.attach(s, sig, place.geom if place else None,
-                                    {"source": it.source, "outlet": it.outlet, "url": it.url,
-                                     "published_at": it.published_at.isoformat() if it.published_at else None,
-                                     "kind": "news"}, it.title or x.summary)
+                ev = await ev_mod.attach(s, sig, place.geom if place else None,
+                                         {"source": it.source, "outlet": it.outlet, "url": it.url,
+                                          "published_at": it.published_at.isoformat() if it.published_at else None,
+                                          "kind": "news"}, it.title or x.summary, at=close_calls.SURE)
+                if ev.n_signals == 1:
+                    fresh[ev.id] = ev
                 await s.flush()
                 stats["signals"] += 1
                 stats["placed"] += 1 if place else 0
         await s.commit()
+    stats["joined"] = await close_calls.settle(s, list(fresh.values()))
     await s.commit()
     return stats
 

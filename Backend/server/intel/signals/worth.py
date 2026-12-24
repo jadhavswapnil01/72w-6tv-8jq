@@ -15,6 +15,7 @@ import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Literal, Optional
+from zoneinfo import ZoneInfo
 
 from geoalchemy2.shape import to_shape
 from pydantic import BaseModel, Field, field_validator
@@ -24,14 +25,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..geo import shapes
 from ..models import Event
 
+IST = ZoneInfo("Asia/Kolkata")
 CRIME = {"violent_crime", "street_crime", "harassment"}
 FRESH, FRESH_GRAVE = timedelta(hours=6), timedelta(hours=24)      # right after violence the place may still be unsafe
 GRAVE = 0.85
 JAMMED, BLOCKED = timedelta(hours=3), timedelta(hours=12)         # how long a crash holds up a road: unknown, or "blocked"
-PATTERN = 3                                     # this many different crimes of a kind ...
+PATTERN = 3                                     # this many different cases of a kind ...
 PATTERN_M, PATTERN_FOR = 500.0, timedelta(days=90)                # ... this close together, within this time
 PATTERN_M2 = 2e6                                # a place known less exactly than this shows no pattern
 
+BAD_SPOT = timedelta(days=60)                   # so long after the last accident a place that has them again and again asks for care
 # How long something that is over is still told (a kind that is not listed is simply gone).
 DAY = timedelta(days=1)
 TOLD_FOR = timedelta(days=7)
@@ -116,7 +119,7 @@ _MET = _words(r"tout", r"taxi", r"cabs?\b", r"autos?\b", r"rickshaw", r"guides?\
               r"visitors?\b", r"pilgrims?\b", r"passengers?\b", r"travell?ers?\b", r"devotees?\b", r"temple", r"station\b", r"airport", r"bus stand",
               r"entry (?:fee|ticket)", r"donation", r"priest", r"money ?chang", r"currency exchange", r"fake police", r"toll\b")
 _CRASH = _words(r"accident", r"crash", r"collision", r"collid", r"overturn", r"pile-?up", r"run over", r"mowed down", r"knocked down", r"hit by",
-                r"hit-and-run", r"ramm(?:ed|s)", r"skid")
+                r"hit-and-run", r"ramm?(?:ed|s|ing)\b", r"skid", r"topples?\b")
 _HURT = _words(r"fell\b", r"falls? (?:from|into|off)", r"plung", r"drown", r"swept away", r"washed away", r"electrocut", r"slipped", r"dies?\b",
                r"died\b", r"dead\b", r"death", r"killed", r"injured", r"hurt\b", r"missing\b", r"bod(?:y|ies) (?:found|recovered)", r"rescued\b")
 _HAS_WATER = _words(r"river", r"lake\b(?! road)", r"dam\b", r"weir", r"canal", r"waterfall", r"sea\b", r"beach", r"gorge", r"cliff", r"well\b")
@@ -217,9 +220,14 @@ def decide(ev: Event, r: Reading, now: datetime, others: int = 0, wide: bool = F
             return Worth("zone", fresh)
         return _told_for("past", start, TOLD_FOR, now)
     if r.state == "once":
-        if was_a_crash(ev) and not _OVER.search(told(ev)):
-            held_up = start + (BLOCKED if _SHUT.search(told(ev)) else JAMMED)
-            return Worth("zone", held_up, mild) if now < held_up else _told_for("past", start, CLEARED, now)
+        held_up = start + (BLOCKED if _SHUT.search(told(ev)) else JAMMED)
+        crash = was_a_crash(ev) and not _OVER.search(told(ev))
+        if crash and now < held_up:
+            return Worth("zone", held_up, mild)
+        if again and case_of(ev) in ("crash", "fall"):
+            return Worth("zone", last + BAD_SPOT, True)     # a bend, a ledge, a fall: the place itself is the reason
+        if crash:
+            return _told_for("past", start, CLEARED, now)
         ended = bool(_OVER.search(told(ev)))
         if ended and ev.category not in _ENDS:
             return NOTHING                      # the road is open, the water is gone: as if nothing had been
@@ -244,29 +252,56 @@ _ROBBED = _words(r"robb", r"snatch", r"loot", r"mugg", r"stole", r"steal", r"the
 _KINDS = {"street_crime": ("street_crime", "violent_crime"), "violent_crime": ("street_crime", "violent_crime")}
 
 
-def _crime_kind(ev: Event) -> str:
-    return "street_crime" if ev.category == "violent_crime" and _ROBBED.search(told(ev)) else ev.category
+CASES = {"theft": "thefts", "attack": "attacks", "harassment": "cases of harassment", "crash": "accidents", "fall": "accidents"}
 
 
-def alike_near(ev: Event, near: list[Event], now: datetime) -> tuple[int, bool]:
-    """Of the crimes close by: how many are of the kind of [ev] and such that a visitor could meet them, and whether [ev] is the
-    newest of them. The newest carries the area of a pattern, so that three thefts at one market are not three areas."""
-    kind, start = _crime_kind(ev), ev.time_start or now
-    same = [e for e in near if _crime_kind(e) == kind and (r := reading_of(e) or by_words(e, now)).visitor and r.state != "talk"]
-    return len(same), all((e.time_start or now, e.id or 0) <= (start, ev.id or 0) for e in same)
+def case_of(ev: Event) -> Optional[str]:
+    """What it is a case of, when three of them in one place would say something about the place; None for everything else."""
+    if ev.category in CRIME:
+        return "harassment" if ev.category == "harassment" else "attack" if ev.category == "violent_crime" and not _ROBBED.search(told(ev)) else "theft"
+    if was_a_crash(ev) or not _HURT.search(told(ev)):
+        return "crash" if was_a_crash(ev) else None
+    return {"road_hazard": "crash", "nature": "fall"}.get(ev.category)
 
 
-async def others_near(s: AsyncSession, ev: Event, now: datetime) -> tuple[int, bool]:
-    """alike_near() over the crimes reported within PATTERN_M of [ev] in the last three months, over or not."""
-    if ev.category not in CRIME or ev.geom is None:
-        return 0, True
-    place = to_shape(ev.geom)
-    if shapes.area_m2(place) > PATTERN_M2:
-        return 0, True
+@dataclass(frozen=True)
+class Pattern:
+    """Different cases of one kind in one place."""
+    others: int = 0
+    newest: bool = True                         # this one is the last of them: it carries the area, or three thefts were three areas
+    first: Optional[datetime] = None
+    case: Optional[str] = None
+
+    @property
+    def shown(self) -> bool:
+        return self.case is not None and self.others + 1 >= PATTERN
+
+    def in_words(self, now: datetime) -> str:
+        """3 thefts reported here since October"""
+        first = (self.first or now).astimezone(IST)
+        days = (now - first).days + 1
+        since = f"in {days} days" if 1 < days <= 21 else "today" if days <= 1 else \
+            f"since {first:%B}" if first.month != now.astimezone(IST).month else f"since {first.day} {first:%B}"
+        return f"{self.others + 1} {CASES[self.case]} reported here {since}"
+
+
+def alike_near(ev: Event, near: list[Event], now: datetime) -> Pattern:
+    """Those close by that are of the kind of [ev] and such that a visitor could meet them."""
+    case, start = case_of(ev), ev.time_start or now
+    same = [e for e in near if case_of(e) == case and (r := reading_of(e) or by_words(e, now)).visitor and r.state != "talk"]
+    return Pattern(len(same), all((e.time_start or now, e.id or 0) <= (start, ev.id or 0) for e in same),
+                   min([start, *(e.time_start or now for e in same)]), case)
+
+
+async def others_near(s: AsyncSession, ev: Event, now: datetime) -> Pattern:
+    """alike_near() over what was reported within PATTERN_M of [ev] in the last three months, over or not."""
+    case = case_of(ev) if ev.geom is not None else None
+    if case is None or shapes.area_m2(place := to_shape(ev.geom)) > PATTERN_M2:
+        return Pattern()
     close = (Event.id != ev.id, Event.category.in_(_KINDS.get(ev.category, (ev.category,))), Event.status != "refuted",
              func.coalesce(Event.place_kind, "") != "city", Event.time_start > now - PATTERN_FOR, Event.time_start <= now,
              func.ST_DWithin(func.Geography(Event.geom), func.Geography(func.ST_GeomFromText(place.wkt, 4326)), PATTERN_M))
     n = int((await s.execute(select(func.count(Event.id)).where(*close))).scalar_one())
     if n + 1 < PATTERN:                          # the usual case: nothing to read
-        return n, True
+        return Pattern()
     return alike_near(ev, list((await s.execute(select(Event).where(*close).limit(60))).scalars().all()), now)
