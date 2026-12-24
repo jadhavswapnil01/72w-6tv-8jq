@@ -97,3 +97,16 @@ def test_an_answer_changes_the_plan_and_back():
     new = c.do(PLAN.model_copy(deep=True))
     assert new.items[2].start == "2026-11-21T14:00" and q.undo(c.back)(new).items[2].start == "2026-11-21"
     assert q.change("time", "g", "any", s) is None and q.change("ticket", "t", "waiting", s) is None and q.change("ticket", "x", "rac", s).do(new) is None
+
+
+def test_a_waitlisted_ticket_is_asked_about_once_its_chart_is_made():
+    plan = Plan(items=[{"id": "t", "kind": "travel", "mode": "train", "number": "16102", "status": "waitlist", "start": "2026-11-20T19:15",
+                        "from": {"name": "Pune Junction"}, "to": {"name": "Coimbatore"}}])       # leaves 19:15: chart by 09:15
+    assert q.choose(st(9, 20), plan, []) is None and q.choose(st(19, 15), plan, []) is None
+    c = q.choose(st(9, 26, ("stay", None), phase="before"), plan, [])
+    assert (c.kind, c.item) == ("ticket", "t") and q.may_interrupt(st(9, 26), c, [])
+    asked = q.words(c, st(9, 26), plan)
+    assert asked.line == "The chart is made" and [(a.word, a.open) for a in asked.answers][:2] == [("check", "rail"), ("confirmed", None)]
+    assert q.choose(st(9, 40), plan, [row("ticket", 9, 26, item="t", state="answered", answer="waiting")]) is None
+    plan.items[0].status = "confirmed"
+    assert q.choose(st(9, 26), plan, []) is None

@@ -7,6 +7,8 @@ from datetime import datetime, timedelta
 from typing import Optional
 
 from ..me import words as me_words
+from ..rail import rules as rail_rules
+from ..rail import ticket
 from ..trips import plan as plan_mod
 from ..trips.plan import MODES, Item, Moment, Plan, at, day_of, has_time
 from . import day_plan, memory, whereabouts
@@ -102,20 +104,6 @@ EMERGENCY = ("They may be in danger. The first words are what to do right now. T
              "are already under your answer. If they speak of ending their life: warm, without judging, not alone now; 112, or "
              "14416 (Tele-MANAS, free, day and night) to talk to somebody.")
 
-# What people ask about trains. Kept here, dated, so that it can be corrected on the server.
-RAIL = """INDIAN RAILWAYS, rules as of December 2026 (up to date: do not search the web for them)
-- Charts: for trains leaving 05:01 to 14:00 the first is made by 20:00 the evening before, for others about 10 hours before
-  departure; the last about 30 minutes before.
-- Waiting list: an e-ticket still fully waitlisted after the chart is cancelled by itself, the money comes back minus a small
-  charge, and it does not allow boarding. RAC allows boarding with a shared berth.
-- Boarding at a later station: allowed once the boarding station is changed online (RailOne or IRCTC), once, until about 30
-  minutes before departure; after that they cannot board at the first one. Without the change the seat may be given away.
-- Free seats are sold until 15 minutes before departure. Cancelling a confirmed ticket: a flat charge more than 72 hours
-  before, 25 % until 24 hours, 50 % until 8 hours, then nothing comes back. A train cancelled by Railways: full refund by itself.
-- PNR status, platform, coach position and live running: nobody can look them up here, Saarthi has no live train data yet.
-  Say what the plan knows, then where to check: the RailOne app, 139 (call, or SMS "PNR" and the number), the station's boards.
-- A late train: first where to see its running, then what the delay does to what comes next in their plan (a late check in:
-  tell the stay), then how to use the time."""
 _RAIL = re.compile(r"\b(trains?|railway|rail|pnr|irctc|wait(?:ing|list\w*)|wl ?\d*|rac|chart|platform|coach|berth|tatkal|boarding|"
                    r"gaadi)\b|ट्रेन|गाड़ी|प्लेटफॉर्म|वेटिंग", re.I)
 # Said by someone whose plan holds a train, these are about it too: "can I get on at the next one instead?"
@@ -223,6 +211,8 @@ def facts(ctx, look: Look, *, mem: Optional[list[dict]] = None, city_hint: Optio
         out.append(f"By their plan they are in {town} now.")
     if m is not None and not look.talk or m is not None and m.next:
         out += plan_lines(plan, m, whole=look.intent in ("trip", "plan", "trouble") and not look.talk)
+        if not look.talk:
+            out += ticket.lines(plan, now)
     elif not ctx.use_trip and look.intent in ("trip", "plan", "trouble"):
         out.append("Their trip plans are not shared with this chat; they can allow it in Saarthi settings.")
     if plan is None and ctx.trip:
@@ -315,7 +305,7 @@ def system(look: Look, facts_text: str, language: str = "en", *, message: str = 
     train = _RAIL.search(message) or ("train" in facts_text and (
         look.intent in ("trip", "trouble") or not look.known or _ABOARD.search(message)))
     if train and not look.talk and not look.emergency:
-        rules.append(RAIL)
+        rules.append(rail_rules.said())
     return SYSTEM.format(facts=facts_text, rules="\n".join(rules), language=language_name(language),
                          whole=WHOLE_PLAN if plan_card and not look.emergency else WHOLE,
                          close="" if look.talk or look.emergency else NEXT)

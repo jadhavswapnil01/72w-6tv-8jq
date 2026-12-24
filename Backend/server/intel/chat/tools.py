@@ -287,7 +287,7 @@ _FOR = {
 }
 
 
-# Ticket and running status: nobody can look them up here (prompt.RAIL says where they can). Searching the web for them only
+# Ticket and running status: nobody can look them up here (rail/rules.py says where they can). Searching the web for them only
 # costs time and finds somebody else's train.
 LIVE_RAIL = re.compile(
     r"\bpnr\b|पीएनआर|\b(?:running|live) status\b|\bwhich platform\b|\b(?:my|our|this|meri|mera|hamari|apni) (?:train|ticket|gaadi|gadi)\b"

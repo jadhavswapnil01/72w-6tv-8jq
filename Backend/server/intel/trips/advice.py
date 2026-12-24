@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..cities import km
 from ..common import cache
 from ..models import City, Fact, Place
+from ..rail.rules import chart_times
 from .plan import (MODES, OWN, SPEED, Item, Plan, at, day_of, gap_hours, has_time, when_text)
 
 logger = logging.getLogger(__name__)
@@ -181,9 +182,11 @@ def _tickets(items: list[Item]) -> list[dict]:
             continue
         if it.status in ("waitlist", "rac"):
             word = "waitlisted" if it.status == "waitlist" else "RAC (a shared berth)"
+            chart = chart_times(at(it.start)).first if it.mode == "train" and has_time(it.start) else None
             out.append(_sug(it.id, "ticket", "confirmation_number", f"Ticket is {word}",
-                            "Check the PNR status after the chart is prepared, about 4 hours before; keep a backup",
-                            "warn"))
+                            f"The chart is made {chart:%a} by {_clock(chart.isoformat())}. Check it then, and keep a backup" if chart
+                            else "Check it the day before, and keep a backup",
+                            "warn", {"kind": "rail", "item": it.id} if it.mode == "train" else None))
         elif it.status == "cancelled":
             out.append(_sug(it.id, "ticket", "event_busy", "This ticket is cancelled", "Remove it or book again",
                             "warn", {"kind": "edit", "item": it.id}))

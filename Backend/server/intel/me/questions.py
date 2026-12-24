@@ -12,6 +12,7 @@ from typing import Any, Callable, Optional
 
 from pydantic import BaseModel
 
+from ..rail.rules import chart_times
 from ..trips.plan import Item, Plan, Spot, at, day_of, has_time, new_id
 from .state import State
 
@@ -38,6 +39,7 @@ PAUSE, SOON = timedelta(minutes=45), timedelta(hours=3)          # never two so 
 DISTURBS, AGAIN_SOON, BUSY, AT_A_BREAK = 0.3, 0.3, 0.1, -0.15    # what a notification costs; people answer when they just stopped
 SECOND = 18                                     # the hour at which the stay is asked a second time
 OUT_AGAIN = timedelta(minutes=75)
+AFTER_CHART = timedelta(minutes=10)
 IGNORED = 2                                     # so often passed over: that kind rests for the trip
 TIMES = (("09:30", "Morning, 9:30"), ("14:00", "After lunch, 2:00"), ("17:00", "Evening, 5:00"), ("any", "Any time"))
 
@@ -68,7 +70,7 @@ class Choice:
 class Answer(BaseModel):
     word: str
     label: str
-    open: Optional[str] = None                  # not an answer yet: the app opens this (add_stay, chat)
+    open: Optional[str] = None                  # not an answer yet: the app opens this (add_stay, chat, rail)
     ask: Optional[str] = None                   # for the chat
 
 
@@ -89,6 +91,12 @@ def _again(kind: str, r: Asked, now: datetime) -> bool:
     return kind == "sleeps_here" and r.answer == "out" and now - r.at >= OUT_AGAIN
 
 
+def _waiting(items: list[Item], now: datetime) -> list[str]:
+    """Waitlisted trains whose chart is made and that have not left."""
+    return [it.id for it in items if it.kind == "travel" and it.mode == "train" and it.status == "waitlist" and has_time(it.start)
+            and chart_times(at(it.start)).first + AFTER_CHART <= now < at(it.start)]
+
+
 def choose(st: State, plan: Optional[Plan], before: list[Asked]) -> Optional[Choice]:
     """The one question that is open now, the most useful first."""
     now, day = st.at, st.at.date()
@@ -97,7 +105,7 @@ def choose(st: State, plan: Optional[Plan], before: list[Asked]) -> Optional[Cho
     trip = [r for r in before if r.day >= min(first, day)]
     today = {(r.kind, r.item): r for r in trip if r.day == day}
     settled = any(k in ("stay", "sleeps_here") and r.answer in ("friends", "travelling", "elsewhere", "yes") for (k, _), r in today.items())
-    asks = [(a.kind, a.item) for a in st.ask]
+    asks = [("ticket", i) for i in _waiting(list(items.values()), now)] + [(a.kind, a.item) for a in st.ask]
     if time(18) <= now.time() < time(21) and st.phase not in ("none", "before", "over", "home"):
         asks += [("time", it.id) for it in items.values() if it.kind == "visit" and day_of(it.start) == day + timedelta(days=1)
                  and not has_time(it.start) and it.status != "cancelled"][:1]
@@ -159,7 +167,9 @@ def words(c: Choice, st: State, plan: Optional[Plan]) -> Question:
                 *_yes_no(("yes", "Yes")), Answer(word="map", label="It is elsewhere", open="add_stay"), *_yes_no(("out", "Still out"), ("travelling", "Travelling tonight"))],
                 f"You are near {near}" if near else f"You are in {town}" if town else None)
         case "ticket":
-            return out(f"Did your ticket for {name(28)} confirm?", _yes_no(("confirmed", "Confirmed"), ("rac", "RAC"), ("waiting", "Still waiting")))
+            return out(f"Did your ticket for {name(28)} confirm?", [
+                Answer(word="check", label="Check it", open="rail"), *_yes_no(("confirmed", "Confirmed"), ("waiting", "Not confirmed"), ("rac", "RAC"))],
+                "The chart is made" if it.id in _waiting([it], st.at) else None)
         case "arrived":
             to = it.to.name if it.to else "there"
             return out(f"Have you reached {_short(to, 36)}?", _yes_no(("arrived", "Yes"), ("aboard", "Running late"), ("missed", "I did not take it")))
