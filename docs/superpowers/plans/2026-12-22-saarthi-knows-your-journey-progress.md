@@ -12,8 +12,9 @@
 | R2 Answers you can trust (3.2.0) | Merged and live since 23 December 2026, pull request 23; our own taught models (2.14) follow without a deploy |
 | R3 Foundations (3.3) | 3.3.0 to 3.3.3 merged and live since 23 December 2026 (pull requests 24, 25, 26): flows, thumbs and what the owner asked for on the way. 3.3.4 (27) writes the whole answer first and its cards after it. The clock (28) and the server side of the developer section (29) are live since 24 December, its pages with 3.3.7 (30). 3.3.8 (31) brings the plan for a day, 3.3.9 (32) photos of sights, the numbered pins and the new judgement of areas |
 | R4 Saarthi understands (3.4) | Built and tested, pull request 34, live since 24 December. Behind the switch `understanding` (first only the developer), except the train ticket card, which everybody gets. Open: the two steps of 4.5 that need our own taught models on the phone |
-| R5 The new Trip page (3.5) | Under way: marks and the server side of several trips are live with 3.5.0 (35), the rest is on 3.5.1: marks (5.1), several trips (5.2), the order of the day (5.3) and the page (5.4) are done; managing the day (5.5) and tickets, money, memories (5.6) follow |
-| R6 to R10 | Not started, but for the judgement of areas (7.1); each task is read again against the code before it begins |
+| R5 The new Trip page (3.5) | Done (5.1 to 5.6); the last part is in #37 |
+| R6 Map and live directions (3.6) | Under way: roads by zoom and day (6.1) the one place card (6.2), the journey sheet (6.3) what the map shows (6.4) and the way you are on (6.5) done |
+| R7 to R10 | Not started, but for the judgement of areas (7.1); each task is read again against the code before it begins |
 
 R2, task by task:
 
@@ -322,6 +323,109 @@ Each line: what was decided, why, and what it costs if it was wrong.
 - No app tests were written for the page (owner's rule); it was drawn at 412 and 320 px, light and dark, text 1.0 and 1.6, and the card
   in thirteen situations.
 
+- Rows of the page get no swipes: the tabs change by sideways swipes. "Move" is on the card of a place, holding a place opens the editor.
+- One editor for the plans of the chat and the days of the trip. What is taken out of a day goes to "Any day": nothing is lost.
+- New times for the rest of today: another order comes before leaving something out, and what they added themselves is left out last. The
+  phone has new times at once, the server's (hours, real ways) take their place.
+- That a day runs late is only said from ticks or from what Saarthi saw, and not after four hours without either. Such a day may end half
+  an hour later than planned.
+- Free days between the days of the trip are shown, with "Plan this day".
+- One switch for all downloads (models, guides, pictures, updates, the background service): off from the start, also for somebody who had
+  the old one on, which was only about models. An update the app cannot go on without never waits. The phone's Data Saver still counts for
+  models.
+- Tickets, Money and Memories stand in a slim row that scrolls away with the page; no bar more over the view.
+- What a trip costs is kept apart from the plan (`trip_money`, encrypted, deleted with the trip and the account). Every change can be sent
+  twice without harm, so it is entered without internet too. The plan's shared copy carries no prices.
+- Who owes whom is worked out on the phone: exact for up to twelve people (the most circles that settle among themselves), checked once
+  with 400 random groups. No app tests were kept (owner's rule).
+- An expense keeps the names of those who shared it, so somebody who joins later does not pay for an earlier lunch.
+- "Pay" opens a payment app with the UPI ID copied and does not hand it a payment link: apps are reported to refuse links to private
+  accounts. Who gets money shows a code with the amount. Only a tap says that something was paid.
+- The phone shows Money once the server has sent purses: an app that is newer than its server would lose what is entered.
+- Pictures under Memories are the free ones of our guides only.
+
+### R6
+
+**6.1 Roads by zoom and day**
+- The trip's ways come from the plan, not from the row of pins: the way to the station, the train, the hotel. A day begins where they slept.
+  Nothing leads to a place without a day while others have one.
+- Trains follow their railway: Google's public transport routes with trains only, asked for the same hour of the week as on the ticket.
+  Its pages do not say whether these lines follow the tracks, so this has to be looked at on the server ("rail line:" in the log). Where
+  nothing is known, and for flights, a gentle bow is drawn.
+- Google allows its route points to be kept for 30 days: the phone kept them without end, now 29 days, as an encoded line. A road that could
+  not be drawn is asked for again the next day; before, it stayed missing for good.
+- Long roads are thinned by their bends (600 points at most) instead of every n-th point: 20 m off instead of 137 m in the worst case tried.
+- One colour. The picked day (or today) is strong, the others stand back, done is grey. A colour for each day would compete with the
+  colours of the risk zones.
+- The numbers on the pins stay those of the whole trip on every day, and the pins stay as they are from far away (the owner's wish).
+- "Order without times is the shortest one" is left to Arrange and to the question "Is that your order?": the map draws the trip's order,
+  else its numbers and lines would say something else than the Trip page.
+- Two ways on one road are drawn once, so nothing has to be shifted.
+
+**6.2 One place card**
+- One card (`place_card.dart`) for a tapped name, a held point, a search result, a place near here and a stop of the trip; a tapped place that is
+  a stop opens as that stop. The two old cards are gone.
+- What Google says (open, stars, price, phone, page) is asked for through our server and only shown: nothing of it is stored, neither on the
+  server nor on the phone. The guide on the phone answers first, also without internet.
+- Google's fields for this cost more than the others, so the server stops at 220 a day (7,000 a month are free in India). A place from "Find near
+  here" is not asked for again, its list said it already.
+- "Directions" on the card shows the way on our own map; there "Open in Google Maps" leads on, and Back returns to the card.
+- "Fits today" counts the way there, what is planned with a time, closing time and 9 pm as the end of the day; only on days of the trip.
+- Rooms open Booking.com's own search page with the place and the nights without a stay. The form of that address is not documented
+  officially; the hotel's own page stands beside it. Nothing about the traveller goes along.
+- Saved places live sealed with the account (`intel/saved.py`), work offline and are sent later. They are reached from the map's search and
+  from "See all" after saving; the switch among the other layers comes with 6.4.
+- No new test files (the owner's rule); the two pinned tests of the old cards now read the new one.
+
+**6.3 My journey sheet**
+- It draws the parts of the Trip page (today with its ticks, the days, tonight's stay), so both always say the same. On the map a place carries
+  the head of its numbered pin instead of its sign.
+- Low it shows only what is on now with its buttons; its height follows the size of the letters instead of a fixed 0.18.
+- Moving the map lowers the sheet instead of closing it; a tap on the map or a pull below the lowest height closes it.
+- Opening a day shows that day on the map. Kilometres appear once every road of the day is known.
+
+**6.4 Show on map**
+- The button that found places near here opens it now. Two halves instead of six groups under each other: "Near here" (28 kinds in four
+  groups, the last four used on top) and "Trip and map" (my trip, safety and people, look). The sheet stays open, the map behind follows
+  each tap, and the nearest one of what was asked for stands in a row that opens its card.
+- Kinds the app did not know before come from the server's list: doctor, money exchange, tourist office, market, mobile shop, laundry, hostel,
+  viewpoints, charging, parking, repair, luggage. Viewpoints and markets are new on the server too (Google has types for both).
+- Photo spots are the viewpoints until the photo ideas (10.11) know better ones; the trip's own photos come with 10.4.
+- Remembered per trip on the phone: the trip's layers, saved places, people, traffic, look. Hidden risk zones come back with the next start,
+  and the button with the colours brings them back at once. Kinds near here are not searched again by themselves (each costs a request); they
+  stand under "Used lately".
+- People: who shares their live location with one of the groups, asked again every minute while they are shown.
+
+**6.5 The way you are on**
+- Not built, because Google keeps it for its own apps on its Android map: turn by turn, voice, new ways that come by themselves, a map that
+  turns with the traveller. "Turns and voice in Google Maps" is on the bar. Google's Navigation kit is looked at again at its 1.0.
+- What is ours: the ways compared by risk zone, how far they are on it, the zone ahead with its distance, arrival, "Done".
+- "Are you travelling to X?" is not asked: Home and Trip have "Way to next" already, and each question costs one of four a day.
+- Tried with made-up walks and an inaccurate position: 300 of 300 along the way without a false word, 300 of 300 wrong turns noticed
+  (middle 78 m after the turn), 300 of 300 took another way that was offered and were followed there. Sitting 50 m beside it for ten minutes: 3 of 100
+  are told they left it.
+- By car the time counts the traffic, 1,100 requests a day (35,000 a month are free in India), after that without.
+
+### The conversation (asked for on 24 December 2026)
+
+- "Ok" after "let's figure out dinner" did nothing: the word was always small talk, so nothing could be looked up, and nothing knew what
+  Saarthi had offered. Now what an answer leaves open at its end is read from its words (`chat/thread.py`), and a yes is read as the
+  request it stands for. A no is accepted once. A nod to nothing stays a nod.
+- Saarthi may not announce what it does not do in the same answer. It may offer one thing as a question that a yes answers.
+- The places on the cards are known in the answers after them, by number and by name, with their exact points for ways, fares, reminders
+  and the trip.
+- Word for word go all messages the summary does not hold yet (10 to 20), so none falls in between. The phone's list says what belongs to
+  the talk (edited, asked again, answered offline), the server has the full words and the cards.
+- A new chat knows how the last one ended, for 36 hours, and only goes back to it when the message does. A chat deleted on the phone is
+  deleted on the server too.
+- What they tell about themselves is added to what is known; only pace, budget and language replace. When the answering model did not keep
+  it, a small model reads the message afterwards, only when it says something in the first person, and only their own words count. Nothing
+  about health is kept that way, and nothing while learning is paused.
+- A tool the model picks by itself waits for a fresh position like one the first look picked: dinner "near you" had been measured from
+  where the phone had been 24 minutes before.
+- The big card "NOW, In Pune" left Home: the place or the way stands in the safety card under the risk, and "Your trip" is back on days of
+  the trip.
+
 ## Small things left for later
 
 - More than one free photo of a sight, and photos on the trip's own list, can follow.
@@ -335,7 +439,6 @@ Each line: what was decided, why, and what it costs if it was wrong.
 - For R7: Google News can carry a wrong article date; many headlines do not concern travellers.
 - For 5.1: a plan under way goes by the clock; now that visits are known, what they really saw should count.
 - Trains: live running and platforms from RailRadar on the journey card. Its free plan is described as for non-commercial use.
-- For R5: "Let Saarthi plan this day" on an empty day of the Trip page (`POST /v2/plan/day` with `fill`).
 
 ## Teaching our own models: how it is meant (Task 2.14)
 

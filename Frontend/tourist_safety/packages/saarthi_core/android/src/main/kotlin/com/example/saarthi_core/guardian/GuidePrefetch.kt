@@ -2,6 +2,8 @@ package com.example.saarthi_core.guardian
 
 import android.content.Context
 import android.location.Location
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.util.Log
 import com.example.saarthi_core.CoreConfig
 import com.example.saarthi_core.TripPlace
@@ -34,6 +36,9 @@ object GuidePrefetch {
     private const val MIN_GAP_MS = 5 * 60_000L
     private const val MOVED_M = 10_000f
     private const val TIMEOUT_MS = 20_000
+
+    /** What the server says about a guide that is to come now; the others are for "later". */
+    private val SOON = setOf("now", "wifi")
 
     @Volatile private var lastRunMs = 0L
     @Volatile private var lastLat = Double.NaN
@@ -90,6 +95,7 @@ object GuidePrefetch {
         } catch (_: Exception) {
             JSONObject()
         }
+        if (state.optBoolean("wifi_only", false) && !onWifi(context)) return 0
         val have = state.optJSONObject("have") ?: JSONObject()
         val packs = state.optJSONObject("packs") ?: JSONObject()
         // The app's copy of the trip has dates; without it, the stops the app last gave the guardian, in order.
@@ -102,11 +108,18 @@ object GuidePrefetch {
         var saved = 0
         for (i in 0 until cities.length()) {
             val c = cities.getJSONObject(i)
-            if (c.optString("download") != "now") continue
+            if (c.optString("download") !in SOON) continue
             if (savePack(config, File(inbox, "packs"), c, packs)) saved++
             if (saveText(config, inbox, c, have)) saved++
         }
         return saved
+    }
+
+    /** Settings > Storage & data > "Download on Wi-Fi only" holds for this service too. */
+    private fun onWifi(context: Context): Boolean {
+        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return false
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
     }
 
     private fun savePack(config: CoreConfig, dir: File, c: JSONObject, packs: JSONObject): Boolean {

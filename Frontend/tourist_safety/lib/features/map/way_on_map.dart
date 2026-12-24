@@ -9,7 +9,7 @@ import 'package:google_maps_flutter/google_maps_flutter.dart' show LatLng;
 import '../../app/router.dart';
 import '../near/near.dart';
 import 'shown_route.dart';
-import 'spot_card.dart';
+import 'map_spot.dart';
 
 /// A way somebody asked for: to [spot], or to a place known only by its Google id or its name.
 @immutable

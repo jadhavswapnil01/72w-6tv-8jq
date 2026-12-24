@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 import '../../services/api_service.dart';
+import 'polyline.dart';
 
 /// Ids the server gives v2 zones when it also sends them to older app versions as circles.
 const legacyZoneIdOffset = 10000000;
@@ -272,29 +273,6 @@ class ZoneV2 {
 
   static DateTime? _date(Object? v) =>
       v == null ? null : DateTime.tryParse('$v')?.toLocal();
-}
-
-/// Google's encoded polyline format (the server sends rings this way: about a fifth of JSON).
-List<LatLng> decodePolyline(String s) {
-  final out = <LatLng>[];
-  var i = 0, lat = 0, lng = 0;
-  int next() {
-    var shift = 0, result = 0, b = 0;
-    do {
-      b = s.codeUnitAt(i++) - 63;
-      result |= (b & 0x1f) << shift;
-      shift += 5;
-    } while (b >= 0x20 && i < s.length);
-    return (result & 1) != 0 ? ~(result >> 1) : result >> 1;
-  }
-
-  while (i < s.length) {
-    lat += next();
-    if (i >= s.length) break;
-    lng += next();
-    out.add(LatLng(lat / 1e5, lng / 1e5));
-  }
-  return out;
 }
 
 /// Zones v2 kept on the phone: synced per area (1 degree squares, about 110 km) from

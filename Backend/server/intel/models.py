@@ -559,6 +559,18 @@ class Trip(IntelBase):
     body = Column(LargeBinary, nullable=False)                       # encrypted: its name and everything on it
 
 
+class TripMoney(IntelBase):
+    """What a trip costs and who paid (intel/trips/money.py). Also of a trip that is over: that is when people settle."""
+    __tablename__ = "trip_money"
+    __table_args__ = (UniqueConstraint("user_id", "trip"),)
+
+    id = Column(BigInteger, primary_key=True)
+    user_id = Column(String(64), nullable=False)
+    trip = Column(String(24), nullable=False)
+    at = Column(DateTime(timezone=True), nullable=False)
+    body = Column(LargeBinary, nullable=False)                       # encrypted
+
+
 class MeQuestion(IntelBase):
     """A question that was asked in a notification, answered or put away (intel/me/questions.py), once per thing and day."""
     __tablename__ = "me_questions"

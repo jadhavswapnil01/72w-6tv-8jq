@@ -796,7 +796,7 @@ coming, earlier, anyDay, progress`.
 `test/features/trips/manage_test.dart`, `Backend/test/test_replan.py`.
 **Interfaces:** `def replan(plan, now, pos, matrix) -> Preview` (keeps booked items, opening hours, end of day).
 
-- [ ] Tests: `tap the circle: done with time, Undo for 8 s`; `swipe: Skip, Move`; `hold and drag changes order and times
+- [x] Tests: `tap the circle: done with time, Undo for 8 s`; `swipe: Skip, Move`; `hold and drag changes order and times
   with a preview`; `late by 90 min: replan drops the least important open stop and says which`. Commit.
 
 ### Task 5.6: Tickets, Money, Memories
@@ -805,7 +805,7 @@ coming, earlier, anyDay, progress`.
 `test/features/trips/money_test.dart`.
 **Interfaces:** amounts in whole paise; `List<Settle> settle(List<Expense>)`.
 
-- [ ] Tests: `three people, four expenses: the fewest payments`; `a price on a ticket is offered as an expense`; `Pay opens
+- [x] Tests: `three people, four expenses: the fewest payments`; `a price on a ticket is offered as an expense`; `Pay opens
   the chosen payment app with the amount; nothing is marked paid by itself`. Commit.
 
 ---
@@ -819,7 +819,7 @@ arc for flights); test `test/features/map/trip_map_model_test.dart`.
 **Interfaces:** `TripMapModel.of(plan, roads, me, {String? day, required double zoom}) -> (pins, lines, bounds)`; levels:
 under 9 trip, 9 to 13 town, over 13 street.
 
-- [ ] Tests: `whole trip: one line per pair of towns`; `town: today strong, others faint`; `a road used twice is drawn once`;
+- [x] Tests: `whole trip: one line per pair of towns`; `town: today strong, others faint`; `a road used twice is drawn once`;
   `lines stop at the pin's edge`; `at most 400 points per line at any level`; `order without times is the shortest sensible
   one`. Day strip under the map. Commit.
 
@@ -830,35 +830,38 @@ under 9 trip, 9 to 13 town, over 13 street.
 **Interfaces:** `PlaceInfo(name, kind, photos, rating, openNow, price, phone, website, distanceM, travel, ours:
 GuideBits?, trip: TripItem?)`.
 
-- [ ] Tests: `a tapped Google name opens the card within one step`; `a trip stop shows its trip part first`; `photo shows its
+- [x] Tests: `a tapped Google name opens the card within one step`; `a trip stop shows its trip part first`; `photo shows its
   author`; `missing phone: no Call button`; `nothing of Google's text is stored`; buttons Directions, Add, Remind me here,
   Ask, Call, Save each do one thing.
-- [ ] Saved places form a list and can be shown on the map. For stays the card has rating, price level, Call, Website and
+- [x] Saved places form a list and can be shown on the map. For stays the card has rating, price level, Call, Website and
   a booking page opened with town and dates filled in. Commit.
 
 ### Task 6.3: My journey sheet
 
-- [ ] `journey_sheet.dart` with heights 0.18, 0.5, 0.92; content from `sectionsOf`. Tests: `closes on map tap, on a place
+- [x] `journey_sheet.dart` with heights 0.18, 0.5, 0.92; content from `sectionsOf`. Tests: `closes on map tap, on a place
   name, and by pulling down`; `ticks work inside it`; `the map keeps the current stop visible above it`. Commit.
 
 ### Task 6.4: Show on map
 
-- [ ] `show_sheet.dart`: six groups of design section 11 with counts, search, "Clear all"; choices are remembered per
+- [x] `show_sheet.dart`: six groups of design section 11 with counts, search, "Clear all"; choices are remembered per
   trip. Tests: `24 kinds come from near_kinds`; `turning on photo spots draws them`; `zones tonight uses the evening
   level`. Commit.
 
-### Task 6.5: Directions that follow
+### Task 6.5: The way you are on
 
-**Files:** `route_follower.dart` (no Flutter imports), `live_directions.dart`, `directions_bar.dart`; `near_v2.py`
-`POST /v2/route {from, to, mode, heading?}`; test `test/features/map/route_follower_test.dart`.
-**Interfaces:** `class RouteFollower { RouteFollower(RoutePlan main, {List<RoutePlan> others}); FollowState onFix(LocationFix
-f, DateTime now); }`; `FollowState { progressM, left, eta, OnRoute on, RoutePlan? switchTo, bool needNew }`.
+Changed on 24 December 2026: Google's terms (3.2.3 d) do not let its routes and its Android map be joined into turn by turn like
+Google Maps, nor its times be spoken (3.2.3 c). So the app shows what is its own, and turns and voice are one tap away in Google Maps.
 
-- [ ] Tests with recorded tracks: `35 m beside the road for three readings is off, one wild reading is not`; `poor accuracy 60
-  m allows 120 m`; `taking a known alternative switches without asking the server`; `at most one new route in 20 s`;
-  `standing still never asks`; `wandering for 5 min pauses and offers Resume`; `no internet keeps the last route with a
-  note`.
-- [ ] "Are you travelling to X?" once per journey through Task 4.7. Button "Open in Google Maps". Commit.
+**Files:** `route_follower.dart` (only sums), `live_way.dart`, `way_bar.dart`, `way_row.dart`, `place_card.dart`; `intel/routing.py`,
+`intel_v2.py` `POST /v2/route {from, to, mode}`.
+**Interfaces:** `RouteFollower(RoadLeg way, {to, others}).onFix(lat, lng, accuracy, at) -> FollowState {way, at: on|off|there, along,
+done, metresLeft, left, rough}`; `LiveWay.instance {start, end, resume, again, ahead}`; `WayChoice.ask(here, to, mode:)`.
+
+- [x] The ways to a place rated by the risk zones they lead through, "Safest" first, with the traffic of now by car.
+- [x] "Start": time and metres left, when they are there, the next risk zone on the way, arrival with "Done" for a stop of the trip.
+- [x] Off the way after three readings (35 m or twice the accuracy) and only while they move; a way that was offered is taken over at once;
+  a new one comes on a tap, at most one in 20 s; without internet the old one stays.
+- [x] Rests after 5 min beside the way or 15 min in one place, behind other apps and with the screen off. Commit.
 
 ### Task 6.6: Cell towers from country files
 
@@ -1032,21 +1035,74 @@ time; `void paintScene(Canvas c, Scene s, double t, SceneAssets a)`.
 - [ ] `map_painter.dart` from OpenStreetMap outlines and the trip's roads in five looks; server gives small map pieces.
   Test: `the OpenStreetMap credit is readable in every export with a map`. Commit.
 
-### Task 10.4: The right photo
+### Task 10.4: What every photo knows about itself
 
-- [ ] `slots.dart` (`Slot(role, shape, optional, hint)`), `photo_finder.dart` (trip days, place), `photo_score.dart` (NIMA,
+Asked for by the owner on 24 December 2026: the full facts of photos are kept and used whenever Saarthi needs photos for
+stories, posts and videos. Built before anything that picks a photo.
+
+**Files:** `lib/features/flex/photo_facts.dart`, `photo_book.dart` (SQLite), Kotlin `PhotoReader.kt` (channel
+`saarthi_core/photos`); server `intel/flex/facts.py`, `GET|POST|DELETE /v2/flex/facts`.
+**Interfaces:** `PhotoFacts(id, kind photo|video, takenAt, zone, lat, lng, metresOff, heading, width, height, turn, bytes,
+seconds, fps, sound, camera, lens, focal, aperture, shutter, iso, flash, hdr, panorama, selfie, burst, screenshot, edited,
+trip, item, day, seen, usedIn)`; `PhotoBook.instance.{read(trip), of(trip), find(wanted)}`.
+
+- [ ] Kotlin reads everything a file carries: EXIF for photos, `MediaMetadataRetriever` for videos. The place of a photo is
+  hidden by Android unless the app has `ACCESS_MEDIA_LOCATION` and asks for the original (`setRequireOriginal`); without it
+  the place comes from where the trip was at that minute (Task 4.4), marked as "worked out", never as measured.
+- [ ] Every photo is tied to its trip, day and stop: by time first, then by place; a wrong camera clock is noticed when many
+  photos are off by the same hours, and corrected for all of them.
+- [ ] Kept on the phone, one row a photo, read once and again only when the file changed. Only photos of trip days, newest
+  first, in small groups while the phone is idle. "Selected photos only" works too: then just those are known.
+- [ ] The server gets a short sealed description (stop, time of day, shape, what is seen, how good), never the picture, the
+  exact point, the file's name or the camera's number. It goes with the account and with "Delete my history"; the new table
+  is added to `routers/auth.py` and `ops/deploy/fresh_start.sh`.
+- [ ] Every exported picture and video is written without these facts: no place, no camera, no time inside the file. The one
+  test that must exist: `an exported file carries no place`. Commit.
+
+### Task 10.5: Which small models really see (research, then connect)
+
+The backend and the phone must know what is on a picture, not guess it from the place or the file's time.
+
+**Files:** `training/eyes_compare.py`, `training/out/eyes/` (results, not in git), `small_models.dart`,
+`intel/ml/eyes.py`; results as a table in design 23.6.
+
+- [ ] One list of what must be known: scene (wide view, street, inside), subject (monument, dish, people, animal, vehicle,
+  ticket, sign), people (how many, how large, from behind, faces turned, eyes open), light (golden hour, night, backlight),
+  room for text (which third is calm), colours, sharpness, tilt, near-twins; in videos also movement, shake, best three
+  seconds, speech or wind. Each answer has a certainty; "not sure" is an answer.
+- [ ] A test set of 400 free photos and 40 short videos (Wikimedia Commons, Indian sights and dishes, own test shots), marked
+  by hand, never used for teaching. No traveller's photo is in it.
+- [ ] Compared on it, each at its own job, for rightness, seconds, memory and battery:
+
+| Job | To compare | Licence | Size |
+|---|---|---|---|
+| Labels, search by words, twins | SigLIP 2 base (fixed and free shape), ours taught on top (Eyes, 2.14) | Apache-2.0 | 375 M |
+| Describe, answer a question about a picture | SmolVLM2 256M and 500M, VisionPsy2 490M and 850M, Qwen3.5 0.8B, MiniCPM-V 4.7 1B, Gemma 4 E2B (already offered offline) | Apache-2.0 | 256 M to 5.1 B |
+| Where things are, words on signs | Florence-2 base, ML Kit text | MIT, Google | 232 M |
+| How good a picture is | NIMA, a small part of our own on SigLIP 2 | Apache-2.0, own | 3 M |
+| Faces, eyes, smile, people cut out | ML Kit faces and selfie segmentation | Google | few MB |
+| Yes or no on newer phones | ML Kit Decisions with a picture, where the phone has it | Google | none |
+
+- [ ] Left out for their licence unless it changes: MobileCLIP2, FastVLM, LFM2.5-VL.
+- [ ] Taken is the smallest one that is right often enough per job, not one model for all. Files are pinned with checksum,
+  downloaded like the other models ("Wi-Fi only" switch holds), each can be switched off, and without them the plain facts
+  of 10.4 still choose. Results in design 23.6. Commit.
+
+### Task 10.6: The right photo
+
+- [ ] `slots.dart` (`Slot(role, shape, optional, hint)`), `photo_finder.dart` (asks the `PhotoBook` of 10.4), `photo_score.dart` (NIMA,
   faces, labels, sharpness, duplicates). Tests with eight sample pictures: `a blurred twin loses`; `closed eyes lose`; `wide
   view slot does not take a selfie`; `photos never leave the phone`. The two models come through `small_models.dart`.
 - [ ] The Eyes model (2.14) tells a dish, a monument, a ticket and a sign apart, so a slot "food" gets food.
 - [ ] A missing picture is offered as our map, a drawing, or a free stock photo (`PEXELS_KEY`) marked "Stock photo" in the
   editor. Test: `a stock photo is never used without the traveller choosing it`. Commit.
 
-### Task 10.5: Fourteen template families
+### Task 10.7: Fourteen template families
 
 - [ ] One file each under `templates/`; every family in three looks, story and post shape. Tests: goldens with short and
   long names, 1 to 10 photos, a missing photo. Owner looks at all before release. Commit per three families.
 
-### Task 10.6: Video
+### Task 10.8: Video
 
 **Files:** `video_encoder.dart` (interface), `clipforge_encoder.dart`, `quick_encoder.dart`.
 **Interfaces:** `abstract class VideoEncoder { Stream<double> encode(Scene s, {int fps = 30, String? music, required File
@@ -1056,12 +1112,37 @@ out}); }`.
   encoders on the owner's phone and keep the faster steady one. Music list with licence per track; "No sound" first in the
   list for Instagram. Commit.
 
-### Task 10.7: Map film, beat cut, trip book
+### Task 10.9: Map film, beat cut, trip book
 
 - [ ] Map film: route draws, vehicle by mode, photos at stops. Beat cut: photos on the track's marks. Book: one page a day,
   PDF. Tests: `40 stops still fit 40 s`; `a day without photos becomes a map page`. Commit.
 
-### Task 10.8: Photo ideas
+### Task 10.10: Now, or the best there is
+
+**Files:** `lib/features/flex/maker.dart`, `maker_page.dart`; `intel/flex/director.py`, `POST /v2/flex/plan`; chat tool
+`make_media`.
+**Interfaces:** `enum Pace {now, soon, best}`; `Stream<MakeStep> make(Wish wish, Pace pace)`; `Wish(kind, trip, days, mood,
+length, people, words, music)`.
+
+- [ ] Saarthi hears the wish in plain words ("a 15 second story of today, no faces") and only asks for the pace when it was
+  not said: **Now**, **In a few minutes**, **Take your time**. Each shows honestly what it gives and about how long this
+  phone needs, measured from its own earlier runs.
+
+| Pace | What happens | Who does it |
+|---|---|---|
+| Now, a few seconds | Facts of 10.4, scores already there, one template, one result | Phone |
+| Soon, a minute or two | The best thirty candidates are looked at, twins and blurred ones out, three results to choose from | Phone, small models |
+| Best, while one does something else | Every photo and video of the days is looked at; a story is planned first (opening, middle, end), then each place in it gets its best picture and cut; several versions are made, compared by the bigger model, and the weak ones are made again; colours are matched, words are written and checked | Phone, then our server for the plan |
+
+- [ ] "Best" runs in the background with a quiet notification, goes on after the app was closed, waits for charging when the
+  battery is low, says what it is doing, can be stopped, and tells when it is ready. Something usable from "Now" stands
+  there from the first minute.
+- [ ] What the bigger model wants to see goes to our server only after one plain yes for that wish: small copies without any
+  facts inside, deleted when the result is ready. Without the yes the phone does it with what it has.
+- [ ] Every choice can be looked at ("why this photo": sharp, eyes open, golden light) and changed by one tap; what was
+  changed teaches the taste (8.2). Nothing is posted by itself. Commit.
+
+### Task 10.11: Photo ideas
 
 **Files:** `intel/photo_ideas.py`, `GET /v2/trip/photo-ideas`; `lib/features/photo_ideas/`.
 **Interfaces:** `Idea(kind, how, where, light, helper_needed, fee, warning, frame)`; `def ideas(place, at, wx, taste) ->
@@ -1070,7 +1151,7 @@ list[Idea]`; `def sun(lat, lng, at) -> Sun(altitude, azimuth)`.
 - [ ] Tests: `17:00 gives sunset, 12:00 does not`; `moving the stop changes the ideas`; `rain ideas on a wet day`; `camera
   not allowed is said first`; `"still needed for Route line: one wide, one of you" counts from the slots`. Commit.
 
-### Task 10.9: Where to find it
+### Task 10.12: Where to find it
 
 - [ ] Trip over card, Memories tab, share sign on finished days and places, Home next morning. Test: `while the trip runs
   the exact place is offered only after leaving it`. Commit.
@@ -1127,7 +1208,7 @@ list[Idea]`; `def sun(lat, lng, at) -> Sun(altitude, azimuth)`.
 | Itinerary on the map vague, long press adds a point, Clear trip | 2.9 |
 | Find breakfast only opened the chat | 2.10 |
 | Tour points at the wrong things, no swipe shown | 2.12 |
-| Free models of every kind, not only for deciding | 2.13, 2.14, 3.1, 3.2, 4.3, 4.5, 7.2, 8.3, 9.3, 10.4 |
+| Free models of every kind, not only for deciding | 2.13, 2.14, 3.1, 3.2, 4.3, 4.5, 7.2, 8.3, 9.3, 10.5, 10.6 |
 | Train and test them on large data on the laptop | 2.14 |
 | Dot on Saarthi | 1.2 |
 | Use GPS, two badges | 1.5, 1.6 |
@@ -1149,7 +1230,10 @@ list[Idea]`; `def sun(lat, lng, at) -> Sun(altitude, azimuth)`.
 | Map roads, tappable places, journey card, show on map | 1.5, 6.1 to 6.4 |
 | Directions that follow the road taken | 6.5 |
 | Best trip plans with contacts | 9.1 to 9.6 |
-| Stories, posts, videos, map film, book, templates | 10.1 to 10.7, 10.9 |
-| Which photos to take | 10.8 |
+| Stories, posts, videos, map film, book, templates | 10.1 to 10.9, 10.12 |
+| Full facts of photos kept and used (24 December) | 10.4, 10.6 |
+| Small models that really look at pictures (24 December) | 10.5 |
+| Fast now or best when there is time (24 December) | 10.10 |
+| Which photos to take | 10.11 |
 | Guide like VoiceMap | 7.6 |
 | Left over from last round: Home cards that open, safety card view, remind me on a stop | 4.6, 6.2 |

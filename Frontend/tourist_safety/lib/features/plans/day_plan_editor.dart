@@ -26,7 +26,8 @@ import 'day_plan_card.dart';
 /// [begins]: when they want to set out; the day may begin later, when the first place opens or their own booking begins.
 typedef _Draft = ({PlannedDay day, int begins, List<DayStep> more});
 
-enum _Check { none, asking, done, offline, failed }
+/// How far the look at opening hours and roads is.
+enum DayCheck { none, asking, done, offline, failed }
 
 /// Pops with the changed card.
 class DayPlanEditor extends StatefulWidget {
@@ -45,7 +46,7 @@ class _DayPlanEditorState extends State<DayPlanEditor> {
   late _Draft _now;
   final _before = <_Draft>[];
 
-  _Check _check = _Check.none;
+  DayCheck _check = DayCheck.none;
   int _turn = 0;
 
   /// The best order is asked for, not the one they made.
@@ -59,13 +60,16 @@ class _DayPlanEditorState extends State<DayPlanEditor> {
 
   List<DayStep> get _steps => _now.day.steps;
 
+  /// It came with new times already, which can be kept as they are.
+  bool get _new => widget.card['new'] == true;
+
   @override
   void initState() {
     super.initState();
     final day = daysOf(widget.card)[widget.at];
     _now = (day: day, begins: day.begins, more: day.more);
     _online = ConnectivityService.instance.restored.listen((_) {
-      if (_check == _Check.offline || _check == _Check.failed) _ask();
+      if (_check == DayCheck.offline || _check == DayCheck.failed) _ask();
     });
   }
 
@@ -90,20 +94,20 @@ class _DayPlanEditorState extends State<DayPlanEditor> {
     _soon?.cancel();
     _turn++;
     _best = best;
-    setState(() => _check = _Check.asking);
+    setState(() => _check = DayCheck.asking);
     _soon = Timer(best ? Duration.zero : const Duration(milliseconds: 600), () => unawaited(_arrange()));
   }
 
   Future<void> _arrange() async {
     final was = _now, turn = _turn, best = _best;
     PlannedDay? made;
-    var check = _Check.failed;
+    var check = DayCheck.failed;
     try {
       made = await arrangeDay(widget.card, was.day, begins: was.begins, inOrder: !best);
-      if (made != null) check = _Check.done;
+      if (made != null) check = DayCheck.done;
     } catch (e) {
       debugPrint('[plan] not checked: $e');
-      if (ConnectivityService.instance.current.offline) check = _Check.offline;
+      if (ConnectivityService.instance.current.offline) check = DayCheck.offline;
     }
     if (!mounted || turn != _turn) return;
     final day = made;
@@ -124,7 +128,7 @@ class _DayPlanEditorState extends State<DayPlanEditor> {
     _turn++; // an answer on its way belongs to what was taken back
     setState(() {
       _now = _before.removeLast();
-      _check = _Check.none;
+      _check = DayCheck.none;
       _anew++;
     });
   }
@@ -196,7 +200,7 @@ class _DayPlanEditorState extends State<DayPlanEditor> {
   /// Hours that are being checked are waited for, but not for long.
   Future<void> _save() async {
     HapticFeedback.lightImpact();
-    if (_check == _Check.asking) {
+    if (_check == DayCheck.asking) {
       _soon?.cancel();
       setState(() => _saving = true);
       await _arrange().timeout(const Duration(seconds: 2), onTimeout: () {});
@@ -276,7 +280,7 @@ class _DayPlanEditorState extends State<DayPlanEditor> {
             Padding(
               padding: const EdgeInsets.only(right: AppSpacing.sm),
               child: FilledButton(
-                onPressed: _before.isEmpty ? null : (_saving ? () {} : _save),
+                onPressed: _before.isEmpty && !_new ? null : (_saving ? () {} : _save),
                 child: _saving
                     ? SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.onPrimary))
                     : const Text('Save'),
@@ -287,7 +291,7 @@ class _DayPlanEditorState extends State<DayPlanEditor> {
         body: Column(
           children: [
             DayMap(day: day, height: 172, done: done),
-            _Status(_check),
+            DayStatus(_check),
             Expanded(
               child: SwapFade(
                 child: ReorderableListView.builder(
@@ -322,7 +326,7 @@ class _DayPlanEditorState extends State<DayPlanEditor> {
                                 icon: Iconsax.magicpen,
                                 label: 'Arrange it for me',
                                 value: 'Best order',
-                                onTap: day.date == null || _check == _Check.asking || places < 2 ? null : _arrangeBest,
+                                onTap: day.date == null || _check == DayCheck.asking || places < 2 ? null : _arrangeBest,
                               ),
                             ),
                           ],
@@ -377,19 +381,19 @@ class _DayPlanEditorState extends State<DayPlanEditor> {
 }
 
 /// What is known about the times; always as high, so that nothing jumps.
-class _Status extends StatelessWidget {
-  const _Status(this.check);
+class DayStatus extends StatelessWidget {
+  const DayStatus(this.check, {super.key});
 
-  final _Check check;
+  final DayCheck check;
 
   @override
   Widget build(BuildContext context) {
     final (icon, text, color) = switch (check) {
-      _Check.none => (Iconsax.arrow_3, 'Drag a place to change the order', AppColors.textSecondary),
-      _Check.asking => (null, 'Checking opening hours and roads', AppColors.textSecondary),
-      _Check.done => (Iconsax.tick_circle, 'Opening hours and roads checked', AppColors.successText),
-      _Check.offline => (Iconsax.wifi_square, 'No internet: opening hours are not checked', AppColors.warningText),
-      _Check.failed => (Iconsax.info_circle, 'Opening hours could not be checked', AppColors.warningText),
+      DayCheck.none => (Iconsax.arrow_3, 'Drag a place to change the order', AppColors.textSecondary),
+      DayCheck.asking => (null, 'Checking opening hours and roads', AppColors.textSecondary),
+      DayCheck.done => (Iconsax.tick_circle, 'Opening hours and roads checked', AppColors.successText),
+      DayCheck.offline => (Iconsax.wifi_square, 'No internet: opening hours are not checked', AppColors.warningText),
+      DayCheck.failed => (Iconsax.info_circle, 'Opening hours could not be checked', AppColors.warningText),
     };
     return SizedBox(
       height: 40,

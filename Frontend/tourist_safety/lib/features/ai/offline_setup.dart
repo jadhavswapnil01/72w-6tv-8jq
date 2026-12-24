@@ -4,7 +4,7 @@
 //  * the starter model is the device's MODERATE tier (server-driven, see planTiers), not a
 //    hard-coded 0.6B list;
 //  * preview() lets the offer dialog show the real model and size before the user agrees;
-//  * start(wifiOnly:) stores the Wi-Fi-only choice made in the dialog;
+//  * start(wifiOnly:) stores the Wi-Fi-only choice made in the dialog (for all downloads);
 //  * city guides: matched by GuideMatcher (aliases, administrative-name noise), from the
 //    current place AND the itinerary, and retried (45 s, 3 min, 10 min, then at every app
 //    start) until a position or itinerary is available, instead of once, silently;
@@ -19,6 +19,7 @@ import 'package:saarthi_core/saarthi_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../app/routes.dart';
+import '../../core/net/wifi_only.dart';
 import '../../core/notifications/app_event.dart';
 import '../../core/notifications/app_events.dart';
 import '../../core/push/push_channels.dart';
@@ -96,9 +97,8 @@ class OfflineSetup {
         ModelDownloadManager.instance.readyIds.isEmpty;
   }
 
-  /// The downloads setting: true when models wait for Wi-Fi.
-  Future<bool> wifiOnly() async =>
-      (await SharedPreferences.getInstance()).getBool(wifiOnlyDownloadsKey) ?? false;
+  /// The downloads setting: true when downloads wait for Wi-Fi.
+  Future<bool> wifiOnly() => WifiOnly.read();
 
   Future<void> decline() async =>
       (await SharedPreferences.getInstance()).setBool(_offeredKey, true);
@@ -138,7 +138,7 @@ class OfflineSetup {
   Future<ModelEntry?> start({bool? wifiOnly, ModelEntry? model, bool guides = true}) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_offeredKey, true);
-    if (wifiOnly != null) await prefs.setBool(wifiOnlyDownloadsKey, wifiOnly);
+    if (wifiOnly != null) await WifiOnly.save(wifiOnly);
     model ??= starterFromPlan(await _plan(await SaarthiCore.getDeviceStats()));
     if (model == null) return null;
     await ModelDownloadManager.instance.initialize();

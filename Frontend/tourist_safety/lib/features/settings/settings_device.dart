@@ -3,11 +3,10 @@ import 'package:flutter/painting.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:saarthi_core/saarthi_core.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/net/wifi_only.dart';
 import '../ai/engine/active_model.dart';
-import '../ai/models/download_policy.dart';
-import '../ai/models/model_download_manager.dart';
+import '../ai/rag/city_guides_service.dart';
 import 'storage_usage.dart' as usage;
 import 'storage_usage.dart' show StorageReport;
 
@@ -73,17 +72,12 @@ class PhoneSettingsDevice implements SettingsDevice {
   Future<DeviceStats> deviceStats() => SaarthiCore.getDeviceStats();
 
   @override
-  Future<bool> wifiOnlyDownloads() async =>
-      (await SharedPreferences.getInstance()).getBool(wifiOnlyDownloadsKey) ??
-      false;
+  Future<bool> wifiOnlyDownloads() => WifiOnly.read();
 
   @override
   Future<void> setWifiOnlyDownloads(bool on) async {
-    await (await SharedPreferences.getInstance()).setBool(
-      wifiOnlyDownloadsKey,
-      on,
-    );
-    unawaited(ModelDownloadManager.instance.applyNetworkPolicy());
+    await WifiOnly.save(on);
+    unawaited(CityGuidesService.sync.ruleChanged());
   }
 
   @override

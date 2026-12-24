@@ -34,8 +34,7 @@ abstract final class CityGuidesService {
     policy: indexPolicy,
   );
 
-  /// Keeps the right guides on the phone: the city the traveller is in and the next stop on any
-  /// network, the rest on Wi-Fi. The guardian service fills the shared folder's inbox while the app
+  /// Keeps the right guides on the phone: the city the traveller is in and the stops to come. The guardian service fills the shared folder's inbox while the app
   /// is closed (app support directory, the guardian's files directory on Android).
   static final GuideSync sync = GuideSync(
     instance,

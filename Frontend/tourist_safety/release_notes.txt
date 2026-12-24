@@ -1,5 +1,11 @@
 # Notes shown in the app's "Update available" for the release that changes this file.
 # One per line: title :: detail :: icon (icons: chat sos map bluetooth shield speed battery location
 # notification assistant group health offline update). At most eight lines are used.
-A new Trip page :: What is on now, today with the way between the stops, tonight, then what comes; earlier days are closed at the end :: update
-Your trips :: Every trip by itself, with its name; those that are over stay readable. Three dots on the Trip page :: map
+Saarthi follows you :: Say Ok to what it offers and it does it. "The second one" and what you told it before count :: chat
+Running late :: New times for the rest of the day, and what no longer fits. On the Trip page :: update
+Your days, your order :: Arrange a day by hand, move a place to another day, or let Saarthi plan a free one :: map
+Downloads :: On any connection now. Wi-Fi only is one switch in Settings, Storage & data :: offline
+Tickets, money, memories :: Every ticket in one place, what the trip costs and who owes whom, and your days in pictures :: group
+Your map, your way :: Pick a day. Show markets, toilets, your group, satellite or traffic with one button :: map
+Any place, one card :: Open now, stars, phone, what our guide knows. The safest way there, and how far you are on it :: location
+A calmer Home :: Where you are stands in the safety card :: shield

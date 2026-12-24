@@ -9,6 +9,7 @@ import 'package:saarthi_core/saarthi_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/net/connectivity_service.dart';
+import '../../../core/net/wifi_only.dart';
 import '../../../core/places/free_picture.dart';
 import '../assistant/city_context.dart';
 import '../assistant/user_context.dart';
@@ -111,7 +112,7 @@ class PlannedGuide {
   /// here: the traveller is in it. next: the next stop of the trip. trip: a later stop.
   final String reason;
 
-  /// now: on any network. wifi: on Wi-Fi only. later: not yet.
+  /// now: at once. wifi: soon (on Wi-Fi only, for an app that waits for it). later: not yet.
   final String download;
   final int packVersion;
   final bool packCurrent;
@@ -171,26 +172,22 @@ class PackProblem {
 }
 
 /// Keeps the guides the traveller needs on the phone. The server says which (the city they are in,
-/// the next stop of the trip, later stops) and when: the next stop's guide comes on any network as
-/// soon as they are within 150 km of it or 3 days before it starts, and at the latest when they
-/// arrive; later stops come on Wi-Fi. Runs at start-up, when the server becomes reachable, when the
+/// the next stop of the trip, later stops) and when. They come on any network, unless downloads are
+/// to wait for Wi-Fi ([WifiOnly]). Runs at start-up, when the server becomes reachable, when the
 /// phone has moved 10 km, and when the server says to check again. While the app is closed, the
 /// guardian service fetches the same guides into [shared]'s inbox, taken in here at the next run.
-/// With a server that has no plan to give, guides are matched by city name as before (the current
-/// city on any network, the rest on Wi-Fi).
+/// With a server that has no plan to give, guides are matched by city name as before.
 class GuideSync {
   GuideSync(
     this.guides, {
-    this.wifiOnly = true,
     this.every = const Duration(hours: 6),
     this.maxPerRun = 3,
     this.shared,
   });
 
   final CityGuides guides;
-  final bool wifiOnly;
 
-  /// How often guides already on the phone are checked for newer versions (on Wi-Fi).
+  /// How often guides already on the phone are checked for newer versions.
   final Duration every;
   final int maxPerRun;
 
@@ -262,6 +259,12 @@ class GuideSync {
     _next = Timer(after, () => unawaited(run()));
   }
 
+  /// The Wi-Fi rule was changed: what may come now does, and the guardian hears of it.
+  Future<void> ruleChanged() async {
+    _lastRun = null;
+    await run();
+  }
+
   /// One pass. [force] ignores the timing and the Wi-Fi rule (a traveller asked for it).
   /// Returns the cities whose guides were fetched or taken in.
   Future<List<String>> run({bool force = false}) async {
@@ -288,9 +291,8 @@ class GuideSync {
         ];
         return fetched;
       }
-      final onWifi =
-          net.transport == Transport.wifi ||
-          net.transport == Transport.ethernet;
+      await WifiOnly.read();
+      final may = force || !WifiOnly.holds;
 
       final where = await CityContext.instance.current();
       double? lat = where.at?.lat, lng = where.at?.lon;
@@ -334,13 +336,10 @@ class GuideSync {
         for (final p in _planned) {
           final have = packs.containsKey(p.cityId);
           if (p.packVersion == 0 && !have) missing.add(PackProblem(p.city, PackProblem.notMade));
-          final allowed =
-              force ||
-              p.download == 'now' ||
-              (p.download == 'wifi' && (onWifi || !wifiOnly));
+          final allowed = force || (may && p.download != 'later');
           if (!allowed) {
             if (p.packVersion > 0 && !have)
-              missing.add(PackProblem(p.city, p.download == 'wifi' ? PackProblem.wifi : PackProblem.later));
+              missing.add(PackProblem(p.city, p.download == 'later' ? PackProblem.later : PackProblem.wifi));
             continue;
           }
           final name = p.legacyName;
@@ -374,11 +373,11 @@ class GuideSync {
       }
       problems.value = missing;
       await _writeShared(dir, stops);
-      if (onWifi) unawaited(_fetchPictures());
+      if (may) unawaited(_fetchPictures());
 
-      // By name: the current city's guide when the city changed (any network, also for guides the
-      // server's plan does not cover), newer versions of guides on the phone (Wi-Fi, every [every]),
-      // and the trip's places when the server gave no plan (Wi-Fi).
+      // By name: the current city's guide when the city changed (also for guides the server's plan does
+      // not cover), newer versions of guides on the phone (every [every]), and the trip's places when the
+      // server gave no plan.
       final prefs = await SharedPreferences.getInstance();
       final last = prefs.getInt(_lastRunKey);
       final due =
@@ -400,10 +399,7 @@ class GuideSync {
         var taken = 0;
         for (final s in suggestions) {
           if (taken >= maxPerRun) break;
-          final ok =
-              force ||
-              s.reason == GuideReason.here ||
-              (due && (onWifi || !wifiOnly));
+          final ok = may && (due || s.reason == GuideReason.here);
           if (!ok || fetched.contains(s.info.city)) continue;
           try {
             await guides.download(s.info);
@@ -413,7 +409,7 @@ class GuideSync {
             debugPrint('[guides] sync: ${s.info.city} failed: $e');
           }
         }
-        if (due && (onWifi || !wifiOnly || force))
+        if (due && may)
           await prefs.setInt(_lastRunKey, now.millisecondsSinceEpoch);
       }
       if (fetched.isNotEmpty) {
@@ -480,6 +476,7 @@ class GuideSync {
             for (final e in (await guides.packVersions()).entries) '${e.key}': e.value,
           },
           'trip': stops,
+          'wifi_only': await WifiOnly.read(),
           'written_at': DateTime.now().toIso8601String(),
         }),
       );

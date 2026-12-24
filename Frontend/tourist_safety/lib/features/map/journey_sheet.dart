@@ -1,22 +1,34 @@
 // lib/features/map/journey_sheet.dart
 //
-// The trip over the map, read the way somebody on the road reads it: what is on, what comes next, then day by day with
-// the times. A place that stands on the map carries its pin's number.
+// The trip over the map, at three heights: what is on now with the map behind it, today with its ticks, every day with what it costs.
+// It draws the same parts as the Trip page; a place that stands on the map carries its pin.
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme/tokens.dart';
 import '../../core/ui/glance.dart';
+import '../../core/ui/motion.dart';
 import '../../utils/app_colors.dart';
 import '../../widgets/loading_skeleton.dart';
-import '../trips/day_groups.dart';
+import '../home/now_card.dart' show NowData;
+import '../me/me_store.dart';
+import '../trips/day_line.dart';
+import '../trips/money.dart' show rupees;
+import '../trips/now_faces.dart' show FaceAction, FaceDo, NowFace, faceOf;
+import '../trips/plan_day_page.dart' show openPlanDay;
 import '../trips/plan_row.dart';
+import '../trips/today_list.dart';
 import '../trips/trip_api.dart';
 import '../trips/trip_changes.dart';
-import '../trips/trip_next_up.dart';
+import '../trips/trip_day.dart' show townOn;
+import '../trips/trip_money.dart';
+import '../trips/trip_parts.dart';
 import '../trips/trip_plan.dart';
-import '../trips/trip_widgets.dart';
+import '../trips/trip_sections.dart';
+import 'map_sheet.dart';
 
 class JourneySheet extends StatefulWidget {
   const JourneySheet({
@@ -24,12 +36,16 @@ class JourneySheet extends StatefulWidget {
     required this.view,
     required this.numbers,
     required this.onOpen,
+    required this.onMark,
+    required this.onFace,
     required this.onDay,
     required this.onAdd,
     required this.onImport,
     required this.onPage,
     required this.onClear,
     required this.onClose,
+    this.kmOf,
+    this.onHeight,
     this.maxSize = 0.9,
     this.controller,
     this.problem,
@@ -39,8 +55,11 @@ class JourneySheet extends StatefulWidget {
     this.now,
   });
 
-  /// How much of the screen it takes when it opens.
-  static const opensAt = 0.54;
+  /// Its lowest height as a share of [height]: the handle, the title and what is on now.
+  static double low(BuildContext context, double height) {
+    final px = MapSheetHeader.heightOf(context) + 38 + 52 * MediaQuery.textScalerOf(context).scale(1) + MediaQuery.paddingOf(context).bottom;
+    return (px / height).clamp(0.12, 0.44);
+  }
 
   /// Null while it is read for the first time.
   final TripView? view;
@@ -49,15 +68,27 @@ class JourneySheet extends StatefulWidget {
   final Map<String, int> numbers;
   final ValueChanged<TripItem> onOpen;
 
-  /// The places of one day are to be shown on the map.
-  final ValueChanged<List<TripItem>> onDay;
+  /// A place was ticked, or opened again.
+  final void Function(TripItem item, TripMark? mark) onMark;
+
+  /// A button beside what is on now.
+  final void Function(FaceDo act, NowFace face) onFace;
+
+  /// The places of one day are to stand out on the map; null: all of them again.
+  final ValueChanged<DateTime?> onDay;
   final VoidCallback onAdd;
   final VoidCallback onImport;
 
-  /// The whole Trip page.
-  final VoidCallback onPage;
+  /// The Trip page, or one part of it.
+  final ValueChanged<TripPart> onPage;
   final Future<void> Function() onClear;
   final VoidCallback onClose;
+
+  /// How far a day leads, once every road of it is known.
+  final double? Function(DateTime day)? kmOf;
+
+  /// It came to rest at another height (a share of the screen).
+  final ValueChanged<double>? onHeight;
 
   /// The share of the screen it can grow to: up to the bar at the top.
   final double maxSize;
@@ -75,11 +106,22 @@ class JourneySheet extends StatefulWidget {
 }
 
 class _JourneySheetState extends State<JourneySheet> {
-  static const _min = 0.18;
+  /// Which days stand open; the page decides where nobody did.
+  final _days = <DateTime?, bool>{};
+  final _others = <String>{};
+  bool _earlier = false, _busy = false;
+  num? _degrees;
 
-  bool _earlier = false;
-  bool _busy = false;
-  bool _closed = false;
+  @override
+  void initState() {
+    super.initState();
+    unawaited(TripMoney.instance.ready());
+    unawaited(
+      NowData.kept().then((d) {
+        if (mounted && d?.tempC != null) setState(() => _degrees = d!.tempC);
+      }),
+    );
+  }
 
   Future<void> _wait(Future<void> Function() work) async {
     if (_busy) return;
@@ -89,73 +131,63 @@ class _JourneySheetState extends State<JourneySheet> {
     if (mounted) setState(() => _busy = false);
   }
 
-  /// Pulled down all the way: closed.
-  bool _onSize(DraggableScrollableNotification n) {
-    if (n.extent <= _min + 0.01 && !_closed) {
-      _closed = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) => widget.onClose());
-    }
-    return false;
-  }
-
   @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final v = widget.view;
-    return NotificationListener<DraggableScrollableNotification>(
-      onNotification: _onSize,
-      child: Align(
-        alignment: Alignment.bottomCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560),
-          child: DraggableScrollableSheet(
-            controller: widget.controller,
-            initialChildSize: JourneySheet.opensAt,
-            minChildSize: _min,
-            maxChildSize: widget.maxSize.clamp(JourneySheet.opensAt + 0.05, 1.0),
-            snap: true,
-            snapSizes: const [JourneySheet.opensAt],
-            builder: (context, scroll) => Material(
-              color: scheme.surface,
-              elevation: 12,
-              shadowColor: Colors.black54,
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(AppRadii.sheet)),
-              clipBehavior: Clip.antiAlias,
-              child: CustomScrollView(
-                // Back from a place's card, the list is where it was.
-                key: const PageStorageKey('journey'),
-                controller: scroll,
-                slivers: [
-                  PinnedHeaderSliver(
-                    child: _Header(
-                      plan: v?.plan,
-                      busy: _busy,
-                      onAdd: v == null || v.plan.isEmpty ? null : widget.onAdd,
-                      onClose: widget.onClose,
-                    ),
-                  ),
-                  SliverPadding(
-                    padding: EdgeInsets.fromLTRB(
-                      AppSpacing.lg,
-                      0,
-                      AppSpacing.lg,
-                      MediaQuery.paddingOf(context).bottom + AppSpacing.xl,
-                    ),
-                    sliver: SliverList.list(
-                      children: v == null
-                          ? [_waiting()]
-                          : v.plan.isEmpty
-                          ? _empty()
-                          : _days(v),
-                    ),
-                  ),
-                ],
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: MeStore.instance.state,
+    builder: (context, me, _) {
+      final v = widget.view, now = widget.now ?? DateTime.now(), trip = v?.tripOn(dayMeant(now));
+      final items = v?.itemsOf(trip) ?? const <TripItem>[], s = v == null || v.plan.isEmpty ? null : sectionsOf(items, now, me: me);
+      return MapSheet(
+        name: 'journey',
+        low: JourneySheet.low,
+        controller: widget.controller,
+        maxSize: widget.maxSize,
+        onHeight: widget.onHeight,
+        onClose: widget.onClose,
+        header: MapSheetHeader(
+          title: trip?.title ?? v?.plan.title ?? 'Your journey',
+          line: v == null
+              ? 'Reading your trip'
+              : s == null
+              ? 'Nothing planned yet'
+              : _about(s),
+          onClose: widget.onClose,
+          actions: [
+            if (_busy)
+              const Padding(
+                padding: EdgeInsets.all(14),
+                child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+              )
+            else if (s != null)
+              IconButton(
+                tooltip: 'Add a place',
+                onPressed: widget.onAdd,
+                icon: Icon(Iconsax.add_circle, color: AppColors.primary),
               ),
-            ),
-          ),
+          ],
         ),
-      ),
-    );
+        children: v == null
+            ? [_waiting()]
+            : s == null
+            ? _empty()
+            : _parts(v, trip, items, s, now, faceOf(s, now, me: me)),
+      );
+    },
+  );
+
+  /// "Day 2 of 4  ·  31 C  ·  42 km today".
+  String _about(TripSections s) {
+    final n = s.dayNumber, km = s.stage == TripStage.on ? widget.kmOf?.call(s.day) : null;
+    return [
+      if (n != null)
+        s.days > 1 ? 'Day $n of ${s.days}' : dayText(s.day)
+      else if (s.first case final a?)
+        s.last == null || s.last == a ? dayText(a) : '${dayText(a)} to ${dayText(s.last!)}'
+      else
+        'No dates yet',
+      if (_degrees case final d? when s.stage == TripStage.on) '${d.round()}\u00b0 now',
+      if (km != null && km >= 1) '${km.round()} km today',
+    ].join('  ·  ');
   }
 
   Widget _waiting() {
@@ -231,88 +263,115 @@ class _JourneySheetState extends State<JourneySheet> {
     ),
   ];
 
-  /// The pin's number, or a sign that it has no spot on the map.
-  Widget? _trailing(TripItem it) => switch (widget.numbers[it.id]) {
-    final n? => Padding(padding: const EdgeInsets.only(top: 4), child: _Number(n)),
-    null when it.kind != ItemKind.travel && !(it.spot?.placed ?? false) => Padding(
-      padding: const EdgeInsets.only(top: 6),
-      child: Tooltip(
-        message: 'Not found on the map yet',
-        child: Icon(Iconsax.location_slash, size: 18, color: AppColors.textHint),
-      ),
-    ),
-    null => null,
-  };
+  List<Widget> _parts(TripView v, TripBrief? trip, List<TripItem> items, TripSections s, DateTime now, NowFace face) {
+    Widget rows(List<TripItem> its, DateTime? day) => DayRows(
+      items: its,
+      day: day,
+      now: now,
+      onOpen: widget.onOpen,
+      onMark: widget.onMark,
+      looks: v.forItem,
+      onLook: (_) => widget.onPage(TripPart.plan),
+      on: s.now,
+      numbers: widget.numbers,
+    );
 
-  List<Widget> _days(TripView v) {
-    final now = widget.now ?? DateTime.now();
-    final today = DateUtils.dateOnly(now);
-    final days = groupDays(v.plan.byDay(), now);
-    final on = itemOnNow(v.plan.items, now);
-    final next = nextItem(v.plan.items, now, after: on);
+    bool shown(List<TripItem> its) => its.any((i) => widget.numbers.containsKey(i.id));
 
-    List<Widget> day(DateTime? d, List<TripItem> items) {
-      final city = dayCities(items);
-      final isToday = d == today;
-      return [
-        _DayTitle(
-          day: d,
-          today: today,
-          city: city,
-          onMap: items.any((i) => widget.numbers.containsKey(i.id)) ? () => widget.onDay(items) : null,
+    Widget tile(DateTime? day, List<TripItem> its) {
+      final open = _days[day] ?? (day != null && day == s.openDay), km = day == null ? null : widget.kmOf?.call(day);
+      final town = its.isEmpty && day != null ? townOn(v.plan.withItems(items), day) : null;
+      final free = day != null && !day.isBefore(s.day) && its.where((i) => i.kind == ItemKind.visit).length < 2;
+      final plan = free ? townOn(v.plan.withItems(items), day) : null;
+      return Padding(
+        padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+        child: DayTile(
+          day: day,
+          today: s.day,
+          items: its,
+          open: open,
+          note: km == null || km < 1 ? null : '${km.round()} km',
+          onTap: () {
+            setState(() => _days[day] = !open);
+            // The map behind shows the day that is read.
+            if (day != null && shown(its)) widget.onDay(open ? null : day);
+          },
+          onAdd: day != null && day.isBefore(s.day) ? null : widget.onAdd,
+          town: town?.city,
+          tools: [
+            if (plan != null)
+              AddLine(icon: Iconsax.magic_star, label: 'Let Saarthi plan it', onTap: () => unawaited(openPlanDay(context, day!, plan))),
+          ],
+          child: rows(its, day),
         ),
-        for (final (i, it) in items.indexed)
-          PlanRow(
-            item: it,
-            line: journeyLine(it, d, city: city),
-            trailing: _trailing(it),
-            first: i == 0,
-            last: i == items.length - 1,
-            on: isToday && it.id == on?.id,
-            over: it.mark != null || isToday && isOver(it, now),
-            look: v.forItem(it.id).where((s) => s.warn).firstOrNull,
-            onLook: widget.onPage,
-            onTap: () => widget.onOpen(it),
-          ),
-      ];
+      );
     }
 
+    final others = [
+      for (final t in v.trips)
+        if (t.id != trip?.id && (t.from?.isAfter(s.day) ?? true)) t,
+    ];
     return [
+      _Now(face: face, onDo: (act) => widget.onFace(act, face), onOpen: face.item == null ? null : () => widget.onOpen(face.item!)),
       if (widget.problem != null && v.keptAt != null)
         Padding(
-          padding: const EdgeInsets.only(top: AppSpacing.xs),
+          padding: const EdgeInsets.only(top: AppSpacing.md),
           child: PointLine(icon: Iconsax.cloud_cross, text: 'As it was ${whenText(wireTime(v.keptAt!))}'),
         ),
-      if (on != null || next != null)
-        _NowNext(on: on, next: next, now: now, numbers: widget.numbers, onOpen: widget.onOpen),
-      if (days.today.isNotEmpty)
-        ...day(today, days.today)
-      else if (days.freeDay) ...[
-        _DayTitle(day: today, today: today),
-        _Offer(
-          icon: Iconsax.sun_1,
-          color: AppColors.warning,
-          title: 'A free day',
-          line: 'Add something for today',
-          onTap: widget.onAdd,
+      if (s.stage == TripStage.on)
+        TodayList(
+          s: s,
+          now: now,
+          onOpen: widget.onOpen,
+          onMark: widget.onMark,
+          looks: v.forItem,
+          onLook: (_) => widget.onPage(TripPart.plan),
+          onAdd: widget.onAdd,
+          onPick: () => widget.onFace(FaceDo.bed, face),
+          numbers: widget.numbers,
+          spot: false,
         ),
-      ],
-      for (final (d, items) in days.coming) ...day(d, items),
-      if (days.anyDay.isNotEmpty) ...day(null, days.anyDay),
-      if (days.over)
-        for (final (d, items) in days.earlier) ...day(d, items)
-      else if (days.earlier.isNotEmpty) ...[
-        const SizedBox(height: AppSpacing.md),
-        _Earlier(days: days.earlier.length, open: _earlier, onTap: () => setState(() => _earlier = !_earlier)),
+      if (s.ahead.isNotEmpty) ...[PartTitle(s.stage == TripStage.on ? 'Coming up' : 'Day by day'), for (final (d, its) in s.ahead) tile(d, its)],
+      if (s.anyDay.isNotEmpty) ...[const PartTitle('Any day'), tile(null, s.anyDay)],
+      if (s.stage == TripStage.over) ...[
+        const PartTitle('Day by day'),
+        if (s.today.isNotEmpty) tile(s.day, s.today),
+        for (final (d, its) in s.earlier) tile(d, its),
+      ] else if (s.earlier.isNotEmpty) ...[
+        const SizedBox(height: AppSpacing.lg),
+        _Fold(
+          icon: Iconsax.clock,
+          title: 'Earlier',
+          line: '${s.earlier.length} day${s.earlier.length == 1 ? '' : 's'}',
+          open: _earlier,
+          onTap: () => setState(() => _earlier = !_earlier),
+        ),
+        const SizedBox(height: AppSpacing.sm),
         if (_earlier)
-          for (final (d, items) in days.earlier.reversed) ...day(d, items),
+          for (final (d, its) in s.earlier) tile(d, its),
+      ],
+      if (trip != null) _Money(trip: trip.id, onTap: () => widget.onPage(TripPart.money)),
+      // The numbers of the trips after this one are on the map as well.
+      for (final t in others) ...[
+        const SizedBox(height: AppSpacing.sm),
+        _Fold(
+          icon: Iconsax.calendar_1,
+          title: t.title,
+          line: t.from == null ? 'No dates yet' : dayText(t.from!),
+          open: _others.contains(t.id),
+          onTap: () => setState(() => _others.contains(t.id) ? _others.remove(t.id) : _others.add(t.id)),
+        ),
+        if (_others.contains(t.id)) ...[
+          const SizedBox(height: AppSpacing.sm),
+          for (final (d, its) in TripPlan(items: v.itemsOf(t)).byDay()) tile(d, its),
+        ],
       ],
       const SizedBox(height: AppSpacing.lg),
       Row(
         children: [
           Expanded(
             child: FilledButton.tonalIcon(
-              onPressed: widget.onPage,
+              onPressed: () => widget.onPage(TripPart.plan),
               icon: const Icon(Iconsax.routing_2, size: 17),
               label: const FittedBox(fit: BoxFit.scaleDown, child: Text('Open trip page')),
             ),
@@ -330,178 +389,95 @@ class _JourneySheetState extends State<JourneySheet> {
   }
 }
 
-class _Header extends StatelessWidget {
-  const _Header({required this.plan, required this.onClose, this.onAdd, this.busy = false});
+/// What is on now in two lines, with what can be done about it: all that shows while the sheet is low.
+class _Now extends StatelessWidget {
+  const _Now({required this.face, required this.onDo, this.onOpen});
 
-  final TripPlan? plan;
-  final VoidCallback onClose;
-  final VoidCallback? onAdd;
-  final bool busy;
-
-  /// "Mon 21 Dec to Mon 28 Dec".
-  static String? _dates(TripPlan p) {
-    final days = [
-      for (final i in p.items) ...[?tripDay(i.start), ?tripDay(i.end)],
-    ]..sort();
-    if (days.isEmpty) return null;
-    return days.first == days.last ? dayText(days.first) : '${dayText(days.first)} to ${dayText(days.last)}';
-  }
+  final NowFace face;
+  final ValueChanged<FaceDo> onDo;
+  final VoidCallback? onOpen;
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final p = plan;
-    final sub = p == null
-        ? 'Reading your trip'
-        : p.isEmpty
-        ? 'Nothing planned yet'
-        : (_dates(p) ?? '${p.items.length} thing${p.items.length == 1 ? '' : 's'}, no dates yet');
-    return ColoredBox(
-      color: scheme.surface,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const SizedBox(height: AppSpacing.sm),
-          Container(
-            width: 36,
-            height: 4,
-            decoration: BoxDecoration(color: scheme.outlineVariant, borderRadius: AppRadii.pillAll),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.xs, AppSpacing.sm, AppSpacing.xs),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        p?.title ?? 'Your journey',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 19, height: 1.25, fontWeight: FontWeight.w800),
-                      ),
-                      Text(
-                        sub,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.textSecondary),
-                      ),
-                    ],
-                  ),
-                ),
-                if (busy)
-                  const Padding(
-                    padding: EdgeInsets.all(14),
-                    child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
-                  )
-                else if (onAdd != null)
-                  IconButton(
-                    tooltip: 'Add a place',
-                    onPressed: onAdd,
-                    icon: Icon(Iconsax.add_circle, color: AppColors.primary),
-                  ),
-                IconButton(tooltip: 'Close', onPressed: onClose, icon: const Icon(Icons.close_rounded, size: 21)),
-              ],
-            ),
-          ),
-          Divider(height: 1, color: scheme.outlineVariant.withValues(alpha: 0.4)),
-        ],
+    final f = face, urgent = f.late || f.lacks, tint = urgent ? AppColors.warningText : AppColors.primary;
+    final line = f.late ? f.hint : (f.line?.isNotEmpty ?? false ? f.line : f.hint);
+    final first = f.actions.where((a) => a.act != FaceDo.ask).take(2).toList();
+    final act = first.isEmpty ? f.actions.take(1).toList() : first;
+    Widget button(FaceAction a, bool filled) => IconButton(
+      tooltip: a.label,
+      onPressed: () {
+        HapticFeedback.selectionClick();
+        onDo(a.act);
+      },
+      style: IconButton.styleFrom(
+        backgroundColor: filled ? AppColors.primary : AppColors.primary.withValues(alpha: 0.12),
+        foregroundColor: filled ? AppColors.onPrimary : AppColors.primary,
+        shape: RoundedRectangleBorder(borderRadius: AppRadii.mdAll),
       ),
+      icon: Icon(a.icon, size: 19),
     );
-  }
-}
-
-/// What is on and what comes next, each with how long: the two answers looked for first.
-class _NowNext extends StatelessWidget {
-  const _NowNext({
-    required this.on,
-    required this.next,
-    required this.now,
-    required this.numbers,
-    required this.onOpen,
-  });
-
-  final TripItem? on;
-  final TripItem? next;
-  final DateTime now;
-  final Map<String, int> numbers;
-  final ValueChanged<TripItem> onOpen;
-
-  @override
-  Widget build(BuildContext context) {
-    final on = this.on, next = this.next;
-    Widget row(TripItem it, String label, String line, Color c) => InkWell(
-      onTap: () => onOpen(it),
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.md),
-        child: Row(
+    return Material(
+      color: AppColors.primary.withValues(alpha: 0.09),
+      shape: RoundedRectangleBorder(
+        borderRadius: AppRadii.lgAll,
+        side: BorderSide(color: AppColors.primary.withValues(alpha: 0.22)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onOpen,
+        child: Stack(
           children: [
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(color: c, borderRadius: AppRadii.mdAll),
-              child: Icon(it.icon, size: 20, color: Colors.white),
-            ),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.md, AppSpacing.sm, AppSpacing.md),
+              child: Row(
                 children: [
-                  Text(
-                    label,
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.primary),
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(color: tint, borderRadius: AppRadii.mdAll),
+                    child: Icon(f.icon, size: 20, color: AppColors.onPrimary),
                   ),
-                  Text(
-                    it.label,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 15.5, height: 1.25, fontWeight: FontWeight.w700),
-                  ),
-                  if (line.isNotEmpty)
-                    Text(
-                      line,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12.5, height: 1.4, color: AppColors.textSecondary),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    child: SwapFade(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Column(
+                        key: ValueKey('${f.kicker} ${f.title} $line'),
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            f.kicker,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 11, height: 1.3, fontWeight: FontWeight.w800, letterSpacing: 0.4, color: tint),
+                          ),
+                          Text(
+                            f.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 15.5, height: 1.25, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
+                          ),
+                          if (line != null)
+                            Text(
+                              line,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 12.5, height: 1.4, color: AppColors.textSecondary),
+                            ),
+                        ],
+                      ),
                     ),
+                  ),
+                  for (final (i, a) in act.indexed) ...[const SizedBox(width: 6), button(a, i == 0)],
                 ],
               ),
             ),
-            if (numbers[it.id] case final n?) ...[const SizedBox(width: AppSpacing.sm), _Number(n)],
-          ],
-        ),
-      ),
-    );
-
-    // Today needs no date beside its time.
-    String when(String? v) => tripDay(v) == DateUtils.dateOnly(now) && hasClock(v) ? clockText(v) : whenText(v);
-    String ends(TripItem it) =>
-        it.end == null ? it.spot?.city ?? '' : '${it.kind == ItemKind.travel ? 'Arrives' : 'Until'} ${when(it.end)}';
-
-    return Padding(
-      padding: const EdgeInsets.only(top: AppSpacing.md),
-      child: Material(
-        color: AppColors.primary.withValues(alpha: 0.08),
-        shape: RoundedRectangleBorder(
-          borderRadius: AppRadii.lgAll,
-          side: BorderSide(color: AppColors.primary.withValues(alpha: 0.22)),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Column(
-          children: [
-            if (on != null) row(on, 'Now', ends(on), kindColor(on.kind)),
-            if (on != null && next != null)
-              Divider(height: 1, indent: 64, color: AppColors.primary.withValues(alpha: 0.18)),
-            if (next != null)
-              row(
-                next,
-                'Next, ${untilText(tripTime(next.start)!, now, clock: hasClock(next.start))}',
-                [
-                  when(next.start),
-                  if (next.kind == ItemKind.travel) ?next.from?.name else ?next.spot?.city,
-                ].join(' · '),
-                kindColor(next.kind),
+            if (f.part case final part?)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: LinearProgressIndicator(value: part, minHeight: 3, backgroundColor: Colors.transparent, color: AppColors.primary),
               ),
           ],
         ),
@@ -510,137 +486,89 @@ class _NowNext extends StatelessWidget {
   }
 }
 
-class _DayTitle extends StatelessWidget {
-  const _DayTitle({required this.day, required this.today, this.city, this.onMap});
+/// What the trip has cost so far; nothing while nothing was entered.
+class _Money extends StatelessWidget {
+  const _Money({required this.trip, required this.onTap});
 
-  final DateTime? day;
-  final DateTime today;
-  final String? city;
-  final VoidCallback? onMap;
+  final String trip;
+  final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
-    final d = day;
-    final name = d == null
-        ? 'No day yet'
-        : switch (daysBetween(today, d)) {
-            0 => 'Today',
-            1 => 'Tomorrow',
-            _ => dayText(d),
-          };
-    final sub = [if (d != null && name != dayText(d)) dayText(d), ?city].join(' · ');
-    final c = d == today ? AppColors.primary : AppColors.textPrimary;
-    return Padding(
-      padding: const EdgeInsets.only(top: AppSpacing.md),
-      child: InkWell(
-        borderRadius: AppRadii.mdAll,
-        onTap: onMap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-          child: Row(
-            children: [
-              Text(
-                name,
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: c),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: Text(
-                  sub,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.textSecondary),
-                ),
-              ),
-              if (onMap != null)
-                Tooltip(
-                  message: 'Show this day on the map',
-                  child: Icon(Iconsax.map_1, size: 18, color: AppColors.primary),
-                ),
-            ],
-          ),
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: TripMoney.instance.purses,
+    builder: (context, all, _) {
+      final p = all[trip];
+      if (p == null || p.isEmpty) return const SizedBox.shrink();
+      return Padding(
+        padding: const EdgeInsets.only(top: AppSpacing.sm),
+        child: _Fold(
+          icon: Iconsax.wallet_3,
+          title: '${rupees(p.mine)} spent',
+          line: p.budget == null ? 'Your part of this trip' : 'of ${rupees(p.budget!)}',
+          onTap: onTap,
         ),
-      ),
-    );
-  }
+      );
+    },
+  );
 }
 
-/// The pin's number, as it stands on the map.
-class _Number extends StatelessWidget {
-  const _Number(this.n);
+/// One quiet line that opens what is under it, or leads on.
+class _Fold extends StatelessWidget {
+  const _Fold({required this.icon, required this.title, required this.line, required this.onTap, this.open});
 
-  final int n;
+  final IconData icon;
+  final String title, line;
+  final VoidCallback onTap;
+
+  /// Null: it leads to another page.
+  final bool? open;
 
   @override
   Widget build(BuildContext context) => Semantics(
-    label: 'Number $n on the map',
-    excludeSemantics: true,
-    child: Container(
-      constraints: const BoxConstraints(minWidth: 24),
-      height: 24,
-      padding: const EdgeInsets.symmetric(horizontal: 6),
-      alignment: Alignment.center,
-      decoration: BoxDecoration(color: AppColors.primary, borderRadius: AppRadii.pillAll),
-      child: Text(
-        '$n',
-        textScaler: TextScaler.noScaling,
-        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.onPrimary),
+    button: true,
+    expanded: open,
+    child: TripCard(
+      child: InkWell(
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.md),
+          child: Row(
+            children: [
+              IconDisc(icon, color: AppColors.textSecondary, size: 36),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 14.5, height: 1.3, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+                    ),
+                    Text(line, style: TextStyle(fontSize: 12.5, height: 1.4, color: AppColors.textSecondary)),
+                  ],
+                ),
+              ),
+              AnimatedRotation(
+                turns: open ?? false ? 0.5 : 0,
+                duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : AppMotion.medium,
+                child: Icon(open == null ? Iconsax.arrow_right_3 : Iconsax.arrow_down_1, size: 18, color: AppColors.textSecondary),
+              ),
+            ],
+          ),
+        ),
       ),
     ),
   );
 }
 
-class _Earlier extends StatelessWidget {
-  const _Earlier({required this.days, required this.open, required this.onTap});
-
-  final int days;
-  final bool open;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Material(
-      color: scheme.surfaceContainer,
-      borderRadius: AppRadii.mdAll,
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.md),
-          child: Row(
-            children: [
-              Icon(Iconsax.clock, size: 18, color: AppColors.textSecondary),
-              const SizedBox(width: AppSpacing.sm + 2),
-              Expanded(
-                child: Text(
-                  'Earlier: $days day${days == 1 ? '' : 's'}',
-                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-                ),
-              ),
-              AnimatedRotation(
-                turns: open ? 0.5 : 0,
-                duration: AppMotion.medium,
-                child: Icon(Iconsax.arrow_down_1, size: 18, color: AppColors.textSecondary),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// One thing that can be done next, as a row.
 class _Offer extends StatelessWidget {
-  const _Offer({
-    required this.icon,
-    required this.color,
-    required this.title,
-    required this.line,
-    required this.onTap,
-    this.busy = false,
-  });
+  const _Offer({required this.icon, required this.color, required this.title, required this.line, required this.onTap, this.busy = false});
 
   final IconData icon;
   final Color color;

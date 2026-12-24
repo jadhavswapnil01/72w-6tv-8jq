@@ -63,6 +63,21 @@ class TripSections {
   /// The coming day that stands open without a tap: tomorrow, once today is done or it is evening.
   final DateTime? openDay;
 
+  /// The days to come up to the last one, also those nothing is planned on yet.
+  List<(DateTime, List<TripItem>)> get ahead {
+    final a = switch (stage) {
+      TripStage.before => first,
+      TripStage.on => DateTime(day.year, day.month, day.day + 1),
+      _ => null,
+    };
+    if (a == null || last == null || daysBetween(a, last!) > 40) return coming;
+    final on = {for (final (d, its) in coming) d: its};
+    return [
+      for (var i = 0; i <= daysBetween(a, last!); i++)
+        if (DateTime(a.year, a.month, a.day + i) case final d) (d, on[d] ?? const []),
+    ];
+  }
+
   /// Places of today that were ticked, and how many there are.
   int get done => today.where((i) => i.mark == TripMark.done).length;
   int get places => today.where((i) => i.kind == ItemKind.visit && i.mark != TripMark.skipped).length;
@@ -129,7 +144,21 @@ TripSections sectionsOf(List<TripItem> items, DateTime now, {MeState? me}) {
   });
 
   final known = _seen(items, me);
-  final on = known?.now ?? (known == null ? itemOnNow(items, now) : null);
+  // Ticks say more than the clock: a day that runs late is still at what they have yet to see.
+  final late = known == null && stage == TripStage.on ? overdue(today, now) : null, next = (late?.minutes ?? 0) >= 30 ? late!.item : null;
+  if (next != null)
+    behind.removeAll([
+      for (final i in today.skip(today.indexOf(next)))
+        if (i.mark == null && i.kind == ItemKind.visit) i.id,
+    ]);
+  final on =
+      known?.now ??
+      (known == null
+          ? itemOnNow([
+              for (final i in items)
+                if (next == null || i.kind != ItemKind.visit) i,
+            ], now)
+          : null);
   final evening = now.hour >= 18 || now.hour < 4;
   return TripSections(
     stage: stage,
@@ -138,7 +167,7 @@ TripSections sectionsOf(List<TripItem> items, DateTime now, {MeState? me}) {
     last: last,
     now: on,
     seen: known != null,
-    next: known?.next ?? nextItem(items, now, after: on),
+    next: known?.next ?? next ?? nextItem(items, now, after: on),
     today: today,
     behind: behind,
     tonight: later ? null : bed,
@@ -148,10 +177,24 @@ TripSections sectionsOf(List<TripItem> items, DateTime now, {MeState? me}) {
     anyDay: groups.anyDay,
     openDay: switch (stage) {
       TripStage.before => coming.firstOrNull?.$1,
-      TripStage.on when evening || left.isEmpty => coming.firstOrNull?.$1 == tomorrow ? tomorrow : null,
+      TripStage.on when evening || left.isEmpty => last!.isBefore(tomorrow) ? null : tomorrow,
       _ => null,
     },
   );
+}
+
+/// The place they have yet to get to, and by how many minutes it is late: the first one after what they ticked last, when that tick came
+/// only after it should have begun. Whoever has not ticked for hours has stopped doing so: then nobody knows.
+({TripItem item, int minutes})? overdue(List<TripItem> today, DateTime now) {
+  final last = today.lastIndexWhere((i) => i.mark == TripMark.done), tick = last < 0 ? null : tripTime(today[last].actualEnd);
+  if (tick == null || now.hour < 4 || now.difference(tick) > const Duration(hours: 4)) return null;
+  final item = today
+      .skip(last + 1)
+      .where((i) => i.kind == ItemKind.visit && i.mark == null && i.status != 'cancelled' && hasClock(i.start))
+      .firstOrNull;
+  if (item == null) return null;
+  final due = tripTime(item.start)!;
+  return tick.isAfter(due) && now.isAfter(due) ? (item: item, minutes: now.difference(due).inMinutes) : null;
 }
 
 /// What Saarthi saw, where it is sure enough to count before the plan's times.

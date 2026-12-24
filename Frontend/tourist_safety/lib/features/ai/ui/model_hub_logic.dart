@@ -1,5 +1,6 @@
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 
+import '../../../core/net/wifi_only.dart';
 import '../models/download_policy.dart';
 import '../models/model_download_manager.dart';
 import '../models/model_entry.dart';
@@ -45,7 +46,7 @@ String downloadLine(ModelDownloadState s) {
   return switch (s.phase) {
     DownloadPhase.none => '',
     DownloadPhase.queued => 'Starting',
-    DownloadPhase.waitingForNetwork => 'Waiting for a connection',
+    DownloadPhase.waitingForNetwork => WifiOnly.waiting,
     DownloadPhase.downloading => [
       percent,
       if (s.speedMBps != null) '${s.speedMBps!.toStringAsFixed(1)} MB/s',

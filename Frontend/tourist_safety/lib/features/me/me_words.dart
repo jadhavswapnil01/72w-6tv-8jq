@@ -102,6 +102,23 @@ class MeWords {
     }
   }
 
+  /// More than the name of the area, for one line: the place they are at, or the way they are on. Null while Saarthi is not sure of it.
+  static (IconData, String)? here(MeState s) {
+    if (s.sure < 0.6) return null;
+    final leg = s.leg, p = s.place, town = s.town?.name;
+    String at(Where p) => '${p.near ? 'Near' : 'At'} ${p.name}${town == null || p.name.contains(town) ? '' : ', $town'}';
+    return switch (s.phase) {
+      MePhase.toStation when leg?.origin != null => (Iconsax.routing_2, 'On the way to ${leg!.origin}'),
+      MePhase.waiting when leg?.origin != null => (modeIcon(leg!.mode), 'At ${leg.origin}'),
+      MePhase.journey when leg?.state == 'on' && leg?.to != null => (modeIcon(leg!.mode), 'On the way to ${leg.to}'),
+      MePhase.arriving when leg?.to != null => (Iconsax.location_tick, 'Arrived at ${leg!.to}'),
+      MePhase.place when p != null => (Iconsax.location, at(p)),
+      MePhase.night when p != null => (Iconsax.moon, at(p)),
+      MePhase.home => (Iconsax.home_2, 'At home'),
+      _ => null,
+    };
+  }
+
   static String? _seen(MeState s) {
     final p = s.position;
     if (p == null) return 'No position for a while';

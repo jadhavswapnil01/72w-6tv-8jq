@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/theme/tokens.dart';
 import '../../utils/app_colors.dart';
 import '../ai/assistant/chat_cards.dart' show cardIcon;
+import '../map/stop_pins.dart' show StopPinIcon;
 import '../map/trip_roads.dart';
 import '../../app/tour/spots.dart';
 import '../../app/tour/tour.dart';
@@ -49,10 +50,7 @@ import 'trip_widgets.dart';
     case ItemKind.stay:
       final nights = starts == null || ends == null ? 0 : daysBetween(starts, ends);
       time = at(it.start, day == null ? 'Any day' : 'Check in');
-      facts = [
-        if (hasClock(it.start)) 'Check in',
-        if (nights > 0) '$nights night${nights == 1 ? '' : 's'}, out ${dayText(ends!)}',
-      ];
+      facts = [if (hasClock(it.start)) 'Check in', if (nights > 0) '$nights night${nights == 1 ? '' : 's'}, out ${dayText(ends!)}'];
     case ItemKind.visit:
       final c = it.place?.city;
       time = before ? 'All day' : at(it.start, day == null ? 'Any day' : 'Any time');
@@ -82,7 +80,9 @@ class PlanRow extends StatelessWidget {
     required this.item,
     required this.line,
     required this.onTap,
+    this.onHold,
     this.trailing,
+    this.number,
     this.first = false,
     this.last = false,
     this.on = false,
@@ -95,8 +95,14 @@ class PlanRow extends StatelessWidget {
   final ({String time, String facts}) line;
   final VoidCallback onTap;
 
-  /// At the end of the line: the circle to tick, the pin's number.
+  /// Held: the day can be put into another order.
+  final VoidCallback? onHold;
+
+  /// At the end of the line: the circle to tick.
   final Widget? trailing;
+
+  /// Its number on the map: the pin's head stands on the day's line instead of the sign.
+  final int? number;
   final bool first;
   final bool last;
 
@@ -132,35 +138,54 @@ class PlanRow extends StatelessWidget {
     };
     final timed = line.time.startsWith(RegExp(r'\d'));
     final time = Text(
-                line.time,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w700,
-                  color: on
-                      ? AppColors.primary
-                      : timed && !over
-                      ? AppColors.textPrimary
-                      : AppColors.textSecondary,
-                ),
-              );
+      line.time,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        fontSize: 12.5,
+        fontWeight: FontWeight.w700,
+        color: on
+            ? AppColors.primary
+            : timed && !over
+            ? AppColors.textPrimary
+            : AppColors.textSecondary,
+      ),
+    );
     final content = Padding(
       padding: const EdgeInsets.symmetric(vertical: 7),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (wide > 0) SizedBox(width: wide, child: Padding(padding: const EdgeInsets.only(top: 7), child: time)),
-          Container(
-            width: _disc,
-            height: _disc,
-            decoration: BoxDecoration(
-              // Solid, so the day's line does not show through.
-              color: on ? c : Color.alphaBlend(c.withValues(alpha: 0.14), scheme.surface),
-              shape: BoxShape.circle,
+          if (wide > 0)
+            SizedBox(
+              width: wide,
+              child: Padding(padding: const EdgeInsets.only(top: 7), child: time),
             ),
-            child: Icon(item.icon, size: 17, color: on ? Colors.white : c),
-          ),
+          if (number case final n?)
+            Semantics(
+              label: 'Number $n on the map',
+              child: Container(
+                width: _disc,
+                height: _disc,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: on ? AppColors.primary : scheme.surface, shape: BoxShape.circle),
+                child: Opacity(
+                  opacity: over ? 0.5 : 1,
+                  child: StopPinIcon.head(n, size: on ? 26 : 30),
+                ),
+              ),
+            )
+          else
+            Container(
+              width: _disc,
+              height: _disc,
+              decoration: BoxDecoration(
+                // Solid, so the day's line does not show through.
+                color: on ? c : Color.alphaBlend(c.withValues(alpha: 0.14), scheme.surface),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(item.icon, size: 17, color: on ? Colors.white : c),
+            ),
           const SizedBox(width: AppSpacing.md),
           Expanded(
             child: Padding(
@@ -197,7 +222,12 @@ class PlanRow extends StatelessWidget {
                         children: [
                           if (state != null) TripChip(state.$1, icon: Icons.hourglass_bottom_rounded, color: state.$2),
                           if (look case final s? when s.title.isNotEmpty)
-                            TripChip(s.title, icon: s.warn ? Iconsax.flag : cardIcon(s.icon), color: s.warn ? AppColors.warningText : AppColors.primary, onTap: onLook),
+                            TripChip(
+                              s.title,
+                              icon: s.warn ? Iconsax.flag : cardIcon(s.icon),
+                              color: s.warn ? AppColors.warningText : AppColors.primary,
+                              onTap: onLook,
+                            ),
                         ],
                       ),
                     ),
@@ -214,6 +244,12 @@ class PlanRow extends StatelessWidget {
         HapticFeedback.selectionClick();
         onTap();
       },
+      onLongPress: onHold == null
+          ? null
+          : () {
+              HapticFeedback.mediumImpact();
+              onHold!();
+            },
       child: Stack(
         children: [
           if (!(first && last))
@@ -229,7 +265,11 @@ class PlanRow extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(child: content),
-              if (trailing != null) Padding(padding: const EdgeInsets.only(left: AppSpacing.xs, top: 7), child: trailing),
+              if (trailing != null)
+                Padding(
+                  padding: const EdgeInsets.only(left: AppSpacing.xs, top: 7),
+                  child: trailing,
+                ),
             ],
           ),
         ],
@@ -280,11 +320,14 @@ class DayRows extends StatelessWidget {
     required this.now,
     required this.onOpen,
     this.onMark,
+    this.onHold,
     this.looks,
     this.onLook,
     this.on,
     this.tonight,
+    this.behind,
     this.ways = const {},
+    this.numbers = const {},
     this.spot = false,
   });
 
@@ -298,6 +341,9 @@ class DayRows extends StatelessWidget {
   /// A place was ticked, or opened again.
   final void Function(TripItem item, TripMark? mark)? onMark;
 
+  /// A place was held: the order of the day is to be changed.
+  final VoidCallback? onHold;
+
   /// What there is to say about an item, the most important first.
   final List<TripSuggestion> Function(String item)? looks;
   final ValueChanged<TripSuggestion>? onLook;
@@ -305,8 +351,14 @@ class DayRows extends StatelessWidget {
   /// What is going on, and the bed at the end of the day.
   final TripItem? on, tonight;
 
+  /// What is behind them; by the clock when nobody says.
+  final Set<String>? behind;
+
   /// The way to an item from the one before it, by its id.
   final Map<String, RoadLeg> ways;
+
+  /// The number of an item's pin, by its id: only beside a map.
+  final Map<String, int> numbers;
 
   /// The tour points at the first of them.
   final bool spot;
@@ -318,7 +370,11 @@ class DayRows extends StatelessWidget {
       children: [
         for (final (i, it) in all.indexed) ...[
           if (ways[it.id] case final leg?) WayRow(leg),
-          TourSpot(Spots.tripItem, ready: spot && i == 0, child: _row(it, city, first: i == 0, last: i == all.length - 1, bed: identical(it, tonight))),
+          TourSpot(
+            Spots.tripItem,
+            ready: spot && i == 0,
+            child: _row(it, city, first: i == 0, last: i == all.length - 1, bed: identical(it, tonight)),
+          ),
         ],
       ],
     );
@@ -326,9 +382,10 @@ class DayRows extends StatelessWidget {
 
   Widget _row(TripItem it, String? city, {required bool first, required bool last, required bool bed}) {
     final said = journeyLine(it, day, city: city), look = looks?.call(it.id).firstOrNull;
-    final until = tripDay(it.end), over = day != null && !bed && isOver(it, now);
+    final until = tripDay(it.end), over = day != null && !bed && (behind?.contains(it.id) ?? isOver(it, now));
     return PlanRow(
       item: it,
+      number: numbers[it.id],
       line: it.mark != null
           ? (time: said.time, facts: markText(it))
           : bed
@@ -341,6 +398,7 @@ class DayRows extends StatelessWidget {
       look: over ? null : look,
       onLook: look == null || onLook == null ? null : () => onLook!(look),
       onTap: () => onOpen(it),
+      onHold: it.kind == ItemKind.visit && !over ? onHold : null,
       trailing: onMark != null && canMark(it, now) ? MarkCircle(item: it, onMark: (m) => onMark!(it, m)) : null,
     );
   }

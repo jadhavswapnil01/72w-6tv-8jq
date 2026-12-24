@@ -16,11 +16,16 @@ import '../../widgets/app_page.dart';
 import '../../widgets/loading_skeleton.dart';
 import '../ai/assistant/assistant_screen.dart';
 import 'day_line.dart';
-import 'plan_row.dart';
+import 'memories_tab.dart';
+import 'money_tab.dart';
+import 'tickets_tab.dart';
 import 'trip_api.dart';
 import 'trip_item_sheet.dart';
+import 'trip_money.dart';
+import 'trip_parts.dart';
 import 'trip_plan.dart';
 import 'trip_sections.dart';
+import 'trip_widgets.dart';
 
 /// Opens the list. The id of the trip on the plan they want to see, or null.
 Future<String?> openTrips(BuildContext context) => Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => const TripsPage()));
@@ -46,7 +51,8 @@ Future<bool> nameTrip(BuildContext context, TripBrief t) async {
 Future<bool> endTrip(BuildContext context, TripBrief t) async {
   final messenger = ScaffoldMessenger.maybeOf(context), api = TripApi.instance;
   void tell(String text, FeedbackKind kind, [SnackBarAction? action]) {
-    if (messenger != null) AppFeedback.showOn(messenger, text, kind: kind, action: action, duration: action == null ? null : const Duration(seconds: 8));
+    if (messenger != null)
+      AppFeedback.showOn(messenger, text, kind: kind, action: action, duration: action == null ? null : const Duration(seconds: 8));
   }
 
   try {
@@ -97,7 +103,11 @@ class _NameCardState extends State<_NameCard> {
         textCapitalization: TextCapitalization.sentences,
         textInputAction: TextInputAction.done,
         onSubmitted: (_) => _keep(),
-        decoration: InputDecoration(labelText: 'Name', hintText: widget.trip.named ? null : widget.trip.title, helperText: 'Empty: named after its towns'),
+        decoration: InputDecoration(
+          labelText: 'Name',
+          hintText: widget.trip.named ? null : widget.trip.title,
+          helperText: 'Empty: named after its towns',
+        ),
       ),
       const SizedBox(height: AppSpacing.md),
       SizedBox(
@@ -162,17 +172,33 @@ class _TripsPageState extends State<TripsPage> {
   @override
   Widget build(BuildContext context) {
     final all = _trips, day = dayMeant(DateTime.now());
-    final open = [for (final t in all ?? const <TripBrief>[]) if (!t.closed) t];
-    final on = [for (final t in open) if (t.isOn(day)) t];
-    final over = [for (final t in open.reversed) if (!t.isOn(day) && (t.to?.isBefore(day) ?? false)) t, ...?all?.where((t) => t.closed)];
-    final coming = [for (final t in open) if (!on.contains(t) && !over.contains(t)) t];
+    final open = [
+      for (final t in all ?? const <TripBrief>[])
+        if (!t.closed) t,
+    ];
+    final on = [
+      for (final t in open)
+        if (t.isOn(day)) t,
+    ];
+    final over = [
+      for (final t in open.reversed)
+        if (!t.isOn(day) && (t.to?.isBefore(day) ?? false)) t,
+      ...?all?.where((t) => t.closed),
+    ];
+    final coming = [
+      for (final t in open)
+        if (!on.contains(t) && !over.contains(t)) t,
+    ];
     var order = 0;
     List<Widget> part(String title, List<TripBrief> trips) => [
       if (trips.isNotEmpty) PartTitle(title),
       for (final t in trips)
         Padding(
           padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-          child: Entrance(order: order++, child: _TripTile(trip: t, day: day, onTap: () => unawaited(_open(t)))),
+          child: Entrance(
+            order: order++,
+            child: _TripTile(trip: t, day: day, onTap: () => unawaited(_open(t))),
+          ),
         ),
     ];
     return AppPage.list(
@@ -187,7 +213,10 @@ class _TripsPageState extends State<TripsPage> {
                 for (var i = 0; i < 3; i++)
                   Padding(
                     padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                    child: _TripTile(trip: TripBrief(id: '$i', title: 'A trip to the hills', from: day, to: day, visits: 6), day: day),
+                    child: _TripTile(
+                      trip: TripBrief(id: '$i', title: 'A trip to the hills', from: day, to: day, visits: 6),
+                      day: day,
+                    ),
                   ),
               ],
             ),
@@ -212,7 +241,7 @@ class _TripTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = trip, on = t.isOn(day), over = t.closed || (t.to?.isBefore(day) ?? false);
-    final from = t.from, to = t.to ?? t.from;
+    final from = t.from, to = t.to ?? t.from, owed = over && TripMoney.instance.of(t.id).settle.isNotEmpty;
     final number = on
         ? 'Day ${daysBetween(from!, day) + 1} of ${t.days}'
         : from == null
@@ -230,13 +259,22 @@ class _TripTile extends StatelessWidget {
           padding: const EdgeInsets.all(AppSpacing.md),
           child: Row(
             children: [
-              IconDisc(on ? Iconsax.routing_2 : (over ? Iconsax.flag : Iconsax.calendar_1), size: 42, color: over ? AppColors.textSecondary : AppColors.primary),
+              IconDisc(
+                on ? Iconsax.routing_2 : (over ? Iconsax.flag : Iconsax.calendar_1),
+                size: 42,
+                color: over ? AppColors.textSecondary : AppColors.primary,
+              ),
               const SizedBox(width: AppSpacing.md),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15.5, height: 1.3, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
+                    Text(
+                      t.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 15.5, height: 1.3, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+                    ),
                     if (from != null)
                       Text(
                         from == to ? dayText(from) : '${dayText(from)} to ${dayText(to!)}',
@@ -245,11 +283,25 @@ class _TripTile extends StatelessWidget {
                         style: TextStyle(fontSize: 12.5, height: 1.4, color: AppColors.textSecondary),
                       ),
                     Text(
-                      [number, if (t.visits > 0) over && t.done > 0 ? '${t.done} of ${t.visits} places' : '${t.visits} ${t.visits == 1 ? 'place' : 'places'}'].join('  ·  '),
+                      [
+                        number,
+                        if (t.visits > 0)
+                          over && t.done > 0 ? '${t.done} of ${t.visits} places' : '${t.visits} ${t.visits == 1 ? 'place' : 'places'}',
+                      ].join('  ·  '),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12.5, height: 1.4, fontWeight: FontWeight.w600, color: on ? AppColors.primary : AppColors.textSecondary),
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        height: 1.4,
+                        fontWeight: FontWeight.w600,
+                        color: on ? AppColors.primary : AppColors.textSecondary,
+                      ),
                     ),
+                    if (owed)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: TripChip('Not settled yet', icon: Icons.handshake_outlined, color: AppColors.warningText),
+                      ),
                   ],
                 ),
               ),
@@ -275,7 +327,7 @@ class PastTripPage extends StatefulWidget {
 class _PastTripPageState extends State<PastTripPage> {
   TripView? _view;
   bool _failed = false, _busy = false;
-  final _open = <DateTime?>{};
+  TripPart _part = TripPart.memories;
 
   TripBrief get _trip => _view?.trips.firstOrNull ?? widget.trip;
 
@@ -339,73 +391,70 @@ class _PastTripPageState extends State<PastTripPage> {
   @override
   Widget build(BuildContext context) {
     final v = _view, t = _trip, now = DateTime.now();
-    final s = v == null ? null : sectionsOf(v.plan.items, now);
-    final days = s == null ? const <(DateTime?, List<TripItem>)>[] : [...s.earlier.reversed, if (s.today.isNotEmpty) (s.day, s.today), ...s.coming, if (s.anyDay.isNotEmpty) (null, s.anyDay)];
-    final items = v?.plan.items ?? const <TripItem>[];
-    int of(ItemKind k) => items.where((i) => i.kind == k && i.mark != TripMark.skipped).length;
+    final s = v == null ? null : sectionsOf(v.plan.items, now), items = v?.plan.items ?? const <TripItem>[];
+    void open(TripItem it) => unawaited(
+      showQuickCard<void>(
+        context,
+        builder: (_) => TripItemSheet(item: it, suggestions: const [], readOnly: true),
+      ),
+    );
     return AppPage.list(
-        title: t.title,
-        actions: [IconButton(tooltip: 'Name this trip', onPressed: v == null || _busy ? null : _name, icon: const Icon(Iconsax.edit_2))],
-        children: [
-          if (_failed) ...[
-            const PointLine(icon: Iconsax.cloud_cross, text: 'This trip could not be loaded'),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: FilledButton.tonal(onPressed: _load, child: const Text('Try again')),
+      title: t.title,
+      actions: [IconButton(tooltip: 'Name this trip', onPressed: v == null || _busy ? null : _name, icon: const Icon(Iconsax.edit_2))],
+      children: [
+        if (_failed) ...[
+          const PointLine(icon: Iconsax.cloud_cross, text: 'This trip could not be loaded'),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FilledButton.tonal(onPressed: _load, child: const Text('Try again')),
+          ),
+        ],
+        if (v != null) ...[
+          ValueListenableBuilder(
+            valueListenable: TripMoney.instance.purses,
+            builder: (_, all, _) => TripPartsRow(
+              parts: [TripPart.memories, TripPart.tickets, if (TripMoney.instance.served) TripPart.money],
+              at: _part,
+              look: {if (all[widget.trip.id]?.settle.isNotEmpty ?? false) TripPart.money},
+              onPick: (p) => setState(() => _part = p),
             ),
-          ],
-          if (v != null) ...[
-            GlanceGrid([
-              Glance(Iconsax.calendar_1, 'Days', '${t.days}'),
-              Glance(Iconsax.location, 'Places', '${of(ItemKind.visit)}'),
-              Glance(Iconsax.routing_2, 'Journeys', '${of(ItemKind.travel)}'),
-              Glance(Icons.hotel_outlined, 'Stays', '${of(ItemKind.stay)}'),
-            ]),
-            const PartTitle('Day by day'),
-            for (final (d, its) in days)
-              Padding(
-                padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                child: DayTile(
-                  day: d,
-                  today: s!.day,
-                  items: its,
-                  open: _open.contains(d),
-                  onTap: () => setState(() => _open.contains(d) ? _open.remove(d) : _open.add(d)),
-                  child: DayRows(
-                    items: its,
-                    day: d,
-                    now: now,
-                    onOpen: (it) => unawaited(showQuickCard<void>(context, builder: (_) => TripItemSheet(item: it, suggestions: const [], readOnly: true))),
-                  ),
-                ),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          EntranceScope(
+            key: ValueKey(_part),
+            child: switch (_part) {
+              TripPart.tickets => TicketsPart(items: items, rail: v.rail, now: now, onOpen: open),
+              TripPart.money => MoneyPart(trip: widget.trip.id, title: t.title, items: items, today: s!.day),
+              _ => MemoriesPart(days: [...s!.earlier.reversed, if (s.today.isNotEmpty) (s.day, s.today)], today: s.day, now: now, onOpen: open),
+            },
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.sm,
+            children: [
+              FilledButton.icon(
+                onPressed: _busy ? null : _again,
+                icon: const Icon(Iconsax.magic_star, size: 16),
+                label: const Text('Plan one like it'),
               ),
-            const SizedBox(height: AppSpacing.lg),
-            Wrap(
-              spacing: AppSpacing.sm,
-              runSpacing: AppSpacing.sm,
-              children: [
-                FilledButton.icon(
-                  onPressed: _busy ? null : _again,
-                  icon: const Icon(Iconsax.magic_star, size: 16),
-                  label: const Text('Plan one like it'),
-                ),
-                // What is over by its days would leave the plan again at once.
-                if (t.to != null && !t.to!.isBefore(s!.day))
-                  OutlinedButton.icon(
+              // What is over by its days would leave the plan again at once.
+              if (t.to != null && !t.to!.isBefore(s!.day))
+                OutlinedButton.icon(
                   onPressed: _busy ? null : () => _do(() => TripApi.instance.openTrip(widget.trip.id), then: true),
                   icon: const Icon(Iconsax.undo, size: 16),
                   label: const Text('Back on the plan'),
                 ),
-                TextButton.icon(
-                  onPressed: _busy ? null : _delete,
-                  style: TextButton.styleFrom(foregroundColor: AppColors.errorText),
-                  icon: const Icon(Iconsax.trash, size: 16),
-                  label: const Text('Delete'),
-                ),
-              ],
-            ),
-          ],
+              TextButton.icon(
+                onPressed: _busy ? null : _delete,
+                style: TextButton.styleFrom(foregroundColor: AppColors.errorText),
+                icon: const Icon(Iconsax.trash, size: 16),
+                label: const Text('Delete'),
+              ),
+            ],
+          ),
         ],
-      );
+      ],
+    );
   }
 }

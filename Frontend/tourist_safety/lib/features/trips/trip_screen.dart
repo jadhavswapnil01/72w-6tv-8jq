@@ -5,6 +5,7 @@
 import 'dart:async';
 
 import 'package:go_router/go_router.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart' show LatLng;
 import 'package:iconsax/iconsax.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -15,11 +16,13 @@ import '../../app/shell/tab_activity.dart';
 import '../../app/theme/tokens.dart';
 import '../../app/tour/spots.dart';
 import '../../app/tour/tour.dart';
+import '../../core/location/location_service.dart';
 import '../../core/ui/glance.dart';
 import '../../core/ui/motion.dart';
 import '../../core/ui/presentation.dart';
 import '../../main_screen.dart' show MainShell;
 import '../../utils/app_colors.dart';
+import '../../widgets/app_feedback.dart';
 import '../../widgets/loading_skeleton.dart';
 import '../ai/assistant/assistant_screen.dart';
 import '../ai/assistant/chat_cards.dart' show cardIcon;
@@ -27,18 +30,30 @@ import '../me/how_sheet.dart';
 import '../me/me_question.dart';
 import '../me/me_state.dart';
 import '../me/me_store.dart';
+import '../plans/day_plan.dart' show DayCard, daysOf;
+import '../plans/day_plan_editor.dart';
 import 'day_line.dart';
+import 'memories_tab.dart';
+import 'money_tab.dart';
+import 'move_sheet.dart';
 import 'now_faces.dart';
+import 'plan_day_page.dart';
 import 'plan_row.dart';
 import 'rail_card.dart';
+import 'replan_sheet.dart';
+import 'tickets_tab.dart';
 import 'today_list.dart';
 import 'trip_api.dart';
 import 'trip_around.dart';
 import 'trip_changes.dart';
+import 'trip_day.dart';
 import 'trip_editor.dart';
 import 'trip_header.dart';
 import 'trip_item_sheet.dart';
 import 'trip_marks.dart';
+import 'trip_money.dart';
+import 'trip_next_up.dart' show isOver;
+import 'trip_parts.dart';
 import 'trip_plan.dart';
 import 'trip_sections.dart';
 import 'trip_widgets.dart';
@@ -69,6 +84,8 @@ class _TripScreenState extends State<TripScreen> {
   final _days = <DateTime?, bool>{};
   bool _earlier = false;
   final _keys = <DateTime?, GlobalKey>{};
+  TripPart _part = TripPart.plan;
+  DateTime? _left;
 
   /// The words of the page ("in 20 min") move with the clock while it is looked at.
   Timer? _minute;
@@ -80,6 +97,13 @@ class _TripScreenState extends State<TripScreen> {
     super.initState();
     _api.changed.addListener(_reload);
     _tab.addListener(_onTab);
+    Tour.showing.addListener(_onTour);
+    askedTripPart.addListener(_onAsked);
+    if (askedTripPart.value case final p?) {
+      _part = p;
+      askedTripPart.value = null;
+    }
+    unawaited(TripMoney.instance.ready());
     _onTab();
     unawaited(_start());
   }
@@ -88,12 +112,33 @@ class _TripScreenState extends State<TripScreen> {
   void dispose() {
     _api.changed.removeListener(_reload);
     _tab.dispose();
+    Tour.showing.removeListener(_onTour);
+    askedTripPart.removeListener(_onAsked);
     _minute?.cancel();
     _scroll.dispose();
     super.dispose();
   }
 
+  void _onAsked() {
+    final part = askedTripPart.value;
+    if (part == null || !mounted) return;
+    askedTripPart.value = null;
+    setState(() => _part = part);
+  }
+
+  /// The tour points at things of the plan.
+  void _onTour() {
+    if (Tour.showing.value && _part != TripPart.plan && mounted) setState(() => _part = TripPart.plan);
+  }
+
   void _onTab() {
+    // Back after a while: the plan again, not the part they looked at then.
+    if (!_tab.value) {
+      _left ??= DateTime.now();
+    } else {
+      if (_left != null && DateTime.now().difference(_left!) > const Duration(minutes: 10)) _part = TripPart.plan;
+      _left = null;
+    }
     _minute?.cancel();
     _minute = _tab.value ? Timer.periodic(const Duration(minutes: 1), (_) => setState(() {})) : null;
     if (_tab.value && mounted && _view != null) setState(() {});
@@ -158,7 +203,10 @@ class _TripScreenState extends State<TripScreen> {
     final plan = _view?.plan;
     if (plan == null) return;
     final item = await Navigator.of(context).push<TripItem>(
-      MaterialPageRoute(builder: (_) => TripItemEditor(kind: kind, seed: seed, plan: plan), fullscreenDialog: true),
+      MaterialPageRoute(
+        builder: (_) => TripItemEditor(kind: kind, seed: seed, plan: plan),
+        fullscreenDialog: true,
+      ),
     );
     if (item != null && mounted) await _busy(() => _changes.add(context, item));
   }
@@ -233,6 +281,7 @@ class _TripScreenState extends State<TripScreen> {
       _picked = id;
       _days.clear();
       _earlier = false;
+      _part = TripPart.plan;
     });
     if (_scroll.hasClients) _scroll.jumpTo(0);
   }
@@ -241,7 +290,10 @@ class _TripScreenState extends State<TripScreen> {
     final a = s.action ?? const {};
     if (a['kind'] == 'rail') return showRailTicket(context, '${a['item']}');
     final item = _view?.plan.items.where((i) => i.id == s.item).firstOrNull;
-    final go = await showQuickCard<bool>(context, builder: (_) => _SuggestionCard(s: s, item: item));
+    final go = await showQuickCard<bool>(
+      context,
+      builder: (_) => _SuggestionCard(s: s, item: item),
+    );
     if (go != true || !mounted) return;
     switch (a['kind']) {
       case 'add_stay':
@@ -280,15 +332,85 @@ class _TripScreenState extends State<TripScreen> {
 
   Future<void> _open(TripItem item) async {
     final looks = _view?.forItem(item.id) ?? const <TripSuggestion>[];
-    final act = await showQuickCard<String>(context, builder: (_) => TripItemSheet(item: item, suggestions: looks, rail: _view?.rail[item.id]));
+    final act = await showQuickCard<String>(
+      context,
+      builder: (_) => TripItemSheet(item: item, suggestions: looks, rail: _view?.rail[item.id]),
+    );
     if (!mounted || act == null) return;
     final now = _view?.plan.items.where((i) => i.id == item.id).firstOrNull ?? item; // a check may have changed it
     if (act == 'edit') return _change(now);
+    if (act == 'move') return _move(now);
     if (act == 'remove') return _busy(() => _changes.remove(context, now));
     if (act.startsWith('m:')) return _mark(now, TripMark.values.asNameMap()[act.substring(2)]);
     if (act.startsWith('s:')) {
       if (looks.elementAtOrNull(int.parse(act.substring(2))) case final s?) await _onSuggestion(s);
     }
+  }
+
+  // -------------------------------------------------------------------------------------- managing a day
+
+  Future<void> _move(TripItem item) async {
+    final v = _view, now = _now();
+    if (v == null) return;
+    final s = sectionsOf(v.itemsOf(v.trips.where((t) => v.itemsOf(t).any((i) => i.id == item.id)).firstOrNull), now);
+    await _busy(() => moveItem(context, item, v.plan, s, now));
+  }
+
+  /// Where they are, while that is known and not old.
+  static LatLng? _here() => switch (LocationService.instance.lastFix.value) {
+    final f? when f.age < const Duration(minutes: 20) && f.accuracyM < 3000 => LatLng(f.lat, f.lon),
+    _ => null,
+  };
+
+  /// New times for the rest of today.
+  Future<void> _newTimes(TripPlan plan, TripSections s) async {
+    final made = await showReplan(context, plan: plan, s: s, now: _now(), here: _here());
+    if (made == null || !mounted) return;
+    if (made.change case final change?) {
+      await _busy(() => _changes.apply(context, change, said: made.said));
+    } else {
+      await _arrange(plan, s.day, s, without: made.without, anew: true);
+    }
+  }
+
+  /// The order of a day by hand, in the same editor as a plan of the chat.
+  Future<void> _arrange(TripPlan plan, DateTime day, TripSections s, {Set<String>? without, bool anew = false}) async {
+    final now = _now(), on = day == s.day && s.now?.kind == ItemKind.visit ? s.now : null, old = unticked(s, now);
+    final trip = TripDay.of(
+      plan,
+      day,
+      now,
+      on: on,
+      without:
+          without ??
+          {
+            if (day == s.day && !old.ahead)
+              for (final i in old.passed) i.id,
+          },
+      here: day == s.day ? _here() : null,
+      anew: anew,
+    );
+    if (trip == null || trip.free == 0) return AppFeedback.show(context, 'Nothing here can be moved', kind: FeedbackKind.info);
+    final got = await Navigator.of(
+      context,
+    ).push<DayCard>(MaterialPageRoute(builder: (_) => DayPlanEditor(card: {...trip.card, if (anew) 'new': true}), fullscreenDialog: true));
+    if (got == null || !mounted) return;
+    final made = daysOf(got).first, there = {for (final x in made.steps) x.key};
+    final out = [
+      for (final x in trip.day.steps)
+        if (!there.contains(x.key)) x.name,
+    ];
+    await _busy(
+      () => _changes.apply(
+        context,
+        (now) => trip.into(now, made),
+        said: switch (out.length) {
+          0 => 'Saved',
+          1 => '${out.single} is under Any day now',
+          final n => '$n places are under Any day now',
+        },
+      ),
+    );
   }
 
   void _onFace(FaceDo act, NowFace f, TripSections s) {
@@ -354,7 +476,11 @@ class _TripScreenState extends State<TripScreen> {
           children: [
             Positioned.fill(
               child: v == null
-                  ? (_loading ? _Loading(top: _top(context)) : Center(child: _Message(icon: Iconsax.cloud_cross, text: _error ?? 'Nothing here yet', onRetry: _load)))
+                  ? (_loading
+                        ? _Loading(top: _top(context))
+                        : Center(
+                            child: _Message(icon: Iconsax.cloud_cross, text: _error ?? 'Nothing here yet', onRetry: _load),
+                          ))
                   : RefreshIndicator(
                       edgeOffset: _top(context),
                       onRefresh: () => _load(again: false),
@@ -398,18 +524,41 @@ class _TripScreenState extends State<TripScreen> {
   Widget _body(TripView v, TripBrief? trip, TripBrief? own, List<TripItem> items, TripSections s, DateTime now, MeState? me) {
     final ids = {for (final i in items) i.id};
     // What is about something of today stands on its own line there.
-    final past = {for (final (_, its) in s.earlier) for (final i in its) i.id, if (s.stage == TripStage.on) for (final i in [...s.today, ?s.tonight]) i.id};
-    final warn = [for (final x in v.suggestions) if (x.warn && !past.contains(x.item) && (ids.contains(x.item) || !v.plan.items.any((i) => i.id == x.item))) x];
+    final past = {
+      for (final (_, its) in s.earlier)
+        for (final i in its) i.id,
+      if (s.stage == TripStage.on)
+        for (final i in [...s.today, ?s.tonight]) i.id,
+    };
+    final warn = [
+      for (final x in v.suggestions)
+        if (x.warn && !past.contains(x.item) && (ids.contains(x.item) || !v.plan.items.any((i) => i.id == x.item))) x,
+    ];
     final face = faceOf(s, now, me: me), known = s.seen ? me : null;
     final around = switch (s.stage) {
       TripStage.on => s.now?.spot ?? s.today.where((i) => !s.behind.contains(i.id)).firstOrNull?.spot ?? s.tonight?.place ?? s.today.lastOrNull?.spot,
       TripStage.over => null,
-      _ => [for (final (_, its) in s.coming) ...its, ...s.anyDay].where((i) => i.kind != ItemKind.travel).firstOrNull?.place ?? s.coming.firstOrNull?.$2.first.to,
+      _ =>
+        [for (final (_, its) in s.coming) ...its, ...s.anyDay].where((i) => i.kind != ItemKind.travel).firstOrNull?.place ??
+            s.coming.firstOrNull?.$2.firstOrNull?.to,
     };
-    final others = [for (final t in v.trips) if (t.id != trip?.id && (t.from?.isAfter(s.day) ?? true)) t];
+    final others = [
+      for (final t in v.trips)
+        if (t.id != trip?.id && (t.from?.isAfter(s.day) ?? true)) t,
+    ];
+
+    bool movable(TripItem i) => i.mark == null && !keepsTime(i) && (i.place?.placed ?? false);
+    VoidCallback? arrange(DateTime? day, List<TripItem> its) =>
+        day == null || day.isBefore(s.day) || its.where(movable).length < (its.length > 1 ? 1 : 2) ? null : () => unawaited(_arrange(v.plan, day, s));
+    VoidCallback? plan(DateTime? day, List<TripItem> its) {
+      if (day == null || day.isBefore(s.day) || its.where((i) => i.kind == ItemKind.visit).length > 1) return null;
+      final town = townOn(v.plan.withItems(items), day);
+      return town == null ? null : () => unawaited(openPlanDay(context, day, town));
+    }
 
     Widget rows(List<TripItem> its, DateTime? day) => DayRows(
       items: its,
+      onHold: arrange(day, its),
       day: day,
       now: now,
       onOpen: _open,
@@ -428,6 +577,11 @@ class _TripScreenState extends State<TripScreen> {
         open: _isOpen(day, s),
         onTap: () => setState(() => _days[day] = !_isOpen(day, s)),
         onAdd: day != null && day.isBefore(s.day) ? null : () => unawaited(_addMenu(day: day)),
+        town: its.isEmpty && day != null ? townOn(v.plan.withItems(items), day)?.city : null,
+        tools: [
+          if (arrange(day, its) case final go?) AddLine(icon: Iconsax.arrow_3, label: 'Arrange', onTap: go),
+          if (plan(day, its) case final go?) AddLine(icon: Iconsax.magic_star, label: 'Let Saarthi plan it', onTap: go),
+        ],
         child: rows(its, day),
       ),
     );
@@ -437,8 +591,8 @@ class _TripScreenState extends State<TripScreen> {
       physics: const AlwaysScrollableScrollPhysics(),
       padding: EdgeInsets.fromLTRB(AppSpacing.lg, _top(context), AppSpacing.lg, AppBars.bottomSpace(MediaQuery.paddingOf(context)) + AppSpacing.md),
       child: EntranceScope(
+        key: ValueKey((trip?.id, _part)),
         child: Column(
-          key: ValueKey(trip?.id),
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (v.keptAt != null) PointLine(icon: Iconsax.cloud_cross, text: 'Offline: as it was ${whenText(wireTime(v.keptAt!))}'),
@@ -455,72 +609,111 @@ class _TripScreenState extends State<TripScreen> {
                   ),
                 ),
               ),
-            Entrance(child: TripHead(s: s, onDay: (d) => _toDay(d, s))),
-            SizedBox(height: s.first == null ? 0 : AppSpacing.md),
-            TourSpot(
-              Spots.today,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Entrance(
-                    order: 1,
-                    child: NowCard(
-                      face: face,
-                      onDo: (act) => _onFace(act, face, s),
-                      onOpen: face.item == null ? null : () => unawaited(_open(face.item!)),
-                      sure: known?.sure,
-                      onHow: () => unawaited(showHow(context, plan: v.plan)),
-                      planOnly: s.stage == TripStage.on && MeStore.instance.on && known == null,
-                    ),
-                  ),
-                  // What Saarthi asks is about now.
-                  if (trip?.id == own?.id) const OpenQuestion(padding: EdgeInsets.only(top: AppSpacing.md)),
-                  ..._look(warn),
-                  if (s.stage == TripStage.on)
+            if (trip != null) ...[_parts(v, trip, items, s, now), const SizedBox(height: AppSpacing.md)],
+            if (trip != null && _part != TripPart.plan)
+              _other(v, trip, items, s, now)
+            else ...[
+              Entrance(
+                child: TripHead(s: s, onDay: (d) => _toDay(d, s)),
+              ),
+              SizedBox(height: s.first == null ? 0 : AppSpacing.md),
+              TourSpot(
+                Spots.today,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
                     Entrance(
-                      key: _keys[s.day] ??= GlobalKey(),
-                      order: 2,
-                      child: TodayList(
-                        s: s,
-                        now: now,
-                        roads: _tab.value,
-                        onOpen: _open,
-                        onMark: _mark,
-                        looks: v.forItem,
-                        onLook: _onSuggestion,
-                        onAdd: () => unawaited(_addMenu(day: s.day)),
-                        onPick: () => unawaited(_pickBed(s.day, _town(s))),
+                      order: 1,
+                      child: NowCard(
+                        face: face,
+                        onDo: (act) => _onFace(act, face, s),
+                        onOpen: face.item == null ? null : () => unawaited(_open(face.item!)),
+                        sure: known?.sure,
+                        onHow: () => unawaited(showHow(context, plan: v.plan)),
+                        planOnly: s.stage == TripStage.on && MeStore.instance.on && known == null,
                       ),
                     ),
-                ],
+                    // What Saarthi asks is about now.
+                    if (trip?.id == own?.id) const OpenQuestion(padding: EdgeInsets.only(top: AppSpacing.md)),
+                    ..._look(warn),
+                    if (s.stage == TripStage.on)
+                      Entrance(
+                        key: _keys[s.day] ??= GlobalKey(),
+                        order: 2,
+                        child: TodayList(
+                          s: s,
+                          now: now,
+                          roads: _tab.value,
+                          onOpen: _open,
+                          onMark: _mark,
+                          looks: v.forItem,
+                          onLook: _onSuggestion,
+                          onAdd: () => unawaited(_addMenu(day: s.day)),
+                          onPick: () => unawaited(_pickBed(s.day, _town(s))),
+                          behind: behindBy(s, now),
+                          onNew: now.hour >= 4 && now.hour < 22 && s.today.any((i) => movable(i) && i.id != s.now?.id)
+                              ? () => unawaited(_newTimes(v.plan, s))
+                              : null,
+                          onArrange: now.hour < 4 || now.hour >= 22 ? null : arrange(s.day, s.today),
+                          onPlan: now.hour < 4 || now.hour >= 19 ? null : plan(s.day, s.today),
+                        ),
+                      ),
+                  ],
+                ),
               ),
-            ),
-            TripAround(spot: around, items: items, now: now, title: s.stage == TripStage.on ? null : _worth(around)),
-            if (s.coming.isNotEmpty) ...[
-              PartTitle(s.stage == TripStage.on ? 'Coming up' : 'Day by day'),
-              for (final (d, its) in s.coming) tile(d, its),
-            ],
-            if (s.anyDay.isNotEmpty) ...[const PartTitle('Any day'), tile(null, s.anyDay)],
-            if (s.stage == TripStage.over) ...[
-              const PartTitle('Day by day'),
-              if (s.today.isNotEmpty) tile(s.day, s.today),
-              for (final (d, its) in s.earlier) tile(d, its),
-            ] else if (s.earlier.isNotEmpty) ...[
-              const SizedBox(height: AppSpacing.lg),
-              _Earlier(days: s.earlier, today: s.day, open: _earlier, onTap: () => setState(() => _earlier = !_earlier)),
-              const SizedBox(height: AppSpacing.sm),
-              if (_earlier)
+              TripAround(spot: around, items: items, now: now, title: s.stage == TripStage.on ? null : _worth(around)),
+              if (s.ahead.isNotEmpty) ...[
+                PartTitle(s.stage == TripStage.on ? 'Coming up' : 'Day by day'),
+                for (final (d, its) in s.ahead) tile(d, its),
+              ],
+              if (s.anyDay.isNotEmpty) ...[const PartTitle('Any day'), tile(null, s.anyDay)],
+              if (s.stage == TripStage.over) ...[
+                const PartTitle('Day by day'),
+                if (s.today.isNotEmpty) tile(s.day, s.today),
                 for (final (d, its) in s.earlier) tile(d, its),
-            ],
-            if (others.isNotEmpty) ...[
-              const SizedBox(height: AppSpacing.sm),
-              _OtherTrips(next: others.first, day: s.day, onTap: _trips),
+              ] else if (s.earlier.isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.lg),
+                _Earlier(days: s.earlier, today: s.day, open: _earlier, onTap: () => setState(() => _earlier = !_earlier)),
+                const SizedBox(height: AppSpacing.sm),
+                if (_earlier)
+                  for (final (d, its) in s.earlier) tile(d, its),
+              ],
+              if (others.isNotEmpty) ...[const SizedBox(height: AppSpacing.sm), _OtherTrips(next: others.first, day: s.day, onTap: _trips)],
             ],
           ],
         ),
       ),
     );
   }
+
+  Widget _parts(TripView v, TripBrief trip, List<TripItem> items, TripSections s, DateTime now) => ValueListenableBuilder(
+    valueListenable: TripMoney.instance.purses,
+    builder: (_, all, _) => TripPartsRow(
+      parts: [
+        for (final p in TripPart.values)
+          if (p != TripPart.money || TripMoney.instance.served) p,
+      ],
+      at: _part,
+      look: {
+        if (items.any((i) => i.status == 'waitlist' && !isOver(i, now) && (v.rail[i.id]?.chartMade(now) ?? false))) TripPart.tickets,
+        if (s.stage == TripStage.over && (all[trip.id]?.settle.isNotEmpty ?? false)) TripPart.money,
+      },
+      onPick: (p) => setState(() => _part = p),
+    ),
+  );
+
+  /// The parts beside the plan.
+  Widget _other(TripView v, TripBrief trip, List<TripItem> items, TripSections s, DateTime now) => switch (_part) {
+    TripPart.tickets => TicketsPart(items: items, rail: v.rail, now: now, onOpen: _open, onImport: () => unawaited(context.push(Routes.tripImport))),
+    TripPart.money => MoneyPart(trip: trip.id, title: trip.title, items: items, today: s.day, last: s.stage == TripStage.on ? s.last : null),
+    _ => MemoriesPart(
+      days: [if (s.today.isNotEmpty) (s.day, s.today), ...s.earlier],
+      today: s.day,
+      now: now,
+      onOpen: _open,
+      onTrips: () => unawaited(_trips()),
+    ),
+  };
 
   static String? _worth(TripSpot? spot) => spot == null ? null : 'Worth seeing in ${spot.city ?? spot.name}';
 
@@ -576,7 +769,10 @@ class _Earlier extends StatelessWidget {
     return _Line(
       icon: Iconsax.clock,
       title: one == null ? 'Earlier' : (daysBetween(one, today) == 1 ? 'Yesterday' : dayText(one)),
-      line: [if (one == null) '${days.length} days', doneWords([for (final (_, its) in days) ...its])].join('  ·  '),
+      line: [
+        if (one == null) '${days.length} days',
+        doneWords([for (final (_, its) in days) ...its]),
+      ].join('  ·  '),
       open: open,
       onTap: onTap,
     );
@@ -645,7 +841,11 @@ class _Line extends StatelessWidget {
               AnimatedRotation(
                 turns: open ?? false ? 0.5 : 0,
                 duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : AppMotion.medium,
-                child: Icon(open == null ? Iconsax.arrow_right_3 : Iconsax.arrow_down_1, size: open == null ? 16 : 18, color: AppColors.textSecondary),
+                child: Icon(
+                  open == null ? Iconsax.arrow_right_3 : Iconsax.arrow_down_1,
+                  size: open == null ? 16 : 18,
+                  color: AppColors.textSecondary,
+                ),
               ),
             ],
           ),
@@ -710,14 +910,22 @@ class _Loading extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final day = DateTime(2026, 5, 4);
-    TripItem it(String name, String at) => TripItem(id: name, kind: ItemKind.visit, place: TripSpot(name: name), start: '2026-05-04T$at');
+    TripItem it(String name, String at) => TripItem(
+      id: name,
+      kind: ItemKind.visit,
+      place: TripSpot(name: name),
+      start: '2026-05-04T$at',
+    );
     final items = [it('The old palace', '10:00'), it('A garden by the lake', '13:00'), it('The evening market', '18:00')];
     return LoadingSkeleton(
       child: ListView(
         physics: const NeverScrollableScrollPhysics(),
         padding: EdgeInsets.fromLTRB(AppSpacing.lg, top, AppSpacing.lg, 0),
         children: [
-          NowCard(face: NowFace(Iconsax.location, 'NEXT', items.first.label, line: '10:00 am'), onDo: (_) {}),
+          NowCard(
+            face: NowFace(Iconsax.location, 'NEXT', items.first.label, line: '10:00 am'),
+            onDo: (_) {},
+          ),
           const PartTitle('Today'),
           TripCard(
             padding: const EdgeInsets.all(AppSpacing.md),
@@ -801,7 +1009,10 @@ class _AddMenu extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(title, style: TextStyle(fontSize: big ? 16 : 15, fontWeight: FontWeight.w700)),
+                      Text(
+                        title,
+                        style: TextStyle(fontSize: big ? 16 : 15, fontWeight: FontWeight.w700),
+                      ),
                       const SizedBox(height: 2),
                       Text(line, style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
                     ],
@@ -822,8 +1033,7 @@ class _AddMenu extends StatelessWidget {
           const Text('Add to your trip', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
           const SizedBox(height: AppSpacing.md),
         ],
-        tile('import', Iconsax.document_upload, 'Import tickets and plans', 'PDF, screenshots, photos, a message or your voice',
-            big: true),
+        tile('import', Iconsax.document_upload, 'Import tickets and plans', 'PDF, screenshots, photos, a message or your voice', big: true),
         const SizedBox(height: AppSpacing.sm),
         tile('travel', Iconsax.routing_2, 'A journey', 'Train, bus, flight, your own car or bike, a cab'),
         const SizedBox(height: AppSpacing.sm),
@@ -850,11 +1060,14 @@ class _Message extends StatelessWidget {
       children: [
         IconDisc(icon, size: 56, color: AppColors.textSecondary),
         const SizedBox(height: AppSpacing.md),
-        Text(text, textAlign: TextAlign.center, style: TextStyle(color: AppColors.textSecondary)),
+        Text(
+          text,
+          textAlign: TextAlign.center,
+          style: TextStyle(color: AppColors.textSecondary),
+        ),
         const SizedBox(height: AppSpacing.md),
         FilledButton.tonal(onPressed: onRetry, child: const Text('Try again')),
       ],
     ),
   );
 }
-

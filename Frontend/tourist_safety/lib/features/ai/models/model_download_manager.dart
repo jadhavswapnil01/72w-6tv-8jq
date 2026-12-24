@@ -8,6 +8,7 @@ import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:saarthi_core/saarthi_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/net/wifi_only.dart';
 import '../engine/edge_ai_runtime.dart';
 import 'download_notifier.dart';
 import 'download_policy.dart';
@@ -86,6 +87,7 @@ class ModelDownloadManager {
       });
 
   Future<void> _initialize() async {
+    await WifiOnly.read();
     final prefs = await SharedPreferences.getInstance();
     final saved = prefs.getString(_entriesKey);
     if (saved != null) {
@@ -193,13 +195,8 @@ class ModelDownloadManager {
       ..remove(id)
       ..[id] = entry; // newest last, so it leads "Recent downloads"
     await _saveEntries();
-    final stats = await SaarthiCore.getDeviceStats();
-    final wifiOnly =
-        stats.dataSaver ||
-        ((await SharedPreferences.getInstance()).getBool(
-              wifiOnlyDownloadsKey,
-            ) ??
-            false);
+    final wifiOnly = await _wifiOnly();
+    if (wifiOnly) await WifiOnly.apply();
     final token =
         (await HfTokenStore.read()) ??
         (kReleaseMode ? '' : const String.fromEnvironment('HUGGINGFACE_TOKEN'));
@@ -347,7 +344,7 @@ class ModelDownloadManager {
       final status = transfer.statusNotifier.value;
       final phase = phaseFor(
         status,
-        held: transfer.holdReasonNotifier.value != TransferHoldReason.none,
+        held: (transfer.holdReasonNotifier.value != TransferHoldReason.none || WifiOnly.holds),
       );
       switch (phase) {
         case DownloadPhase.verifying:
@@ -524,36 +521,5 @@ class ModelDownloadManager {
     );
   }
 
-  Future<bool> _wifiOnly() async {
-    final stats = await SaarthiCore.getDeviceStats();
-    return stats.dataSaver ||
-        ((await SharedPreferences.getInstance()).getBool(
-              wifiOnlyDownloadsKey,
-            ) ??
-            false);
-  }
-
-  /// Re-applies the Wi-Fi-only choice to downloads in progress: pause, then resume the same
-  /// task with the new constraint (partial data is kept). Best effort: verify on a device;
-  /// if the downloader ignores it, the setting still applies to every new or retried download.
-  Future<void> applyNetworkPolicy() async {
-    await initialize();
-    final wifiOnly = await _wifiOnly();
-    for (final id in _bound.keys.toList()) {
-      final phase = current(id).phase;
-      if (phase != DownloadPhase.downloading &&
-          phase != DownloadPhase.queued &&
-          phase != DownloadPhase.waitingForNetwork)
-        continue;
-      final task = _downloader.transfers.forId(id)?.task;
-      if (task is! DownloadTask || task.requiresWiFi == wifiOnly) continue;
-      try {
-        await _downloader.pause(task);
-        await _downloader.resume(task.copyWith(requiresWiFi: wifiOnly));
-        debugPrint('[models] $id now wifiOnly=$wifiOnly');
-      } catch (e) {
-        debugPrint('[models] could not re-apply network policy to $id: $e');
-      }
-    }
-  }
+  Future<bool> _wifiOnly() async => await WifiOnly.read() || (await SaarthiCore.getDeviceStats()).dataSaver;
 }

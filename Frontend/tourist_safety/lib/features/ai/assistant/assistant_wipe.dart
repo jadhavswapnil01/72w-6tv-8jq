@@ -3,10 +3,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../reminders/did_reminders.dart';
 import 'assistant_store.dart';
+import 'forgotten_chats.dart';
 
 /// Preference keys that describe where the traveller has been or what the assistant knows of them.
 const _personalKeys = [
   'ai_last_city', 'ai_last_city_cell', 'ai_last_city_names', 'ai_last_city_seen', 'ai_guide_sync_at', 'ai_answer_length', //
+  ForgottenChats.key,
 ];
 
 /// Removes what the assistant keeps about the signed-in traveller: saved conversations, reminders at a time and

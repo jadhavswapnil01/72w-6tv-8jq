@@ -19,6 +19,7 @@ import '../decisions/decisions.dart';
 import '../dev/dev_access.dart';
 import '../guide/city_pack.dart';
 import '../trips/trip_api.dart';
+import '../trips/trip_plan.dart';
 import 'derive.dart';
 import 'me_question.dart';
 import 'me_question_notes.dart';
@@ -56,6 +57,9 @@ class MeStore with WidgetsBindingObserver {
 
   /// Null: this account does not have it, or nothing is known yet.
   final ValueNotifier<MeState?> state = ValueNotifier(null);
+
+  /// The plan the phone's own state was worked out with.
+  TripPlan? plan;
 
   bool _started = false;
   bool? _switched;
@@ -200,7 +204,7 @@ class MeStore with WidgetsBindingObserver {
       }
     }
     final seen = Seen(fixes, motions, indiaClock(DateTime.now())), last = seen.last;
-    final plan = (await TripApi.instance.kept())?.plan;
+    final plan = this.plan = (await TripApi.instance.kept())?.plan;
     if (last == null && (plan == null || plan.isEmpty)) return null;
     final pack = last == null ? null : await CityPacks.instance.near(last.lat, last.lng, withinKm: 25);
     final stays = seen.parts.whereType<Stay>().toList();
@@ -321,6 +325,7 @@ class MeStore with WidgetsBindingObserver {
 
   Future<void> clear() async {
     state.value = null;
+    plan = null;
     _switched = null;
     _at = null;
     _timer?.cancel();

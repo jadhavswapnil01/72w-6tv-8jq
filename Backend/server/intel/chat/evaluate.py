@@ -1,4 +1,4 @@
-"""Judges Saarthi's answers with the real models: 60 invented situations (test/answers/cases.json), each with what the
+"""Judges Saarthi's answers with the real models: 68 invented situations (test/answers/cases.json), each with what the
 tools would return, what the answer must hold and what it must not say. Run by hand before a new instruction or model
 goes live (needs the Gemini keys, no database); the pipeline `answers` does the same with the repository's keys.
 
@@ -26,7 +26,7 @@ from ... import switches
 from ..llm import LLMError
 from ..llm.run import TRAIL, run_json
 from ..trips import plan as plan_mod
-from . import agent, claims, day_plan, prompt, route, tools
+from . import agent, claims, day_plan, prompt, route, thread, tools
 from .gate import rest
 
 CASES = Path(__file__).parents[3] / "test" / "answers" / "cases.json"
@@ -222,7 +222,8 @@ under the answer, so pointing to them is fine."""
 
 
 async def judge(case: dict, r: Result, situation: str) -> Optional[Verdict]:
-    prompt = (f"Situation:\n{situation}\n\nTheir message: {case['q']}\n\nWhat the tools returned: "
+    said = "\n".join(f"{'They' if who == 'user' else 'Saarthi'} said before: {text}" for who, text in case.get("history", []))
+    prompt = (f"Situation:\n{situation}\n\n{said}\nTheir message: {case['q']}\n\nWhat the tools returned: "
               f"{json.dumps(case.get('tools') or {}, ensure_ascii=False)[:3500]}\n\nA good answer: {case['good']}\n\n"
               f"Saarthi's answer:\n{r.text}")
     try:
@@ -236,24 +237,28 @@ async def one(case: dict, models: Optional[list[str]], judged: bool) -> Result:
     mem = [{"key": k, "label": k, "value": v} for k, v in (case.get("about") or {}).items()]
     ctx.wants = claims.wants(case["q"])
     _calls.set(canned(case))
-    contents = agent.conversation([{"role": who, "content": said} for who, said in case.get("history", [])])
-    contents.append({"role": "user", "parts": [{"text": case["q"]}]})
+    before = [(who, said) for who, said in case.get("history", [])]
+    contents = agent.conversation([{"role": who, "content": said} for who, said in before])
+    ctx.shown = thread.cards([SimpleNamespace(role="assistant", blocks=case.get("shown", []))])
+    reply = thread.reply(case["q"], before)
     TRAIL.set(trail := [])
     begun = started = time.monotonic()
     first = None
     switches.as_developer()                                     # with all that is ready, also what others do not have yet
-    r.look = look = await route.look(case["q"], moment=prompt.moment_text(ctx, ctx.plan), before=list(case.get("history", [])))
+    r.look = look = await route.look(case["q"], moment=prompt.moment_text(ctx, ctx.plan), before=before, reply=reply)
     r.looked = time.monotonic() - started
+    asks = agent.take_up(ctx, case["q"], look, reply, before)
+    contents.append({"role": "user", "parts": agent.said_now(case["q"], look, reply)})
     look = route.adjust(look, moving=bool(plan_mod.moment(ctx.plan, ctx.now).travelling))
     facts = prompt.facts(ctx, look, mem=mem, plan=ctx.plan)
     situation = facts + "\n" + plan_mod.brief(ctx.plan)
-    ctx.in_english, drawn = look.query, day_plan.is_drawn(ctx, look, case["q"])
+    ctx.in_english, drawn = look.query, day_plan.is_drawn(ctx, look, asks)
     if drawn and look.lane == "best" and not look.hard:
         look.lane = "smart"
-    system = prompt.system(look, facts, ctx.language, message=case["q"], can_ask=True, plan_card=drawn)
+    system = prompt.system(look, facts, ctx.language, message=asks, can_ask=True, plan_card=drawn)
     for attempt in range(3):                            # a minute's limit reached: wait for the next one
         try:
-            async for ev in agent.think(ctx, list(contents), system, look, case["q"], facts=facts, models=models, live=True):
+            async for ev in agent.think(ctx, list(contents), system, look, asks, facts=facts, models=models, live=True):
                 if "answer" in ev:
                     r.text, raw, r.model, r.next, shown = (ev["answer"][k] for k in ("text", "raw", "model", "next", "shown"))
                     r.changed, r.put_right = rest(r.text.strip(), shown) is None, ev["answer"]["put_right"]

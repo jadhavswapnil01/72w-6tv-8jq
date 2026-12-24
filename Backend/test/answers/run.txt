@@ -7,4 +7,5 @@
 # answered at best, and what a model left out had counted as "goes on, stay away". Now every answer must be whole.
 # Second run: 94 of 94 with 3.5 Flash-Lite, 90 with 3.1 (94 when it thinks first); Gemma answered 20 and 0. Third run: with 57
 # fresh stories worded like real headlines, written after the question to the models and labelled before any model saw them.
---stories --models gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-3.1-flash-lite=low,gemini-3.5-flash-lite=low
+# 3.5.2: what is only clear with what was said before: "ok" to an offer, a no, "the second one", what they told earlier.
+--only talk,chat --show 12

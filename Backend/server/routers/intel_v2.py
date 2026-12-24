@@ -16,7 +16,7 @@ from typing import Any, Literal, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from server.db import Authority, AuthorityRole, Tourist
@@ -373,6 +373,35 @@ async def near_places(lat: float = Query(..., ge=-90, le=90), lng: float = Query
             "credit": "Google Maps" if any(p.source == "google" for p in got.places) else None}
 
 
+class RouteIn(BaseModel):
+    start: tuple[float, float] = Field(alias="from")        # lat, lng
+    end: tuple[float, float] = Field(alias="to")
+    mode: Literal["walk", "drive"] = "walk"
+
+    @field_validator("start", "end")
+    @classmethod
+    def _on_earth(cls, v: tuple[float, float]) -> tuple[float, float]:
+        if not (-90 <= v[0] <= 90 and -180 <= v[1] <= 180):
+            raise ValueError("lat, lng")
+        return v
+
+
+@router.post("/route")
+async def ways_there(body: RouteIn, user: Tourist = Depends(get_current_user), s: AsyncSession = Depends(intel_db.get_session)):
+    """Up to three ways between two points as they are now, rated by the risk zones they lead through, the safest first. Neither
+    point is written down."""
+    _ready()
+    from ..intel import routing
+    from ..intel.cities import km
+    from ..intel.common import cache
+    if await cache.incr_window(f"intel:route:rl:{_uid(user)}:{datetime.now(timezone.utc):%Y%m%d%H}", 3700) > 60:
+        raise HTTPException(429, "Too many ways asked for; try again later.")
+    far = km(*body.start, *body.end)
+    if far > (40 if body.mode == "walk" else 900):
+        return {"ways": []}
+    return {"ways": await routing.ways(s, body.start, body.end, body.mode)}
+
+
 class ChatPoint(BaseModel):
     lat: float = Field(..., ge=-90, le=90)
     lng: float = Field(..., ge=-180, le=180)
@@ -576,6 +605,19 @@ async def chat_history(conversation_id: str, user: Tourist = Depends(get_current
     return {"conversation_id": conversation_id,
             "turns": [{"role": r.role, "text": r.text, "blocks": r.blocks, "at": r.created_at.isoformat()
                        if r.created_at else None} for r in rows]}
+
+
+@router.delete("/chat/{conversation_id}")
+async def chat_forget(conversation_id: str, user: Tourist = Depends(get_current_user), s: AsyncSession = Depends(intel_db.get_session)):
+    """They deleted this chat on their phone: its messages and its summary go here too, so that no later chat comes back to it."""
+    _ready()
+    from ..intel.common import cache
+    from ..intel.models import ChatTurn
+    gone = (await s.execute(delete(ChatTurn).where(ChatTurn.conversation_id == conversation_id, ChatTurn.user_id == _uid(user)))).rowcount
+    await s.commit()
+    if gone:
+        await cache.set_json(f"chat:gist:{conversation_id}", {}, 60)
+    return {"deleted": gone or 0}
 
 
 class BlockEvent(BaseModel):

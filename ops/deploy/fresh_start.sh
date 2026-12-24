@@ -34,7 +34,7 @@ MYSQL_TABLES=(
   entity_ratings user_blocks user_reports call_attempts access_logs cell_contributions
   tourists
 )
-PG_TABLES=(chat_turns user_memory chat_cache traces feedback kept observations claims me_pauses me_questions trips)
+PG_TABLES=(chat_turns user_memory chat_cache traces feedback kept observations claims me_pauses me_questions trips trip_money)
 FILE_DIRS=(chat_media group_photos evidence)
 SERVICES=(dtid_backend dtid_worker dtid_scheduler)
 

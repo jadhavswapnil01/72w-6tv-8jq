@@ -346,15 +346,17 @@ List<DayStep> putIn(PlannedDay day, DayStep place, {DateTime? now}) {
 
 /// The day worked out by the server: opening hours, roads, how long people usually stay, and what the trip holds. They set
 /// out at [begins]. [inOrder]: exactly in this order, else the best one. What has begun today stays as it is, and only the
-/// rest is asked for. Null for a day without a date, and when nothing is left of it.
-Future<PlannedDay?> arrangeDay(DayCard card, PlannedDay day, {required int begins, required bool inOrder, DateTime? now}) async {
+/// rest is asked for. Null for a day without a date, and when nothing is left of it. [fit]: the day runs late; in this order
+/// while everything fits, else without the least important, which the day then names under `left`.
+Future<PlannedDay?> arrangeDay(DayCard card, PlannedDay day, {required int begins, required bool inOrder, bool fit = false, DateTime? now}) async {
   final date = day.date;
   if (date == null) return null;
   now ??= DateTime.now();
   final begun = day.steps.take(begunOf(day, now)).toList(), ahead = day.steps.skip(begun.length).toList();
   if (ahead.isEmpty) return day;
   final onTheWay = inOrder && daysBetween(now, date) == 0; // [inOrder] has looked at the clock already
-  final from = begun.map((s) => s.at).nonNulls.lastOrNull;
+  final trip = card['trip'] == true; // a day of the trip itself: it says all there is, also what is booked
+  final from = begun.map((s) => s.at).nonNulls.lastOrNull ?? (trip ? day.from : null);
   final asked = (card['asked'] as Map?)?.cast<String, Object?>() ?? const {};
   final answer = await ChatV2Api.instance.send(
     'POST',
@@ -370,14 +372,25 @@ Future<PlannedDay?> arrangeDay(DayCard card, PlannedDay day, {required int begin
       'pace': ?asked['pace'],
       'stops': [
         for (final s in ahead)
-          {'key': s.key, 'name': s.name, 'lat': ?s.at?.latitude, 'lng': ?s.at?.longitude, 'stay': ?s.chosen?.clamp(10, 600)},
+          {
+            'key': s.key,
+            'name': s.name,
+            'lat': ?s.at?.latitude,
+            'lng': ?s.at?.longitude,
+            'stay': ?(trip && s.fixed ? s.usual : s.chosen)?.clamp(10, 600),
+            if (trip && s.fixed) 'at': hourMinute(s.booked),
+            if (trip && s.raw['own'] == true) 'own': true,
+          },
       ],
       'keep_order': inOrder,
+      if (trip) ...{'use_trip': false, 'end': ?card['until']},
+      if (fit) 'fit': true,
     },
   );
   final made = answer is Map ? answer['card'] : null;
   if (made is! Map) return null;
-  final rest = PlannedDay(made.cast<String, Object?>());
+  var rest = PlannedDay(made.cast<String, Object?>());
+  if (trip) rest = _known(rest, ahead);
   if (begun.isEmpty) return rest;
   final had = {for (final s in begun) s.key};
   final steps = [
@@ -391,6 +404,23 @@ Future<PlannedDay?> arrangeDay(DayCard card, PlannedDay day, {required int begin
       if (e.key != 'from') e.key: e.value,
     'from': ?day.raw['from'],
   }).withSteps([...begun, ...steps]);
+}
+
+/// [day] with what the trip knows of its steps and the server does not send back: what is booked, a train to catch.
+PlannedDay _known(PlannedDay day, List<DayStep> had) {
+  final was = {for (final s in had) s.key: s};
+  return day.withSteps([
+    for (final s in day.steps)
+      if (was[s.key] case final w?)
+        DayStep({
+          ...s.raw,
+          for (final k in const ['kind', 'fixed', 'item', 'own', 'gplace', 'category']) k: ?w.raw[k],
+          if (s.raw['place_id'] == null) ...{'icon': ?w.raw['icon'], 'note': ?w.raw['note']},
+          if (w.fixed && s.start != w.booked) 'at': hourMinute(w.booked),
+        })
+      else
+        s,
+  ]);
 }
 
 // --------------------------------------------------------------------------------------------------------- the trip

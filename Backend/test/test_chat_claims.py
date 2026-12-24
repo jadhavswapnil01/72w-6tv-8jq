@@ -162,7 +162,7 @@ async def test_what_it_says_it_remembers_is_saved(monkeypatch):
         assert kw["tool_config"]["functionCallingConfig"]["allowedFunctionNames"] == ["remember"]
         return SimpleNamespace(data=[{"name": "remember", "args": {"key": "diet", "value": "vegetarian"}}])
 
-    async def put(s, user_id, key, value, source="chat"):
+    async def put(s, user_id, key, value, source="chat", instead=True):
         kept.append((key, value))
         return {"key": key} if user_id != "full" else None
     monkeypatch.setattr(agent, "generate", generate)

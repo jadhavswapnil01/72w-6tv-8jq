@@ -37,7 +37,7 @@ from ..trips import plan as plan_mod
 from .. import db as intel_db
 from .. import trace
 from ... import switches
-from . import answers, cards, claims, day_plan, gate, memory, prompt, route, tools, whereabouts
+from . import answers, cards, claims, day_plan, gate, memory, prompt, route, thread, tools, whereabouts
 
 logger = logging.getLogger(__name__)
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -48,13 +48,15 @@ LIMITS = {"quick": (40, 9, 6), "smart": (55, 16, 12), "best": (70, 28, 24)}
 WAIT_S = 8                      # for the first words of one call: whole answers of the better models took 3 s, the longest 7.8
 MOST = {"web_search": 2, "weather": 2, "search_guide": 3, "plan_day": 3, "nearby": 3}   # how often one tool may run in a turn
 _ENOUGH = {"note": "Looked up often enough. Write the answer from what you have and say in a few words what was not found."}
-HISTORY_TURNS = 6               # messages kept word for word (older ones come back through recall and the gist)
+HISTORY_TURNS = 10              # the last messages, always kept word for word (older ones come back through recall and the gist)
+GIST_EVERY = 6                  # messages beyond them that are folded into the gist at once; until then they are kept too
+MOST_TURNS = HISTORY_TURNS + 2 * GIST_EVERY - 2          # word for word at most, when the gist could not be written
 SHOWN_TURNS = 10                # a card is not shown again within this many messages
+LONG, SHORT, NEWEST = 1500, 500, 4                       # letters of the newest messages, and of the ones before
+LAST_CHAT_H = 36                # a new chat still knows how one ended that is not older than this
 TASK_OF = {"quick": "chat_quick", "smart": "chat_smart", "best": "chat_best"}
 
-VERBATIM_MESSAGES = HISTORY_TURNS
 RECALL_PAIRS = 3               # older exchanges brought back because they bear on this message
-GIST_EVERY = 6                 # messages that leave the verbatim window before the gist is rewritten
 _STOP = set("""a an the and or but if then than to of in on at for from by with about into over after before is are
 was were be been being am do does did have has had i you he she it we they me my your our their this that these
 those there here what which who whom whose when where why how can could would should will shall may might must
@@ -111,10 +113,10 @@ def _clip(t: str, n: int) -> str:
 
 
 GIST_PROMPT = """Below is the summary so far of a chat between a traveller and Saarthi (a travel companion app),
-then the next messages. Write the new summary: at most 90 words, plain sentences, no lists. Keep what will matter
-later in this chat: where they are and are going, who they travel with, plans and choices made, places and things
-talked about (with names), questions still open, and preferences they showed. Drop greetings and anything already
-done with.
+then the next messages. Write the new summary: at most 110 words, plain sentences, no lists. Keep what will matter
+later in this chat: where they are and are going, who they travel with, what they chose or turned down (with names,
+days and times), places and things talked about, what Saarthi offered and is still open, and preferences they
+showed. Where something was changed later, only the last word counts. Drop greetings and anything done with.
 
 Summary so far: {old}
 
@@ -122,9 +124,20 @@ Next messages:
 {turns}"""
 
 
-async def gist(conversation_id: str) -> Optional[str]:
+async def _gist(conversation_id: str) -> tuple[str, int]:
+    """(the summary of a chat, the number of the last message it holds)."""
     hit = await cache.get_json(f"chat:gist:{conversation_id}")
-    return hit.get("text") if isinstance(hit, dict) else None
+    return (hit.get("text") or "", int(hit.get("upto") or 0)) if isinstance(hit, dict) else ("", 0)
+
+
+def _window(rows: list[ChatTurn], upto: int) -> list[ChatTurn]:
+    """The messages the model reads word for word: all that the summary does not hold, so nothing falls in between, and always the last
+    ones."""
+    said = [r for r in rows if r.role != "event"]
+    if len(said) <= HISTORY_TURNS:
+        return rows
+    first = min(said[-HISTORY_TURNS].id, max(next((r.id for r in said if r.id > upto), said[-1].id), said[-min(MOST_TURNS, len(said))].id))
+    return [r for r in rows if r.id >= first]
 
 
 async def refresh_gist(user_id: str, conversation_id: str) -> None:
@@ -138,8 +151,8 @@ async def refresh_gist(user_id: str, conversation_id: str) -> None:
             recent = (await s2.execute(select(ChatTurn.id).where(
                 ChatTurn.conversation_id == conversation_id, ChatTurn.user_id == user_id,
                 ChatTurn.role.in_(("user", "assistant"))).order_by(ChatTurn.id.desc())
-                .limit(VERBATIM_MESSAGES))).scalars().all()
-            if len(recent) < VERBATIM_MESSAGES:
+                .limit(HISTORY_TURNS))).scalars().all()
+            if len(recent) < HISTORY_TURNS:
                 return
             cut = min(recent)
             rows = (await s2.execute(select(ChatTurn).where(
@@ -157,6 +170,13 @@ async def refresh_gist(user_id: str, conversation_id: str) -> None:
 
 
 _BACKGROUND: set = set()
+
+
+def _behind(work) -> None:
+    """Goes on after the answer is out."""
+    task = asyncio.create_task(work)
+    _BACKGROUND.add(task)
+    task.add_done_callback(_BACKGROUND.discard)
 
 
 def suggestions(ctx: tools.Ctx, emergency: bool, talk: bool = False) -> list[str]:
@@ -191,32 +211,17 @@ def suggestions(ctx: tools.Ctx, emergency: bool, talk: bool = False) -> list[str
     return list(dict.fromkeys(out))[:3]
 
 
-async def history(s: AsyncSession, user_id: str, conversation_id: str, client: list[dict],
-                  replaced: Iterable[int] = ()) -> list[dict]:
-    """The phone's own history when it sends one (it knows about edited and regenerated questions), plus cards
-    the traveller changed since the last answer; otherwise the turns stored here, without those being [replaced]."""
-    rows = (await s.execute(select(ChatTurn).where(ChatTurn.conversation_id == conversation_id,
-                                                   ChatTurn.user_id == user_id)
-                            .order_by(ChatTurn.id.desc()).limit(HISTORY_TURNS))).scalars().all()
-    rows = [r for r in reversed(rows) if r.id not in set(replaced)]
-    if client:
-        turns = [{"role": "assistant" if h.get("role") in ("assistant", "model") else "user",
-                  "content": str(h.get("content") or "")} for h in client[-HISTORY_TURNS:]]
-        last_answer = max((i for i, r in enumerate(rows) if r.role == "assistant"), default=-1)
-        turns += [{"role": "event", "content": r.text} for r in rows[last_answer + 1:] if r.role == "event"]
-    else:
-        turns = [{"role": r.role, "content": r.text} for r in rows]
-    return conversation(turns)
-
-
 def conversation(turns: list[dict]) -> list[dict]:
     """Earlier turns for the model, alternating. A question that never got an answer (it failed, or was asked again)
     is left out: joined to the next one, the model answered both or the wrong one."""
     kept: list[tuple[str, str]] = []
-    for t in turns:
-        text = (t["content"] or "").strip()[:700]
+    for i, t in enumerate(turns):
+        text = (t["content"] or "").strip()
         if not text:
             continue
+        most = LONG if i >= len(turns) - NEWEST else SHORT
+        if len(text) > most:                             # what it offered or asked stands at its end
+            text = f"{text[:most - 160].rstrip()} … {text[-150:].lstrip()}"
         kind = t["role"]
         if kind == "user" and kept and kept[-1][0] == "user":
             kept.pop()
@@ -416,6 +421,12 @@ async def think(ctx: tools.Ctx, contents: list[dict], system: str, look: route.L
         return await right(sentence, before)
 
     door = gate.Gate(settle, enough=0 if look.emergency else gate.ENOUGH)
+    def where(calls: list[dict]) -> Optional[str]:
+        """How well the phone should first say where it is, when a tool the model chose depends on it. Not once words are out."""
+        if door.shown:
+            return None
+        return next((how for c in calls if (how := whereabouts.missing_for(ctx, c.get("name", ""), c.get("args") or {}))), None)
+
     for round_ in range(MAX_ROUNDS + 1):
         spent = time.monotonic() - started
         last = round_ == MAX_ROUNDS or spent > looking or look.talk or look.emergency
@@ -437,6 +448,9 @@ async def think(ctx: tools.Ctx, contents: list[dict], system: str, look: route.L
         if not calls or last:
             raw = res.text
             break
+        if (how := where(calls)) is not None:
+            yield {"where": {"how": how}, "for": calls[0]}
+            return
         contents.append({"role": "model", "parts": _signed(res.raw.get("parts") or [{"functionCall": c} for c in calls])})
         replies = []
         for c in calls[:4]:
@@ -581,7 +595,7 @@ async def _newer_position(s: AsyncSession, ctx: tools.Ctx, st: State) -> None:
 async def _rows(s: AsyncSession, user_id: str, conv: str) -> list[ChatTurn]:
     return list(reversed((await s.execute(select(ChatTurn).where(
         ChatTurn.conversation_id == conv, ChatTurn.user_id == user_id)
-        .order_by(ChatTurn.id.desc()).limit(SHOWN_TURNS + 2))).scalars().all()))
+        .order_by(ChatTurn.id.desc()).limit(MOST_TURNS + 6))).scalars().all()))
 
 
 def _replaced(rows: list[ChatTurn], message: str) -> list[ChatTurn]:
@@ -593,17 +607,53 @@ def _replaced(rows: list[ChatTurn], message: str) -> list[ChatTurn]:
     return []
 
 
-async def _earlier(s: AsyncSession, user_id: str, conv: str, message: str, talk: bool) -> str:
-    """Older than the messages sent word for word: the running summary, and exchanges that bear on this message."""
-    window = (await s.execute(select(ChatTurn.id).where(
-        ChatTurn.conversation_id == conv, ChatTurn.user_id == user_id, ChatTurn.role.in_(("user", "assistant")))
-        .order_by(ChatTurn.id.desc()).limit(HISTORY_TURNS))).scalars().all()
-    if len(window) < HISTORY_TURNS:
-        return ""
-    out = [f"Earlier in this chat: {summary}"] if (summary := await gist(conv)) else []
-    if not talk and (found := await recall(s, user_id, conv, message, min(window))):
+async def _earlier(s: AsyncSession, user_id: str, conv: str, message: str, talk: bool, summary: str, first: Optional[int]) -> str:
+    """Older than the messages sent word for word (they begin with number [first]): the running summary, and exchanges that bear on this
+    message. In a chat that only begins: how the last one ended."""
+    if first is None:
+        return "" if talk else await _last_chat(s, user_id, conv)
+    out = [f"Earlier in this chat: {summary}"] if summary else []
+    if not talk and (found := await recall(s, user_id, conv, message, first)):
         out.append("Earlier messages that bear on this one:\n" + "\n".join(f"- {e}" for e in found))
     return "\n".join(out)
+
+
+async def _last_chat(s: AsyncSession, user_id: str, conv: str) -> str:
+    """How their last chat ended, when that is not long ago: "and for tomorrow?" is often asked in a new one."""
+    try:
+        async with s.begin_nested():
+            rows = (await s.execute(select(ChatTurn).where(
+                ChatTurn.user_id == user_id, ChatTurn.conversation_id != conv, ChatTurn.role.in_(("user", "assistant")),
+                ChatTurn.created_at > datetime.now(IST) - timedelta(hours=LAST_CHAT_H))
+                .order_by(ChatTurn.id.desc()).limit(4))).scalars().all()
+    except Exception as exc:  # noqa: BLE001 - a bonus, never a failure
+        logger.info("chat: the last chat was not read: %s", str(exc)[:160])
+        return ""
+    rows = [r for r in rows if r.conversation_id == rows[0].conversation_id]
+    if not rows:
+        return ""
+    summary, _ = await _gist(rows[0].conversation_id)
+    ago = whereabouts.ago((datetime.now(IST) - rows[0].created_at).total_seconds())
+    said = " ".join(f'{"They" if r.role == "user" else "You"} said: "{_clip(r.text, 220)}"' for r in reversed(rows))
+    return (f"Another chat with them ended {ago} ago. {summary} {said} This is a new chat: go back to that one only when their message does, "
+            "and take nothing in it for what is so now.").replace("  ", " ")
+
+
+def take_up(ctx: tools.Ctx, message: str, look: route.Look, reply: Optional[thread.Reply], said: list[tuple[str, str]]) -> str:
+    """What the message asks for, in full: a yes stands for what was offered. Their own words are what is stored."""
+    asks = (look.means.strip() or reply.offer) if reply and reply.kind != "no" else message
+    if reply:                                            # "Shall I remind you at five?" "Yes" asks for the reminder
+        ctx.wants = claims.wants(f"{asks} {re.sub(r'(?i)[^a-z]you[^a-z]', ' me ', reply.offer)}") if reply.kind == "yes" else set()
+        logger.info("chat: %s to what was offered or asked, so %s", reply.kind, look.intent)
+    ctx.heard = [t for who, text in said if who == "user" and (t := _CARD_NOTE.sub("", text).strip())] + [
+        f"{message} {asks} {reply.offer}" if reply else message]
+    return asks
+
+
+def said_now(message: str, look: route.Look, reply: Optional[thread.Reply]) -> list[dict]:
+    """Their message as the model reads it."""
+    note = [{"text": thread.note(reply, look.means.strip())}] if reply else []
+    return [{"text": message.strip()[:2000]}, *note]
 
 
 async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_id: Optional[str],
@@ -623,13 +673,22 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
     code = (language or "en").lower()
     images = list(images)
     sure = route.rules(message, bool(images)) or await route.danger(message)
-    emergency, talk = bool(sure and sure.emergency), bool(sure and sure.talk)
+    emergency = bool(sure and sure.emergency)
     ctx.wants = claims.wants(message)
     for a in await _sos(ctx) if emergency else []:
         yield {"action": a}
     sent_actions = len(ctx.actions)
     rows = await _rows(s, user_id, conv) if conversation_id else []
     again = _replaced(rows, message)
+    # The talk so far, as the phone has it, with the cards that belong to it.
+    summary, upto = await _gist(conv) if len(rows) > HISTORY_TURNS else ("", 0)
+    window = _window([r for r in rows if r not in again], upto)
+    turns, mine = thread.together(window, client_history or [])
+    reply = None if emergency or images or want else thread.reply(
+        message, [(t["role"], t["content"]) for t in turns if t["role"] != "event"], thread.question(mine))
+    if reply is not None:                                # "ok" is small talk only when it answers nothing
+        sure = None
+    talk = bool(sure and sure.talk) or reply is not None and reply.kind == "no"
     busy_note = {"error": {"code": "busy", "message": "Saarthi's online assistant is busy. Your phone can answer offline."}}
 
     if want == "shorter" and previous:
@@ -673,15 +732,18 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
 
     plan = await tools.my_plan(ctx)
     ctx.me = await _me(s, ctx, plan, None if want or again else message)
-    ctx.last_day = day_plan.last_card([r for r in rows if r not in again])
+    ctx.last_day = day_plan.last_card(mine)
+    ctx.shown = thread.cards(mine)
     ctx.about_them = {m["key"]: m["value"] for m in mem}
-    contents = await history(s, user_id, conv, client_history or [], [r.id for r in again])
-    earlier = await _earlier(s, user_id, conv, message, talk) if conversation_id else ""
+    contents = conversation(turns)
+    begun = len(turns) >= 4                              # a chat of its own by now, not one that may go on from the last
+    earlier = await _earlier(s, user_id, conv, reply.offer if reply else message, talk, summary, window[0].id if window and begun else None) \
+        if window or not begun else ""
     said = [("assistant" if c["role"] == "model" else "user", p["text"]) for c in contents for p in c["parts"] if "text" in p]
     moment = prompt.moment_text(ctx, plan, city_hint)
     kept = None if sure or ctx.can_locate else await _kept_look(user_id, conv, message)
-    look = sure or kept or await route.look(message, moment=moment, before=said)
-    ctx.heard = [t for who, text in said if who == "user" and (t := _CARD_NOTE.sub("", text).strip())] + [message]
+    look = sure or kept or await route.look(message, moment=moment, before=said, reply=reply)
+    asks = take_up(ctx, message, look, reply, said)
     ctx.around, ctx.about, ctx.in_english = look.around.strip(), look.town.strip(), look.query.strip()
     if ctx.around and not tools.named_by_them(ctx, ctx.around, look.kind):       # the first look guesses now and then as well
         ctx.around, look = "", look.model_copy(update={"around": ""})
@@ -703,12 +765,11 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
         look.lane = route.lane_of(look)
     trace.step("look", look.model_dump())
     facts = prompt.facts(ctx, look, mem=mem, city_hint=city_hint, plan=plan, earlier=earlier)
-    drawn = day_plan.is_drawn(ctx, look, message)
+    drawn = day_plan.is_drawn(ctx, look, asks)
     if drawn and look.lane == "best" and not look.hard:
         look.lane = "smart"                          # the plan is worked out already: what is left are a few sentences
-    system = prompt.system(look, facts, code, message=message, can_ask=ctx.can_ask, photo=bool(images), plan_card=drawn)
-    parts: list[dict] = [{"text": message.strip()[:2000]}]
-    parts += [image_part(data, mime) for data, mime in images]
+    system = prompt.system(look, facts, code, message=asks, can_ask=ctx.can_ask, photo=bool(images), plan_card=drawn)
+    parts = [*said_now(message, look, reply), *(image_part(data, mime) for data, mime in images)]
     if contents and contents[-1]["role"] == "user":       # a card change noted just before this message
         contents[-1]["parts"].extend(parts)
     else:
@@ -720,11 +781,18 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
     answer, model, nexts, seen, mended = "", None, [], "", 0        # seen: what stands on their screen already
     came: list[float] = []                              # when words went out
     try:
-        async for ev in think(ctx, contents, system, look, message, facts=facts, image=bool(images), started=started,
+        async for ev in think(ctx, contents, system, look, asks, facts=facts, image=bool(images), started=started,
                               models=None if images else await route.models_for(user_id, TASK_OF[look.lane]),
                               live="replace" in (can_render or ())):
             if "answer" in ev:
                 answer, model, nexts, seen, mended = (ev["answer"][k] for k in ("text", "model", "next", "shown", "put_right"))
+            elif "where" in ev:                          # the same message comes again with the position; then this is looked up at once
+                if ev["for"].get("name") == "nearby":
+                    args = ev["for"].get("args") or {}
+                    look = look.model_copy(update={"needs": ["near", *(n for n in look.needs if n != "near")], "kind": str(args.get("kind") or look.kind)})
+                await cache.set_json(_look_key(user_id, conv, message), look.model_dump(), 300)
+                yield {"where": ev["where"]}
+                return
             else:
                 if "delta" in ev:
                     came.append(time.monotonic() - started)
@@ -742,9 +810,9 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
 
     if ctx.sources:
         ctx.add_block(tools.blocks.source_list(ctx.sources))
-    old = [b.get("id") for r in rows if r not in again for b in r.blocks or []]
+    old = [b.get("id") for r in rows[-SHOWN_TURNS - 2:] if r not in again for b in r.blocks or []]
     at = (ctx.lat, ctx.lng) if ctx.lat is not None and (ctx.pos_age_s or 0) <= whereabouts.HERE_S else None
-    shown = [b for b in cards.pick(ctx.blocks, look, answer, message=message, shown=old, at=at)
+    shown = [b for b in cards.pick(ctx.blocks, look, answer, message=asks, shown=old, at=at)
              if can_render is None or (b["type"] in can_render and ("around" in can_render or not (b.get("around") or {}).get("town")))]
     if not answer.strip():
         answer = "Here is what I found." if shown else "This button takes you there." if ctx.actions[sent_actions:] else \
@@ -769,7 +837,7 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
     nexts = nexts or suggestions(ctx, emergency, talk)
     yield {"suggestions": nexts}
 
-    if (general and not mem and not (plan and plan.items) and not ctx.trip and model and answers.askable(message)
+    if (general and not mem and not earlier and not (plan and plan.items) and not ctx.trip and model and answers.askable(message)
             and answers.storable(ctx.used, ctx.lat is not None, ctx.blocks)):
         try:
             await answers.store(s, city_id, code, message, answer.strip(), shown, nexts, ctx.used)
@@ -777,6 +845,8 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
             logger.info("chat: answer not cached: %s", exc)
             await s.rollback()
     await _save(s, user_id, conv, message, answer.strip(), shown, ctx.used, model, again)
+    if not (emergency or again or want or "remembered" in ctx.did) and memory.tells(message):
+        _behind(memory.learn(user_id, message, mem))
     logger.info("chat: %s/%s by %s, tools %s, %.1f s", look.intent, look.depth, model, ",".join(ctx.used) or "none",
                 time.monotonic() - started)
     # No depth, no "Shorter" and "More" under it: small talk and an emergency are as long as they should be.
@@ -814,9 +884,7 @@ async def _save(s: AsyncSession, user_id: str, conv: str, question: str, answer:
         s.add(ChatTurn(conversation_id=conv, user_id=user_id, role="assistant", text=answer[:8000], blocks=shown,
                        tools=used, model=model))
         await s.commit()
-        task = asyncio.create_task(refresh_gist(user_id, conv))
-        _BACKGROUND.add(task)
-        task.add_done_callback(_BACKGROUND.discard)
+        _behind(refresh_gist(user_id, conv))
     except Exception as exc:  # noqa: BLE001 - the answer is already out
         logger.warning("chat: turn not saved: %s", exc)
         await s.rollback()

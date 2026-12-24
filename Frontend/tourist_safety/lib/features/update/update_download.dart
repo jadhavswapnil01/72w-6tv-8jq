@@ -14,6 +14,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/net/wifi_only.dart';
 import 'update_models.dart';
 
 enum UpdatePhase { idle, downloading, waiting, paused, verifying, ready, failed }
@@ -43,15 +44,15 @@ class UpdateDownloadState {
 
 /// What is being downloaded: enough to check the file after an app restart.
 class _Wanted {
-  const _Wanted({required this.build, required this.name, required this.size, required this.sha256});
+  const _Wanted({required this.build, required this.name, required this.size, required this.sha256, this.must = false});
 
-  factory _Wanted.of(UpdateOffer o) => _Wanted(build: o.build, name: o.name, size: o.size, sha256: o.sha256);
+  factory _Wanted.of(UpdateOffer o) => _Wanted(build: o.build, name: o.name, size: o.size, sha256: o.sha256, must: o.required);
 
   static _Wanted? tryParse(String? raw) {
     if (raw == null) return null;
     try {
       final j = jsonDecode(raw) as Map<String, dynamic>;
-      return _Wanted(build: j['build'] as int, name: j['name'] as String, size: j['size'] as int, sha256: j['sha256'] as String);
+      return _Wanted(build: j['build'] as int, name: j['name'] as String, size: j['size'] as int, sha256: j['sha256'] as String, must: j['must'] == true);
     } catch (_) {
       return null;
     }
@@ -62,9 +63,12 @@ class _Wanted {
   final int size;
   final String sha256;
 
+  /// Saarthi does not go on without it: it never waits for Wi-Fi.
+  final bool must;
+
   String get taskId => 'update-$build';
   String get filename => 'update-$build.apk';
-  String encode() => jsonEncode({'build': build, 'name': name, 'size': size, 'sha256': sha256});
+  String encode() => jsonEncode({'build': build, 'name': name, 'size': size, 'sha256': sha256, 'must': must});
 }
 
 class UpdateDownload {
@@ -98,6 +102,7 @@ class UpdateDownload {
   Future<void> _initialize() async {
     final prefs = await SharedPreferences.getInstance();
     _wanted = _Wanted.tryParse(prefs.getString(_wantedKey));
+    await WifiOnly.read();
     // A foreground service: no time limit, and not stopped when the app is swiped away.
     await _downloader.configure(globalConfig: [(Config.runInForeground, true)]);
     await _downloader.start(autoCleanDatabase: true);
@@ -135,6 +140,7 @@ class UpdateDownload {
       await _verify(wanted); // downloaded before: checked, not fetched again
       if (state.value.phase == UpdatePhase.ready) return;
     }
+    if (await WifiOnly.read()) await WifiOnly.apply(free: wanted.must);
     _set(UpdateDownloadState(UpdatePhase.downloading, build: wanted.build));
     final existing = _downloader.transfers.forId(wanted.taskId);
     if (existing != null && !existing.status.isNotFinalState) {
@@ -210,7 +216,7 @@ class UpdateDownload {
     void update() {
       if (_verifying || state.value.phase == UpdatePhase.ready) return;
       final progress = (transfer.progressNotifier.value ?? 0).clamp(0.0, 1.0);
-      final held = transfer.holdReasonNotifier.value != TransferHoldReason.none;
+      final held = transfer.holdReasonNotifier.value != TransferHoldReason.none || (WifiOnly.holds && !wanted.must);
       switch (transfer.statusNotifier.value) {
         case TaskStatus.complete:
           unawaited(_verify(wanted));
@@ -303,5 +309,6 @@ class UpdateDownload {
       await (await SharedPreferences.getInstance()).remove(_wantedKey);
     }
     if (state.value.build == w.build) _set(UpdateDownloadState.idle);
+    if (w.must && await WifiOnly.read()) await WifiOnly.apply(); // it was let through; the rule holds for all again
   }
 }

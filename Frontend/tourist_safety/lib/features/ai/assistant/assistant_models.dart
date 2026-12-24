@@ -124,7 +124,7 @@ class AssistantConversation {
 List<HistoryTurn> historyFor(
   List<AssistantMessage> messages, {
   int? upTo,
-  int maxTurns = 8,
+  int maxTurns = 12,
 }) {
   final end = upTo ?? messages.length;
   final turns = <HistoryTurn>[];

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import logging
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from ..common import cache
@@ -185,9 +185,9 @@ async def road_km(start: tuple[float, float], end: tuple[float, float], mode: st
 
 
 async def routes(start: tuple[float, float], end: tuple[float, float], mode: str = "WALK",
-                 via: Optional[tuple[float, float]] = None, alternatives: bool = True) -> list[dict]:
+                 via: Optional[tuple[float, float]] = None, alternatives: bool = True, traffic: bool = False) -> list[dict]:
     """Routes between two points, alternatives included: [{"line": [(lat, lng)], "metres", "seconds"}].
-    Cached a day; [] without a key."""
+    Cached a day, with the [traffic] of now (by car, inside its share a day) ten minutes; [] without a key."""
     key = server_key()
     if not key:
         return []
@@ -196,10 +196,16 @@ async def routes(start: tuple[float, float], end: tuple[float, float], mode: str
             "computeAlternativeRoutes": bool(alternatives and not via)}
     if via:
         body["intermediates"] = [ll(via)]
+    traffic = traffic and mode == "DRIVE"
+    if traffic:
+        body["routingPreference"] = "TRAFFIC_AWARE"
 
     async def fetch():
+        ask = body
+        if traffic and not await _allowed("traffic"):
+            ask = {k: v for k, v in body.items() if k != "routingPreference"}
         try:
-            resp = await client().post(ROUTES_URL, json=body, timeout=15, headers={
+            resp = await client().post(ROUTES_URL, json=ask, timeout=15, headers={
                 "X-Goog-Api-Key": key,
                 "X-Goog-FieldMask": "routes.polyline.encodedPolyline,routes.distanceMeters,routes.duration"})
             data = resp.json()
@@ -214,10 +220,82 @@ async def routes(start: tuple[float, float], end: tuple[float, float], mode: str
                             "seconds": _seconds(r.get("duration")) or 0})
         return out or None
 
-    got = await cache.cached(cache.key("routes", body), 86400, fetch, keep=lambda v: bool(v)) or []
+    got = await cache.cached(cache.key("routes", body), 600 if traffic else 86400, fetch, keep=lambda v: bool(v)) or []
     from .shapes import decode_polyline
     return [{"line": [(lat, lng) for lng, lat in decode_polyline(r["poly"])], "metres": r["metres"],
              "seconds": r["seconds"]} for r in got]
+
+
+_NOT_ON_RAILS = {"BUS", "INTERCITY_BUS", "TROLLEYBUS", "SHARE_TAXI", "FERRY", "CABLE_CAR", "GONDOLA_LIFT"}
+_IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def _next_time(leaves: Optional[str]) -> Optional[datetime]:
+    """The next day of the week and time a train leaves at: Google only knows timetables around now."""
+    try:
+        t = datetime.fromisoformat(leaves or "")
+    except ValueError:
+        return None
+    if len(leaves) <= 10:
+        return None
+    now = datetime.now(_IST)
+    t = t.replace(tzinfo=_IST) if t.tzinfo is None else t.astimezone(_IST)
+    day = now + timedelta(days=(t.weekday() - now.weekday()) % 7)
+    out = day.replace(hour=t.hour, minute=t.minute, second=0, microsecond=0)
+    return out if out > now else out + timedelta(days=7)
+
+
+def _on_rails(route: dict, start: tuple[float, float], end: tuple[float, float]) -> Optional[tuple[tuple, dict]]:
+    """The part of a public transport route that runs on rails, with how well it fits: fewest changes, then how close its
+    first and last station are. None when it takes a bus, or begins or ends somewhere else."""
+    from ..cities import km
+    from .shapes import decode_polyline
+    rides = [st for leg in route.get("legs") or [] for st in leg.get("steps") or [] if st.get("travelMode") == "TRANSIT"]
+    kinds = {((st.get("transitDetails") or {}).get("transitLine") or {}).get("vehicle", {}).get("type") for st in rides}
+    line = [(lat, lng) for st in rides for lng, lat in decode_polyline((st.get("polyline") or {}).get("encodedPolyline") or "")]
+    if len(line) < 2 or kinds & _NOT_ON_RAILS:
+        return None
+    off = [km(*start, *line[0]), km(*end, *line[-1])]
+    if max(off) > 4 + 0.05 * km(*start, *end):
+        return None
+    metres = sum(st.get("distanceMeters") or 0 for st in rides)
+    return (len(rides), sum(off)), {"line": line, "metres": metres}
+
+
+async def rail_line(start: tuple[float, float], end: tuple[float, float], leaves: Optional[str] = None,
+                    metro: bool = False) -> Optional[dict]:
+    """The railway between two stations, as the trains run: {"line": [(lat, lng)], "metres"}. None when Google knows no
+    train there. Computed once per pair and hour of the week, kept 29 days."""
+    key = server_key()
+    if not key:
+        return None
+    at = _next_time(leaves)
+    ll = lambda p: {"location": {"latLng": {"latitude": round(p[0], 4), "longitude": round(p[1], 4)}}}
+    body = {"origin": ll(start), "destination": ll(end), "travelMode": "TRANSIT", "computeAlternativeRoutes": True,
+            "transitPreferences": {"allowedTravelModes": ["SUBWAY", "LIGHT_RAIL"] if metro else ["TRAIN"]},
+            "languageCode": "en", "units": "METRIC"}
+    named = cache.key("rail", body, at and f"{at:%w %H}")
+    if at:
+        body["departureTime"] = at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    async def fetch():
+        try:
+            resp = await client().post(ROUTES_URL, json=body, timeout=20, headers={
+                "X-Goog-Api-Key": key,
+                "X-Goog-FieldMask": "routes.legs.steps.travelMode,routes.legs.steps.distanceMeters,"
+                                    "routes.legs.steps.polyline.encodedPolyline,"
+                                    "routes.legs.steps.transitDetails.transitLine.vehicle.type"})
+            data = resp.json()
+        except Exception as exc:  # noqa: BLE001
+            logger.info("rail line failed: %s", type(exc).__name__)
+            return None
+        found = [r for r in (_on_rails(r, start, end) for r in data.get("routes") or []) if r]
+        best = min(found, key=lambda f: f[0])[1] if found else None
+        logger.info("rail line: %s routes, %s on rails, %s points, status %s", len(data.get("routes") or []), len(found),
+                    len(best["line"]) if best else 0, resp.status_code)
+        return best
+
+    return await cache.cached(named, CACHE_TTL, fetch, keep=lambda v: bool(v))
 
 
 # ------------------------------------------------------------------------------------------- places close by
@@ -225,11 +303,12 @@ async def routes(start: tuple[float, float], end: tuple[float, float], mode: str
 PLACES_URL = "https://places.googleapis.com/v1/places"
 MATRIX_URL = "https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix"
 # Calls a day this app allows itself, inside India's free monthly amounts: 35,000 plain searches of each kind, 7,000
-# with hours, phone and rating, 70,000 walking times.
-PER_DAY = {"near": 1100, "text": 1100, "near_full": 220, "text_full": 220, "walk": 2200}
+# with hours, phone and rating, 70,000 walking times, 35,000 ways with the traffic of now.
+PER_DAY = {"near": 1100, "text": 1100, "near_full": 220, "text_full": 220, "walk": 2200, "place_full": 220, "traffic": 1100}
 _PLAIN = ("id", "displayName", "location", "types", "primaryType", "businessStatus", "shortFormattedAddress")
 _FULL = ("currentOpeningHours.openNow", "currentOpeningHours.nextOpenTime", "currentOpeningHours.nextCloseTime",
-         "nationalPhoneNumber", "rating", "userRatingCount")
+         "nationalPhoneNumber", "rating", "userRatingCount", "priceLevel")
+_PRICES = {"PRICE_LEVEL_FREE": 0, "PRICE_LEVEL_INEXPENSIVE": 1, "PRICE_LEVEL_MODERATE": 2, "PRICE_LEVEL_EXPENSIVE": 3, "PRICE_LEVEL_VERY_EXPENSIVE": 4}
 
 
 async def _allowed(kind: str, by: int = 1) -> bool:
@@ -281,8 +360,38 @@ async def places_near(lat: float, lng: float, radius_m: float, *, types: tuple[s
                     "lng": at_["longitude"], "types": p.get("types") or [], "type": p.get("primaryType"),
                     "address": p.get("shortFormattedAddress"), "open_now": hours.get("openNow"),
                     "opens": hours.get("nextOpenTime"), "closes": hours.get("nextCloseTime"),
-                    "phone": p.get("nationalPhoneNumber"), "rating": p.get("rating"), "ratings": p.get("userRatingCount")})
+                    "phone": p.get("nationalPhoneNumber"), "rating": p.get("rating"), "ratings": p.get("userRatingCount"),
+                    "price": _PRICES.get(p.get("priceLevel"))})
     return [p for p in out if p["name"]]
+
+
+_ABOUT = ("primaryTypeDisplayName", "businessStatus", "currentOpeningHours.openNow", "currentOpeningHours.nextOpenTime",
+          "currentOpeningHours.nextCloseTime", "nationalPhoneNumber", "websiteUri", "priceLevel", "rating", "userRatingCount")
+
+
+async def place(gid: str, language: str = "en") -> Optional[dict]:
+    """What Google knows of one place right now: its type, opening, phone, page, price and stars. None without a key, past today's
+    share, or when it does not answer. To be shown with Google's name and not stored, like all its texts."""
+    key = server_key()
+    if not key or not await _allowed("place_full"):
+        return None
+    try:
+        resp = await client().get(f"{PLACES_URL}/{gid}", params={"languageCode": language, "regionCode": "IN"}, timeout=6,
+                                  headers={"X-Goog-Api-Key": key, "X-Goog-FieldMask": ",".join(_ABOUT)})
+        if resp.status_code != 200:
+            logger.warning("place: %s %s", resp.status_code, resp.text[:200])
+            return None
+        p = resp.json()
+    except Exception as exc:  # noqa: BLE001
+        logger.info("place failed: %s", type(exc).__name__)
+        return None
+    hours = p.get("currentOpeningHours") or {}
+    page = p.get("websiteUri")
+    return {"type": (p.get("primaryTypeDisplayName") or {}).get("text"), "open_now": hours.get("openNow"), "opens": hours.get("nextOpenTime"),
+            "closes": hours.get("nextCloseTime"), "phone": p.get("nationalPhoneNumber"),
+            "website": page if (page or "").startswith(("https://", "http://")) else None, "price": _PRICES.get(p.get("priceLevel")),
+            "rating": p.get("rating"), "ratings": p.get("userRatingCount"),
+            "shut": {"CLOSED_PERMANENTLY": "for good", "CLOSED_TEMPORARILY": "for now"}.get(p.get("businessStatus"))}
 
 
 async def walks(start: tuple[float, float], ends: list[tuple[float, float]]) -> list[Optional[tuple[int, int]]]:

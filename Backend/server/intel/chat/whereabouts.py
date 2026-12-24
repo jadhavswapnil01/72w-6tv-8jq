@@ -88,6 +88,18 @@ def missing(ctx, look) -> Optional[str]:
     return None
 
 
+def missing_for(ctx, tool: str, args: dict) -> Optional[str]:
+    """The same for a tool the model chose by itself: the first look did not see that the answer would depend on where they are."""
+    if not ctx.can_locate:
+        return None
+    if tool == "nearby" and is_here(ctx, args.get("around") or ""):
+        sharp = ctx.lat is not None and (ctx.pos_age_s or 0) <= SHARP_S and (ctx.accuracy_m or 0) <= SHARP_M
+        return None if sharp else "exact"
+    if tool == "safe_route" and not (args.get("origin") or "").strip():
+        return None if ctx.lat is not None and (ctx.pos_age_s or 0) <= HERE_S else "rough"
+    return None
+
+
 def here_name(ctx, today: date) -> Optional[str]:
     """The town "here" stands for: where the phone is, else where the plan says they are today."""
     return ctx.city.name if town_is_current(ctx) else _today(ctx.trip, today)

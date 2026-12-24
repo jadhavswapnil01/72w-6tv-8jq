@@ -14,6 +14,7 @@ import '../ai/assistant/chat_v2_api.dart';
 import 'rail.dart';
 import 'trip_line.dart';
 import 'trip_marks.dart';
+import 'trip_money.dart';
 import 'trip_plan.dart';
 
 /// One of several trips: the plan holds one after the other, and the server cuts them apart and names them after their towns
@@ -241,13 +242,14 @@ class TripApi {
     if (j is! Map) return;
     await (await SharedPreferences.getInstance()).setString(
       _key,
-      jsonEncode({...j, 'kept_at': DateTime.now().toIso8601String()}),
+      jsonEncode({...j, 'money': null, 'kept_at': DateTime.now().toIso8601String()}),
     );
     unawaited(TripLineSync.instance.refresh()); // the always-on notification's next step
   }
 
   /// Keeps what the server sent, with the marks it does not have yet.
   Future<TripView> _take(Object? sent) async {
+    if (sent is Map) await TripMoney.instance.take(sent['money']);
     final j = await TripMarks.instance.onto(sent);
     await _keep(j);
     return TripView.fromJson((j as Map).cast<String, Object?>());
@@ -311,12 +313,16 @@ class TripApi {
   /// Every trip: what is on and to come, then those that are over, the newest first.
   Future<List<TripBrief>> trips() async {
     final j = (await _chat.send('GET', '/v2/trips') as Map).cast<String, Object?>();
+    await TripMoney.instance.take(j['money']);
     return [for (final t in (j['trips'] as List? ?? const []).whereType<Map>()) TripBrief.fromJson(t.cast<String, Object?>())];
   }
 
   /// A trip that is over, to look at.
-  Future<TripView> past(String trip) async =>
-      TripView.fromJson((await _chat.send('GET', '/v2/trips/$trip') as Map).cast<String, Object?>());
+  Future<TripView> past(String trip) async {
+    final j = (await _chat.send('GET', '/v2/trips/$trip') as Map).cast<String, Object?>();
+    await TripMoney.instance.take(j['money']);
+    return TripView.fromJson(j);
+  }
 
   /// Without a [title] it is named after its towns again.
   Future<void> nameTrip(String trip, String? title) async => _moved(await _chat.send('PUT', '/v2/trips/$trip', body: {'title': title}));
@@ -326,7 +332,10 @@ class TripApi {
   Future<void> openTrip(String trip) async => _moved(await _chat.send('POST', '/v2/trips/$trip/open'));
 
   /// A trip that is over goes for good.
-  Future<void> dropTrip(String trip) => _chat.send('DELETE', '/v2/trips/$trip');
+  Future<void> dropTrip(String trip) async {
+    await _chat.send('DELETE', '/v2/trips/$trip');
+    await TripMoney.instance.forget(trip);
+  }
 
   Future<void> _moved(Object? view) async {
     await _take(view);

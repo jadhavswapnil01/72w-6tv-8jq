@@ -13,8 +13,10 @@ import '../../utils/app_colors.dart';
 import '../map/way_on_map.dart';
 import '../reminders/place_reminders.dart' show ReminderReach;
 import '../reminders/reminders_screen.dart' show ReminderPlace, showReminderSheet;
+import 'money.dart' show rupees;
 import 'rail.dart';
 import 'rail_card.dart';
+import 'trip_day.dart';
 import 'trip_next_up.dart';
 import 'trip_plan.dart';
 import 'trip_widgets.dart';
@@ -87,6 +89,7 @@ class _TripItemSheetState extends State<TripItemSheet> {
       ],
       if (item.seat != null) Glance(Icons.event_seat_outlined, 'Seat', item.seat!),
       if (item.ref != null) Glance(Icons.confirmation_number_outlined, 'Booking', item.ref!),
+      if (item.price != null) Glance(Iconsax.receipt_1, 'Price', rupees(item.price!)),
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -147,6 +150,12 @@ class _TripItemSheetState extends State<TripItemSheet> {
                 label: const Text('Skip'),
               ),
             ],
+            if (!widget.readOnly && item.mark == null && !keepsTime(item))
+              FilledButton.tonalIcon(
+                onPressed: () => Navigator.pop(context, 'move'),
+                icon: const Icon(Iconsax.calendar_1, size: 16),
+                label: const Text('Move'),
+              ),
             if (!widget.readOnly)
               FilledButton.tonalIcon(
               onPressed: () => Navigator.pop(context, 'edit'),

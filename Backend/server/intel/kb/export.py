@@ -63,6 +63,15 @@ def _iso(d: Optional[datetime]) -> Optional[str]:
     return d.isoformat() if d else None
 
 
+def place_entry(p: Place, tour: bool = True) -> dict:
+    """A sight as a phone reads it. With its guided [tour], so that works offline (museum basements rarely have signal)."""
+    d = p.details or {}
+    return {"id": p.id, "name": p.name, "aliases": p.aliases, "category": p.category, "lat": p.lat, "lng": p.lng, "popularity": p.popularity,
+            "summary": p.summary, "card": d.get("card"), "google_place_id": p.google_place_id, "osm_id": p.osm_id,
+            "hours_osm": d.get("opening_hours"), "picture": pictures.shown(p),
+            "tour": {k: v for k, v in d["tour"].items() if k not in ("fact_ids", "model")} if tour and d.get("tour") else None}
+
+
 async def pack_data(s: AsyncSession, city: City) -> dict:
     places = list((await s.execute(select(Place).where(Place.city_id == city.id, Place.status == "active")))
                   .scalars().all())
@@ -81,14 +90,7 @@ async def pack_data(s: AsyncSession, city: City) -> dict:
         "essentials": essentials.assemble(city, (city.meta or {}).get("kb_essentials")),
         "sections": [{"slug": g.slug, "title": g.title, "icon": g.icon, "points": g.points or [], "body": g.body,
                       "fact_ids": g.fact_ids, "version": g.version} for g in sections],
-        "places": [{"id": p.id, "name": p.name, "aliases": p.aliases, "category": p.category, "lat": p.lat,
-                    "lng": p.lng, "popularity": p.popularity, "summary": p.summary,
-                    "card": (p.details or {}).get("card"), "google_place_id": p.google_place_id,
-                    "osm_id": p.osm_id, "hours_osm": (p.details or {}).get("opening_hours"), "picture": pictures.shown(p),
-                    # The guided tour, so it works offline (museum basements rarely have signal).
-                    "tour": {k: v for k, v in t.items() if k not in ("fact_ids", "model")}
-                    if (t := (p.details or {}).get("tour")) else None}
-                   for p in sorted(sights, key=lambda p: -p.popularity)],
+        "places": [place_entry(p) for p in sorted(sights, key=lambda p: -p.popularity)],
         "services": [{"id": p.id, "name": p.name, "category": p.category, "lat": p.lat, "lng": p.lng,
                       "phone": (p.details or {}).get("phone"), "hours": (p.details or {}).get("opening_hours"),
                       "emergency": (p.details or {}).get("emergency")} for p in services if p.lat is not None],

@@ -15,7 +15,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
-KEPT, ME, TRIPS = "saarthi kept 1", "saarthi me 1", "saarthi trips 1"
+KEPT, ME, TRIPS, MONEY = "saarthi kept 1", "saarthi me 1", "saarthi trips 1", "saarthi money 1"
 
 
 @lru_cache(maxsize=8)

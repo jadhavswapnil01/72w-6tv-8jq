@@ -11,10 +11,10 @@ from server.intel.llm.run import LLMResult
 CASES = evaluate.load()
 
 
-def test_sixty_situations_spread_over_kinds_and_lengths():
-    assert len({c["id"] for c in CASES}) == len(CASES) == 60
+def test_the_situations_spread_over_kinds_and_lengths():
+    assert len({c["id"] for c in CASES}) == len(CASES) == 68
     kinds, depths = Counter(c["kind"] for c in CASES), Counter(c["depth"] for c in CASES)
-    assert kinds["near"] == 12 and kinds["rail"] == 10 and kinds["where"] == 8
+    assert kinds["near"] == 12 and kinds["rail"] == 10 and kinds["where"] == 8 and kinds["talk"] == 8
     assert set(depths) == set(evaluate.WORDS) and min(depths.values()) >= 8
     for c in CASES:
         assert evaluate.context(c).now and len(evaluate.plan_of(c).items) == len(c.get("plan", []))

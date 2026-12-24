@@ -482,16 +482,15 @@ Safety (zones now, tonight) · People (group) · Look (traffic, satellite, hills
 | Way | Verdict |
 |---|---|
 | Google's Navigation kit for Flutter | Real turn by turn, free reroutes, 7,000 destinations a month free. But "beta until 1.0", its makers advise against using it with the map package we have, own terms screen, no walking routes by token. Look again at 1.0 |
-| **Our own follower on our map with Google's Routes service** | Fits the design; walking, two-wheeler and car; 70,000 plain and 35,000 traffic routes free a month. **Chosen** |
-| Hand over to Google Maps | One button "Open in Google Maps" for spoken directions. Kept as an extra |
+| **The way on our map, with what only we know** | Safest and fastest way, how much is left, the risk zone ahead, arrival; walking and car; 70,000 plain and 35,000 traffic routes free a month. **Chosen** |
+| Hand over to Google Maps | One button for turns and voice. Part of the design, not an extra: [Google's terms](https://cloud.google.com/maps-platform/terms) (3.2.3) keep turn by turn on its Android map, and its times read aloud, for its own apps |
 
-The phone compares each position with the route: outside 35 m (or twice the accuracy) for three readings in a row, or
-15 seconds, means another road was taken. If it is one of the alternatives already known, the app switches at once;
-otherwise it asks for a new route in the direction of travel, at most every 20 seconds. Times refresh with traffic
-every five minutes. Without internet the last route stays with a clear note.
+The phone compares each position with the way: outside 35 m (or twice the accuracy) for three readings in a row, or 15 seconds, while
+they move, means another road was taken. If it is one of the ways offered, that one is taken over at once; otherwise the bar says "Off
+this way" and a tap brings a new one from there. Without internet the last way stays.
 
-"Are you travelling to X?" is asked once per journey; speed towards the next stop starts it quietly. Slow, turning
-movement means roaming: directions pause and offer to resume.
+Nobody is asked whether they travel: "Way to next" stands on Home and Trip, and "Start" begins it. Strolling beside the way for five
+minutes, or fifteen minutes in one place, pauses it; the position is only read while the map shows.
 
 ---
 
@@ -674,6 +673,19 @@ Magazine cover, Postcard, Route line, Numbers, Scrapbook, Beat cut (video), Map 
 runs on the phone: two small picture-quality models (6.4 MB each, 0.2 s), smile and open-eyes check, label ("lake",
 "food"), sharpness, no duplicates. Photos stay on the phone.
 
+**What every photo knows about itself.** The phone keeps the full facts of each photo and video of a trip: when and where
+it was taken, which stop and day it belongs to, its shape, how it was held, camera and light settings, length and sound of a
+video, whether it is a selfie, a screenshot, one of a burst, or already edited; and what the small models saw in it. Every
+wish for a picture is answered from these facts first. The server gets only a short sealed description, never the picture or
+the exact point. An exported file carries none of it.
+
+**Looking instead of guessing.** What is on a picture is seen by a small model, with a certainty, and "not sure" is allowed.
+Which model does which job is measured on our own marked photos before one is taken (23.6).
+
+**Now, or the best there is.** Who is in a hurry gets one good result in seconds from what is already known. Who can wait
+gets a planned story: every photo looked at, several versions made and compared, weak ones made again, with a note when it
+is ready. Small copies go to our server only after a plain yes for that wish and are deleted afterwards.
+
 **If a picture is missing:** the drawn map, an illustration, or a free stock photo clearly marked in the editor.
 
 **How it is made.** One scene description drives preview, picture and video, so new templates are data, not new
@@ -754,6 +766,7 @@ history, so those are built.
 | Questions, decisions, imports | Postgres, encrypted | They stood in a cache that may drop them | Moved with 3.3.10 |
 | Live positions, locks, counters, the worker's queue | Redis that never drops anything | Speed | Since 3.3.10 |
 | Cached results | A second Redis, 256 MB, nothing on disk | May be dropped | Since 3.3.10 |
+| Facts about photos | SQLite on the phone; a short sealed description in Postgres | Finding the right one without sending it | New |
 | Personal photos | On the phone; shared ones in normal file storage | Must be deletable; IPFS copies are not made for that | Move |
 | Test blockchain | none | Keeps nothing of lasting use, takes memory | Retire later |
 | News history | BigQuery | Large, rare | Stay |
@@ -891,6 +904,20 @@ Read from the model pages on Hugging Face; nothing here is taken on a maker's wo
 
 ---
 
+### 23.6 Models that look at pictures (to be measured in Task 10.5)
+
+Read from the model pages on 24 December: free to use are SigLIP 2 base (375 M), SmolVLM2 (256 and 500 M), VisionPsy2 (490 and
+850 M), Qwen3.5 0.8B, MiniCPM-V 4.7 1B, Gemma 4 E2B (all Apache-2.0) and Florence-2 base (232 M, MIT). MobileCLIP2, FastVLM
+and LFM2.5-VL have licences of their own and stay out. The table with rightness, seconds and memory goes here.
+
+| Moment | Budget | Who does it |
+|---|---|---|
+| A story now | a few seconds | Facts and scores already on the phone |
+| In a few minutes | 1 to 2 minutes | Small models on the best thirty candidates |
+| The best there is | as long as it takes, in the background | Everything looked at, versions compared, the server plans the story |
+
+---
+
 ## 24. Privacy and India's data law
 
 The data law's main duties start about 13 May 2027. Built in from the beginning:
@@ -942,6 +969,12 @@ Looked up on 22 December 2026. Pages marked (s) were seen through a search summa
 **Sharing.** [Instagram stories](https://developers.facebook.com/docs/instagram-platform/sharing-to-stories/), [feed](https://developers.facebook.com/docs/instagram-platform/sharing-to-feed/), [sizes](https://buffer.com/resources/instagram-image-size/) (s), [popular travel templates](https://www.capcut.com/explore/travel), [clipforge](https://pub.dev/packages/clipforge), [quick video encoder](https://pub.dev/packages/flutter_quick_video_encoder), [Google map picture rules](https://developers.google.com/maps/documentation/tile/policies), [Protomaps](https://docs.protomaps.com/pmtiles/) (s), [Commons photo search](https://www.mediawiki.org/wiki/API:Geosearch), [reusing Commons photos](https://commons.wikimedia.org/wiki/Commons:Reusing_content_outside_Wikimedia), [Pexels](https://www.pexels.com/api/documentation/), [music in user videos](https://www.soundstripe.com/blogs/music-licensing-for-apps) (s).
 
 **Other apps.** [Stippl and Wanderlog](https://www.stippl.io/blog/stippl-vs-wanderlog) (s), [Wanderlog review](https://www.endlesstravelplans.com/guides/planning-tools/wanderlog-review) (s), [Polarsteps summer 2026](https://www.polarsteps.com/news/polarsteps-launches-summer-2026-release-new-tools-for-planning-privacy-and-sharing) (s), [Ask Maps in India](https://blog.google/intl/en-in/products/ask-maps-gets-more-helpful-in-india/), [Flighty at Apple](https://developer.apple.com/news/?id=970ncww4). The store screens you sent were the source for Tripadvisor, VoiceMap and Honge.
+
+**Photos and what they carry (24 December 2026).** [Place of a photo needs its own permission](https://developer.android.com/training/data-storage/shared/media),
+[photo picker](https://developer.android.com/training/data-storage/shared/photo-picker), [SigLIP 2](https://huggingface.co/google/siglip2-base-patch16-224),
+[SmolVLM2](https://huggingface.co/HuggingFaceTB/SmolVLM2-500M-Video-Instruct), [VisionPsy2](https://huggingface.co/qvac/VisionPsy2-850M),
+[MiniCPM-V 4.7 1B](https://huggingface.co/openbmb/MiniCPM-V-4.7-1B), [Qwen3.5 0.8B](https://huggingface.co/Qwen/Qwen3.5-0.8B),
+[Florence-2](https://huggingface.co/microsoft/Florence-2-base), [MobileCLIP2 licence](https://github.com/apple/ml-mobileclip).
 
 ---
 

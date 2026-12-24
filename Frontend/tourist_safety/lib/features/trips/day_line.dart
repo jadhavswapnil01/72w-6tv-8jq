@@ -156,6 +156,9 @@ class DayTile extends StatelessWidget {
     required this.onTap,
     required this.child,
     this.onAdd,
+    this.town,
+    this.note,
+    this.tools = const [],
   });
 
   /// Null: things without a day.
@@ -169,6 +172,15 @@ class DayTile extends StatelessWidget {
   final Widget child;
   final VoidCallback? onAdd;
 
+  /// Where they are on a day nothing is planned on.
+  final String? town;
+
+  /// A word beside the arrow, such as how far the day leads.
+  final String? note;
+
+  /// What else can be done with the day: [AddLine]s.
+  final List<Widget> tools;
+
   @override
   Widget build(BuildContext context) {
     final still = MediaQuery.disableAnimationsOf(context), d = day;
@@ -179,7 +191,7 @@ class DayTile extends StatelessWidget {
       -1 => 'Yesterday',
       _ => null,
     };
-    final city = dayCities(items);
+    final city = dayCities(items) ?? (items.isEmpty ? town : null);
     final title = [?near, ?city].join('  ·  ');
     final first = items.where((i) => i.kind != ItemKind.stay).firstOrNull ?? items.firstOrNull;
     final line = away != null && away < 0
@@ -241,6 +253,11 @@ class DayTile extends StatelessWidget {
                         ],
                       ),
                     ),
+                    if (note case final n?)
+                      Padding(
+                        padding: const EdgeInsets.only(left: AppSpacing.sm),
+                        child: Text(n, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
+                      ),
                     const SizedBox(width: AppSpacing.sm),
                     AnimatedRotation(
                       turns: open ? 0.5 : 0,
@@ -261,10 +278,10 @@ class DayTile extends StatelessWidget {
                 : Padding(
                     padding: const EdgeInsets.fromLTRB(AppSpacing.md, 0, AppSpacing.sm, AppSpacing.sm),
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         child,
-                        if (onAdd != null) AddLine(label: d == null ? 'Add something' : 'Add to this day', onTap: onAdd!),
+                        Wrap(children: [if (onAdd != null) AddLine(label: d == null ? 'Add something' : 'Add', onTap: onAdd!), ...tools]),
                       ],
                     ),
                   ),
@@ -277,15 +294,16 @@ class DayTile extends StatelessWidget {
 
 /// The quiet button at the end of a day.
 class AddLine extends StatelessWidget {
-  const AddLine({super.key, required this.label, required this.onTap});
+  const AddLine({super.key, required this.label, required this.onTap, this.icon = Iconsax.add});
 
+  final IconData icon;
   final String label;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) => TextButton.icon(
     onPressed: onTap,
-    icon: const Icon(Iconsax.add, size: 18),
+    icon: Icon(icon, size: 18),
     label: Text(label),
     style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm)),
   );

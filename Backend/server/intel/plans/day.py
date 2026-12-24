@@ -296,3 +296,17 @@ def in_order(stops: Iterable[Stop], start: int, end: int, *, here: Optional[Poin
         t, pos = begin + s.stay, spot or pos
     out.visits = _ease(out.visits)
     return out
+
+
+def fitted(stops: Iterable[Stop], start: int, end: int, *, here: Optional[Point] = None, way: Optional[Callable] = None) -> Day:
+    """A day that has become shorter than it was planned: in the same order while everything still works out, else in the one that
+    keeps the most, without what is worth least; [Day.left] says what that is. What is booked stays, also when they are late for it."""
+    stops = list(stops)
+    same = in_order(stops, start, end, here=here, way=way)
+    if not any(v.trouble for v in same.visits):
+        return same
+    out = best(stops, start, end, here=here, way=way, most=len(stops), spare=0, meals=(), lie_in=0)
+    first = out.visits[0] if out.visits else None
+    if first is not None and first.stop.at is not None and start + (first.way.minutes if first.way else 0) > first.start:
+        out.visits[0] = replace(first, trouble="late")
+    return out

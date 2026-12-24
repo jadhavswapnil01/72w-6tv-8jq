@@ -16,6 +16,7 @@ import '../feedback/helpful_bar.dart';
 import '../feedback/thumbs.dart';
 import '../guardian/risk_label.dart';
 import '../guardian/score_presentation.dart';
+import '../me/me_card.dart';
 import 'score_details_panel.dart';
 import 'score_factors.dart';
 
@@ -460,24 +461,7 @@ class _Header extends StatelessWidget {
                   letterSpacing: -0.3,
                 ),
               ),
-              if ((areaName ?? s?.areaName) case final area? when area.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: AppSpacing.xxs + 2),
-                  child: Row(
-                    children: [
-                      Icon(Iconsax.location, size: 14, color: scheme.onSurfaceVariant),
-                      const SizedBox(width: AppSpacing.xxs + 2),
-                      Expanded(
-                        child: Text(
-                          area,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+              HereLine(area: areaName ?? s?.areaName, padding: const EdgeInsets.only(top: AppSpacing.xxs + 2)),
               const SizedBox(height: AppSpacing.xs),
               if (s == null)
                 Text(waiting.$2, maxLines: 2, style: muted)
