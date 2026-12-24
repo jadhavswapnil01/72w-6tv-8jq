@@ -1,36 +1,114 @@
-// How well the phone knows where it is: one pill on the map, and the card behind it with ONE exact fix on request
-// (never continuous GPS) and the battery saver.
+// How well the phone knows where it is: one pill on the map for a moment, and the card behind it with ONE exact fix on
+// request (never continuous GPS) and the battery saver.
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:geolocator/geolocator.dart';
 
+import '../../app/theme/tokens.dart';
 import 'location_service.dart';
 import 'position_pill.dart';
 
-class LocationAccuracyPill extends StatelessWidget {
-  const LocationAccuracyPill({super.key, this.onGetExact});
+/// Says for three seconds how good the position is, then leaves the map alone. It stays while GPS listens, and comes back when
+/// Location is switched on or off, or when it is asked for ([again]).
+class LocationAccuracyPill extends StatefulWidget {
+  const LocationAccuracyPill({super.key, this.onGetExact, this.again});
 
   /// Called by the card's "Get exact location once". Defaults to one [LocationService.precise].
   final Future<void> Function()? onGetExact;
 
+  final Listenable? again;
+
+  @override
+  State<LocationAccuracyPill> createState() => _LocationAccuracyPillState();
+}
+
+class _LocationAccuracyPillState extends State<LocationAccuracyPill> {
+  static const _stays = Duration(seconds: 3);
+
+  final _svc = LocationService.instance;
+  late final _all = Listenable.merge([_svc.lastFix, _svc.saverMode, _svc.grantState, _svc.finding]);
+  Timer? _leaves;
+  bool _shown = true;
+  Object? _news;
+
+  /// A change of these is worth a look; a better reading is not.
+  Object get _newsNow => (_svc.lastFix.value == null, _svc.grantState.value, _svc.finding.value == null);
+
+  @override
+  void initState() {
+    super.initState();
+    _all.addListener(_follow);
+    widget.again?.addListener(_show);
+    _news = _newsNow;
+    _wait();
+  }
+
+  @override
+  void didUpdateWidget(LocationAccuracyPill old) {
+    super.didUpdateWidget(old);
+    if (old.again == widget.again) return;
+    old.again?.removeListener(_show);
+    widget.again?.addListener(_show);
+  }
+
+  @override
+  void dispose() {
+    _leaves?.cancel();
+    _all.removeListener(_follow);
+    widget.again?.removeListener(_show);
+    super.dispose();
+  }
+
+  void _follow() {
+    if (!mounted) return;
+    final news = _newsNow;
+    if (news == _news) return setState(() {});
+    _news = news;
+    _show();
+  }
+
+  void _show() {
+    if (!mounted) return;
+    setState(() => _shown = true);
+    _wait();
+  }
+
+  void _wait() {
+    _leaves?.cancel();
+    if (_svc.lastFix.value == null || _svc.finding.value != null) return;
+    _leaves = Timer(_stays, () {
+      if (mounted) setState(() => _shown = false);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    final svc = LocationService.instance;
-    return ListenableBuilder(
-      listenable: Listenable.merge([svc.lastFix, svc.saverMode, svc.grantState, svc.finding]),
-      builder: (context, _) {
-        final fix = svc.lastFix.value;
-        final search = svc.finding.value;
-        if (fix == null && search == null) return const SizedBox.shrink();
-        return PositionPill(
-          fix: fix,
-          search: search,
-          saving: svc.saverMode.value,
-          onlyApproximate: svc.grantState.value == LocationGrant.approximate,
-          onTap: () => unawaited(showLocationAccuracySheet(context, onGetExact: onGetExact)),
-        );
-      },
+    final fix = _svc.lastFix.value, search = _svc.finding.value, grant = _svc.grantState.value;
+    final time = MediaQuery.disableAnimationsOf(context) ? Duration.zero : AppMotion.medium;
+    // It fades, then what stands under it moves up. Nothing cuts its shadow.
+    return AnimatedSize(
+      duration: time,
+      curve: AppMotion.standard,
+      alignment: Alignment.topLeft,
+      clipBehavior: Clip.none,
+      child: AnimatedSwitcher(
+        duration: time,
+        layoutBuilder: (now, before) => Stack(clipBehavior: Clip.none, children: [...before, ?now]),
+        child: !_shown || (fix == null && search == null)
+            ? const SizedBox.shrink()
+            : Padding(
+                padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                child: PositionPill(
+                  fix: fix,
+                  search: search,
+                  saving: _svc.saverMode.value,
+                  onlyApproximate: grant == LocationGrant.approximate,
+                  off: grant != null && !grant.allowed,
+                  onTap: () => unawaited(showLocationAccuracySheet(context, onGetExact: widget.onGetExact)),
+                ),
+              ),
+      ),
     );
   }
 }

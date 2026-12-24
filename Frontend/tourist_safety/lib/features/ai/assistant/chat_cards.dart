@@ -19,12 +19,13 @@ import '../../../utils/app_colors.dart';
 import '../../trips/trip_chat_card.dart';
 import '../../emergency/profile_change_card.dart';
 import '../../guide/guide_sheets.dart' show CategoryBand;
-import '../../map/map_style.dart';
 import '../../map/shown_route.dart';
 import '../../map/trip_roads.dart';
 import '../../map/way_on_map.dart';
 import '../../near/near.dart';
 import '../../near/near_row.dart';
+import '../../plans/day_map.dart';
+import '../../plans/day_plan.dart' show PlannedDay;
 import '../../plans/day_plan_card.dart';
 import '../../reminders/did_card.dart';
 import 'ask_card.dart';
@@ -1024,46 +1025,26 @@ class _MapPreview extends StatelessWidget {
 
   final Map<String, Object?> card;
 
-  List<LatLng> get _points => [
+  List<RouteStop> get _stops => [
     for (final p in _maps(card['pins']))
       if (p['lat'] is num && p['lng'] is num)
-        LatLng((p['lat']! as num).toDouble(), (p['lng']! as num).toDouble()),
+        RouteStop(
+          LatLng((p['lat']! as num).toDouble(), (p['lng']! as num).toDouble()),
+          _s(p['label'])?.replaceFirst(RegExp(r'^\d+\.\s*'), '') ?? 'Place',
+        ),
   ];
 
-  CameraPosition _camera() {
-    final pts = _points;
-    final c = (card['center'] as Map?)?.cast<String, Object?>();
-    var center = pts.isNotEmpty
-        ? LatLng(
-            pts.map((p) => p.latitude).reduce((a, b) => a + b) / pts.length,
-            pts.map((p) => p.longitude).reduce((a, b) => a + b) / pts.length,
-          )
-        : const LatLng(20.6, 78.9);
-    if (c != null && c['lat'] is num && c['lng'] is num && pts.length < 2) {
-      center = LatLng(
-        (c['lat']! as num).toDouble(),
-        (c['lng']! as num).toDouble(),
-      );
-    }
-    var span = 0.01;
-    for (final p in pts) {
-      span = math.max(span, (p.latitude - center.latitude).abs() * 2);
-      span = math.max(span, (p.longitude - center.longitude).abs() * 2);
-    }
-    final zoom = (math.log(360 / (span * 1.6)) / math.ln2).clamp(8.0, 15.5);
-    return CameraPosition(target: center, zoom: zoom);
-  }
+  /// The same drawn map as a day's: numbers when there are several places, a sign for one.
+  PlannedDay _drawn(List<RouteStop> stops) => PlannedDay({
+    'stops': [
+      for (final s in stops)
+        {'name': s.name, 'lat': s.at.latitude, 'lng': s.at.longitude, if (stops.length == 1) 'kind': 'break'},
+    ],
+  });
 
   /// On our own map: one place with the way there, or the places of a day in their order.
   void _open(BuildContext context) {
-    final stops = <RouteStop>[
-      for (final p in _maps(card['pins']))
-        if (p['lat'] is num && p['lng'] is num)
-          (
-            at: LatLng((p['lat']! as num).toDouble(), (p['lng']! as num).toDouble()),
-            name: _s(p['label'])?.replaceFirst(RegExp(r'^\d+\.\s*'), '') ?? 'Place',
-          ),
-    ];
+    final stops = _stops;
     if (stops.isEmpty) return;
     if (stops.length == 1) {
       final s = stops.single;
@@ -1082,63 +1063,23 @@ class _MapPreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final pins = _maps(card['pins']);
-    final line = [
-      for (final p in (card['line'] as List? ?? const []).whereType<List>())
-        if (p.length >= 2 && p[0] is num && p[1] is num)
-          LatLng((p[0] as num).toDouble(), (p[1] as num).toDouble()),
-    ];
+    final stops = _stops;
     final title = _s(card['title']);
     return _Shell(
       padding: EdgeInsets.zero,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(
-            height: 170,
-            child: Stack(
-              children: [
-                FutureBuilder<String?>(
-                  future: mapStyle(),
-                  builder: (context, snap) => GoogleMap(
-                    initialCameraPosition: _camera(),
-                    // A picture of the map, cheap enough to sit in a chat list.
-                    liteModeEnabled: true,
-                    style: snap.data,
-                    mapToolbarEnabled: false,
-                    zoomControlsEnabled: false,
-                    myLocationButtonEnabled: false,
-                    markers: {
-                      for (final (i, p) in pins.indexed)
-                        if (p['lat'] is num && p['lng'] is num)
-                          Marker(
-                            markerId: MarkerId('p$i'),
-                            position: LatLng(
-                              (p['lat']! as num).toDouble(),
-                              (p['lng']! as num).toDouble(),
-                            ),
-                            infoWindow: InfoWindow(title: _s(p['label'])),
-                          ),
-                    },
-                    polylines: {
-                      if (line.length >= 2)
-                        Polyline(
-                          polylineId: const PolylineId('route'),
-                          points: line,
-                          width: 4,
-                          color: AppColors.primary,
-                        ),
-                    },
-                  ),
+          Stack(
+            children: [
+              DayMap(day: _drawn(stops), height: 170),
+              Positioned.fill(
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: InkWell(onTap: () => _open(context)),
                 ),
-                Positioned.fill(
-                  child: Material(
-                    type: MaterialType.transparency,
-                    child: InkWell(onTap: () => _open(context)),
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(
@@ -1151,7 +1092,7 @@ class _MapPreview extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    title ?? (pins.length == 1 ? 'On the map' : 'The route'),
+                    title ?? (stops.length == 1 ? 'On the map' : 'The route'),
                     style: TextStyle(
                       fontSize: 13.5,
                       fontWeight: FontWeight.w600,
@@ -1162,7 +1103,7 @@ class _MapPreview extends StatelessWidget {
                 TextButton.icon(
                   onPressed: () => _open(context),
                   icon: const Icon(Iconsax.map_1, size: 16),
-                  label: Text(pins.length > 1 ? 'Open route' : 'Open map'),
+                  label: Text(stops.length > 1 ? 'Open route' : 'Open map'),
                 ),
               ],
             ),

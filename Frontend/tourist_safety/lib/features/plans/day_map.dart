@@ -1,6 +1,6 @@
 // lib/features/plans/day_map.dart
 //
-// The way through a day as a small map: its places as numbers in their order, dotted where they walk. The app draws it
+// The way through a day as a small map: its places as numbered pins in their order, dotted where they walk. The app draws it
 // itself, so it stands at once, moves with every change and works without internet; the streets come under it when Google's
 // picture of them is there.
 import 'dart:async';
@@ -11,13 +11,13 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../app/theme/app_theme.dart' show kAppFontFamily;
 import '../../app/theme/tokens.dart';
 import '../../core/net/connectivity_service.dart';
 import '../../utils/app_colors.dart';
 import '../ai/assistant/chat_cards.dart' show cardIcon;
 import '../map/map_loading.dart';
 import '../map/map_style.dart';
+import '../map/stop_pins.dart';
 import 'day_plan.dart';
 
 class DayMap extends StatefulWidget {
@@ -75,6 +75,7 @@ class _DayMapState extends State<DayMap> with SingleTickerProviderStateMixin {
       return;
     }
     _begun = true;
+    unawaited(_readPins());
     _draw(when: widget.fresh);
     // Who scrolls past does not load a map.
     _soon = Timer(widget.fresh ? const Duration(milliseconds: 1500) : AppMotion.long, _want);
@@ -88,6 +89,15 @@ class _DayMapState extends State<DayMap> with SingleTickerProviderStateMixin {
         if (s.at != null) s.key,
     ].join('>');
     if (way(old.day) != way(widget.day)) _draw();
+    unawaited(_readPins());
+  }
+
+  /// The pictures of the numbers; until they are read the same shape is drawn.
+  Future<void> _readPins() async {
+    final numbers = [for (final (n, _) in widget.day.numbered) ?n];
+    if (PinArt.has(numbers)) return;
+    await PinArt.load(numbers, MediaQuery.devicePixelRatioOf(context));
+    if (mounted) setState(() {});
   }
 
   @override
@@ -204,13 +214,14 @@ class _DayMapState extends State<DayMap> with SingleTickerProviderStateMixin {
                   child: CustomPaint(
                     painter: _WayPainter(
                       drawn: _drawn,
-                      spots: _apart([for (final p in points) frame.at(p)], size),
+                      spots: [for (final p in points) frame.at(p)],
+                      pins: frame.pins,
                       signs: [if (from != null) Iconsax.home_2, for (final p in places) p.n ?? cardIcon(p.step.raw['icon'])],
+                      read: PinArt.has([for (final p in places) ?p.n]),
                       onFoot: [for (final p in places.skip(from == null ? 1 : 0)) p.step.onFoot],
                       left: [if (from != null) done.begun > 0, for (final p in places) p.i < done.over],
                       gone: [for (final p in places.skip(from == null ? 1 : 0)) p.i < done.begun],
                       ink: AppColors.primary,
-                      onInk: AppColors.onPrimary,
                       paper: AppColors.surface,
                     ),
                   ),
@@ -224,49 +235,28 @@ class _DayMapState extends State<DayMap> with SingleTickerProviderStateMixin {
   }
 }
 
-/// Numbers that would lie on each other, moved apart a little; all of them inside.
-List<Offset> _apart(List<Offset> spots, Size size) {
-  const gap = 23.0, edge = 14.0;
-  final out = [...spots];
-  for (var round = 0; round < 16; round++) {
-    var moved = false;
-    for (var i = 0; i < out.length; i++) {
-      for (var j = i + 1; j < out.length; j++) {
-        var way = out[j] - out[i];
-        if (way.distance >= gap) continue;
-        if (way.distance < 0.5) way = Offset.fromDirection(j * 2.4);
-        final by = way / way.distance * ((gap - way.distance) / 2 + 0.1);
-        out[i] -= by;
-        out[j] += by;
-        moved = true;
-      }
-    }
-    if (!moved) break;
-  }
-  return [
-    for (final o in out)
-      Offset(
-        o.dx.clamp(edge, math.max(edge, size.width - edge)).toDouble(),
-        o.dy.clamp(edge, math.max(edge, size.height - edge)).toDouble(),
-      ),
-  ];
-}
-
 /// Where places lie on a still map of [size]: Google's own projection, at a whole zoom level because a still map rounds to
 /// one. So the numbers drawn here stand on the right streets.
 @immutable
 class _Frame {
-  const _Frame(this.zoom, this.middle, this.size);
+  const _Frame(this.zoom, this.middle, this.size, this.pins);
 
-  /// As close as [points] fit, none of them under one of [signs]: where the middle does not do it, a little beside it.
+  /// As close as [points] fit with their pins, none of them under one of [signs]: where the middle does not do it, a little
+  /// beside it.
   factory _Frame.around(List<LatLng> points, Size size, List<Rect> signs) {
-    if (points.isEmpty) return _Frame(4, Offset(_x(78.9), _y(20.6)), size);
+    if (points.isEmpty) return _Frame(4, Offset(_x(78.9), _y(20.6)), size, const PinLayout(_large, []));
     final on = [for (final p in points) Offset(_x(p.longitude), _y(p.latitude))];
-    final box = on.map((p) => p & Size.zero).reduce((a, b) => a.expandToInclude(b));
-    final full = [for (final s in signs) s.inflate(_WayPainter._r + 3)];
+    final middle = on.map((p) => p & Size.zero).reduce((a, b) => a.expandToInclude(b)).center;
+    final room = (Offset.zero & size).deflate(3);
     for (var zoom = points.length == 1 ? 15 : 16; zoom > 3; zoom--) {
       final world = _world(zoom);
-      final free = size.center(const Offset(-17, -17)) - Offset(box.width, box.height) * world / 2;
+      final tips = [for (final p in on) (p - middle) * world];
+      final pins = PinLayout.of(tips, max: _large);
+      final all = [
+        for (final p in pins.pins) pinBounds(pins.side, lean: p.lean, stem: p.stem, more: p.more).shift(tips[p.of.first]),
+        for (final t in tips) Rect.fromCircle(center: t, radius: 3),
+      ].reduce((a, b) => a.expandToInclude(b));
+      final free = Offset(room.width - all.width, room.height - all.height) / 2;
       if (free.dx < 0 || free.dy < 0) continue;
       for (final far in const [0.0, 0.35, 0.7, 1.0]) {
         for (final to in const [
@@ -279,13 +269,24 @@ class _Frame {
           Offset(1, 1),
           Offset(1, -1),
         ]) {
-          final frame = _Frame(zoom, box.center - Offset(to.dx * free.dx, to.dy * free.dy) * far / world, size);
-          if (!on.any((p) => full.any((s) => s.contains(frame._spot(p))))) return frame;
+          final by = room.center - all.center + Offset(to.dx * free.dx, to.dy * free.dy) * far;
+          final hidden = pins.pins.any((p) {
+            final tip = tips[p.of.first] + by;
+            final pin = pinHead(tip, pins.side, lean: p.lean, stem: p.stem).expandToInclude(Rect.fromCircle(center: tip, radius: 3));
+            return signs.any((s) => s.inflate(2).overlaps(pin));
+          });
+          if (!hidden) return _Frame(zoom, middle - (by - size.center(Offset.zero)) / world, size, pins);
         }
       }
     }
-    return _Frame(3, box.center, size);
+    return _Frame(3, middle, size, PinLayout.of([for (final p in on) (p - middle) * _world(3)], max: _large));
   }
+
+  /// The most a pin takes of so small a map.
+  static const _large = 36.0;
+
+  /// How the pins stand on the places, in the order these were given.
+  final PinLayout pins;
 
   final int zoom;
 
@@ -318,22 +319,27 @@ class _Frame {
   int get hashCode => Object.hash(zoom, size);
 }
 
-/// The way and its numbers, drawn from the first to the last as [drawn] goes from 0 to 1.
+/// The way and its pins, drawn from the first to the last as [drawn] goes from 0 to 1.
 class _WayPainter extends CustomPainter {
   _WayPainter({
     required this.drawn,
     required this.spots,
+    required this.pins,
     required this.signs,
+    required this.read,
     required this.onFoot,
     required this.left,
     required this.gone,
     required this.ink,
-    required this.onInk,
     required this.paper,
   }) : super(repaint: drawn);
 
   final Animation<double> drawn;
   final List<Offset> spots;
+  final PinLayout pins;
+
+  /// The pictures of the numbers are there.
+  final bool read;
 
   /// What stands on each spot: the number of a place, or the icon of where they stay and of the train they catch.
   final List<Object> signs;
@@ -343,9 +349,8 @@ class _WayPainter extends CustomPainter {
 
   /// Which spots are behind them, and which of the ways to a spot after the first.
   final List<bool> left, gone;
-  final Color ink, onInk, paper;
+  final Color ink, paper;
 
-  static const _r = 11.0;
   late final _pale = Color.lerp(paper, ink, 0.42)!;
 
   /// Bent a little, always to the same side: the way there and the way back do not lie on each other.
@@ -395,49 +400,36 @@ class _WayPainter extends CustomPainter {
         canvas.drawPath(piece, line);
       }
     }
-    // The first on top.
-    for (var i = spots.length - 1; i >= 0; i--) {
+    // Each grows out of its place when the way gets there; further down the map stands in front.
+    for (final p in pins.inOrder((i) => spots[i].dy)) {
+      final i = p.of.first;
       final v = ((reach - at[i]) / pop).clamp(0.0, 1.0);
-      if (v > 0) _spot(canvas, spots[i], signs[i], Curves.easeOutBack.transform(v), left[i] ? _pale : ink);
+      if (v <= 0) continue;
+      final sign = signs[i];
+      canvas
+        ..save()
+        ..translate(spots[i].dx, spots[i].dy)
+        ..scale(Curves.easeOutBack.transform(v));
+      paintPin(
+        canvas,
+        Offset.zero,
+        side: pins.side,
+        sign: sign,
+        lean: p.lean,
+        stem: p.stem,
+        more: p.more,
+        over: left[i],
+        color: sign is IconData ? ink : null,
+      );
+      canvas.restore();
     }
-  }
-
-  void _spot(Canvas canvas, Offset at, Object sign, double scale, Color ink) {
-    final icon = sign is IconData ? sign : null;
-    canvas
-      ..save()
-      ..translate(at.dx, at.dy)
-      ..scale(scale)
-      ..drawCircle(
-        const Offset(0, 1.5),
-        _r + 1,
-        Paint()
-          ..color = const Color(0x40000000)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.5),
-      )
-      ..drawCircle(Offset.zero, _r + 1, Paint()..color = icon == null ? paper : ink)
-      ..drawCircle(Offset.zero, _r - 1, Paint()..color = icon == null ? ink : paper);
-    final text = TextPainter(
-      text: icon == null
-          ? TextSpan(
-              text: '$sign',
-              style: TextStyle(fontFamily: kAppFontFamily, fontSize: 11.5, height: 1, fontWeight: FontWeight.w800, color: onInk),
-            )
-          : TextSpan(
-              text: String.fromCharCode(icon.codePoint),
-              style: TextStyle(fontSize: 12.5, height: 1, fontFamily: icon.fontFamily, package: icon.fontPackage, color: ink),
-            ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    text
-      ..paint(canvas, Offset(-text.width / 2, -text.height / 2))
-      ..dispose();
-    canvas.restore();
   }
 
   @override
   bool shouldRepaint(_WayPainter old) =>
       !listEquals(old.spots, spots) ||
+      old.pins != pins ||
+      old.read != read ||
       !listEquals(old.signs, signs) ||
       !listEquals(old.onFoot, onFoot) ||
       !listEquals(old.left, left) ||

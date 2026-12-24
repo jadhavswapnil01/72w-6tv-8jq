@@ -203,3 +203,45 @@ async def test_the_address_is_open_and_kept_for_good(tmp_path, monkeypatch):
 
 def test_a_place_without_one_has_none():
     assert pictures.shown(N(details=None)) is None and pictures.shown(N(details={"picture": {"none": True, "at": "x"}})) is None
+
+
+@pytest.mark.asyncio
+async def test_a_place_on_the_map_finds_its_sight():
+    """By its name around that point, or by its number; never a sight of the same name in another street, nor one without a picture."""
+    from server.intel import db
+    from server.intel.cities import upsert
+    from server.intel.models import City, Place
+
+    def one(name, lat, lng, fame=0.5, picture=True, **k):
+        kept = {"id": f"{abs(hash(name)):016x}"[:16], "by": "Asha K", "licence": "CC0", "page": "https://commons.wikimedia.org/wiki/File:A.jpg", "ratio": 1.5}
+        return Place(city_id=tid, name=name, category=k.pop("category", "heritage"), lat=lat, lng=lng, popularity=fame, details={"picture": kept} if picture else {}, **k)
+
+    async with db.session() as s:
+        try:
+            town = await upsert(s, {"key": "test:pictures", "name": "Testnagar", "lat": 10.0, "lng": 70.0}, None)
+            await s.flush()
+            tid = town.id
+            s.add_all([one("City Palace", 10.0, 70.0), one("Bagore ki Haveli", 10.004, 70.0, aliases=["Bagore Haveli Museum"]),
+                       one("Hanuman Temple", 10.01, 70.0), one("Lake Garden", 10.02, 70.0, picture=False), one("Old Fort", 10.03, 70.0, status="gone"),
+                       one("Clock Tower", 10.0, 70.004, google_place_id="g-tower")])
+            await s.commit()
+            byname = {p.name: p for p in (await s.execute(select(Place).where(Place.city_id == tid))).scalars()}
+
+            async def found(name, lat, lng, **k):
+                p = await pictures.sight(s, name, lat, lng, **k)
+                return p and p.name
+
+            assert await found("City Palace, Testnagar", 10.001, 70.0) == "City Palace"
+            assert await found("Bagore Haveli Museum", 10.0035, 70.0) == "Bagore ki Haveli"
+            assert await found("City Palace", 10.2, 70.0) is None                                   # another town's
+            assert await found("Hanuman Temple", 10.017, 70.0) is None                              # another street's
+            assert await found("Jagdish Temple", 10.0, 70.0) is None
+            assert await found("Lake Garden", 10.02, 70.0) is None and await found("Old Fort", 10.03, 70.0) is None
+            assert await found("Whatever", 0.0, 0.0, place_id=byname["City Palace"].id) == "City Palace"
+            assert await found("City Palace", 10.0, 70.0, place_id=byname["Lake Garden"].id) == "City Palace"
+            assert await found("Ghanta Ghar", 10.0, 70.004) is None                                 # called otherwise on Google's map:
+            assert await found("Ghanta Ghar", 10.0, 70.004, google_id="g-tower") == "Clock Tower"   # its number there tells
+        finally:
+            await s.rollback()
+            await s.execute(delete(City).where(City.key == "test:pictures"))
+            await s.commit()

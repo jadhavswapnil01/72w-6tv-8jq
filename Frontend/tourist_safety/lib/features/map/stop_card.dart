@@ -4,10 +4,13 @@ import 'package:iconsax/iconsax.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme/tokens.dart';
+import '../../core/places/place_photos.dart' show PhotoPlace;
 import '../../core/ui/glance.dart';
 import '../../utils/app_colors.dart';
 import '../../utils/trip_dates.dart';
 import 'google_maps.dart';
+import 'spot_photos.dart';
+import 'stop_pins.dart';
 import 'trip_roads.dart';
 import 'zone_line.dart';
 import 'zones_v2.dart';
@@ -28,6 +31,28 @@ class StopWay {
   static const StopWay none = StopWay();
 }
 
+/// What a place's card on the map stands on: its photos across the top, the rest under them.
+class MapCard extends StatelessWidget {
+  const MapCard({super.key, required this.photos, required this.child});
+
+  final Widget photos;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.62),
+    clipBehavior: Clip.antiAlias,
+    decoration: BoxDecoration(
+      color: Theme.of(context).colorScheme.surface,
+      borderRadius: AppRadii.xlAll,
+      boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.14), blurRadius: 28, offset: const Offset(0, 8))],
+    ),
+    child: SingleChildScrollView(
+      child: Column(mainAxisSize: MainAxisSize.min, children: [photos, child]),
+    ),
+  );
+}
+
 /// The card for one stop of the trip, opened from its number on the map: where it is in the trip, the time and
 /// distance to get there from here (by road, drawn on the map as the way to go), the safety there, and the things
 /// to do with it. Details beyond a glance sit behind "More".
@@ -36,6 +61,8 @@ class StopCard extends StatefulWidget {
     super.key,
     required this.index,
     required this.stop,
+    this.photos,
+    this.placeId,
     required this.dates,
     required this.way,
     required this.mode,
@@ -52,6 +79,12 @@ class StopCard extends StatefulWidget {
 
   final int index;
   final Map<String, dynamic> stop;
+
+  /// How its photos are found.
+  final PhotoPlace? photos;
+
+  /// Its number in our guide.
+  final int? placeId;
   final String dates;
   final StopWay way;
 
@@ -101,7 +134,6 @@ class _StopCardState extends State<StopCard> {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final stop = widget.stop;
     final hasDate = stop['date_range_start'] != null;
     final accent = hasDate ? AppColors.primary : AppColors.warning;
@@ -112,14 +144,9 @@ class _StopCardState extends State<StopCard> {
     final category = stop['safety_category'] as String?;
     final city = stop['city'] as String?;
 
-    return Container(
-      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.62),
-      decoration: BoxDecoration(
-        color: scheme.surface,
-        borderRadius: const BorderRadius.all(Radius.circular(AppRadii.xl)),
-        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.14), blurRadius: 28, offset: const Offset(0, 8))],
-      ),
-      child: SingleChildScrollView(
+    return MapCard(
+      photos: SpotPhotos(widget.photos, placeId: widget.placeId, wanted: widget.photos != null),
+      child: Padding(
         padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.md, AppSpacing.lg, AppSpacing.lg),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -127,20 +154,7 @@ class _StopCardState extends State<StopCard> {
           children: [
             Row(
               children: [
-                Container(
-                  width: 42,
-                  height: 42,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: accent,
-                    shape: BoxShape.circle,
-                    boxShadow: [BoxShadow(color: accent.withValues(alpha: 0.4), blurRadius: 10, offset: const Offset(0, 4))],
-                  ),
-                  child: Text(
-                    '${widget.index + 1}',
-                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: Colors.white),
-                  ),
-                ),
+                StopPinIcon(widget.index + 1, side: 52),
                 const SizedBox(width: AppSpacing.md),
                 Expanded(
                   child: Column(

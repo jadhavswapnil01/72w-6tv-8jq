@@ -11,6 +11,7 @@ import hashlib
 import html
 import io
 import logging
+import math
 import os
 import re
 import time
@@ -24,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..common import cache
 from ..common.http import client
+from ..geo.names import same_sight
 from ..models import City, Place
 from ..web import wiki
 from .guide import SERVICE
@@ -135,6 +137,26 @@ def ours(said: Any) -> Optional[dict]:
     if isinstance(ratio := said.get("ratio"), (int, float)) and 0.2 < ratio < 5:
         out["ratio"] = ratio
     return out
+
+
+async def sight(s: AsyncSession, name: str, lat: float, lng: float, *, place_id: Optional[int] = None,
+                google_id: Optional[str] = None) -> Optional[Place]:
+    """The sight of the guide a phone's map shows, when it has a picture: the one of that number, ours or Google's, else the one of
+    that name around the point."""
+    if place_id is not None and (p := await s.get(Place, place_id)) is not None and p.status == "active" and shown(p):
+        return p
+    y, wide = 0.02, max(0.2, math.cos(math.radians(lat)))          # 2 km: as far as the points of one sight lie apart (same_sight)
+    rows = (await s.execute(select(Place, City.name).join(City, City.id == Place.city_id).where(
+        Place.status == "active", Place.details["picture"]["id"].astext.isnot(None),
+        Place.lat.between(lat - y, lat + y), Place.lng.between(lng - y / wide, lng + y / wide)).limit(300))).all()
+    fits = []
+    for p, town in rows:
+        if google_id and p.google_place_id == google_id:
+            return p
+        far = math.hypot(p.lat - lat, (p.lng - lng) * wide) * 111.2
+        if any(same_sight(name, known, far, re.findall(r"[a-z]+", town.lower())) for known in (p.name, *(p.aliases or ()))):
+            fits.append((far, p.id, p))
+    return min(fits)[2] if fits else None
 
 
 # ------------------------------------------------------------------------------------------------- Commons

@@ -264,9 +264,10 @@ class PhotoCredit extends StatelessWidget {
 /// The photos of a place: the free one of our guide with a way to more, else Google's side by side. A tap shows them large.
 /// Takes no room when there are none.
 class PlaceGallery extends StatefulWidget {
-  const PlaceGallery(this.place, {super.key, this.free, required this.meanwhile, this.height = 212, this.most = _most});
+  const PlaceGallery(this.place, {super.key, this.free, required this.meanwhile, this.height = 212, this.most = atMost});
 
-  static const _most = 8;
+  /// Of Google's.
+  static const atMost = 8;
 
   final PhotoPlace place;
   final FreePicture? free;
@@ -319,7 +320,7 @@ class _PlaceGalleryState extends State<PlaceGallery> {
               Positioned(
                 top: AppSpacing.sm,
                 right: AppSpacing.sm,
-                child: _MorePhotos(onTap: () => showPlacePhotos(context, widget.place, free: free, at: 1)),
+                child: MorePhotos(onTap: () => showPlacePhotos(context, widget.place, free: free, at: 1)),
               ),
             ],
           ),
@@ -368,9 +369,9 @@ class _PlaceGalleryState extends State<PlaceGallery> {
   }
 }
 
-/// The way from the free picture to Google's.
-class _MorePhotos extends StatelessWidget {
-  const _MorePhotos({required this.onTap});
+/// The way from the photos that are here to Google's others.
+class MorePhotos extends StatelessWidget {
+  const MorePhotos({super.key, required this.onTap});
 
   final VoidCallback onTap;
 
@@ -448,7 +449,7 @@ class _LargePhotosState extends State<_LargePhotos> {
     if (_google == null) {
       unawaited(
         PlacePhotos.instance.of(widget.place).then((l) {
-          if (mounted) setState(() => _google = l.take(PlaceGallery._most).toList());
+          if (mounted) setState(() => _google = l.take(PlaceGallery.atMost).toList());
         }),
       );
     }
@@ -477,7 +478,7 @@ class _LargePhotosState extends State<_LargePhotos> {
     final photo = _at < _own ? null : _google?.elementAtOrNull(_at - _own);
     final (credit, page) = free != null
         ? ('Photo: ${free.fullCredit}', free.page)
-        : (photo?.by == null ? null : 'Photo: ${photo!.by} on Google Maps', photo?.byLink);
+        : (photo == null ? null : 'Photo: ${[?photo.by, 'Google Maps'].join(' on ')}', photo?.page ?? photo?.byLink);
     const white = TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600);
     return Material(
       color: Colors.black,

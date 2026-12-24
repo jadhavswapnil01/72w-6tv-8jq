@@ -11,6 +11,7 @@ class PositionPill extends StatelessWidget {
     required this.fix,
     this.saving = false,
     this.onlyApproximate = false,
+    this.off = false,
     this.search,
     this.onTap,
     this.now,
@@ -24,6 +25,9 @@ class PositionPill extends StatelessWidget {
   /// The traveller allowed an approximate position only.
   final bool onlyApproximate;
 
+  /// Location is off or not allowed: this is where they were last.
+  final bool off;
+
   /// GPS is listening.
   final ExactSearch? search;
   final VoidCallback? onTap;
@@ -32,10 +36,16 @@ class PositionPill extends StatelessWidget {
   static String distance(double metres) =>
       metres >= 1000 ? '${(metres / 1000).toStringAsFixed(metres < 10000 ? 1 : 0)} km' : '${metres.round()} m';
 
-  static String wordsFor(LocationFix fix, {bool onlyApproximate = false, DateTime? now}) {
+  static String wordsFor(LocationFix fix, {bool onlyApproximate = false, bool off = false, DateTime? now}) {
     final far = distance(fix.accuracyM);
     final minutes = (now ?? DateTime.now()).difference(fix.at).inMinutes;
-    final old = minutes < 10 ? null : (minutes < 60 ? '$minutes min ago' : '${minutes ~/ 60} h ago');
+    final ago = switch (minutes) {
+      < 60 => '$minutes min ago',
+      < 48 * 60 => '${minutes ~/ 60} h ago',
+      _ => '${minutes ~/ (24 * 60)} days ago',
+    };
+    if (off) return 'Location is off, seen here ${minutes < 2 ? 'just now' : ago}';
+    final old = minutes < 10 ? null : ago;
     if (onlyApproximate) return ['About $far', ?old].join(', ');
     if (fix.isApproximate) {
       final towers = fix.source == null ? fix.accuracyM >= 800 : fix.source == EstimateSource.cell;
@@ -65,12 +75,16 @@ class PositionPill extends StatelessWidget {
               if (looking != null)
                 const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2))
               else
-                Icon(exact ? Icons.gps_fixed : Icons.gps_not_fixed, size: 16, color: scheme.primary),
+                Icon(
+                  off ? Icons.location_off_outlined : (exact ? Icons.gps_fixed : Icons.gps_not_fixed),
+                  size: 16,
+                  color: scheme.primary,
+                ),
               const SizedBox(width: 6),
               Flexible(
                 child: Text(
                   looking?.words ??
-                      (f == null ? 'Looking for you' : wordsFor(f, onlyApproximate: onlyApproximate, now: now)),
+                      (f == null ? 'Looking for you' : wordsFor(f, onlyApproximate: onlyApproximate, off: off, now: now)),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.labelMedium,

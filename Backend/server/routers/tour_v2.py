@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse, JSONResponse
@@ -72,6 +73,18 @@ async def picture(name: str):
     if file is None:
         raise HTTPException(404, "No such picture")
     return FileResponse(file, media_type="image/webp", headers={"Cache-Control": "public, max-age=31536000, immutable"})
+
+
+@router.get("/photo")
+async def photo(name: str = Query(..., min_length=2, max_length=200), lat: float = Query(..., ge=-90, le=90),
+                lng: float = Query(..., ge=-180, le=180), place_id: Optional[int] = Query(None),
+                google_id: Optional[str] = Query(None, max_length=255), _: Tourist = Depends(get_current_user)):
+    """The free picture of a place somebody opened on the map, when it is a sight of the guide; {} for any other. The phone asks
+    before it loads a photo from Google, which costs."""
+    _ready()
+    async with intel_db.session() as s:
+        p = await pictures.sight(s, name, lat, lng, place_id=place_id, google_id=google_id)
+        return {"place_id": p.id, "picture": pictures.shown(p)} if p is not None else {}
 
 
 @router.get("/near")

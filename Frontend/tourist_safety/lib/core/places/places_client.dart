@@ -245,7 +245,7 @@ class PlacesClient {
 
 /// A photo of a place. [name] is Google's word for it and expires: it is never stored.
 class PlacePhoto {
-  const PlacePhoto({required this.name, this.by, this.byLink});
+  const PlacePhoto({required this.name, this.by, this.byLink, this.page});
 
   factory PlacePhoto.fromJson(Map<String, dynamic> json) {
     final by = ((json['authorAttributions'] as List?) ?? const []).whereType<Map<String, Object?>>().firstOrNull;
@@ -254,6 +254,7 @@ class PlacePhoto {
       name: json['name'] as String,
       by: by?['displayName'] as String?,
       byLink: link == null || !link.startsWith('//') ? link : 'https:$link',
+      page: json['googleMapsUri'] as String?,
     );
   }
 
@@ -262,6 +263,9 @@ class PlacePhoto {
   /// Who took it, and their page. Google asks for the name wherever the photo shows.
   final String? by;
   final String? byLink;
+
+  /// The photo itself on Google Maps: people must always be able to get there from here.
+  final String? page;
 }
 
 class _CachedUri {

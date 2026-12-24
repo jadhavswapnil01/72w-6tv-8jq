@@ -24,6 +24,7 @@ import '../ai/assistant/chat_cards.dart' show CardChanged, cardIcon;
 import '../guide/city_pack.dart';
 import '../guide/guide_sheets.dart';
 import '../map/shown_route.dart';
+import '../map/stop_pins.dart';
 import '../map/trip_roads.dart';
 import '../map/way_on_map.dart';
 import '../near/near_row.dart' show NearCredit;
@@ -175,7 +176,8 @@ class _DayPlanCardState extends State<DayPlanCard> {
   void _onMap(PlannedDay day) {
     final stops = <RouteStop>[
       for (final s in day.steps)
-        if (s.at case final at?) (at: at, name: s.name),
+        if (s.at case final at?)
+          RouteStop(at, s.name, googleId: s.photos.googleId, picture: s.picture),
     ];
     if (stops.isEmpty) return;
     HapticFeedback.selectionClick();
@@ -712,36 +714,20 @@ class StepTile extends StatelessWidget {
               large: opens ? s.photos : null,
               sign: ClipRRect(borderRadius: AppRadii.mdAll, child: StepSignBand(s)),
             ),
-            if (number case final n?) Positioned(right: -5, bottom: -5, child: _Number(n)),
+            if (number case final n?)
+              Positioned(
+                right: -6,
+                bottom: -6,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(color: AppColors.surface, shape: BoxShape.circle),
+                  child: Padding(padding: const EdgeInsets.all(2), child: StopPinIcon.head(n, size: 21)),
+                ),
+              ),
           ],
         ),
       ),
     );
   }
-}
-
-/// As it stands on the map.
-class _Number extends StatelessWidget {
-  const _Number(this.n);
-
-  final int n;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    constraints: const BoxConstraints(minWidth: 20),
-    height: 20,
-    alignment: Alignment.center,
-    decoration: BoxDecoration(
-      color: AppColors.primary,
-      borderRadius: AppRadii.pillAll,
-      border: Border.all(color: AppColors.surface, width: 2),
-    ),
-    child: Text(
-      '$n',
-      textScaler: TextScaler.noScaling, // the badge does not grow
-      style: TextStyle(fontSize: 10, height: 1, fontWeight: FontWeight.w800, color: AppColors.onPrimary),
-    ),
-  );
 }
 
 /// The way to the next step and the time left before it.

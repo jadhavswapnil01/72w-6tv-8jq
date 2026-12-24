@@ -29,7 +29,16 @@ import 'location_capabilities.dart' show LocationCaps;
 
 enum LocationNeed { ambient, navigation, liveShare, sos }
 
-enum LocationGrant { serviceOff, denied, deniedForever, approximate, precise }
+enum LocationGrant {
+  serviceOff,
+  denied,
+  deniedForever,
+  approximate,
+  precise;
+
+  /// Location is on and the app may read it.
+  bool get allowed => this == approximate || this == precise;
+}
 
 enum PowerPreference { auto, normal, saver }
 

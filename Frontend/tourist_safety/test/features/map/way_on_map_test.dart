@@ -149,9 +149,9 @@ void main() {
 
   test('the places of a day follow the roads once they are known', () {
     final day = ShownRoute.day('Day in Jaipur', const [
-      (at: LatLng(26.90, 75.80), name: 'A'),
-      (at: LatLng(26.91, 75.81), name: 'B'),
-      (at: LatLng(26.92, 75.82), name: 'C'),
+      RouteStop(LatLng(26.90, 75.80), 'A'),
+      RouteStop(LatLng(26.91, 75.81), 'B'),
+      RouteStop(LatLng(26.92, 75.82), 'C'),
     ]);
     expect((day.line.length, day.minutes, day.destination.name), (3, null, 'C'));
     const leg = RoadLeg(
