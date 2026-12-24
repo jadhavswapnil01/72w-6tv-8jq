@@ -927,11 +927,11 @@ async def delete_account(
     try:
         from sqlalchemy import delete as sa_delete
         from ..intel import db as intel_db
-        from ..intel.models import (ChatTurn, Claim, Feedback, Kept, MePause, MeQuestion, Observation, TasteRow, Trace, Trip,
-                                    TripMoney, UserMemory)
+        from ..intel.models import (ChatTurn, Claim, Feedback, Kept, MePause, MeQuestion, Observation, PlanReport, TasteRow, Trace,
+                                    Trip, TripMoney, UserMemory)
         from .intel_v2 import _uid
         async with intel_db.session() as s:
-            for m in (ChatTurn, UserMemory, Trace, Feedback, Kept, Observation, Claim, MePause, MeQuestion, TasteRow, Trip, TripMoney):
+            for m in (ChatTurn, UserMemory, Trace, Feedback, Kept, Observation, Claim, MePause, MeQuestion, TasteRow, Trip, TripMoney, PlanReport):
                 await s.execute(sa_delete(m).where(m.user_id == _uid(current_user)))
             await s.commit()
     except Exception as e:

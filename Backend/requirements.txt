@@ -48,6 +48,7 @@ GeoAlchemy2==0.18.0
 shapely==2.1.2
 pgvector==0.5.1           # vector columns for the city knowledge base (Postgres pgvector extension)
 h3==4.5.1                 # hexagon grid for the risk field
+holidays==0.111           # public holidays of the Indian states (intel/holidays_in.py)
 SQLAlchemy-Utils==0.42.1
 greenlet==3.2.4
 

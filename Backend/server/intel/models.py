@@ -613,6 +613,52 @@ class MeQuestion(IntelBase):
     body = Column(LargeBinary)                                       # encrypted: how to undo what the answer changed
 
 
+class BestPlan(IntelBase):
+    """A ready plan for a town (intel/plans/best.py): which places belong together and why. Its times are worked out for the day asked."""
+    __tablename__ = "best_plans"
+    __table_args__ = (UniqueConstraint("city_id", "key"),)
+
+    id = Column(Integer, primary_key=True)
+    city_id = Column(Integer, ForeignKey("cities.id", ondelete="CASCADE"), nullable=False)
+    key = Column(String(40), nullable=False)                         # best | side:<place id> | for:temples
+    title = Column(String(120), nullable=False)
+    state = Column(String(10), nullable=False, default="live")       # live | hidden | old (its places no longer make a plan)
+    by_hand = Column(Boolean, nullable=False, default=False)         # changed by the developer: it is not made anew
+    made_at = Column(DateTime(timezone=True), nullable=False)
+    body = Column(JSONB, nullable=False, default=dict)
+
+
+class PlanSource(IntelBase):
+    """A page or a poster with offers for a day out (intel/plans/{research,read}.py): its facts and its link, never its words."""
+    __tablename__ = "plan_sources"
+    __table_args__ = (UniqueConstraint("city_id", "key"),)
+
+    id = Column(Integer, primary_key=True)
+    city_id = Column(Integer, ForeignKey("cities.id", ondelete="CASCADE"), nullable=False)
+    key = Column(String(64), nullable=False)                         # hash of the address, or of the picture
+    url = Column(Text)
+    site = Column(String(120), nullable=False)
+    title = Column(String(200), nullable=False, default="")
+    kind = Column(String(12), nullable=False, default="operator")    # government | operator | stay | market | poster
+    state = Column(String(10), nullable=False, default="found")      # found | live | draft | hidden | empty | refused | failed
+    found_at = Column(DateTime(timezone=True), nullable=False)
+    read_at = Column(DateTime(timezone=True))
+    seen_on = Column(Date)                                           # the day its prices hold for
+    offers = Column(JSONB, nullable=False, default=list)             # plans/schema.py Offer
+    contact = Column(JSONB)                                          # plans/schema.py Contact
+    why = Column(String(160))                                        # why it waits as a draft, or was left
+
+
+class PlanReport(IntelBase):
+    """Somebody says an offer is wrong: the number, the price. Two of them, and it goes."""
+    __tablename__ = "plan_reports"
+
+    source_id = Column(Integer, ForeignKey("plan_sources.id", ondelete="CASCADE"), primary_key=True)
+    user_id = Column(String(64), primary_key=True)
+    what = Column(String(12), nullable=False)                        # number | price | gone
+    at = Column(DateTime(timezone=True), nullable=False)
+
+
 # Statements create_all cannot express; all idempotent.
 POST_CREATE_SQL = [
     "CREATE INDEX IF NOT EXISTS ix_kb_chunks_embedding ON kb_chunks USING hnsw (embedding vector_cosine_ops)",

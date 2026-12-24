@@ -43,6 +43,8 @@ ALL: dict[str, Switch] = {s.name: s for s in (
            "you say it knows where you are, what is done and what comes next. The same on every screen."),
     Switch("taste", "What Saarthi thinks you like", "What you add to a trip, visit or dismiss teaches Saarthi your taste; places, plans and "
            "answers follow it. The page about it shows each of these and lets you change them.", usual="everyone"),
+    Switch("offers", "Tours and cars from the web", "Under a ready plan stand the tours and day cars sold there, with price, date, number and link, read "
+           "from the web by a small model. Look at some under Developer > Trip plans before everyone sees them."),
 )}
 
 _chosen: dict[str, tuple[Who, datetime]] = {}

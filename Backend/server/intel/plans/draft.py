@@ -22,10 +22,10 @@ from ..geo import names
 from ..kb import guide, pictures
 from ..me import likes
 from ..me.taste import hours_of
-from ..models import City, Fact, Place, Zone
+from ..models import City, Fact, Place
 from ..now import OUTDOOR, _bad_zone, _zones_near
 from ..trips.advice import EARLY_MIN
-from ..trips.plan import MODES, Plan, Spot, day_of, has_time, moment
+from ..trips.plan import Plan, Spot, day_of, has_time, moment
 from ..trips.plan import at as time_of
 from . import day as day_mod
 from . import hours
@@ -74,6 +74,8 @@ class Ask:
     wet: bool = False                                   # they say it rains
     more: int = 0                                       # so many places more than their pace has
     only: Optional[set[str]] = None                     # nothing but these places, by key
+    fits: dict[int, float] = field(default_factory=dict)        # how well places fit what the day is about, 0 to 1, where that is known already
+    alike: bool = False                                 # a day of one kind on purpose: the third temple counts as much as the first
     order: Optional[list[str]] = None                   # and in this order
     stays: dict[str, int] = field(default_factory=dict)         # minutes they want somewhere, by key
     at: dict[str, int] = field(default_factory=dict)            # a time they set themselves, by key
@@ -377,7 +379,7 @@ def _one_day(town: Town, ask: Ask, day: date, now: datetime, here: Optional[Poin
         climb = ask.gentle and (p.category == "trek" or bool(_CLIMB.search(f"{p.name} " + " ".join(f.text for f in facts if f.topic != "hours"))))
         out.about[f"p{p.id}"] = {"place": p, "open": spans, "sure": sure, "ticket": _ticket(facts)}
         return Stop(**{"key": f"p{p.id}", "name": p.name, "lat": p.lat, "lng": p.lng, "stay": round(_stay(p, facts) * longer / 5) * 5,
-                       "value": _value(p, town, ask, wished, wet, climb), "kind": "" if p.category in wished else p.category, "open": spans,
+                       "value": _value(p, town, ask, wished, wet, climb), "kind": "" if ask.alike or p.category in wished else p.category, "open": spans,
                        "suits": _suits(p, facts, light, hot, wet), "must": p.id in town.named, **more})
 
     def theirs(it: Any, s: Stop) -> tuple[Any, Stop]:
@@ -578,11 +580,12 @@ async def read_town(s: AsyncSession, city: City, ask: Ask, *, said: str = "", na
     places = list((await s.execute(seen.where(Place.category.notin_(NOT_SIGHTS)).order_by(Place.popularity.desc()).limit(110))).scalars())
     towns = [city.name, *(city.aliases or [])]
     in_words = [p.name for p in [*places, *named] if p.id in {x.id for x in named} | named_in(said, places, *towns)]
-    fits, liked = ({}, {}) if ask.only is not None else (await _fitting(s, city, _unnamed(ask.wishes, in_words)), await _fitting(s, city, ask.likes, 10))
+    fits, liked = (ask.fits, {}) if ask.only is not None else (await _fitting(s, city, _unnamed(ask.wishes, in_words)), await _fitting(s, city, ask.likes, 10))
     have = {p.id for p in places}
     more = [i for i in {*fits, *(int(k[1:]) for k in ask.before if k[1:].isdigit())} if i not in have]
-    if more:
-        places += list((await s.execute(seen.where(Place.id.in_(more), Place.category.notin_((*guide.SERVICE, "accommodation"))))).scalars())
+    if more:                                             # a ready plan may hold sights of the next town (best.py)
+        there = seen if not ask.fits else select(Place).where(Place.status == "active", Place.lat.isnot(None))
+        places += list((await s.execute(there.where(Place.id.in_(more), Place.category.notin_((*guide.SERVICE, "accommodation"))))).scalars())
     places += [p for p in named if p.id not in {x.id for x in places}]
     town = Town(city, places, fits=fits, liked=liked, named={p.id for p in named} | named_in(said, places, *towns),
                 suits={} if ask.only is not None else await likes.fits(s, ask.taste, places))

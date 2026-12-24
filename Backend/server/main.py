@@ -90,6 +90,7 @@ from .routers import sse_stream  # NEW - SSE streaming endpoints
 from .routers import intel_v2  # zones v2, cities, events, authority reports
 from .routers import trip_v2  # trips v2: legs, stays, visits, import
 from .routers import plan_v2  # a planned day outside the chat
+from .routers import best_v2  # ready plans for a town
 from .routers import decisions_v2  # Saarthi asks before it changes the traveller's plan
 from .routers import place_v2  # one place on the map, and the saved ones
 from .routers import tour_v2  # Saarthi as a guide at museums and heritage places
@@ -453,6 +454,7 @@ app.include_router(intel_v2.router)  # /v2: zones with shapes and schedules, cit
 app.include_router(trip_v2.router)  # /v2/trip
 app.include_router(trip_v2.trips)  # /v2/trips: several, also those that are over
 app.include_router(plan_v2.router)  # /v2/plan
+app.include_router(best_v2.router)  # /v2/plans: ready plans for a town
 app.include_router(decisions_v2.router)  # /v2/decisions
 app.include_router(tour_v2.router)  # /v2/guide
 app.include_router(place_v2.router)  # /v2/place, /v2/saved
