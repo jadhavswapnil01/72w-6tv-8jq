@@ -314,3 +314,18 @@ def test_places_they_name_are_found_in_their_words():
     assert named("I want to see Old Fort and the river palace tomorrow") == {1, 2}
     assert named("ganesh mandir kal") == {5}
     assert named("plan a day of temples and museums") == set() and named("plan tomorrow in Pune for me") == set()
+
+
+def test_a_day_that_runs_late_says_what_it_leaves_out_and_why():
+    keys = ["p8", "p1", "p5", "p4", "p3"]
+    c = draft.card(town(), made(THU, now=datetime(2026, 12, 24, 15, 20), here=(LAT, LNG), order=keys, only=set(keys), fit=True, own={"p5"}))
+    left = {x["key"]: x["text"] for x in c["left"]}
+    assert {s["key"] for s in c["stops"]} | {*left} == {*keys} and "p5" not in left and not any("warn" in s for s in c["stops"])
+    assert left["p3"] in ("Closed by then", "No time left")
+    fits = draft.card(town(), made(THU, now=datetime(2026, 12, 24, 9, 0), here=(LAT, LNG), order=keys[:3], only=set(keys[:3]), fit=True))
+    assert [s["key"] for s in fits["stops"]] == keys[:3] and "left" not in fits
+
+
+def test_a_later_day_of_their_own_may_say_where_it_begins():
+    first = draft.card(town(), made(here=(LAT + 0.05, LNG), order=["p1"], only={"p1"}))
+    assert first["stops"][0]["travel_min"] > 5 and first["from"]["lat"] == LAT + 0.05

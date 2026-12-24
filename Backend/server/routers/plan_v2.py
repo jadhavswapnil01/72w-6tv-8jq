@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from datetime import date as Date
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -31,13 +32,14 @@ class PlanStop(BaseModel):
     lng: Optional[float] = Field(None, ge=-180, le=180)
     stay: Optional[int] = Field(None, ge=10, le=600, description="minutes, when they chose them")
     at: Optional[str] = Field(None, pattern=CLOCK, description="when they want to be there")
+    own: bool = Field(False, description="they put it there themselves: with [fit] it is left out last")
 
 
 class PlanDayIn(BaseModel):
     date: Date
     city_id: Optional[int] = Field(None, ge=1)
     city: Optional[str] = Field(None, max_length=120)
-    lat: Optional[float] = Field(None, ge=-90, le=90, description="where they are, only for today")
+    lat: Optional[float] = Field(None, ge=-90, le=90, description="where they are; for a day of their own stops, where it begins")
     lng: Optional[float] = Field(None, ge=-180, le=180)
     start: Optional[str] = Field(None, pattern=CLOCK)
     end: Optional[str] = Field(None, pattern=CLOCK)
@@ -46,6 +48,7 @@ class PlanDayIn(BaseModel):
     without: list[str] = Field(default_factory=list, max_length=60)
     stops: list[PlanStop] = Field(default_factory=list, max_length=20, description="the places of the day, meals included")
     keep_order: bool = Field(False, description="exactly these stops in this order; else they are put into the best one")
+    fit: bool = Field(False, description="the day runs late: these stops in their order while they fit, else without the least important ones")
     fill: bool = Field(False, description="places may be added for them")
     use_trip: bool = Field(True, description="build the day around what their trip holds on it")
     on_time: bool = Field(False, description="today, and the next step stays the next one: they are on their way to it since [start], which may be past")
@@ -75,6 +78,11 @@ async def plan_day(body: PlanDayIn, user: Tourist = Depends(get_current_user), s
         raise HTTPException(422, "that day is over or too far away")
     town = await s.get(City, body.city_id) if body.city_id else None
     town = town or await day_plan.town_called(s, body.city)
+    keys = [x.key for x in body.stops]
+    if (town is None or town.id is None) and (ours := await draft.by_keys(s, keys)):
+        town = await s.get(City, ours[0].city_id) or town
+    if town is None and (at := [(x.lat, x.lng) for x in body.stops if x.lat is not None and x.lng is not None]) and not body.fill:
+        town = SimpleNamespace(id=None, name=body.city or body.stops[0].name, aliases=[], lat=at[0][0], lng=at[0][1], state=None)
     if town is None:
         raise HTTPException(404, "this town is not known")
     trip: Optional[Plan] = None
@@ -85,11 +93,12 @@ async def plan_day(body: PlanDayIn, user: Tourist = Depends(get_current_user), s
             logger.info("plan: the trip was not read: %s", exc)
     needs = day_plan.needs_of({m["key"]: m["value"] for m in await memory.items(s, uid)})
     needs["pace"] = body.pace or needs["pace"]
-    keys = [x.key for x in body.stops]
+    own_order = body.keep_order or body.fit
     ask = draft.Ask(When((body.date,), _minutes(body.start), _minutes(body.end), True), wishes=body.wishes, without=body.without,
-                    order=keys if body.keep_order and keys else None, stays={x.key: x.stay for x in body.stops if x.stay},
-                    at={x.key: _minutes(x.at) for x in body.stops if x.at}, on_time=body.on_time, **needs)
-    others = [Stop(x.key, x.name, x.lat, x.lng, stay=x.stay or 60, value=0.9, open=None if body.keep_order else ((9 * 60, 20 * 60),), must=True)
+                    order=keys if own_order and keys else None, stays={x.key: x.stay for x in body.stops if x.stay},
+                    at={x.key: _minutes(x.at) for x in body.stops if x.at}, on_time=body.on_time,
+                    fit=body.fit, own={x.key for x in body.stops if x.own}, **needs)
+    others = [Stop(x.key, x.name, x.lat, x.lng, stay=x.stay or 60, value=0.9, open=None if own_order else ((9 * 60, 20 * 60),), must=True)
               for x in body.stops if x.key[:2] in ("n:", "g:") and x.lat is not None and x.lng is not None]
     here = (body.lat, body.lng) if body.lat is not None and body.lng is not None else None
     if keys and not body.fill:

@@ -78,6 +78,8 @@ class Ask:
     named_at: Optional[int] = None                      # when they want to be at the one place they named
     begun: Optional[dict] = None                        # today's plan as far as it has begun, {"stops", "from"}: it stays, only the rest is planned
     on_time: bool = False                               # the next step stays the next one: they are on their way since [when.start]
+    fit: bool = False                                   # the day runs late: what no longer fits is left out, the least important first
+    own: set[str] = field(default_factory=set)          # what they put there themselves, by key: it goes last
 
 
 @dataclass
@@ -107,6 +109,7 @@ class Made:
     about: dict[str, dict] = field(default_factory=dict)        # by stop key: the place, its hours, ticket, trip item
     begun: Optional[dict] = None                                # see Ask
     chosen: bool = False                                        # they chose its steps themselves
+    fit: bool = False                                           # see Ask
 
 
 # ------------------------------------------------------------------------------------------------- one place
@@ -348,7 +351,7 @@ def _one_day(town: Town, ask: Ask, day: date, now: datetime, here: Optional[Poin
     city, light, today = town.city, hours.light_of(town.city.lat, town.city.lng, day), day == now.date()
     minute = now.hour * 60 + now.minute if today else -1
     trip, wx = _trip_on(plan, day, city, minute, ask.before | {*(ask.only or ())}), town.weather.get(day.isoformat())
-    out = Made(day, Day(), None, wx, replaces=trip.replaces, chosen=ask.only is not None)
+    out = Made(day, Day(), None, wx, replaces=trip.replaces, chosen=ask.only is not None, fit=ask.fit)
     wet = _rainy(wx) or ask.wet and today
     hot = bool(wx and (wx.get("max_c") or 0) >= 35)
     wished = _wished(_unnamed(ask.wishes, [p.name for p in town.places if p.id in town.named]))
@@ -391,7 +394,8 @@ def _one_day(town: Town, ask: Ask, day: date, now: datetime, here: Optional[Poin
         out.begun = {**(ask.begun or {}), "stops": rows}
     over = {r.get("key") for r in rows}
     used = used | over
-    here = here if today and here is not None and km(*here, city.lat, city.lng) <= AROUND_KM else None
+    begins_there = today or ask.only is not None         # their own day may say where it begins, also a later one
+    here = here if begins_there and here is not None and km(*here, city.lat, city.lng) <= AROUND_KM else None
     here = out.here = trip.on or here or trip.here
     start, end = _window(ask, trip, day, now, _ends(rows))
     if end - start < 60 and ask.order is None:
@@ -431,7 +435,8 @@ def _one_day(town: Town, ask: Ask, day: date, now: datetime, here: Optional[Poin
     if not (free or stops) and ask.only is None and any(f"p{p.id}" in used or any(_is(sp, p) for sp in trip.others) for p in places):
         out.notes.append({"icon": "event_available", "text": f"All I know in {city.name} is on your other days already"})
     one = {f"p{next(iter(town.named))}": ask.named_at} if ask.named_at is not None and len(town.named) == 1 else {}
-    free = [replace(s, stay=ask.stays.get(s.key, s.stay), firm=s.key in ask.stays, at=ask.at.get(s.key, one.get(s.key))) for s in free]
+    free = [replace(s, stay=ask.stays.get(s.key, s.stay), firm=s.key in ask.stays, at=ask.at.get(s.key, one.get(s.key)),
+                    value=s.value + (0.35 if s.key in ask.own else 0)) for s in free]
 
     def way(a: Point, b: Point) -> Way:
         return known.get((a, b)) or _guess(a, b, known.get("slower", 1.0))
@@ -441,7 +446,7 @@ def _one_day(town: Town, ask: Ask, day: date, now: datetime, here: Optional[Poin
         if today and ask.on_time and steps and here and steps[0].lat is not None and \
                 -(-(start + way(here, (steps[0].lat, steps[0].lng)).minutes) // 5) * 5 < now.hour * 60 + now.minute:
             start = max(start, _soon(now))               # they could have been there by now, so they are not on their way
-        out.plan = day_mod.in_order(steps, start, end, here=here, way=way)
+        out.plan = (day_mod.fitted if ask.fit else day_mod.in_order)(steps, start, end, here=here, way=way)
     else:
         free.sort(key=lambda s: (not s.must, -s.value))
         most = max(1, round(most * min(1.0, (end - start) / (9 * 60))) + ask.more, sum(s.must for s in free))
@@ -732,6 +737,12 @@ def _row(town: Town, m: Made, i: int, v: Visit, diet: str) -> dict:
     return {k: x for k, x in row.items() if x not in (None, "")}
 
 
+def _why_left(m: Made, s: Stop, why: str) -> str:
+    if why == "hours" and not m.about.get(s.key, {}).get("sure"):
+        return "May be closed by then"
+    return {"closed": "Closed that day", "hours": "Closed by then"}.get(why, "No time left")
+
+
 def _day_card(town: Town, m: Made, diet: str) -> dict:
     stops, here = [_row(town, m, i, v, diet) for i, v in enumerate(m.plan.visits)], {"lat": m.here[0], "lng": m.here[1]} if m.here else None
     if m.begun:
@@ -745,7 +756,8 @@ def _day_card(town: Town, m: Made, diet: str) -> dict:
              **({"place_id": p.id, "category": p.category, **({"picture": x} if (x := pictures.shown(p)) else {})}
                 if (p := m.about.get(s.key, {}).get("place")) is not None else {})}
             for s, why in m.plan.left if why in ("time", "hours") and s.lat is not None][:6]
-    out = {"date": m.day.isoformat(), "stops": stops, "tips": m.notes, "weather": wx, "replaces": m.replaces, "instead": m.instead, "more": more,
+    left = [{"key": s.key, "name": s.name, "text": _why_left(m, s, why)} for s, why in m.plan.left if s.at is None] if m.fit else []
+    out = {"date": m.day.isoformat(), "stops": stops, "left": left, "tips": m.notes, "weather": wx, "replaces": m.replaces, "instead": m.instead, "more": more,
            "from": here,
            "totals": {"places": sum("kind" not in r for r in stops), "km": round(sum(r.get("km", 0) for r in stops), 1),
                       "travel_min": sum(r.get("travel_min", 0) for r in stops), **({"cost": sum(costs)} if costs else {})}}

@@ -245,3 +245,48 @@ def test_how_full_the_day_may_be():
 def test_what_is_left_of_the_message_are_their_wishes(said, rest):
     from server.intel.plans.when import wishes
     assert wishes(said) == rest
+
+
+# ------------------------------------------------------------------------------------------------- a day that runs late
+
+def rest_of_day():
+    """Four stops from noon on, as they were planned; the gate of the fort closes at five."""
+    return [at("market", 0.6, value=0.5, stay=60), at("fort", 1.0, open=((540, 1020),), value=1.0, stay=90),
+            at("garden", -1.0, 0.5, value=0.7, stay=60), at("shop", -1.2, 0.8, value=0.3, stay=45)]
+
+
+def test_a_small_delay_only_moves_the_times():
+    d = day_mod.fitted(rest_of_day(), 12 * 60 + 40, SIX + 60, here=HOTEL)
+    assert names(d) == ["market", "fort", "garden", "shop"] and not d.left and not any(v.trouble for v in d.visits)
+    holds(d, 12 * 60 + 40, SIX + 60)
+
+
+def test_ninety_minutes_late_leaves_out_what_is_worth_least_and_says_so():
+    d = day_mod.fitted(rest_of_day(), 14 * 60 + 20, SIX + 45, here=HOTEL)
+    holds(d, 14 * 60 + 20, SIX + 45)
+    assert {"fort", "garden", "market"} == set(names(d)) and [(s.key, why) for s, why in d.left] == [("shop", "time")]
+
+
+def test_another_order_comes_before_leaving_something_out():
+    d = day_mod.fitted(rest_of_day()[:3], 14 * 60 + 45, 20 * 60, here=HOTEL)
+    holds(d, 14 * 60 + 45, 20 * 60)
+    assert not d.left and names(d).index("fort") < names(d).index("market")
+
+
+def test_what_is_booked_stays_also_when_they_are_late_for_it():
+    train = at("train", 0, 6, at=17 * 60 + 30, stay=25, open=None)
+    d = day_mod.fitted([*rest_of_day(), train], 15 * 60, 17 * 60 + 55, here=HOTEL)
+    assert names(d)[-1] == "train" and visit(d, "train").start == 17 * 60 + 30 and "fort" in names(d) and visit(d, "train").trouble is None
+    late = day_mod.fitted([at("shop", 1, value=0.3), train], 17 * 60 + 40, 17 * 60 + 55, here=HOTEL)
+    assert names(late) == ["train"] and visit(late, "train").trouble == "late" and [s.key for s, _ in late.left] == ["shop"]
+
+
+def test_a_day_that_runs_late_keeps_its_rules():
+    rnd = random.Random(7)
+    for _ in range(300):
+        stops = [at(f"p{i}", rnd.uniform(-4, 4), rnd.uniform(-4, 4), stay=rnd.choice((30, 45, 60, 90)), value=rnd.uniform(0.2, 1),
+                    open=rnd.choice((None, WHOLE, ((600, 1020),), ((540, 750), (960, 1200))))) for i in range(rnd.randint(1, 7))]
+        start = rnd.randrange(10 * 60, 18 * 60, 5)
+        d = day_mod.fitted(stops, start, 20 * 60, here=HOTEL)
+        holds(d, start, 20 * 60)
+        assert {*names(d)} | {s.key for s, _ in d.left} == {s.key for s in stops} and not any(v.trouble for v in d.visits)
