@@ -332,6 +332,16 @@ Each line: what was decided, why, and what it costs if it was wrong.
 - One switch for all downloads (models, guides, pictures, updates, the background service): off from the start, also for somebody who had
   the old one on, which was only about models. An update the app cannot go on without never waits. The phone's Data Saver still counts for
   models.
+- Tickets, Money and Memories stand in a slim row that scrolls away with the page; no bar more over the view.
+- What a trip costs is kept apart from the plan (`trip_money`, encrypted, deleted with the trip and the account). Every change can be sent
+  twice without harm, so it is entered without internet too. The plan's shared copy carries no prices.
+- Who owes whom is worked out on the phone: exact for up to twelve people (the most circles that settle among themselves), checked once
+  with 400 random groups. No app tests were kept (owner's rule).
+- An expense keeps the names of those who shared it, so somebody who joins later does not pay for an earlier lunch.
+- "Pay" opens a payment app with the UPI ID copied and does not hand it a payment link: apps are reported to refuse links to private
+  accounts. Who gets money shows a code with the amount. Only a tap says that something was paid.
+- The phone shows Money once the server has sent purses: an app that is newer than its server would lose what is entered.
+- Pictures under Memories are the free ones of our guides only.
 
 ### The conversation (asked for on 24 December 2026)
 

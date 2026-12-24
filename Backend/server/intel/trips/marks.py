@@ -25,8 +25,8 @@ def wipe(it: Item) -> None:
 
 
 def carry(old: Plan, new: Plan) -> Plan:
-    """A plan that comes back from a phone keeps the marks it has here, and which trip is which: an older app does not know them and would
-    lose them. What was moved to another day is open again."""
+    """A plan that comes back from a phone keeps the marks it has here, the prices of its tickets, and which trip is which: an older app
+    does not know them and would lose them. What was moved to another day is open again."""
     was = {it.id: it for it in old.items}
     new.names = old.names
     for it in new.items:
@@ -34,6 +34,8 @@ def carry(old: Plan, new: Plan) -> Plan:
         if o is None:
             continue                                                     # new, or put back with Undo: as the phone says
         it.trip = o.trip
+        if it.price is None:
+            it.price = o.price
         if day_of(o.start) != day_of(it.start):
             wipe(it)
         else:

@@ -27,7 +27,7 @@ from ..intel.me.keep import wall
 from ..intel.rail import options as rail_options
 from ..intel.rail import status as rail_status
 from ..intel.rail import ticket
-from ..intel.trips import advice, extract, marks, places, split, store
+from ..intel.trips import advice, extract, marks, money, places, split, store
 from ..intel.trips import roads as roads_mod
 from ..intel.trips import plan as plan_mod
 from ..intel.trips.plan import Plan, Spot
@@ -54,13 +54,21 @@ async def save(user: Tourist, db: AsyncSession, profile: dict, dek: bytes, maste
 
     itin = profile.get("itinerary") if isinstance(profile.get("itinerary"), dict) else {}
     plan = split.label(plan_mod.tidy(plan), wall(datetime.now(timezone.utc)))
-    plan.rev = (plan_mod.load(itin.get("plan")) or Plan()).rev + (0 if same_rev else 1)
+    old = plan_mod.load(itin.get("plan")) or Plan()
+    plan.rev = old.rev + (0 if same_rev else 1)
     plan.updated_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     itin["plan"] = plan_mod.dump(plan)
     itin["destinations"] = plan_mod.stops_from(plan, itin.get("destinations") or [])
     itin.pop("follow", None)                     # the trip is the traveller's own again
     profile["itinerary"] = itin
     await update_and_encrypt_profile(user, profile, dek, master, db)
+    if (moved := money.moves(old, plan)) and intel_db.FEATURES.get("postgis"):
+        from .intel_v2 import _uid
+        try:
+            async with intel_db.session() as s:
+                await money.move(s, _uid(user), moved)
+        except Exception as exc:  # noqa: BLE001 - the plan is kept; the money stays where it was
+            logger.warning("trips: money not moved: %s", type(exc).__name__)
     return plan
 
 
@@ -107,12 +115,20 @@ def _tips_soon(plan: Plan) -> None:
 _LATER: set[asyncio.Task] = set()
 
 
-async def _view(plan: Plan, with_advice: bool = True) -> dict:
+async def _view(plan: Plan, user: Optional[Tourist] = None) -> dict:
+    """[user]: whose it is, for what the trips cost. A proposal has none of that."""
     now = wall(datetime.now(timezone.utc))
     out = {"plan": plan_mod.dump(plan), "summary": plan_mod.summary(plan), "suggestions": [],
            "tips_pending": False, "rail": ticket.on(plan, now), "trips": [split.line(t, now) for t in split.split(plan, now)]}
-    if not with_advice or not plan.items or not intel_db.FEATURES.get("postgis"):
+    if not plan.items or not intel_db.FEATURES.get("postgis"):
         return out
+    if user is not None:
+        from .intel_v2 import _uid
+        try:
+            async with intel_db.session() as s:
+                out["money"] = {t: p.wire() for t, p in (await money.of(s, _uid(user), [t["id"] for t in out["trips"]])).items()}
+        except Exception as exc:  # noqa: BLE001 - without it the phone keeps what it has
+            logger.warning("trip money: %s", type(exc).__name__)
     try:
         async with intel_db.session() as s:
             found = await advice.checks(s, plan)
@@ -148,7 +164,7 @@ async def get_trip(trips: bool = Query(False, description="the app can show trip
     plan, profile, dek, master = await load(user)
     if trips:
         plan = await _put_away(user, db, plan, profile, dek, master)
-    return await _view(plan)
+    return await _view(plan, user)
 
 
 async def _put_away(user: Tourist, db: AsyncSession, plan: Plan, profile: dict, dek: bytes, master: bytes) -> Plan:
@@ -190,7 +206,7 @@ async def put_trip(body: SaveIn, user: Tourist = Depends(get_current_user), db: 
     new = marks.carry(current, plan_mod.tidy(body.plan))
     missing = await _place_missing(new)
     saved = await save(user, db, profile, dek, master, new)
-    return {**await _view(saved), "missing": missing}
+    return {**await _view(saved, user), "missing": missing}
 
 
 class PreviewIn(BaseModel):
@@ -202,7 +218,7 @@ async def preview(body: PreviewIn, user: Tourist = Depends(get_current_user)):
     """What keeping [plan] would change, item by item, and the suggestions it would get."""
     await _limit(user.id, "preview", 300)
     current, *_ = await load(user)
-    new = plan_mod.tidy(body.plan)
+    new = marks.carry(current, plan_mod.tidy(body.plan))
     missing = await _place_missing(new)
     view = await _view(new)
     return {**view, "base_rev": current.rev, "changes": plan_mod.diff(current, new), "missing": missing}
@@ -229,7 +245,7 @@ async def mark_item(item: str, body: MarkIn, user: Tourist = Depends(get_current
             raise HTTPException(404, "This is no longer on your trip")
     if state != "missed":
         await heard(user, state or "later", item, body.at)
-    return await _view(plan)
+    return await _view(plan, user)
 
 
 class RailIn(BaseModel):
@@ -266,7 +282,7 @@ async def rail_check(body: RailIn, user: Tourist = Depends(get_current_user)):
             raise HTTPException(422, "That does not say what became of the ticket. Copy the whole message")
     else:
         if body.pnr and (kept := await change_for(user.id, ticket.number(it.id, body.pnr))) is not None and not rail_status.can_ask():
-            return {"item": it.id, "state": None, "seats": None, "chart": None, "trip": await _view(kept)}
+            return {"item": it.id, "state": None, "seats": None, "chart": None, "trip": await _view(kept, user)}
         if (pnr := body.pnr or rail_status.pnr_in(it.ref)) is None:
             raise HTTPException(422, "Add the PNR to this ticket first")
         try:
@@ -276,7 +292,7 @@ async def rail_check(body: RailIn, user: Tourist = Depends(get_current_user)):
     new = await change_for(user.id, ticket.put(it.id, got))
     if new is None:
         raise HTTPException(404, "This ticket is no longer on your trip")
-    return {"item": it.id, "state": got.state, "seats": got.seats(), "chart": got.chart, "trip": await _view(new)}
+    return {"item": it.id, "state": got.state, "seats": got.seats(), "chart": got.chart, "trip": await _view(new, user)}
 
 
 class ResolveIn(BaseModel):
@@ -454,15 +470,17 @@ def _known(got):
 
 @trips.get("")
 async def list_trips(user: Tourist = Depends(get_current_user)):
-    """Every trip: what is on and what is to come, then those that are over, the newest first."""
+    """Every trip: what is on and what is to come, then those that are over, the newest first. "money": what each cost."""
     from .intel_v2 import _uid
     plan, *_ = await load(user)
-    now, closed = wall(datetime.now(timezone.utc)), []
+    now, closed, cost = wall(datetime.now(timezone.utc)), [], {}
     if intel_db.FEATURES.get("postgis"):
         async with intel_db.session() as s:
             closed = await store.all_of(s, _uid(user))
+            cost = await money.of(s, _uid(user))
     ids = {t.id for t in closed}
-    return {"trips": [split.line(t, now) for t in split.split(plan, now) if t.id not in ids] + store.lines(closed, now)}
+    return {"trips": [split.line(t, now) for t in split.split(plan, now) if t.id not in ids] + store.lines(closed, now),
+            "money": {t: p.wire() for t, p in cost.items()}}
 
 
 @trips.get("/{trip}")
@@ -471,9 +489,10 @@ async def closed_trip(trip: str, user: Tourist = Depends(get_current_user)):
     from .intel_v2 import _uid
     async with intel_db.session() as s:
         t = _known(await store.get(s, _uid(user), trip))
+        cost = await money.of(s, _uid(user), [trip])
     plan = Plan(title=t.title, items=t.items)
     return {"plan": plan_mod.dump(plan), "summary": plan_mod.summary(plan), "suggestions": [], "rail": {},
-            "trips": store.lines([t], wall(datetime.now(timezone.utc)))}
+            "trips": store.lines([t], wall(datetime.now(timezone.utc))), "money": {t: p.wire() for t, p in cost.items()}}
 
 
 class NameIn(BaseModel):
@@ -494,10 +513,10 @@ async def name_trip(trip: str, body: NameIn, user: Tourist = Depends(get_current
         plan.names = {k: v for k, v in {**plan.names, trip: title}.items() if v}
         return plan
     if (kept := await change_for(user.id, name, same_rev=True)) is not None:
-        return await _view(kept)
+        return await _view(kept, user)
     async with intel_db.session() as s:
         _known(await store.name(s, _uid(user), trip, title, datetime.now(timezone.utc)))
-    return await _view((await load(user))[0])
+    return await _view((await load(user))[0], user)
 
 
 @trips.post("/{trip}/close")
@@ -515,7 +534,7 @@ async def close_trip(trip: str, user: Tourist = Depends(get_current_user)):
     def leave(p: Plan) -> Plan:
         p.items = [it for it in p.items if it.id not in gone]
         return p
-    return await _view(await change_for(user.id, leave) or plan)
+    return await _view(await change_for(user.id, leave) or plan, user)
 
 
 @trips.post("/{trip}/open")
@@ -534,7 +553,7 @@ async def open_trip(trip: str, user: Tourist = Depends(get_current_user)):
     plan = _known(await change_for(user.id, back))
     async with intel_db.session() as s:
         await store.drop(s, _uid(user), trip)
-    return await _view(plan)
+    return await _view(plan, user)
 
 
 @trips.delete("/{trip}")
@@ -543,4 +562,25 @@ async def delete_trip(trip: str, user: Tourist = Depends(get_current_user)):
     from .intel_v2 import _uid
     async with intel_db.session() as s:
         _known(await store.drop(s, _uid(user), trip))
+        await money.drop(s, _uid(user), trip)
     return {"gone": trip}
+
+
+class MoneyIn(BaseModel):
+    changes: list[money.Change] = Field(..., min_length=1, max_length=200)
+
+
+@trips.post("/{trip}/money")
+async def change_money(trip: str, body: MoneyIn, user: Tourist = Depends(get_current_user)):
+    """What a trip costs: something bought, paid back or taken away, the budget, the people. Each change may be sent again. The purse
+    after them."""
+    from .intel_v2 import _uid
+    await _limit(user.id, "money", 600)
+    plan, *_ = await load(user)
+    on = next((t for t in split.split(plan, wall(datetime.now(timezone.utc))) if t.id == trip), None)
+    async with intel_db.session() as s:
+        if on is None:
+            _known(await store.get(s, _uid(user), trip))
+        elif any(it.trip != trip for it in on.items):                    # its number is only worked out so far: write it down
+            await change_for(user.id, lambda p: p, same_rev=True)
+        return (await money.change(s, _uid(user), trip, body.changes)).wire()

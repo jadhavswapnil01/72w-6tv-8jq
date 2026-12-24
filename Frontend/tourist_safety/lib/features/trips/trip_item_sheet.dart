@@ -13,6 +13,7 @@ import '../../utils/app_colors.dart';
 import '../map/way_on_map.dart';
 import '../reminders/place_reminders.dart' show ReminderReach;
 import '../reminders/reminders_screen.dart' show ReminderPlace, showReminderSheet;
+import 'money.dart' show rupees;
 import 'rail.dart';
 import 'rail_card.dart';
 import 'trip_day.dart';
@@ -88,6 +89,7 @@ class _TripItemSheetState extends State<TripItemSheet> {
       ],
       if (item.seat != null) Glance(Icons.event_seat_outlined, 'Seat', item.seat!),
       if (item.ref != null) Glance(Icons.confirmation_number_outlined, 'Booking', item.ref!),
+      if (item.price != null) Glance(Iconsax.receipt_1, 'Price', rupees(item.price!)),
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

@@ -37,6 +37,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.example.saarthi_core.reminders.PlaceReminders
 
 /**
@@ -49,6 +50,7 @@ class SaarthiCorePlugin : FlutterPlugin, ActivityAware, SaarthiCoreHostApi {
     private var locationChannel: MethodChannel? = null
     private var remindersChannel: MethodChannel? = null
     private var meChannel: MethodChannel? = null
+    private var payChannel: MethodChannel? = null
 
     /** Location switched on or off changes what blocks live scores: tell the app at once. */
     private val locationModeReceiver = object : BroadcastReceiver() {
@@ -154,6 +156,21 @@ class SaarthiCorePlugin : FlutterPlugin, ActivityAware, SaarthiCoreHostApi {
                 }
             }
         }
+        payChannel = MethodChannel(binding.binaryMessenger, "saarthi_core/pay").also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "apps" -> meScope.launch {
+                        try {
+                            result.success(withContext(Dispatchers.IO) { PayApps.list(context) })
+                        } catch (e: Exception) {
+                            result.error("pay", e.message, null)
+                        }
+                    }
+                    "open" -> result.success(PayApps.open(context, call.arguments as String))
+                    else -> result.notImplemented()
+                }
+            }
+        }
         locationChannel = MethodChannel(binding.binaryMessenger, "saarthi_core/location").also { channel ->
             channel.setMethodCallHandler { call, result ->
                 val runtime = GuardianRuntime.get(context)
@@ -198,6 +215,8 @@ class SaarthiCorePlugin : FlutterPlugin, ActivityAware, SaarthiCoreHostApi {
         locationChannel = null
         meChannel?.setMethodCallHandler(null)
         meChannel = null
+        payChannel?.setMethodCallHandler(null)
+        payChannel = null
         context.unregisterReceiver(locationModeReceiver)
         context.unregisterReceiver(bluetoothReceiver)
     }

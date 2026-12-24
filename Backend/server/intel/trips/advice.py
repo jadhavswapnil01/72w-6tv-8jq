@@ -378,7 +378,7 @@ async def tips(s: AsyncSession, plan: Plan, found: list[dict]) -> list[dict]:
 
 
 def plan_hash(plan: Plan) -> str:
-    raw = json.dumps([it.model_dump(mode="json", by_alias=True, exclude={"notes"}) for it in plan.items],
+    raw = json.dumps([it.model_dump(mode="json", by_alias=True, exclude={"notes", "price"}) for it in plan.items],
                      sort_keys=True, default=str)
     return hashlib.sha1(raw.encode()).hexdigest()[:20]
 

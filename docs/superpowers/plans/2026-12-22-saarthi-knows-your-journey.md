@@ -805,7 +805,7 @@ coming, earlier, anyDay, progress`.
 `test/features/trips/money_test.dart`.
 **Interfaces:** amounts in whole paise; `List<Settle> settle(List<Expense>)`.
 
-- [ ] Tests: `three people, four expenses: the fewest payments`; `a price on a ticket is offered as an expense`; `Pay opens
+- [x] Tests: `three people, four expenses: the fewest payments`; `a price on a ticket is offered as an expense`; `Pay opens
   the chosen payment app with the amount; nothing is marked paid by itself`. Commit.
 
 ---

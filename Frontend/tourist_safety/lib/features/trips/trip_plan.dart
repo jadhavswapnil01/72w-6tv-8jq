@@ -135,6 +135,7 @@ class TripItem {
     this.ref,
     this.status,
     this.notes,
+    this.price,
     this.source,
     this.locked = false,
     this.mark,
@@ -161,6 +162,7 @@ class TripItem {
       ref: j['ref'] as String?,
       status: j['status'] as String?,
       notes: j['notes'] as String?,
+      price: (j['price'] as num?)?.toInt(),
       source: j['source'] as String?,
       locked: j['locked'] == true,
       mark: TripMark.values.where((m) => m.name == j['state']).firstOrNull,
@@ -187,6 +189,9 @@ class TripItem {
   /// confirmed, waitlist, rac, cancelled, tentative.
   final String? status;
   final String? notes;
+
+  /// What the ticket or booking says it costs, for everybody on it, in paise.
+  final int? price;
 
   /// ticket, photo, text, voice, manual, map, guide, saarthi.
   final String? source;
@@ -238,6 +243,7 @@ class TripItem {
     'ref': ?ref,
     'status': ?status,
     'notes': ?notes,
+    'price': ?price,
     'source': ?source,
     if (locked) 'locked': true,
     'state': ?mark?.name,
@@ -279,6 +285,7 @@ class TripItem {
     ref: ref ?? this.ref,
     status: status ?? this.status,
     notes: notes ?? this.notes,
+    price: price,
     source: source ?? this.source,
     locked: locked,
     mark: mark,
@@ -463,5 +470,6 @@ String fieldLabel(String f) => switch (f) {
   'ref' => 'Booking',
   'status' => 'Status',
   'notes' => 'Notes',
+  'price' => 'Price',
   _ => f,
 };

@@ -73,6 +73,7 @@ class XItem(BaseModel):
     status: Optional[str] = Field(None, description="confirmed, waitlist, rac, cancelled, tentative")
     notes: Optional[str] = Field(None, max_length=200, description="only what matters later: platform, pickup")
     booked: bool = Field(False, description="a ticket or booking confirmation backs it")
+    price: Optional[float] = Field(None, description="rupees in all, as the ticket or booking says")
     input: int = Field(1, description="the number of the input it mostly comes from")
 
 
@@ -122,6 +123,9 @@ Reading tickets:
 - Flight ticket or boarding pass: airline in carrier, flight number like "6E 512", airports with IATA codes, local
   departure and arrival times, PNR.
 - Hotel booking: hotel name and address, check-in and check-out dates and times, booking id in ref.
+- price: what was paid in all for this ticket or booking (total fare for every traveller, with fees and taxes), in
+  rupees, only when it is printed on a ticket, bill or confirmation. Another currency, "from" prices and prices in a
+  plan or a video: leave it empty. One total for two journeys on one ticket: only on the first.
 - An overnight journey arrives the next day: when only times are printed and the arrival time is earlier than the
   departure time, the arrival is on the next day.
 
@@ -265,6 +269,10 @@ def _here_spot(x: Optional[XSpot], here: Optional[dict]) -> Optional[XSpot]:
     return x
 
 
+def _paise(rupees: Optional[float]) -> Optional[int]:
+    return round(rupees * 100) if rupees and 1 <= rupees <= 10**7 else None
+
+
 def to_items(ex: Extracted, inputs: list[Input], here: Optional[dict] = None) -> list[Item]:
     out = []
     for x in ex.items:
@@ -273,7 +281,7 @@ def to_items(ex: Extracted, inputs: list[Input], here: Optional[dict] = None) ->
                       origin=_spot(_here_spot(x.origin, here)), to=_spot(_here_spot(x.to, here)),
                       place=_spot(_here_spot(x.place, here)), start=x.start, end=x.end, carrier=x.carrier,
                       number=x.number, seat=x.seat, ref=x.ref, status=(x.status or "").lower() or None,
-                      notes=x.notes, locked=x.booked,
+                      notes=x.notes, locked=x.booked, price=_paise(x.price) if x.booked else None,
                       source=_source(inputs[x.input - 1] if 0 < x.input <= len(inputs) else None, x.booked))
         except Exception as exc:  # noqa: BLE001 - one unreadable item does not lose the rest
             logger.info("trip import item skipped: %s", exc)

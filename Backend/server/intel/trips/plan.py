@@ -63,6 +63,7 @@ class Item(BaseModel):
     ref: Optional[str] = Field(None, max_length=60)
     status: Optional[str] = None
     notes: Optional[str] = Field(None, max_length=500)
+    price: Optional[int] = Field(None, ge=0, le=10**10, description="paise, all travellers together, as the ticket says")
     source: Optional[str] = None
     locked: bool = Field(False, description="booked: a ticket backs it")
     state: Optional[str] = Field(None, description="what became of it: done, skipped or missed (trips/marks.py)")
@@ -324,10 +325,10 @@ def absorb(plan: Optional[Plan], stops: list[dict]) -> Plan:
 
 
 def shareable(plan: Plan) -> Plan:
-    """The plan as group members may copy it: no booking references, seats or notes, and not when they were where."""
+    """The plan as group members may copy it: no booking references, seats, prices or notes, and not when they were where."""
     p = plan.model_copy(deep=True)
     for it in p.items:
-        it.ref, it.seat, it.notes = None, None, None
+        it.ref = it.seat = it.notes = it.price = None
         it.state = it.actual_start = it.actual_end = it.by = it.trip = None
     p.names = {}
     return p
@@ -336,7 +337,7 @@ def shareable(plan: Plan) -> Plan:
 # ------------------------------------------------------------------------------------------------- diffs
 
 FIELDS = ("title", "mode", "origin", "to", "place", "start", "end", "carrier", "number", "seat", "ref", "status",
-          "notes")
+          "notes", "price")
 
 
 def _spot_text(s: Optional[Spot]) -> Optional[str]:
@@ -345,7 +346,16 @@ def _spot_text(s: Optional[Spot]) -> Optional[str]:
 
 def _value(it: Item, f: str) -> Any:
     v = getattr(it, f)
-    return _spot_text(v) if isinstance(v, Spot) else v
+    return _spot_text(v) if isinstance(v, Spot) else (rupees(v) if f == "price" and v is not None else v)
+
+
+def rupees(paise: int) -> str:
+    """124500 -> "₹1,245", 12345678 -> "₹1,23,456.78"."""
+    whole, part = divmod(paise, 100)
+    head, tail = str(whole)[:-3], str(whole)[-3:]
+    while head:
+        head, tail = head[:-2], f"{head[-2:]},{tail}"
+    return f"₹{tail}" + (f".{part:02d}" if part else "")
 
 
 def when_text(v: Optional[str]) -> Optional[str]:
@@ -482,14 +492,16 @@ def brief(plan: Plan, limit: int = 40) -> str:
         if it.kind == "travel":
             frm = it.origin.name if it.origin else "?"
             to = it.to.name if it.to else "?"
-            extra = ", ".join(x for x in (it.carrier, it.number, f"seat {it.seat}" if it.seat else None, it.status) if x)
+            extra = ", ".join(x for x in (it.carrier, it.number, f"seat {it.seat}" if it.seat else None, it.status,
+                                          rupees(it.price) if it.price else None) if x)
             lines.append(f"[{it.id}] travel {it.mode}: {frm} -> {to}, {when} to {it.end or '?'}"
                          + (f" ({extra})" if extra else ""))
         else:
             sp = it.place
             where = f"{sp.name}" + (f", {sp.city}" if sp and sp.city else "") if sp else "?"
             lines.append(f"[{it.id}] {it.kind}: {where}, {when}" + (f" to {it.end}" if it.end else "")
-                         + (f" ({it.state}{f', there from {it.actual_start}' if it.actual_start else ''})" if it.state else ""))
+                         + (f" ({it.state}{f', there from {it.actual_start}' if it.actual_start else ''})" if it.state else "")
+                         + (f" ({rupees(it.price)})" if it.price else ""))
     return "\n".join(lines) or "(empty)"
 
 
