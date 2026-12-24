@@ -39,6 +39,8 @@ ALL: dict[str, Switch] = {s.name: s for s in (
            "Without it the older model does, and asks Google more often.", lacks=_no_pack("reader")),
     Switch("own_checker", "Our own Checker", "A model taught for Saarthi looks for prices, times and days in an answer that its facts do not "
            "support. Without it a ready-made one does.", lacks=_no_pack("checker")),
+    Switch("understanding", "Saarthi understands your day", "The phone tells Saarthi where it was and how it moved; from that, the plan and what "
+           "you say it knows where you are, what is done and what comes next. The same on every screen."),
 )}
 
 _chosen: dict[str, tuple[Who, datetime]] = {}

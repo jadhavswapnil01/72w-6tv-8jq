@@ -1,0 +1,165 @@
+"""What Saarthi keeps of a traveller's days (server/intel/me/{observe,keep}.py), against the database: an invented day in Ooty.
+
+    docker exec -w /app dtid_backend python -m pytest test/test_me_keep.py -q
+"""
+import os
+from datetime import datetime, timedelta, timezone
+
+import pytest
+import pytest_asyncio
+from sqlalchemy import delete, select, update
+
+from server.intel import db, trace
+from server.intel.common import seal
+from server.intel.geo import towns
+from server.intel.me import keep, observe
+from server.intel.models import Claim, MePause, Observation
+from server.intel.trips.plan import Plan
+
+ASHA, RAVI = trace.who("test-me-asha"), trace.who("test-me-ravi")
+HOTEL, GARDEN = (11.4070, 76.7120), (11.4180, 76.7110)
+NOW = datetime.now(timezone.utc).replace(microsecond=0)
+PLAN = Plan(items=[{"id": "h", "kind": "stay", "place": {"name": "Hill View", "lat": HOTEL[0], "lng": HOTEL[1]}, "locked": True,
+                    "start": f"{keep.wall(NOW) - timedelta(days=3):%Y-%m-%d}", "end": f"{keep.wall(NOW) + timedelta(days=2):%Y-%m-%d}"},
+                   {"id": "g", "kind": "visit", "place": {"name": "Botanical garden", "lat": GARDEN[0], "lng": GARDEN[1], "category": "park"},
+                    "start": f"{keep.wall(NOW):%Y-%m-%d}"}])
+
+
+def seen(place, hours_ago, until, every=10, **kw):
+    """The phone lies at [place]."""
+    n = int((hours_ago - until) * 60 / every)
+    return [{"kind": "position", "at": (NOW - timedelta(hours=hours_ago) + timedelta(minutes=every * k)).isoformat(), "source": "gps",
+             "data": {"lat": place[0], "lng": place[1], "acc": 20}, **kw} for k in range(n + 1)]
+
+
+@pytest_asyncio.fixture
+async def s(monkeypatch):
+    if not os.getenv("MASTER_KEY"):
+        monkeypatch.setenv("MASTER_KEY", "11" * 32)
+        seal._cipher.cache_clear()
+
+    async def clear(s):
+        for m in (Observation, Claim, MePause):
+            await s.execute(delete(m).where(m.user_id.in_((ASHA, RAVI))))
+        await s.commit()
+    async with db.session() as s:
+        await clear(s)
+        yield s
+        await s.rollback()
+        await clear(s)
+    seal._cipher.cache_clear()
+
+
+async def put(s, items, uid=ASHA, **kw):
+    return await keep.add(s, uid, observe.read(items, NOW, **kw), NOW)
+
+
+@pytest.mark.asyncio
+async def test_sent_twice_counts_once_and_nobody_else_can_read_it(s):
+    items = seen(GARDEN, 2, 0)
+    assert await put(s, items) == 13 and await put(s, items + seen(GARDEN, 0.5, 0, 6)) == 4
+    row = (await s.execute(select(Observation).where(Observation.user_id == ASHA).limit(1))).scalar_one()
+    assert b"11.4" not in row.body and b"lat" not in row.body
+    with pytest.raises(Exception):
+        seal.unseal_json(seal.ME, row.body, keep._where(RAVI, row.at, row.kind, row.source))
+    assert (await keep.state(s, RAVI, None, NOW)).phase == "none"
+
+
+def test_what_makes_no_sense_does_not_hold_up_the_rest():
+    good = seen(GARDEN, 1, 0.9)
+    bad = [{}, "x", {"kind": "mood", "at": NOW.isoformat(), "data": {}}, {**good[0], "data": {"lat": 200, "lng": 1, "acc": 1}}, {**good[0], "at": "now"},
+           {**good[0], "at": (NOW + timedelta(hours=3)).isoformat()}, {**good[0], "at": (NOW - timedelta(days=31)).isoformat()},
+           {"kind": "answer", "at": NOW.isoformat(), "data": {"what": "sing"}}]
+    assert len(observe.read(bad + good, NOW)) == len(good)
+    # A phone whose clock is five hours behind: what it says was at noon was at five.
+    late = observe.clock_off(NOW - timedelta(hours=5, seconds=2), NOW)
+    assert observe.read(good, NOW, late) == [] and observe.read([{**good[0], "at": (NOW - timedelta(hours=6)).isoformat()}], NOW, late)[0].at == NOW - timedelta(hours=1)
+
+
+@pytest.mark.asyncio
+async def test_the_state_comes_from_plan_and_positions_and_what_they_say_wins(s):
+    await put(s, seen(HOTEL, 5, 2) + seen(GARDEN, 1.7, 0))
+    st = await keep.state(s, ASHA, PLAN, NOW)
+    assert st.place.item == "g" and st.place.since == keep.wall(NOW - timedelta(hours=1.7)) and st.tonight.item == "h"
+    assert st.town.name == "Ooty" and st.because and len(str(st.wire())) < 3000
+    await put(s, [{"kind": "answer", "at": NOW.isoformat(), "source": "you", "data": {"what": "not_here", "name": "Botanical garden"}}])
+    st = await keep.state(s, ASHA, PLAN, NOW)
+    assert st.place is None or st.place.name != "Botanical garden"
+
+
+@pytest.mark.asyncio
+async def test_older_days_become_stays_before_the_positions_go(s):
+    await put(s, seen(HOTEL, 60, 30) + seen(GARDEN, 29.7, 27))
+    assert await keep.settle(s, ASHA, PLAN, NOW - timedelta(hours=60), NOW - timedelta(hours=27)) == 3
+    # The next batch goes on where the last stay began; nothing is there twice.
+    await put(s, seen(GARDEN, 26.9, 26) + seen(HOTEL, 25.7, 0))
+    await keep.settle(s, ASHA, PLAN, NOW - timedelta(hours=26.9), NOW)
+    days = await keep.history(s, ASHA)
+    assert [(d["what"], d.get("name")) for d in days] == [("stay", "Hill View"), ("way", None), ("stay", "Botanical garden"), ("way", None), ("stay", "Hill View")]
+    assert days[2]["start"] == keep.wall(NOW - timedelta(hours=29.7)) and days[2]["end"] >= keep.wall(NOW - timedelta(hours=26))
+    # The positions have gone; the stays have not, and a stay that goes on still begins when it began.
+    await s.execute(update(Observation).where(Observation.user_id == ASHA, Observation.at < NOW - timedelta(hours=10)).values(expires_at=NOW))
+    await s.commit()
+    assert await keep.clean() > 0
+    assert len(await keep.history(s, ASHA)) == 5
+    assert (await keep.state(s, ASHA, PLAN, NOW)).place.since == days[0]["start"]
+    await keep.settle(s, ASHA, PLAN, NOW - timedelta(hours=1), NOW)
+    assert (await keep.history(s, ASHA))[0]["start"] == days[0]["start"]
+
+
+@pytest.mark.asyncio
+async def test_deleting_and_pausing(s):
+    await put(s, seen(HOTEL, 8, 4) + seen(GARDEN, 3.7, 0))
+    await put(s, seen(HOTEL, 2, 1), uid=RAVI)
+    await keep.settle(s, ASHA, PLAN, NOW - timedelta(hours=8), NOW)
+    garden = (await keep.history(s, ASHA))[0]
+    assert await keep.forget(s, RAVI, garden["id"]) == 0                              # not theirs
+    assert await keep.forget(s, ASHA, garden["id"]) == 1
+    assert (await keep.state(s, ASHA, None, NOW)).position.lat == HOTEL[0]
+    assert await keep.forget(s, ASHA) > 20 and await keep.history(s, ASHA) == []
+    assert (await keep.state(s, RAVI, None, NOW)).position is not None
+    await keep.pause(s, ASHA, True, NOW)
+    await keep.pause(s, ASHA, True, NOW)
+    assert await keep.paused(s, ASHA) and not await keep.paused(s, RAVI)
+    await keep.pause(s, ASHA, False, NOW)
+    assert not await keep.paused(s, ASHA)
+
+
+def test_which_town_a_position_is_in():
+    assert [getattr(towns.at(*p), "name", None) for p in ((11.41, 76.70), (18.515, 73.88), (10.09, 77.06), (9.99, 76.3), (12.6, 77.1), (15.335, 76.46))
+            ] == ["Ooty", "Pune", "Munnar", "Kochi", None, "Hampi"]
+
+
+@pytest.mark.asyncio
+async def test_only_whoever_has_it_is_asked_for_more(s, monkeypatch):
+    from types import SimpleNamespace
+
+    import httpx
+    from fastapi import FastAPI
+
+    from server import switches
+    from server.routers import me_v2
+    from server.routers.auth import get_current_user
+
+    app, user = FastAPI(), SimpleNamespace(id="test-me-asha", mobile_hash=None)
+    app.include_router(me_v2.router)
+    app.dependency_overrides[get_current_user] = lambda: user
+
+    async def plan(_):
+        return PLAN, {}, b"", b""
+    monkeypatch.setattr(me_v2, "load", plan)
+    monkeypatch.setattr(switches, "_chosen", {})
+    monkeypatch.setenv("DEV_ACCOUNTS", "")
+    batch = {"items": seen(GARDEN, 2, 0) + [{"kind": "new thing"}], "sent_at": datetime.now(timezone.utc).isoformat(), "state": True}
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://test") as c:
+        assert (await c.post("/v2/me/observe", json=batch)).json() == {"kept": 0, "go_on": False}
+        assert (await c.get("/v2/me/state")).status_code == 404
+        monkeypatch.setenv("DEV_ACCOUNTS", user.id)
+        got = (await c.post("/v2/me/observe", json=batch)).json()
+        assert got["kept"] == 13 and got["go_on"] and got["state"]["place"]["item"] == "g"
+        got = (await c.post("/v2/me/said", json={"what": "done", "item": "g"})).json()
+        assert got["today"] == [{**got["today"][0], "item": "g", "state": "done"}]
+        assert (await c.put("/v2/me/pause", params={"yes": True})).status_code == 204
+        assert not (await c.post("/v2/me/observe", json=batch)).json()["go_on"]
+        assert (await c.get("/v2/me/history")).json()["paused"]
+        assert (await c.delete("/v2/me/history")).json()["gone"] > 0

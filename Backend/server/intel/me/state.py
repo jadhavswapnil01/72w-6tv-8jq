@@ -39,7 +39,7 @@ SEEN = 0.35                             # from here on a position counts as wher
 
 @dataclass(frozen=True)
 class Word:
-    """Something they said or tapped. [what]: arrived, left, aboard, missed, done, skipped, later, here, over, going."""
+    """Something they said or tapped. [what]: arrived, left, aboard, missed, done, skipped, later, here, not_here, over, going."""
     at: datetime
     what: str
     item: Optional[str] = None
@@ -441,7 +441,8 @@ def derive(plan: Optional[Plan], seen: Seen, words: list[Word], *, known: list[S
     items = [it for it in plan.items if it.status != "cancelled"] if plan else []
     last, stay = seen.last, seen.stay
     trust = seen.trust(last)
-    spots = [*naming.of_plan(plan), *known]
+    wrong = {w.name for w in words if w.what == "not_here" and now - w.at <= timedelta(hours=12)}
+    spots = [v for v in (*naming.of_plan(plan), *known) if v.name not in wrong]
     stays = [(p, naming.name(p, spots)) for p in seen.parts if isinstance(p, Stay)]
     named = stays[-1][1] if stay and stays else None
     if stay and stay.young and not (named and named.spot.item and named.sure >= naming.SURE):

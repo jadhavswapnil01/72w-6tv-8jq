@@ -508,6 +508,45 @@ class Kept(IntelBase):
     expires_at = Column(DateTime(timezone=True), nullable=False, index=True)
 
 
+class Observation(IntelBase):
+    """Something seen, said or tapped (intel/me/observe.py): put down once, never changed. What it says is encrypted; positions and
+    movement go after 30 days, the rest after 90."""
+    __tablename__ = "observations"
+    __table_args__ = (UniqueConstraint("user_id", "at", "kind", "source"), Index("ix_observations_learned", "learned_at"))
+
+    id = Column(BigInteger, primary_key=True)
+    user_id = Column(String(64), nullable=False)                     # the same hash as in chat rows
+    at = Column(DateTime(timezone=True), nullable=False)             # when it was so, by the phone's clock
+    kind = Column(String(12), nullable=False)                        # position | activity | said | ...
+    source = Column(String(12), nullable=False)                      # gps | cell | sensor | you | ...
+    body = Column(LargeBinary, nullable=False)
+    learned_at = Column(DateTime(timezone=True), nullable=False)     # when the server heard of it
+    expires_at = Column(DateTime(timezone=True), nullable=False, index=True)
+
+
+class Claim(IntelBase):
+    """What observations come to: a stay at a place, a way between two. Of the last day and a half they are worked out afresh each
+    time (intel/me/keep.py); what is older stands here, until the traveller deletes it."""
+    __tablename__ = "claims"
+    __table_args__ = (UniqueConstraint("user_id", "what", "start"),)
+
+    id = Column(BigInteger, primary_key=True)
+    user_id = Column(String(64), nullable=False)
+    what = Column(String(12), nullable=False)                        # stay | way
+    start = Column(DateTime(timezone=True), nullable=False)
+    end = Column(DateTime(timezone=True), nullable=False)
+    sure = Column(Float, nullable=False)
+    body = Column(LargeBinary, nullable=False)                       # encrypted: the place, or how and how far
+
+
+class MePause(IntelBase):
+    """Who has told Saarthi to stop taking note of their days."""
+    __tablename__ = "me_pauses"
+
+    user_id = Column(String(64), primary_key=True)
+    since = Column(DateTime(timezone=True), nullable=False)
+
+
 # Statements create_all cannot express; all idempotent.
 POST_CREATE_SQL = [
     "CREATE INDEX IF NOT EXISTS ix_kb_chunks_embedding ON kb_chunks USING hnsw (embedding vector_cosine_ops)",
