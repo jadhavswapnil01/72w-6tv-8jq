@@ -204,6 +204,13 @@ class MeStore with WidgetsBindingObserver {
     return TownSpot(t.name, t.lat!, t.lng!);
   }
 
+  /// The server's answer and the phone's own, for the developer section.
+  Future<(MeState?, MeState?)> both() async {
+    await _native<bool>('send').timeout(const Duration(seconds: 6), onTimeout: () => null);
+    final j = await ChatV2Api.instance.send('GET', '/v2/me/state');
+    return (j is Map ? MeState.fromJson(j.cast<String, Object?>()) : null, await _own());
+  }
+
   /// What they tapped: an answer to a question, or a correction. Counts before what the phone thinks, at once, also without internet.
   Future<void> said(String what, {String? item, String? name, double? lat, double? lng}) async {
     final data = {'what': what, 'item': ?item, 'name': ?name, 'lat': ?lat, 'lng': ?lng};

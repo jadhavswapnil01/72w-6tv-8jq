@@ -6,6 +6,7 @@ import re
 from datetime import datetime, timedelta
 from typing import Optional
 
+from ..me import words as me_words
 from ..trips import plan as plan_mod
 from ..trips.plan import MODES, Item, Moment, Plan, at, day_of, has_time
 from . import day_plan, memory, whereabouts
@@ -203,12 +204,20 @@ def plan_lines(plan: Plan, m: Moment, whole: bool = False) -> list[str]:
     return out
 
 
+def _moment(ctx, plan: Optional[Plan], now: datetime) -> Optional[Moment]:
+    """The plan at this moment, put right by what the phone saw."""
+    m = plan_mod.moment(plan, now) if plan is not None else None
+    return me_words.fits(m, ctx.me) if m is not None and ctx.me is not None else m
+
+
 def facts(ctx, look: Look, *, mem: Optional[list[dict]] = None, city_hint: Optional[str] = None,
           plan: Optional[Plan] = None, earlier: str = "") -> str:
     """Everything known that bears on the answer, one line each, never a town or a position without its age."""
     now = ctx.now.replace(tzinfo=None)
-    m = plan_mod.moment(plan, now) if plan is not None else None
+    m = _moment(ctx, plan, now)
     out = [f"It is {now:%A %d %B %Y, %H:%M} in India.", whereabouts.where_text(ctx, city_hint)]
+    if ctx.me is not None and not ctx.guide:
+        out += me_words.lines(ctx.me, plan)
     town = plan_mod.town_at(plan, m) if m else None
     if town and not whereabouts.town_is_current(ctx):
         out.append(f"By their plan they are in {town} now.")
@@ -236,8 +245,10 @@ def moment_text(ctx, plan: Optional[Plan], city_hint: Optional[str] = None) -> s
     """The moment in three lines, for the first look."""
     now = ctx.now.replace(tzinfo=None)
     out = [f"It is {now:%A %d %B, %H:%M}.", whereabouts.where_text(ctx, city_hint)]
+    if ctx.me is not None and (w := me_words.where(ctx.me)) is not None:
+        out.append(f"Right now they are {w}.")
     if plan is not None and plan.items:
-        m = plan_mod.moment(plan, now)
+        m = _moment(ctx, plan, now)
         out += [f"On now: {item_text(it, now, on=True)}." for it in m.on[:1]]
         out += [f"Next on their trip: {item_text(m.next, now)}."] if m.next else []
     return "\n".join(out)

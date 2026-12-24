@@ -6,7 +6,9 @@ import 'package:iconsax/iconsax.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/routes.dart';
+import '../../me/me_store.dart';
 import 'dev_widgets.dart';
+import 'understanding_page.dart';
 
 class ConsoleScreen extends StatelessWidget {
   const ConsoleScreen({super.key});
@@ -105,6 +107,13 @@ class ConsoleScreen extends StatelessWidget {
               ].join('\n'),
               onTap: () => context.push(Routes.devGuides),
             ),
+            if (MeStore.instance.on)
+              DevRow(
+                icon: Iconsax.location_tick,
+                title: 'Understanding',
+                subtitle: 'Where Saarthi thinks you are, and why',
+                onTap: () => Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => const UnderstandingPage())),
+              ),
             DevRow(
               icon: Iconsax.cpu,
               title: 'Models',

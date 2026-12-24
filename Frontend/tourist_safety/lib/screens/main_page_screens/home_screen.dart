@@ -28,6 +28,7 @@ import 'package:tourist_safety/features/chat/ui/messages_section.dart';
 import 'package:tourist_safety/features/home/alerts_carousel.dart';
 import 'package:tourist_safety/features/home/home_actions_section.dart';
 import 'package:tourist_safety/features/home/smart_actions.dart';
+import 'package:tourist_safety/features/me/me_card.dart';
 import 'package:tourist_safety/features/near/near_list.dart';
 import 'package:tourist_safety/features/chat/ui/chat_sections.dart';
 import 'package:tourist_safety/core/device/bluetooth.dart';
@@ -327,6 +328,8 @@ Future<void> _refreshAll() async {
                     // Scrolls away like the rest (fading it left a blank gap); the header
                     // shows the score once the ring is under it.
                     Entrance(child: _buildSafetyCard()),
+                    // Where they are, what comes next, and what only they can tell.
+                    const MeCard(),
                     // A running "Walk me home" check-in (time left, I'm safe), or at night an invitation to start one.
                     const CheckInCard(),
                     // What Saarthi wants to change (Yes / No) and what it changed lately (Undo).

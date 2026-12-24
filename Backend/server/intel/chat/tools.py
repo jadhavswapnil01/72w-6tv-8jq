@@ -23,6 +23,7 @@ from ..geo.names import same_place as _same_place
 from ..kb import build as kb_build
 from ..kb import guide
 from ..kb.guide import SERVICE
+from ..me.state import State
 from ..models import City, Event, Fact, Place
 from ..signals import zones as zone_mod
 from ..signals.taxonomy import CATEGORIES
@@ -111,6 +112,7 @@ class Ctx:
     in_english: str = ""                               # what they asked for, in English, from the first look
     about_them: dict[str, str] = field(default_factory=dict)       # what Saarthi remembers, by kind (memory.KEYS)
     wants: set[str] = field(default_factory=set)       # the reminder this message asks for (claims.wants)
+    me: Optional[State] = None                         # where they are and what they are doing (intel/me), once known
     did: set[str] = field(default_factory=set)         # what was really done in this turn
     offered: set[str] = field(default_factory=set)     # what waits for a tap: a button or a preview
 

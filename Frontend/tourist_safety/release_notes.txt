@@ -1,5 +1,6 @@
 # Notes shown in the app's "Update available" for the release that changes this file.
 # One per line: title :: detail :: icon (icons: chat sos map bluetooth shield speed battery location
 # notification assistant group health offline update). At most eight lines are used.
-Guides that keep up :: What the news and the guide of a town find out now stays together :: update
-Nothing lost in an update :: Saarthi's questions and tickets it is reading go on after the server restarts :: shield
+Saarthi understands your day :: Being tried by the developer first: where you are, what comes next and when to leave :: location
+You can put it right :: See how Saarthi knows, say what is right, and pause or delete your days :: shield
+Say it in the chat :: "We missed the train" and Saarthi goes on from there :: chat

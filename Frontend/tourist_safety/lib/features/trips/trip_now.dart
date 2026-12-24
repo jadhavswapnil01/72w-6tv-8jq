@@ -11,6 +11,8 @@ import '../ai/assistant/assistant_screen.dart';
 import '../guide/city_pack.dart';
 import '../guide/guide_sheets.dart' show CategoryBand, PlaceThumb, showPlaceSheet;
 import '../map/way_on_map.dart';
+import '../me/me_state.dart';
+import '../me/me_store.dart';
 import '../home/explore_card.dart' show DayPart, dayPartOf, goodNow, kmLabel, pickExplorePlaces;
 import '../onboarding/travel_style.dart';
 import 'trip_next_up.dart';
@@ -42,16 +44,45 @@ class _TripNowSectionState extends State<TripNowSection> {
   /// The stop that is on now (a visit, a stay, a journey under way), else the next one.
   ({TripItem item, bool now})? _focus() {
     final now = _now();
+    final seen = _seen();
+    if (seen != null) return seen;
     final on = itemOnNow(widget.plan.items, now);
     if (on != null) return (item: on, now: true);
     final next = nextItem(widget.plan.items, now);
     return next == null ? null : (item: next, now: false);
   }
 
+  /// The same from what the phone saw, which counts more than the plan's times. Null when only the plan is known.
+  ({TripItem item, bool now})? _seen() {
+    final s = MeStore.instance.state.value;
+    if (s == null || s.sure < 0.6) return null;
+    TripItem? find(String? id) => id == null ? null : widget.plan.items.where((i) => i.id == id).firstOrNull;
+    final leg = s.leg;
+    final here = s.phase == MePhase.journey && leg?.state == 'on'
+        ? find(leg!.item)
+        : (s.place?.since != null && !s.place!.near ? find(s.place!.item) : null);
+    if (here != null) return (item: here, now: true);
+    final next = find(s.next?.item);
+    return next == null || const {MePhase.over, MePhase.unsure, MePhase.none}.contains(s.phase) ? null : (item: next, now: false);
+  }
+
+  void _onSeen() {
+    if (!mounted) return;
+    setState(() {});
+    unawaited(_find());
+  }
+
   @override
   void initState() {
     super.initState();
     unawaited(_find());
+    MeStore.instance.state.addListener(_onSeen);
+  }
+
+  @override
+  void dispose() {
+    MeStore.instance.state.removeListener(_onSeen);
+    super.dispose();
   }
 
   @override

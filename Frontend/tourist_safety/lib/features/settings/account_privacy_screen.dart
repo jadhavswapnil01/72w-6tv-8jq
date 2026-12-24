@@ -5,9 +5,13 @@
 //   PUT    /auth/update-profile   {"consent": {...}}      (already used by updateMyProfileToNew)
 //   POST   /auth/export-request                            -> emails the data to the account address
 //   DELETE /auth/account                                   -> deletes the account and ALL its data
+import 'package:iconsax/iconsax.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tourist_safety/core/session/session_manager.dart';
 import 'package:tourist_safety/features/ai/assistant/assistant_privacy.dart';
+import 'package:tourist_safety/features/dev/dev_access.dart';
+import 'package:tourist_safety/features/me/me_days_page.dart';
+import 'package:tourist_safety/features/me/me_store.dart';
 import 'package:tourist_safety/services/api_service.dart';
 import 'package:tourist_safety/utils/app_colors.dart';
 import 'package:tourist_safety/widgets/app_page.dart';
@@ -202,6 +206,17 @@ class _AccountPrivacyScreenState extends State<AccountPrivacyScreen> {
                 ),
                 const SizedBox(height: 16),
                 _header('Your data'),
+                DevSwitch(
+                  MeStore.flag,
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Iconsax.location_tick),
+                    title: const Text('Your days'),
+                    subtitle: const Text('Where you were: see it, pause it, delete it'),
+                    trailing: const Icon(Iconsax.arrow_right_3, size: 18),
+                    onTap: () => Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => const MeDaysPage())),
+                  ),
+                ),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.download_outlined),

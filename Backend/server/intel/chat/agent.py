@@ -23,11 +23,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..common import cache
 from ..llm import LLMError
+from ..kb import prefetch
 from ..llm.run import generate, image_part, quota_hit, run_text
+from ..me import keep as me_keep
+from ..me import observe as me_observe
+from ..me import talk as me_talk
+from ..me import words as me_words
+from ..me.state import State
 from ..models import ChatTurn
 from ..small import grounded, shelf
 from ..trips import plan as plan_mod
+from .. import db as intel_db
 from .. import trace
+from ... import switches
 from . import answers, cards, claims, day_plan, gate, memory, prompt, route, tools, whereabouts
 
 logger = logging.getLogger(__name__)
@@ -534,6 +542,38 @@ async def shorter(question: str, answer: str) -> str:
     return out if out and not claims.invented(out, answer) else answer
 
 
+async def _me(s: AsyncSession, ctx: tools.Ctx, plan, message: Optional[str]) -> Optional[State]:
+    """Where they are and what they are doing, from the phone and from what they say in [message] ("we missed the train"). Only when they
+    let the chat use both their trip and their position."""
+    if not switches.on("understanding") or not ctx.use_trip or (ctx.lat is None and ctx.city is None):
+        return None
+    try:
+        async with s.begin_nested():
+            st = await me_keep.state(s, ctx.user_id, plan, ctx.now)
+            said = await me_talk.heard(message, st, plan) if message else None
+            if said and not await me_keep.paused(s, ctx.user_id):
+                async with intel_db.session() as own:             # it stays, whatever becomes of this answer
+                    await me_keep.add(own, ctx.user_id, me_observe.read(
+                        [{"kind": "said", "at": ctx.now, "source": "chat", "data": said}], ctx.now), ctx.now)
+                st = await me_keep.state(s, ctx.user_id, plan, ctx.now)
+                logger.info("chat: they said %s", said["what"])
+            await _newer_position(s, ctx, st)
+        return st
+    except Exception as exc:  # noqa: BLE001 - an answer without it is better than none
+        logger.warning("chat: the state could not be read: %s", exc)
+        return None
+
+
+async def _newer_position(s: AsyncSession, ctx: tools.Ctx, st: State) -> None:
+    """The phone may have told the server where it is after it last told the chat."""
+    p = st.position
+    age = int((st.at - p.at).total_seconds()) if p else None
+    if p is None or age > whereabouts.HERE_S or ctx.lat is not None and (ctx.pos_age_s or 0) <= age + 60:
+        return
+    ctx.lat, ctx.lng, ctx.accuracy_m, ctx.pos_age_s = p.lat, p.lng, round(p.acc), age
+    ctx.city = await prefetch.city_at(s, p.lat, p.lng, register=False) or ctx.city
+
+
 async def _rows(s: AsyncSession, user_id: str, conv: str) -> list[ChatTurn]:
     return list(reversed((await s.execute(select(ChatTurn).where(
         ChatTurn.conversation_id == conv, ChatTurn.user_id == user_id)
@@ -628,6 +668,7 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
             return
 
     plan = await tools.my_plan(ctx)
+    ctx.me = await _me(s, ctx, plan, None if want or again else message)
     ctx.last_day = day_plan.last_card([r for r in rows if r not in again])
     ctx.about_them = {m["key"]: m["value"] for m in mem}
     contents = await history(s, user_id, conv, client_history or [], [r.id for r in again])
@@ -651,6 +692,7 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
         yield {"where": {"how": how}}                # the phone sends the message again with its position, if they let it
         return
     now = plan_mod.moment(plan, ctx.now) if plan and plan.items else None
+    now = me_words.fits(now, ctx.me) if now and ctx.me else now
     look = route.adjust(look, moving=bool(now and now.travelling), length=length)
     if want == "more":
         look.depth = route.step(depth or look.depth, "more")

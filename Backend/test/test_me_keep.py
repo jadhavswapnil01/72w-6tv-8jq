@@ -166,3 +166,26 @@ async def test_only_whoever_has_it_is_asked_for_more(s, monkeypatch):
         assert not (await c.post("/v2/me/observe", json=batch)).json()["go_on"]
         assert (await c.get("/v2/me/history")).json()["paused"]
         assert (await c.delete("/v2/me/history")).json()["gone"] > 0
+
+
+@pytest.mark.asyncio
+async def test_the_chat_goes_by_it_and_hears_what_they_say(s, monkeypatch):
+    from server import switches
+    from server.intel.chat import agent, tools
+
+    start = f"{keep.wall(NOW) - timedelta(minutes=50):%Y-%m-%dT%H:%M}"
+    plan = Plan(items=[*PLAN.items, {"id": "b", "kind": "travel", "mode": "bus", "start": start, "locked": True, "from": {
+        "name": "Ooty bus stand", "lat": 11.4050, "lng": 76.6960}, "to": {"name": "Mysuru", "lat": 12.31, "lng": 76.65}}])
+    await put(s, seen(GARDEN, 2, 0))
+    ctx = lambda **kw: tools.Ctx(s=s, user_id=ASHA, now=NOW, **{"lat": GARDEN[0], "lng": GARDEN[1], "pos_age_s": 7200, **kw})  # noqa: E731
+    monkeypatch.setattr(switches, "on", lambda name: False)
+    assert await agent._me(s, ctx(), plan, "hello") is None
+    monkeypatch.setattr(switches, "on", lambda name: name == "understanding")
+    assert await agent._me(s, ctx(use_trip=False), plan, "hello") is None                  # their trip stays out of the chat
+    assert await agent._me(s, ctx(lat=None, lng=None), plan, "hello") is None              # and so does where they are
+    c = ctx()
+    st = await agent._me(s, c, plan, "hello")
+    assert st.place.item == "g" and c.pos_age_s < 60                                       # newer than what the message brought
+    st = await agent._me(s, ctx(), plan, "We missed the bus. What now?")
+    assert (st.leg.item, st.leg.state) == ("b", "missed")
+    assert (await agent._me(s, ctx(), plan, "hello")).leg.state == "missed"                # it is remembered
