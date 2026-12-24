@@ -60,12 +60,20 @@ def test_other_words_are_no_reply():
 
 @pytest.mark.asyncio
 async def test_railradar_is_asked_once_and_the_number_stays_out_of_the_log(monkeypatch, caplog):
-    from fakeredis import aioredis
-
     from server.intel.common import cache
-    r = aioredis.FakeRedis()
-    monkeypatch.setattr(cache, "redis", lambda: r)
-    monkeypatch.setattr(cache, "droppable", lambda: r)
+    kept, counted = {}, {}
+
+    async def get_json(k):
+        return kept.get(k)
+
+    async def set_json(k, v, ttl):
+        kept[k] = v
+
+    async def incr_window(k, ttl, by=1):
+        counted[k] = counted.get(k, 0) + by
+        return counted[k]
+    for f in (get_json, set_json, incr_window):
+        monkeypatch.setattr(cache, f.__name__, f)
     monkeypatch.setenv("RAILRADAR_KEY", "k")
     caplog.set_level("INFO")                                                            # as the server logs
     calls, answer = [], {"code": 200, "body": {"success": True, "data": {"charting": {"isPrepared": True}, "passengers": [
@@ -83,7 +91,7 @@ async def test_railradar_is_asked_once_and_the_number_stays_out_of_the_log(monke
     answer |= {"code": 429, "body": {"success": False, "error": {"code": "TOO_MANY_REQUESTS"}}}
     with pytest.raises(status.Busy):
         await status.ask("u", "1234567891")
-    assert "123456789" not in caplog.text and not [k for k in await r.keys() if b"123456789" in k]
+    assert "123456789" not in caplog.text and kept and not [k for k in (*kept, *counted) if "123456789" in k]
     for _ in range(6):
         with pytest.raises(status.Busy):
             await status.ask("u", "1234567892")
