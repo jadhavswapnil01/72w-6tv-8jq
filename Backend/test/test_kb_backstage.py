@@ -66,9 +66,9 @@ async def _town(s, key, **more):
     s.add_all([fact("food", "Fish curry is on every menu."), fact("food", "Cashews are sold by weight."), fact("money", "Small shops take UPI."),
                fact("money", "The ATM at the bus stand is often empty."), fact("tickets", "Entry is 25 rupees.", place_id=fort.id, confidence=0.9),
                fact("scams", "One tout asks for a parking fee that is none.")])
-    s.add_all([GuideSection(city_id=c.id, slug="getting_there", title="Getting there", icon="directions", order=0, body=LONG, points=[{"icon": "bus", "text": "Buses every hour"}]),
-               GuideSection(city_id=c.id, slug="food", title="Food", icon="restaurant", order=5, body=LONG, points=[]),
-               GuideSection(city_id=c.id, slug="shopping", title="Shopping", icon="shopping_bag", order=6, body="Too short.", points=[]),
+    s.add_all([GuideSection(city_id=c.id, slug="getting_there", title="Getting there", icon="directions", order=0, body=LONG, points=[{"icon": "bus", "text": "Buses every hour"}], fact_ids=[1]),
+               GuideSection(city_id=c.id, slug="food", title="Food", icon="restaurant", order=5, body=LONG, points=[], fact_ids=[1]),
+               GuideSection(city_id=c.id, slug="shopping", title="Shopping", icon="shopping_bag", order=6, body="Too short.", points=[], fact_ids=[1]),
                KbVideo(city_id=c.id, video_id="abc", title="Two days there", channel="Asha", status="done", facts_added=7, score=0.8),
                KbVideo(city_id=c.id, video_id="def", title="Drone view", channel="Ravi", status="found", score=0.2)])
     await s.commit()
@@ -142,7 +142,7 @@ def _quiet(monkeypatch, **does):
     """The builder's stages without a model or the internet; [does] says what some of them do instead."""
     async def nothing(*_, **__):
         return {}
-    for module, name in ((build.skeleton, "build"), (build.facts, "from_skeleton"), (build.facts, "put_right"), (build.guide, "write_sections"),
+    for module, name in ((build.skeleton, "build"), (build.first, "write"), (build.facts, "from_skeleton"), (build.facts, "put_right"), (build.guide, "write_sections"),
                          (build.guide, "write_cards"), (build.arrival, "write"), (build.essentials, "write"), (build.tour, "warm"),
                          (build.pictures, "find"), (build.guide, "index"), (build.youtube, "discover"), (build.youtube, "process_queue")):
         monkeypatch.setattr(module, name, does.get(f"{module.__name__.rsplit('.', 1)[-1]}.{name}", nothing))
@@ -170,7 +170,7 @@ async def test_a_step_keeps_what_each_stage_took_cost_and_brought(two, monkeypat
     step = (await s.execute(select(KbStep).where(KbStep.city_id == town))).scalar_one()
     assert (step.state, step.why, step.error, step.gained) == ("failed", "asked", "the model said no", {"facts": 1})
     stages = {x["stage"]: x for x in step.stages}
-    assert list(stages) == ["places", "texts", "sections", "cards"] and all(x["took_s"] is not None for x in step.stages)
+    assert list(stages) == ["places", "first", "publish", "texts", "sections", "cards"] and all(x["took_s"] is not None for x in step.stages)
     assert stages["texts"]["models"] == {"gemma-test": [2, 1400, 100]} and stages["places"]["models"] == {}
     told = (await backstage.town(s, await s.get(City, town)))["steps"][0]
     assert (told["state"], told["calls"], told["tokens"]) == ("failed", 2, 1500)

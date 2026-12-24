@@ -1,7 +1,10 @@
 """Building city knowledge bases: which city next, and one resumable step of work on it.
 
+A guide has levels: 1, within minutes of somebody planning to go there, what open data says without any model (`begin`); 2, the
+twelve sections and the place cards, written from facts; 3, videos watched and walks to listen to.
+
 A step walks the stages in order and does only what is due:
-  1. skeleton   places from OpenStreetMap, Wikivoyage listings, popularity (every 30 days)
+  1. skeleton   places from OpenStreetMap, Wikivoyage listings, popularity (every 30 days), and level 1 from them (first.py)
   2. text facts Wikivoyage sections and Wikipedia intros into facts (after each skeleton)
   3. videos     YouTube discovery (every 14 days), then the best videos watched, a few per step
   4. guide      sections, place cards and the arrival brief rewritten where their facts changed, search
@@ -28,14 +31,14 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
-from sqlalchemy import case, func, or_, select
+from sqlalchemy import and_, case, func, or_, select
 
 from .. import db
 from ..cities import active_cities, in_use, note
 from ..common import cache
 from ..llm.run import quota_hit
 from ..models import City, Fact, GuideSection, KbStep, KbVideo, Place
-from . import arrival, essentials, export, facts, guide, pictures, skeleton, tour, youtube
+from . import arrival, essentials, export, facts, first, guide, pictures, skeleton, tour, youtube
 from .export import written
 from .steps import Step
 from .topics import GUIDE_SECTIONS
@@ -53,7 +56,13 @@ WANT_HOURS = 48
 LAST = "intel:kb:last"                # the towns of the last steps, newest first
 IN_ROW = 3                            # steps in a row one town may have while others wait
 READY_SECTIONS = 3
-FULL_SECTIONS = 8                     # of the twelve; from here a guide counts as complete in the list
+FULL_SECTIONS = 8                     # of the twelve; from here, and with so many places, a guide counts as complete in the list
+FULL_PLACES = 40
+WALKS = 3                             # so many walks to listen to, and videos watched, make level 3
+FIRST = 1                             # raised when level 1 must be made once more for every town in use
+FIRST_AGAIN_MIN = 30                  # after a try that failed (the map service was down)
+AT_ONCE = 2                           # new towns in one round of `begin`
+GAINS = ("places", "facts", "sections", "cards", "videos")
 ASIDE_DAYS = 7
 _WAIT_H = (0, 1, 6, 24, 72)           # hours to wait after 0, 1, 2, 3, 4 steps that brought nothing
 
@@ -68,6 +77,7 @@ class CityNeed:
     tries_without_gain: int = 0
     last_step_at: Optional[datetime] = None
     in_row: int = 0                            # steps it has just had, one after the other
+    nothing: bool = False                      # nobody can read a word about it yet
 
 
 def _aside(places: int, tries: int, last: Optional[datetime], now: datetime) -> bool:
@@ -84,7 +94,7 @@ def rank(cities: list[CityNeed], now: datetime) -> list[CityNeed]:
             now - c.last_step_at < timedelta(hours=hours)
     never = datetime.min.replace(tzinfo=timezone.utc)
     return sorted((c for c in cities if not waits(c)), key=lambda c: (
-        c.in_row >= IN_ROW, c.sections >= READY_SECTIONS, -c.people_soon, c.sections, c.last_step_at or never, c.id))
+        c.in_row >= IN_ROW, not c.nothing, c.sections >= READY_SECTIONS, -c.people_soon, c.sections, c.last_step_at or never, c.id))
 
 
 def set_aside(city: City) -> bool:
@@ -134,7 +144,7 @@ async def wanted_ids() -> dict[int, float]:
 def stages_due(city: City, queued_videos: int = 0) -> list[str]:
     m = city.meta or {}
     due = []
-    if _older(m.get("kb_skeleton_at"), 1 if m.get("kb_half") else SKELETON_DAYS) or int(m.get("kb_rules") or 1) < RULES:
+    if _older(m.get("kb_skeleton_at"), 0.15 if m.get("kb_no_map") else 1 if m.get("kb_half") else SKELETON_DAYS) or int(m.get("kb_rules") or 1) < RULES:
         due.append("skeleton")
     sk, tf = _ts(m.get("kb_skeleton_at")), _ts(m.get("kb_text_facts_at"))
     if "skeleton" in due or tf is None or (sk and tf < sk):
@@ -161,25 +171,30 @@ async def _queued(s, ids: list[int]) -> dict[int, int]:
 
 
 async def counts(s, ids: list[int]) -> dict[int, dict[str, int]]:
-    """What each town's guide has: places, facts, written sections, place cards, videos watched."""
-    out = {i: {"places": 0, "facts": 0, "sections": 0, "cards": 0, "videos": 0} for i in ids}
+    """What each town's guide has: places, facts, sections written from facts and those with the first words only (`first`), place
+    cards, places with something to read (`told`), walks to listen to, videos watched."""
+    out = {i: {"places": 0, "facts": 0, "sections": 0, "cards": 0, "videos": 0, "first": 0, "told": 0, "walks": 0} for i in ids}
     if not ids:
         return out
-    card = func.sum(case((Place.details.has_key("card"), 1), else_=0))  # noqa: W601 - a JSONB operator
+    card, walk = (func.sum(case((Place.details.has_key(k), 1), else_=0)) for k in ("card", "tour"))  # noqa: W601 - a JSONB operator
+    told = func.sum(case((and_(Place.summary.isnot(None), Place.category.notin_(guide.SERVICE)), 1), else_=0))
+    facts_behind = func.cardinality(GuideSection.fact_ids)
     for what, q in (
-        ("places", select(Place.city_id, func.count(), card).where(Place.city_id.in_(ids), Place.status == "active")
+        ("places", select(Place.city_id, func.count(), card, told, walk).where(Place.city_id.in_(ids), Place.status == "active")
          .group_by(Place.city_id)),
         ("facts", select(Fact.city_id, func.count()).where(Fact.city_id.in_(ids), Fact.status == "active")
          .group_by(Fact.city_id)),
         ("sections", select(GuideSection.city_id, func.count()).where(
-            GuideSection.city_id.in_(ids), func.length(GuideSection.body) > 200).group_by(GuideSection.city_id)),
+            GuideSection.city_id.in_(ids), func.length(GuideSection.body) > 200, facts_behind > 0).group_by(GuideSection.city_id)),
+        ("first", select(GuideSection.city_id, func.count()).where(GuideSection.city_id.in_(ids), facts_behind == 0)
+         .group_by(GuideSection.city_id)),
         ("videos", select(KbVideo.city_id, func.count()).where(KbVideo.city_id.in_(ids), KbVideo.status == "done")
          .group_by(KbVideo.city_id)),
     ):
         for row in (await s.execute(q)).all():
             out[row[0]][what] = int(row[1])
             if what == "places":
-                out[row[0]]["cards"] = int(row[2] or 0)
+                out[row[0]].update(cards=int(row[2] or 0), told=int(row[3] or 0), walks=int(row[4] or 0))
     return out
 
 
@@ -209,7 +224,7 @@ async def queue() -> list[tuple[City, str, list[str]]]:
         m, n = c.meta or {}, has[c.id]
         row = next((i for i, x in enumerate(last) if x != c.id), len(last))
         needs.append(CityNeed(c.id, people, n["sections"], n["places"], int(m.get("kb_tries") or 0),
-                              _ts(m.get("kb_step_at")), row))
+                              _ts(m.get("kb_step_at")), row, not written(c)))
     return [(cities[x.id], why[x.id], due[x.id]) for x in rank(needs, datetime.now(timezone.utc))]
 
 
@@ -254,9 +269,8 @@ async def step(city_id: int, budget_s: int = STEP_SECONDS, force: Optional[list[
 
         async with db.session() as s:
             city = await s.get(City, city_id)
-            if city.kb_status in ("none", "skeleton"):
-                city.kb_status = "building"
-                await s.commit()
+            if "skeleton" in due or not has_first(city):
+                await _first(s, city, do, out)
             m = city.meta or {}
             if "text" in due or "skeleton" in due:
                 if int(m.get("kb_rules") or 1) < RULES:
@@ -298,7 +312,7 @@ async def step(city_id: int, budget_s: int = STEP_SECONDS, force: Optional[list[
                 await s.commit()
             out["publish"] = await do("publish", _publish(s, city))
             after = (await counts(s, [city_id]))[city_id]
-            gained = {k: after[k] - before[k] for k in after if after[k] > before[k]}
+            gained = {k: after[k] - before[k] for k in GAINS if after[k] > before[k]}
             await note(s, city, kb_counts=after, kb_tries=0 if gained else int((city.meta or {}).get("kb_tries") or 0) + 1)
             out["gained"] = gained
             if after["sections"] >= READY_SECTIONS and written(city) > 0:
@@ -328,7 +342,75 @@ async def _gained(city_id: int, before: Optional[dict]) -> dict:
         return {}
     async with db.session() as s:
         after = (await counts(s, [city_id]))[city_id]
-    return {k: after[k] - before[k] for k in after if after[k] > before[k]}
+    return {k: after[k] - before[k] for k in GAINS if after[k] > before[k]}
+
+
+def has_first(city: City) -> bool:
+    return int((city.meta or {}).get("kb_first") or 0) >= FIRST
+
+
+async def _first(s, city: City, do, out: dict) -> None:
+    """Level 1, offered at once when nobody could read anything about the town before."""
+    out["first"] = await do("first", first.write(s, city))
+    if city.kb_status in ("none", "skeleton"):
+        city.kb_status = "building"
+    n = (await counts(s, [city.id]))[city.id]
+    await note(s, city, kb_first=FIRST, kb_counts=n)
+    await s.commit()
+    if n["places"] and not written(city):
+        out["offered"] = await do("publish", _publish(s, city))
+
+
+async def _start(city_id: int) -> dict:
+    """Level 1 of one town. The texts of a guide that was up to date are not read again because of it."""
+    lock = await locked(city_id, 900)
+    if not lock:
+        return {"busy": True}
+    out: dict = {"city_id": city_id}
+    log, before = Step(city_id, "a new town"), None
+    try:
+        async with db.session() as s:
+            city = await s.get(City, city_id)
+            due, had = stages_due(city), written(city) > 0
+            before = (await counts(s, [city_id]))[city_id]
+            await note(s, city, kb_first_try=_now())
+            await s.commit()
+        await log.begin()
+
+        async def do(name: str, work) -> dict:
+            async with log.stage(name) as told:
+                told["got"] = got = await work
+            return got
+        out["skeleton"] = await do("places", skeleton.build(city_id))
+        async with db.session() as s:
+            city = await s.get(City, city_id)
+            await _first(s, city, do, out)
+            if had:
+                if "text" not in due:
+                    await note(s, city, kb_text_facts_at=_now())
+                    await s.commit()
+                out["publish"] = await do("publish", _publish(s, city))
+    except Exception as exc:  # noqa: BLE001 - tried again in half an hour
+        out["error"] = str(exc)[:300] or type(exc).__name__
+        logger.warning("kb first %s stopped: %s", city_id, out["error"])
+    finally:
+        await cache.redis().delete(lock)
+        if before is not None:
+            await log.end(await _gained(city_id, before), out.get("error"))
+    logger.info("kb first %s", out)
+    return out
+
+
+async def begin(most: int = AT_ONCE) -> dict:
+    """Towns in use that have no level 1 yet get it now, those without any guide first: a long step on another town is not waited
+    for. No model is asked, so it costs a minute or two and no share of anything."""
+    async with db.session() as s:
+        towns = [c for c in await active_cities(s, 80) if not has_first(c) and not (c.meta or {}).get("kb_paused")
+                 and "kb_hidden" not in (c.meta or {}) and _older((c.meta or {}).get("kb_first_try"), FIRST_AGAIN_MIN / 1440)]
+    towns.sort(key=lambda c: (written(c) > 0, c.next_trip_start or date.max, c.id))
+    done = [await _start(c.id) for c in towns[:most]]
+    return {"towns": sum(1 for d in done if not d.get("busy") and not d.get("error")), "waiting": max(0, len(towns) - most),
+            **({"errors": n} if (n := sum(1 for d in done if d.get("error"))) else {})} if done else {}
 
 
 async def _refused(asked: Optional[int]) -> None:
@@ -421,13 +503,18 @@ async def tick() -> dict:
         await r.delete("intel:kb:tick")
 
 
-def guide_row(city: City, sections: int, places: int) -> dict:
-    """One town in the app's list of guides. A guide with nothing in it yet is "writing": nobody is offered an empty one."""
+def guide_row(city: City, sections: int, places: int, first: int = 0, walks: int = 0, videos: int = 0, doing: Optional[str] = None) -> dict:
+    """One town in the app's list of guides. A guide with nothing in it yet is "writing": nobody is offered an empty one.
+    [sections] are written from facts, [first] have the first words only, [places] have something to read, [doing] is what is worked
+    on right now."""
     m = city.meta or {}
-    there = (city.kb_version or 0) > 0 and sections + places > 0
+    there = (city.kb_version or 0) > 0 and sections + first + places > 0
+    # A small town has fewer places than that: when everything the map knows there was read, they are all.
+    full = there and sections >= FULL_SECTIONS and (places >= FULL_PLACES or not m.get("kb_half"))
+    level = 0 if not there else 1 if not full else 3 if walks >= WALKS and videos else 2
     return {"city_id": city.id, "name": city.name, "state": city.state, "lat": city.lat, "lng": city.lng,
-            "status": "writing" if not there else "part" if sections < FULL_SECTIONS else "ready",
-            "sections": sections, "of": len(GUIDE_SECTIONS), "places": places, "bytes": m.get("kb_pack_bytes"),
+            "status": ("writing", "part", "ready", "ready")[level], "level": level, "doing": doing, "walks": walks,
+            "sections": sections + first, "of": len(GUIDE_SECTIONS), "places": places, "bytes": m.get("kb_pack_bytes"),
             "version": city.kb_version or 0, "legacy": m.get("kb_legacy"),
             "refreshed_at": city.kb_refreshed_at.isoformat() if city.kb_refreshed_at else None}
 
@@ -438,8 +525,15 @@ async def guides(s) -> list[dict]:
     rows = [c for c in (await s.execute(select(City).where(City.kind != "destination_area", or_(
         City.kb_version > 0, City.kb_status.in_(("skeleton", "building")))).order_by(City.name).limit(300))).scalars()
             if not set_aside(c) and ((c.kb_version or 0) > 0 or in_use(c))]
-    n = await counts(s, [c.id for c in rows])
-    return [guide_row(c, n[c.id]["sections"], n[c.id]["cards"]) for c in rows]
+    n, now = await counts(s, [c.id for c in rows]), await _doing(s)
+    return [guide_row(c, x["sections"], x["told"], x["first"], x["walks"], x["videos"], now.get(c.id)) for c in rows for x in [n[c.id]]]
+
+
+async def _doing(s) -> dict[int, str]:
+    """The stage each town is in that is being worked on this minute."""
+    rows = (await s.execute(select(KbStep.city_id, KbStep.stages).where(
+        KbStep.state == "running", KbStep.at > datetime.now(timezone.utc) - timedelta(minutes=45)).order_by(KbStep.at))).all()
+    return {i: (stages[-1] or {}).get("stage") or "places" for i, stages in rows if stages}
 
 
 async def status(city: City) -> dict:

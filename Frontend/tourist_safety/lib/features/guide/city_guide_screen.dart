@@ -418,7 +418,7 @@ class _HelpNearbyState extends State<HelpNearby> {
     final o = widget.origin;
     final list = [for (final s in widget.pack.services) if (s.category == kind) s];
     double? km(PackService s) => o == null ? null : distanceKm(o.lat, o.lng, s.lat, s.lng);
-    if (o != null) list.sort((a, b) => km(a)!.compareTo(km(b)!));
+    list.sort((a, b) => a.order(km(a)).compareTo(b.order(km(b))));
     final shown = list.take(4).toList();
 
     return Padding(
@@ -859,6 +859,7 @@ class _SectionCard extends StatelessWidget {
                 padding: const EdgeInsets.only(bottom: AppSpacing.md),
                 child: Text(cleanGuideText(p), style: const TextStyle(fontSize: 14.5, height: 1.55)),
               ),
+            if (section.from case final from?) SourceLink(from),
             if (facts.isNotEmpty)
               Align(
                 alignment: Alignment.centerLeft,
@@ -935,6 +936,7 @@ class _SectionCard extends StatelessWidget {
                 if (more || points.isEmpty)
                   DetailsLink(label: 'Read more', onTap: () => _readMore(context, accent)),
                 const Spacer(),
+                if (s.from case final from?) SourceLink(from, short: true),
                 if (facts.isNotEmpty)
                   TextButton.icon(
                     style: TextButton.styleFrom(
@@ -977,14 +979,23 @@ class _Credits extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (pack.official case final page?)
+          DetailsLink(
+            label: '${pack.name} on Incredible India',
+            icon: Iconsax.global,
+            onTap: () => unawaited(openPage(context, page)),
+          ),
         for (final a in pack.attribution)
           Padding(
             padding: const EdgeInsets.only(bottom: 2),
             child: Text(a, style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
           ),
         Text(
-          'Guide version ${pack.version}. Saarthi writes it only from the sources above and keeps it '
-          'up to date when they change.',
+          pack.sections.any((s) => s.from != null)
+              ? 'Guide version ${pack.version}. The first words of a new guide are those of the sources named beside them; '
+                    'Saarthi is writing its own now.'
+              : 'Guide version ${pack.version}. Saarthi writes it only from the sources above and keeps it '
+                    'up to date when they change.',
           style: TextStyle(fontSize: 11, height: 1.4, color: AppColors.textSecondary),
         ),
       ],

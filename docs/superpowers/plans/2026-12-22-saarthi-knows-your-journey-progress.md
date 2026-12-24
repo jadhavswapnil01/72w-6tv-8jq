@@ -14,7 +14,7 @@
 | R4 Saarthi understands (3.4) | Built and tested, pull request 34, live since 24 December. Behind the switch `understanding` (first only the developer), except the train ticket card, which everybody gets. Open: the two steps of 4.5 that need our own taught models on the phone |
 | R5 The new Trip page (3.5) | Done (5.1 to 5.6), merged with pull requests 35 to 37 on 24 December |
 | R6 Map and live directions (3.6) | Done: roads by zoom and day (6.1), the one place card (6.2), the journey sheet (6.3), what the map shows (6.4) and the way you are on (6.5) merged with pull request 37; cell towers from country files (6.6) follow with 3.6.0 (pull request 38) |
-| R7 Risk zones and guides (3.7) | 7.1 live since 3.3.9; the same happening or another (7.2), for whom and the new card (7.3), judged once more and the page Risk (7.4) are in pull request 38. Open: the first step of 7.2, which needs a taught model of our own, 7.5 and 7.6 |
+| R7 Risk zones and guides (3.7) | 7.1 live since 3.3.9; the same happening or another (7.2), for whom and the new card (7.3), judged once more and the page Risk (7.4), guides that fill up (7.5) are in pull request 38. Open: the first step of 7.2, which needs a taught model of our own, and 7.6 |
 | R8 to R10 | Not started; each task is read again against the code before it begins |
 
 R2, task by task:
@@ -441,6 +441,20 @@ Each line: what was decided, why, and what it costs if it was wrong.
   an Indian town, for four days, in a file of its own. Until two days are together (and for the first look at a new town) the old question is
   asked, in a queue that keeps 5.2 s between two askers on all workers and rests for a minute after a refusal.
 - No test was added for the queue (the owner's rule); tried by hand: nine at once came 0.4 s apart, and one after a refusal waited.
+
+**7.5 Guides that fill up**
+
+- `kb/first.py` writes level 1 without a model, `kb/medical.py` decides what a hospital is, `kb/official.py` finds the page of
+  the ministry. The job `new_guides` looks every three minutes for a town in use that has nothing yet. Tried with the real
+  sources: Ooty 26 s (26 sights told, 6 topics), Coonoor 69 s, Karjat 92 s, Hampi without the map service 12 s (39 sights,
+  20 told, 7 topics, 16 official pages). Nearly all of the time is the map service.
+- Ruling: official tourism pages are only linked. Incredible India's terms and Tamil Nadu's forbid copies and adaptations;
+  other states' sites were not read one by one. If one gives its consent, its texts can be read like Wikivoyage's.
+- Ruling: prices and phone numbers are left out of first texts, because those pages rarely say of when they are.
+- Ruling: when the map service is down on all mirrors, a new town starts from Wikidata and Wikivoyage and asks the map
+  again a few hours later. A town that already has places waits instead.
+- Ruling: "ready" is 8 sections and 40 places, but a small town whose map was read whole is ready with what there is.
+- Not tried yet: the look-up of hospitals with the real Google key (it is on the server only).
 
 ### The conversation (asked for on 24 December 2026)
 

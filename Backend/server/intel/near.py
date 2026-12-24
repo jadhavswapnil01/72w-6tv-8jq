@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .cities import km
 from .geo import google
 from .geo.names import similar
-from .kb import pictures
+from .kb import medical, pictures
 from .kb.guide import SERVICE
 from .models import Place
 from .small import heads
@@ -290,6 +290,8 @@ async def find(s: AsyncSession, lat: float, lng: float, what: str, *, limit: int
                  opens=local(p["opens"]), closes=local(p["closes"]), phone=p["phone"], rating=p["rating"], ratings=p["ratings"], price=p.get("price"),
                  address=p["address"], gid=p["gid"], category=key) for p in theirs or []]
     rows = join([p for p in rows if p.distance_m <= reach * 1.5], await _own(s, kind, key, words, lat, lng, reach))
+    if key in ("hospital", "clinic") and not words:       # no scan centre for somebody who is hurt, no eye clinic for a hospital
+        rows = [p for p in rows if medical.kind(p.name, said=key) in ((key,) if key == "hospital" else ("hospital", "clinic"))]
 
     def best(p: Near):
         return p.open_now is False, p.distance_m if closest else -_worth(p, whole)

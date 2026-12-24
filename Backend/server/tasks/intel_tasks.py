@@ -103,6 +103,14 @@ async def rebuild_zones():
 
 # ------------------------------------------------------------------------------------ knowledge base (phase 2)
 
+@job("new_guides", "New towns", "What open data says of a town somebody just added: sights, help, the way there", every=3 * 60, timeout_s=1200,
+     task="intel.kb.begin", off="A new town waits for its turn among the other guides.")
+async def kb_begin():
+    """Level 1 of the guides, without any model."""
+    from server.intel.kb import build
+    return await build.begin()
+
+
 @job("guides", "City guides", "One step on the guide that is needed most", every=10 * 60, timeout_s=2300, task="intel.kb.tick")
 async def kb_tick():
     """One bounded step on the city whose guide is needed most (asked for, trip soon, on a trip); towns nobody travels to wait."""

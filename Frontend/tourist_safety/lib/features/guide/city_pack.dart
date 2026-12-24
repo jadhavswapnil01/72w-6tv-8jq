@@ -30,6 +30,7 @@ class CityPack {
     this.attribution = const [],
     this.arrival,
     this.essentials = const [],
+    this.official,
   });
 
   factory CityPack.fromJson(Map<String, Object?> j) {
@@ -39,6 +40,7 @@ class CityPack {
       id: (city['id'] as num?)?.toInt() ?? 0,
       name: '${city['name'] ?? 'City'}',
       state: city['state'] as String?,
+      official: city['official'] as String?,
       lat: (city['lat'] as num?)?.toDouble(),
       lng: (city['lng'] as num?)?.toDouble(),
       bbox: box is List && box.length == 4 ? [for (final v in box) (v as num).toDouble()] : null,
@@ -88,6 +90,9 @@ class CityPack {
 
   /// When to go, money, phone, health, rules and permits: tiles and key points.
   final List<EssentialsGroup> essentials;
+
+  /// The page of the tourism ministry about the town.
+  final String? official;
 
   /// Whether ([lat], [lng]) is in or near the city (within [marginKm] of its box, or of its centre
   /// when it has no box).
@@ -252,6 +257,7 @@ class GuideSectionData {
     required this.paragraphs,
     this.points = const [],
     this.factIds = const [],
+    this.from,
   });
 
   factory GuideSectionData.fromJson(Map<String, Object?> j) {
@@ -272,6 +278,7 @@ class GuideSectionData {
       // Guides written before key points existed: the first clear sentences, each with a fitting icon.
       points: points.isNotEmpty ? points : derivePoints(paragraphs, icon),
       factIds: [for (final i in (j['fact_ids'] as List?) ?? const []) (i as num).toInt()],
+      from: GuideSource.from(j['from']),
     );
   }
 
@@ -285,6 +292,24 @@ class GuideSectionData {
   /// What to show first; [paragraphs] are the "Read more".
   final List<GuidePoint> points;
   final List<int> factIds;
+
+  /// Whose words these are while nothing was written from facts yet.
+  final GuideSource? from;
+}
+
+/// Where the first words of a new guide come from, to be named beside them.
+@immutable
+class GuideSource {
+  const GuideSource(this.label, this.url, [this.licence]);
+
+  static GuideSource? from(Object? j) => switch (j) {
+    {'label': final String label, 'url': final String url} => GuideSource(label, url, j['licence'] as String?),
+    _ => null,
+  };
+
+  final String label;
+  final String url;
+  final String? licence;
 }
 
 /// Guide text with the bookkeeping taken out ("(seen Dec 2026)", "Source: ...").
@@ -303,6 +328,10 @@ List<GuidePoint> derivePoints(List<String> paragraphs, String fallbackIcon) {
       if (t.length < 15 || t.length > 90) continue;
       // A fragment cut out of a longer sentence ("the Tamil Nadu route) is ...") reads badly alone.
       if (!RegExp(r'^[A-Z0-9₹"]').hasMatch(t) || '('.allMatches(t).length != ')'.allMatches(t).length) {
+        continue;
+      }
+      // It leans on the sentence before it.
+      if (RegExp(r'^(Also|And|But|So|Or|It|Its|They|These|Those|This|That|Then|Once|However|Besides|Here|There)\b').hasMatch(t)) {
         continue;
       }
       out.add(GuidePoint(pointIcon(t, fallbackIcon), t));
@@ -336,10 +365,10 @@ Map<String, String> listingParts(String text) {
 String pointIcon(String text, String fallback) {
   final t = text.toLowerCase();
   bool has(String pattern) => RegExp(pattern).hasMatch(t);
-  if (has(r'₹|\brs\.?\s?\d|price|ticket|fee|cost|cheap|expensive')) return 'currency_rupee';
+  if (has(r'₹|\brs\.?\s?\d|price|ticket|\bfees?\b|\bcosts?\b|cheap|expensive')) return 'currency_rupee';
   if (has(r'scam|theft|pickpocket|unsafe|avoid|careful|beware|cheat')) return 'gpp_maybe';
   if (has(r'hospital|doctor|clinic|medic|health|altitude sickness')) return 'medical_services';
-  if (has(r'\btrain|railway|toy train|station')) return 'train';
+  if (has(r'\btrain|railway|(?<!hill )(?<!police )station')) return 'train';
   if (has(r'\bbus|taxi|auto|cab|drive|road|car\b|parking')) return 'directions_bus';
   if (has(r'walk|trek|hike|climb|on foot')) return 'directions_walk';
   if (has(r'\brain|monsoon|wet')) return 'rainy';
@@ -374,6 +403,8 @@ class PackPlace {
     this.hours,
     this.tour,
     this.picture,
+    this.from,
+    this.official,
   });
 
   factory PackPlace.fromJson(Map<String, Object?> j) => PackPlace(
@@ -388,6 +419,8 @@ class PackPlace {
     hours: j['hours_osm'] as String?,
     tour: (j['tour'] as Map?)?.cast<String, Object?>(),
     picture: FreePicture.from(j['picture']),
+    from: GuideSource.from(j['from']),
+    official: j['official'] as String?,
   );
 
   final int id;
@@ -407,6 +440,12 @@ class PackPlace {
   /// The guided tour written for this place (server kb/tour.py), so the guide works offline.
   final Map<String, Object?>? tour;
   final FreePicture? picture;
+
+  /// Whose words [summary] is, when it was not written from facts.
+  final GuideSource? from;
+
+  /// The page of the tourism ministry about it.
+  final String? official;
 
   String? get about {
     final s = card['summary'] ?? summary;
@@ -442,6 +481,8 @@ class PackService {
     this.phone,
     this.hours,
     this.emergency,
+    this.checked,
+    this.urgent = false,
   });
 
   factory PackService.fromJson(Map<String, Object?> j) => PackService(
@@ -453,6 +494,8 @@ class PackService {
     phone: (j['phone'] as String?)?.trim(),
     hours: (j['hours'] as String?)?.trim(),
     emergency: j['emergency'] as String?,
+    checked: j['checked'] as bool?,
+    urgent: j['urgent'] == true,
   );
 
   final int id;
@@ -465,6 +508,24 @@ class PackService {
 
   /// OpenStreetMap's `emergency` tag on hospitals ("yes": has an emergency department).
   final String? emergency;
+
+  /// Whether a hospital of this name is known on this spot elsewhere too; null when nobody looked.
+  final bool? checked;
+
+  /// Named when one looks for emergencies in this town.
+  final bool urgent;
+
+  /// The order in which help is offered: the nearest first, but a hospital with an emergency ward is worth a kilometre more, and
+  /// one that only our map knows two less.
+  double order(double? km) {
+    var r = km ?? 0;
+    if (category == 'hospital') {
+      if (emergency == 'yes') r -= 1;
+      if (urgent) r -= 0.5;
+      if (checked == false || name == 'Hospital') r += 2;
+    }
+    return open24h ? r - 0.3 : r;
+  }
 
   bool get open24h => hours == '24/7';
 

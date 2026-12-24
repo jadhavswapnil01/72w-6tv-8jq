@@ -537,6 +537,14 @@ requests in a day.
 
 - **Never empty.** Level 1 in minutes for any town: sights, help nearby, getting around, essentials from open data.
   Level 2 with facts, tips and scams. Level 3 with videos and audio stops. The list shows level and progress.
+  Level 1 needs no model: two sentences for each sight from Wikipedia or Wikivoyage, the chapters of the travel guide as
+  first sections, stations and help from the map, each with its source and licence beside it. What is written from facts
+  takes its place section by section. When the map service is down, the sights of Wikidata and Wikivoyage come first.
+- **Official pages are linked, never copied.** The ministry's site forbids copies and adaptations without its written
+  consent (incredibleindia.gov.in/en/terms-of-use); its page of a town or sight is one tap away.
+- **A hospital is a hospital.** Scan centres, laboratories, blood banks, chemists and vets are none; eye, dental and
+  ayurveda houses are clinics. The nearest 25 of a town are looked up at Google (place ids only), and one with an
+  emergency ward comes before one that only the map knows.
 - **Only towns in use get work** (decided by the owner on 23 December 2026). A town is in use while it is on somebody's
   itinerary and that stop is not over, or while a traveller is there. Only then its guide is written, filled and
   refreshed, and its news, zones, history and phone towers are read. Every other town is on hold: what is known stays and

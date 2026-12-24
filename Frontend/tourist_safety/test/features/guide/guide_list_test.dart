@@ -112,7 +112,7 @@ void main() {
 
     testWidgets('one button brings the guide and its passages; an unwritten guide has none', (tester) async {
       await show(tester, guides());
-      expect(find.text('Being written, comes by itself'), findsOneWidget);
+      expect(find.text('First pages in a few minutes, they come by themselves'), findsOneWidget);
       expect(find.text('Get'), findsOneWidget);
       asked.clear();
       await tester.runAsync(() async {

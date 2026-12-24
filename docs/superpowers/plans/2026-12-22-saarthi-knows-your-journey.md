@@ -915,7 +915,7 @@ zone|town_note|trip_note|nothing, why`; `def decide(story, now) -> Worth`; `LIMI
 
 ### Task 7.5: Guides that fill up
 
-- [ ] Levels 1 to 3 (design 14), sources: state tourism pages, Wikipedia for all sights, videos with
+- [x] Levels 1 to 3 (design 14), sources: state tourism pages, Wikipedia for all sights, videos with
   `YOUTUBE_API_KEY`, emergency hospitals checked with Google; the list shows the progress of guides being written. Only
   towns in use get work (`cities.in_use`, done in 2.11). Tests: `level 1 within one builder step`; `a scan centre is not a
   hospital`; `ready needs 8 of 12 sections and 40 places`; `a town added to a trip gets work in the next step`. Commit.
