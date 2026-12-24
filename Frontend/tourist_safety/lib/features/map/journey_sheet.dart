@@ -28,6 +28,7 @@ import '../trips/trip_money.dart';
 import '../trips/trip_parts.dart';
 import '../trips/trip_plan.dart';
 import '../trips/trip_sections.dart';
+import 'map_sheet.dart';
 
 class JourneySheet extends StatefulWidget {
   const JourneySheet({
@@ -54,13 +55,9 @@ class JourneySheet extends StatefulWidget {
     this.now,
   });
 
-  /// How much of the screen it takes when it opens.
-  static const half = 0.5;
-
   /// Its lowest height as a share of [height]: the handle, the title and what is on now.
   static double low(BuildContext context, double height) {
-    final scale = MediaQuery.textScalerOf(context).scale(1);
-    final px = 58 + (41 * scale).clamp(48, 200) + 52 * scale + MediaQuery.paddingOf(context).bottom;
+    final px = MapSheetHeader.heightOf(context) + 38 + 52 * MediaQuery.textScalerOf(context).scale(1) + MediaQuery.paddingOf(context).bottom;
     return (px / height).clamp(0.12, 0.44);
   }
 
@@ -109,15 +106,10 @@ class JourneySheet extends StatefulWidget {
 }
 
 class _JourneySheetState extends State<JourneySheet> {
-  /// Pulled below its lowest height it closes.
-  static const _shut = 0.04;
-
   /// Which days stand open; the page decides where nobody did.
   final _days = <DateTime?, bool>{};
   final _others = <String>{};
-  bool _earlier = false, _busy = false, _closed = false;
-  double _low = 0.2, _rest = JourneySheet.half;
-  ScrollController? _scroll;
+  bool _earlier = false, _busy = false;
   num? _degrees;
 
   @override
@@ -139,94 +131,46 @@ class _JourneySheetState extends State<JourneySheet> {
     if (mounted) setState(() => _busy = false);
   }
 
-  bool _onSize(DraggableScrollableNotification n) {
-    if (n.extent <= _shut + 0.01) {
-      if (!_closed) {
-        _closed = true;
-        WidgetsBinding.instance.addPostFrameCallback((_) => widget.onClose());
-      }
-      return false;
-    }
-    for (final rest in [_low, JourneySheet.half, n.maxExtent]) {
-      if ((n.extent - rest).abs() > 0.002 || (rest - _rest).abs() < 0.002) continue;
-      _rest = rest;
-      final top = _scroll;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        // Low, it shows what is on now, wherever the list was.
-        if (rest == _low && top != null && top.hasClients && top.offset > 0) top.jumpTo(0);
-        widget.onHeight?.call(rest);
-      });
-    }
-    return false;
-  }
-
   @override
-  Widget build(BuildContext context) => NotificationListener<DraggableScrollableNotification>(
-    onNotification: _onSize,
-    child: Align(
-      alignment: Alignment.bottomCenter,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 560),
-        child: LayoutBuilder(
-          builder: (context, box) {
-            _low = JourneySheet.low(context, box.maxHeight);
-            return DraggableScrollableSheet(
-              controller: widget.controller,
-              initialChildSize: JourneySheet.half,
-              minChildSize: _shut,
-              maxChildSize: widget.maxSize.clamp(JourneySheet.half + 0.05, 1.0),
-              snap: true,
-              snapSizes: [_low, JourneySheet.half],
-              builder: (context, scroll) => _sheet(context, _scroll = scroll),
-            );
-          },
-        ),
-      ),
-    ),
-  );
-
-  Widget _sheet(BuildContext context, ScrollController scroll) => ValueListenableBuilder(
+  Widget build(BuildContext context) => ValueListenableBuilder(
     valueListenable: MeStore.instance.state,
     builder: (context, me, _) {
       final v = widget.view, now = widget.now ?? DateTime.now(), trip = v?.tripOn(dayMeant(now));
       final items = v?.itemsOf(trip) ?? const <TripItem>[], s = v == null || v.plan.isEmpty ? null : sectionsOf(items, now, me: me);
-      return Material(
-        color: AppColors.background,
-        elevation: 12,
-        shadowColor: Colors.black54,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(AppRadii.sheet)),
-        clipBehavior: Clip.antiAlias,
-        child: CustomScrollView(
-          // Back from a place's card, the list is where it was.
-          key: const PageStorageKey('journey'),
-          controller: scroll,
-          slivers: [
-            PinnedHeaderSliver(
-              child: _Header(
-                title: trip?.title ?? v?.plan.title ?? 'Your journey',
-                line: v == null
-                    ? 'Reading your trip'
-                    : s == null
-                    ? 'Nothing planned yet'
-                    : _about(s),
-                busy: _busy,
-                onAdd: s == null ? null : widget.onAdd,
-                onClose: widget.onClose,
+      return MapSheet(
+        name: 'journey',
+        low: JourneySheet.low,
+        controller: widget.controller,
+        maxSize: widget.maxSize,
+        onHeight: widget.onHeight,
+        onClose: widget.onClose,
+        header: MapSheetHeader(
+          title: trip?.title ?? v?.plan.title ?? 'Your journey',
+          line: v == null
+              ? 'Reading your trip'
+              : s == null
+              ? 'Nothing planned yet'
+              : _about(s),
+          onClose: widget.onClose,
+          actions: [
+            if (_busy)
+              const Padding(
+                padding: EdgeInsets.all(14),
+                child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+              )
+            else if (s != null)
+              IconButton(
+                tooltip: 'Add a place',
+                onPressed: widget.onAdd,
+                icon: Icon(Iconsax.add_circle, color: AppColors.primary),
               ),
-            ),
-            SliverPadding(
-              padding: EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.xs, AppSpacing.lg, MediaQuery.paddingOf(context).bottom + AppSpacing.xl),
-              sliver: SliverList.list(
-                children: v == null
-                    ? [_waiting()]
-                    : s == null
-                    ? _empty()
-                    : _parts(v, trip, items, s, now, faceOf(s, now, me: me)),
-              ),
-            ),
           ],
         ),
+        children: v == null
+            ? [_waiting()]
+            : s == null
+            ? _empty()
+            : _parts(v, trip, items, s, now, faceOf(s, now, me: me)),
       );
     },
   );
@@ -443,69 +387,6 @@ class _JourneySheetState extends State<JourneySheet> {
       ),
     ];
   }
-}
-
-class _Header extends StatelessWidget {
-  const _Header({required this.title, required this.line, required this.onClose, this.onAdd, this.busy = false});
-
-  final String title, line;
-  final VoidCallback onClose;
-  final VoidCallback? onAdd;
-  final bool busy;
-
-  @override
-  Widget build(BuildContext context) => ColoredBox(
-    color: AppColors.background,
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const SizedBox(height: AppSpacing.sm),
-        Container(
-          width: 36,
-          height: 4,
-          decoration: BoxDecoration(color: AppColors.textHint.withValues(alpha: 0.6), borderRadius: AppRadii.pillAll),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.xs, AppSpacing.sm, AppSpacing.xs),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 18, height: 1.25, fontWeight: FontWeight.w800),
-                    ),
-                    Text(
-                      line,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12.5, height: 1.4, fontWeight: FontWeight.w600, color: AppColors.textSecondary),
-                    ),
-                  ],
-                ),
-              ),
-              if (busy)
-                const Padding(
-                  padding: EdgeInsets.all(14),
-                  child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
-                )
-              else if (onAdd != null)
-                IconButton(
-                  tooltip: 'Add a place',
-                  onPressed: onAdd,
-                  icon: Icon(Iconsax.add_circle, color: AppColors.primary),
-                ),
-              IconButton(tooltip: 'Close', onPressed: onClose, icon: const Icon(Icons.close_rounded, size: 21)),
-            ],
-          ),
-        ),
-      ],
-    ),
-  );
 }
 
 /// What is on now in two lines, with what can be done about it: all that shows while the sheet is low.

@@ -13,7 +13,7 @@
 | R3 Foundations (3.3) | 3.3.0 to 3.3.3 merged and live since 23 December 2026 (pull requests 24, 25, 26): flows, thumbs and what the owner asked for on the way. 3.3.4 (27) writes the whole answer first and its cards after it. The clock (28) and the server side of the developer section (29) are live since 24 December, its pages with 3.3.7 (30). 3.3.8 (31) brings the plan for a day, 3.3.9 (32) photos of sights, the numbered pins and the new judgement of areas |
 | R4 Saarthi understands (3.4) | Built and tested, pull request 34, live since 24 December. Behind the switch `understanding` (first only the developer), except the train ticket card, which everybody gets. Open: the two steps of 4.5 that need our own taught models on the phone |
 | R5 The new Trip page (3.5) | Done (5.1 to 5.6); the last part is in #37 |
-| R6 Map and live directions (3.6) | Under way: roads by zoom and day (6.1) the one place card (6.2) and the journey sheet (6.3) done |
+| R6 Map and live directions (3.6) | Under way: roads by zoom and day (6.1) the one place card (6.2), the journey sheet (6.3) and what the map shows (6.4) done |
 | R7 to R10 | Not started, but for the judgement of areas (7.1); each task is read again against the code before it begins |
 
 R2, task by task:
@@ -383,6 +383,18 @@ Each line: what was decided, why, and what it costs if it was wrong.
 - Low it shows only what is on now with its buttons; its height follows the size of the letters instead of a fixed 0.18.
 - Moving the map lowers the sheet instead of closing it; a tap on the map or a pull below the lowest height closes it.
 - Opening a day shows that day on the map. Kilometres appear once every road of the day is known.
+
+**6.4 Show on map**
+- The button that found places near here opens it now. Two halves instead of six groups under each other: "Near here" (28 kinds in four
+  groups, the last four used on top) and "Trip and map" (my trip, safety and people, look). The sheet stays open, the map behind follows
+  each tap, and the nearest one of what was asked for stands in a row that opens its card.
+- Kinds the app did not know before come from the server's list: doctor, money exchange, tourist office, market, mobile shop, laundry, hostel,
+  viewpoints, charging, parking, repair, luggage. Viewpoints and markets are new on the server too (Google has types for both).
+- Photo spots are the viewpoints until the photo ideas (10.11) know better ones; the trip's own photos come with 10.4.
+- Remembered per trip on the phone: the trip's layers, saved places, people, traffic, look. Hidden risk zones come back with the next start,
+  and the button with the colours brings them back at once. Kinds near here are not searched again by themselves (each costs a request); they
+  stand under "Used lately".
+- People: who shares their live location with one of the groups, asked again every minute while they are shown.
 
 ### The conversation (asked for on 24 December 2026)
 

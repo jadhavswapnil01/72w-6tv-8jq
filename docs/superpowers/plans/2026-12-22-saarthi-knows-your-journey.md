@@ -843,7 +843,7 @@ GuideBits?, trip: TripItem?)`.
 
 ### Task 6.4: Show on map
 
-- [ ] `show_sheet.dart`: six groups of design section 11 with counts, search, "Clear all"; choices are remembered per
+- [x] `show_sheet.dart`: six groups of design section 11 with counts, search, "Clear all"; choices are remembered per
   trip. Tests: `24 kinds come from near_kinds`; `turning on photo spots draws them`; `zones tonight uses the evening
   level`. Commit.
 

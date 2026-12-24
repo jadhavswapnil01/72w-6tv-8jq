@@ -19,20 +19,32 @@ import '../guide/city_pack.dart' show CityPack, CityPacks, distanceKm;
 enum NearKind {
   pharmacy('Medical shop', Iconsax.health, Color(0xFF0B8F6A), ['pharmacy', 'drugstore'], 'pharmacy'),
   hospital('Hospital', Iconsax.hospital, Color(0xFFD93A3A), ['hospital'], 'hospital'),
+  clinic('Doctor', Icons.medical_services_outlined, Color(0xFF1A8FA3), ['medical_clinic', 'doctor'], 'clinic'),
   police('Police', Iconsax.shield_security, Color(0xFF2F6FDE), ['police'], 'police'),
   toilets('Toilets', Icons.wc, Color(0xFF6B57C8), ['public_bathroom'], 'toilets'),
   atm('ATM', Iconsax.money_4, Color(0xFF3B7D3F), ['atm'], 'atm'),
+  exchange('Money exchange', Icons.currency_exchange, Color(0xFF5E7A2E), []),
+  information('Tourist office', Iconsax.info_circle, Color(0xFF3A78B5), ['tourist_information_center', 'visitor_center'], 'information'),
   food('Food', Icons.restaurant_outlined, Color(0xFFE8710A), ['restaurant']),
   veg('Vegetarian', Icons.eco_outlined, Color(0xFF2E8B57), ['vegetarian_restaurant']),
   tea('Tea, coffee', Iconsax.coffee, Color(0xFF8A5A2B), ['cafe', 'coffee_shop']),
   bakery('Bakery, sweets', Iconsax.cake, Color(0xFFC2527E), ['bakery', 'dessert_shop', 'ice_cream_shop']),
   shop('Water, snacks', Iconsax.shop, Color(0xFF1987A8), ['convenience_store', 'supermarket']),
+  market('Market', Icons.storefront_outlined, Color(0xFFB5562A), ['market', 'farmers_market', 'flea_market']),
+  phone('Mobile shop', Icons.phone_android, Color(0xFF5B6472), ['cell_phone_store']),
+  laundry('Laundry', Icons.local_laundry_service_outlined, Color(0xFF3C8DAD), ['laundry']),
   hotel('Stay', Iconsax.building, Color(0xFF5865C9), ['lodging']),
+  hostel('Hostel', Icons.single_bed_outlined, Color(0xFF7A56B3), ['hostel']),
   sight('Sights', Iconsax.camera, Color(0xFFB9821A), ['tourist_attraction']),
+  view('Viewpoints', Icons.landscape_outlined, Color(0xFF4B7F52), ['scenic_spot', 'observation_deck']),
   station('Station', Icons.train_outlined, Color(0xFF4A5F73), ['train_station', 'subway_station'], 'transport'),
   bus('Bus stop', Iconsax.bus, Color(0xFF1C7C8C), ['bus_station', 'bus_stop'], 'transport'),
   taxi('Auto, taxi', Iconsax.car, Color(0xFFA67C00), ['taxi_stand']),
-  fuel('Petrol', Iconsax.gas_station, Color(0xFF9B3D6B), ['gas_station'], 'fuel');
+  fuel('Petrol', Iconsax.gas_station, Color(0xFF9B3D6B), ['gas_station'], 'fuel'),
+  ev('EV charging', Icons.ev_station_outlined, Color(0xFF1F9D62), ['electric_vehicle_charging_station']),
+  parking('Parking', Icons.local_parking, Color(0xFF3F63B8), ['parking']),
+  repair('Vehicle repair', Icons.build_outlined, Color(0xFF7B6A58), ['car_repair']),
+  luggage('Luggage room', Icons.luggage_outlined, Color(0xFF8C5E86), []);
 
   const NearKind(this.label, this.icon, this.color, this.google, [this.guide]);
 
@@ -53,7 +65,46 @@ enum NearKind {
     shop => 'Shop',
     bus => 'Bus',
     taxi => 'Taxi',
+    exchange => 'Exchange',
+    information => 'Tourist info',
+    phone => 'Mobile',
+    view => 'Views',
+    ev => 'Charging',
+    repair => 'Repair',
+    luggage => 'Luggage',
     _ => label,
+  };
+
+  /// What else people call it, for the search in "Show on map".
+  String get words => switch (this) {
+    pharmacy => 'medicine pharmacy chemist tablets dawa',
+    hospital => 'emergency casualty ambulance',
+    clinic => 'clinic physician',
+    police => 'thana chowki help',
+    toilets => 'washroom bathroom restroom wc loo',
+    atm => 'cash money bank',
+    exchange => 'forex currency dollars',
+    information => 'help desk tourist information',
+    food => 'restaurant lunch dinner breakfast meal thali khana dhaba',
+    veg => 'vegetarian vegan jain food',
+    tea => 'chai cafe coffee',
+    bakery => 'cake sweets mithai dessert ice cream',
+    shop => 'water snacks grocery kirana supermarket',
+    market => 'bazaar shopping souvenirs',
+    phone => 'sim recharge charger power bank',
+    laundry => 'wash clothes dhobi',
+    hotel => 'hotel lodge room guest house homestay resort',
+    hostel => 'dormitory backpackers bed',
+    sight => 'attractions monuments fort temple museum see',
+    view => 'sunset sunrise photo spots scenic',
+    station => 'railway train metro',
+    bus => 'bus stand depot',
+    taxi => 'auto rickshaw cab',
+    fuel => 'petrol diesel cng gas pump',
+    ev => 'electric charger charging',
+    parking => 'car bike park',
+    repair => 'mechanic puncture garage tyre',
+    luggage => 'cloak room lockers bags storage',
   };
 
   static NearKind? of(Object? id) => values.where((k) => k.name == id).firstOrNull;
@@ -274,16 +325,8 @@ class NearApi {
     if (!_offline()) {
       try {
         final j = await _server({'lat': '$lat', 'lng': '$lng', 'kind': kind.id, 'limit': '$limit'}) as Map;
-        final places = [
-          for (final p in (j['places'] as List).whereType<Map>()) NearPlace.fromJson(p.cast<String, Object?>()),
-        ];
-        return _keep(
-          kind,
-          lat,
-          lng,
-          limit,
-          NearFound(places, NearSource.server, credit: j['credit'] as String?, flow: j['flow_id'] as String?),
-        );
+        final places = [for (final p in (j['places'] as List).whereType<Map>()) NearPlace.fromJson(p.cast<String, Object?>())];
+        return _keep(kind, lat, lng, limit, NearFound(places, NearSource.server, credit: j['credit'] as String?, flow: j['flow_id'] as String?));
       } catch (e) {
         debugPrint('[near] server: $e');
       }
@@ -300,13 +343,7 @@ class NearApi {
               googleId: p.id,
             ),
         ];
-        return _keep(
-          kind,
-          lat,
-          lng,
-          limit,
-          NearFound(places.take(limit).toList(), NearSource.phone, credit: 'Google Maps'),
-        );
+        return _keep(kind, lat, lng, limit, NearFound(places.take(limit).toList(), NearSource.phone, credit: 'Google Maps'));
       } catch (e) {
         debugPrint('[near] phone: $e');
       }
@@ -327,9 +364,7 @@ class NearApi {
       ], NearSource.guide);
     }
     throw NearException(
-      _offline()
-          ? 'No internet, and the city guide for this place is not on the phone.'
-          : 'The search did not answer. Try again in a moment.',
+      _offline() ? 'No internet, and the city guide for this place is not on the phone.' : 'The search did not answer. Try again in a moment.',
     );
   }
 
@@ -338,6 +373,8 @@ class NearApi {
     return f;
   }
 
-  static Future<List<PlaceSummary>> _search(NearKind kind, double lat, double lng) =>
-      PlacesClient.shared.searchNearby(latitude: lat, longitude: lng, includedTypes: kind.google);
+  /// What Google has no type for is searched by its name.
+  static Future<List<PlaceSummary>> _search(NearKind kind, double lat, double lng) => kind.google.isEmpty
+      ? PlacesClient.shared.searchText(kind.label, nearLat: lat, nearLng: lng)
+      : PlacesClient.shared.searchNearby(latitude: lat, longitude: lng, includedTypes: kind.google);
 }

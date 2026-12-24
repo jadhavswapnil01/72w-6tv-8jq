@@ -76,6 +76,10 @@ KINDS: dict[str, Kind] = {
                         ("tourist_information_center", "visitor_center"), ("information",), full=True, far_m=10000),
     "sight": Kind("Places to see", "place", r"sights?|sight ?seeing|attractions?|monuments?|tourist (?:spots?|attractions?)|(?:things|places) to (?:see|visit|do)|visit",
                   ("tourist_attraction", "museum", "historical_landmark", "monument"), full=True, good=True, far_m=6000),
+    "view": Kind("Viewpoints", "landscape", r"view ?points?|views?|look ?outs?|sun ?(?:sets?|rises?)(?: points?| views?)?|(?:photo|scenic)(?: spots?| points?)?",
+                 ("scenic_spot", "observation_deck"), ("viewpoint",), full=True, good=True, far_m=15000),
+    "market": Kind("Markets", "storefront", r"(?:local |street |night |flea )?(?:markets?|bazaars?|haats?|mandis?)|souvenirs?", ("market", "farmers_market", "flea_market"),
+                   ("market",), full=True, good=True, far_m=8000),
 }
 _OLD = {"transport": "station"}                     # the names used before 3.2
 _WORDS = {k: re.compile(rf"\b(?:{v.says})(?!\w)", re.I) for k, v in KINDS.items()}

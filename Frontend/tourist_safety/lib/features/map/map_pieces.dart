@@ -531,6 +531,9 @@ class BarPill extends StatelessWidget {
   }
 }
 
+/// The hour that "tonight" means for the zones; null once it is evening already.
+DateTime? zonesTonight(DateTime now) => now.hour < 21 ? DateTime(now.year, now.month, now.day, 22) : null;
+
 /// "See the zones as they will be": now, in 3 hours, tonight, tomorrow morning. Zones v2 change with the time of day (a
 /// market that is risky after dark, a rally from 4 pm). Small until it is touched; then it opens sideways, and closes by
 /// itself when nobody has touched it for three seconds.
@@ -578,7 +581,7 @@ class _ZoneTimeButtonState extends State<ZoneTimeButton> {
     return [
       ('Now', 'Now', null),
       ('In 3 hrs', 'In 3 hours', now.add(const Duration(hours: 3))),
-      if (now.hour < 21) ('Tonight', 'Tonight', today.add(const Duration(hours: 22))),
+      if (zonesTonight(now) case final t?) ('Tonight', 'Tonight', t),
       ('Tomorrow', 'Tomorrow 9 am', today.add(const Duration(days: 1, hours: 9))),
     ];
   }
