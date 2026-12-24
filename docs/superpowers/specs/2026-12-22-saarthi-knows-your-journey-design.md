@@ -751,9 +751,9 @@ history, so those are built.
 | Positions, zones, places | PostGIS | Distance and area questions | Stay |
 | Meaning search (guide, chat, feedback groups) | pgvector | Already there | Stay |
 | Flows, job runs | Postgres JSON, split by month | Small, searchable | New |
-| Questions, decisions, imports | Postgres | **Today in a cache that may drop them** | Move |
-| Live positions, locks, counters | Second small Redis that never drops | Speed | New |
-| Cached results | Redis | May be dropped | Stay |
+| Questions, decisions, imports | Postgres, encrypted | They stood in a cache that may drop them | Moved with 3.3.10 |
+| Live positions, locks, counters, the worker's queue | Redis that never drops anything | Speed | Since 3.3.10 |
+| Cached results | A second Redis, 256 MB, nothing on disk | May be dropped | Since 3.3.10 |
 | Personal photos | On the phone; shared ones in normal file storage | Must be deletable; IPFS copies are not made for that | Move |
 | Test blockchain | none | Keeps nothing of lasting use, takes memory | Retire later |
 | News history | BigQuery | Large, rare | Stay |

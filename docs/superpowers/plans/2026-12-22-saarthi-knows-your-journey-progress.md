@@ -10,7 +10,7 @@
 |---|---|
 | R1 Repairs (3.1.0) | Merged and live since 23 December 2026, pull request 22 |
 | R2 Answers you can trust (3.2.0) | Merged and live since 23 December 2026, pull request 23; our own taught models (2.14) follow without a deploy |
-| R3 Foundations (3.3) | 3.3.0 to 3.3.3 merged and live since 23 December 2026 (pull requests 24, 25, 26): flows, thumbs and what the owner asked for on the way. 3.3.4 (27) writes the whole answer first and its cards after it. The clock (28) and the server side of the developer section (29) are live since 24 December, its pages with 3.3.7 (30). 3.3.8 (31) brings the plan for a day, 3.3.9 the photos of sights |
+| R3 Foundations (3.3) | 3.3.0 to 3.3.3 merged and live since 23 December 2026 (pull requests 24, 25, 26): flows, thumbs and what the owner asked for on the way. 3.3.4 (27) writes the whole answer first and its cards after it. The clock (28) and the server side of the developer section (29) are live since 24 December, its pages with 3.3.7 (30). 3.3.8 (31) brings the plan for a day, 3.3.9 (32) photos of sights, the numbered pins and the new judgement of areas |
 | R4 to R10 | Not started; each task is read again against the code before it begins |
 
 R2, task by task:
@@ -41,7 +41,8 @@ R3, task by task:
 | 3.3 Jobs with history and controls | Done on the server: a clock of our own in place of Celery's beat. The developer's page for it comes with 3.4 | the commit "A clock that remembers" |
 | 3.4 Developer section | Done: Settings > Developer shows answers with a timeline, what people said, jobs, models and errors, only to the accounts the server names | `b69002e`, `e160e87`, `4e7fb9e` |
 | 3.5 City guides in the developer section | Done: how far each town is, what is built next and why, every step with its time, models and gain, all that is kept with its sources; build now, pause, hide, one section again, delete | the commit "City guides in the developer section" |
-| 3.6 and 3.7 | Open: safer storage, switches | |
+| 3.6 Safer storage | Done: questions of Saarthi's and trips being read stand encrypted in Postgres and go on after a restart, Redis is split into what keeps and what may be dropped, the overview says how old the last backup is | `3a53c47`, `ca98ccb` |
+| 3.7 Switches | Open | |
 | 3.8 A plan from the chat goes into the trip | Done: worked out by code before the answer is written, drawn as a card with a map, put into the trip with one tap, changed by hand or in words, also in the middle of the day | `56bf849`, `0fc0366`, `1ad1a3c`, `91bb7f7`, `d1db27b`, `f0d77b8` |
 | Found on the way: what a guide takes for a sight, and photos that cost nothing | Done: offices and car hires are out, no sight is there twice, and the known ones have a free photo with its author, in the guide, the chat, the day plan and the tour | `8d61b16`, `50349ae`, the commit "See it before you go" |
 | Asked for: more room to read | Done: slimmer bars, and the chat's top bar steps aside while somebody reads | `a5aaaa0` |
@@ -255,8 +256,8 @@ Each line: what was decided, why, and what it costs if it was wrong.
 
 ## Small things left for later
 
-- Photos no place uses any more stay on the server's disk until 3.6. More than one free photo of a sight, and photos on the
-  trip's own list, can follow.
+- More than one free photo of a sight, and photos on the trip's own list, can follow.
+- `cache._from_before` and `kept.from_redis` bring over what stood in the one Redis before 3.3.10. They can go in spring 2027.
 
 - "I will keep an eye on the weather" is not caught as a promise.
 - The offline assistant's own claims are not checked.

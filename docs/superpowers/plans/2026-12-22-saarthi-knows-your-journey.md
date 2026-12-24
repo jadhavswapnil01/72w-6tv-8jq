@@ -571,10 +571,21 @@ one undid what the other had noted. Now every note is merged in the database (`c
 `intel/db.py`; job `backup` calling `ops/deploy/backup.sh` through a host timer; tests `Backend/test/test_state_store.py`,
 `ops/tests/test_backup_timer.py`.
 
-- [ ] Decisions, questions and import jobs live in Postgres; live positions and locks in `redis_state`. Running items are
+- [x] Decisions, questions and import jobs live in Postgres; live positions and locks in `redis_state`. Running items are
   copied on the first start. Tests: `a decision survives emptying the cache`; `an import continues after a restart`.
-- [ ] The developer overview shows the age of the last nightly backup and whether it reached the bucket.
-- [ ] Commit.
+- [x] The developer overview shows the age of the last nightly backup and whether it reached the bucket.
+- [x] Commit.
+
+Built as: `intel/common/kept.py` (one encrypted table `kept` for questions and imports), `cache.redis()` (keeps) and
+`cache.droppable()` (the cache), service `redis_cache`, `storage/backup.json` written by `ops/deploy/backup.sh` and read by
+`server/pulse.py`; tests `test_state_store.py`, `ops/deploy/test_deploy.py`.
+Rulings: the Redis that was there became the one that keeps, and the new one is the cache: this way nothing that waits has to
+be moved while the server runs, and a rollback loses at most the open questions of that day. Questions and imports share one
+table, because both need the same: an owner, a time when somebody has to look at them, and an end. The timer for the nightly
+backup was there already; what was missing is that it says how it went. Live positions stay in Redis only, as promised to the
+travellers.
+Found on the way: one question whose change could not be made held up all others for good. Now it is tried three times and then
+given up with a word. Deadlines of check-ins that are missing in Redis are put back from the check-ins themselves.
 
 ### Task 3.7: Switches
 
