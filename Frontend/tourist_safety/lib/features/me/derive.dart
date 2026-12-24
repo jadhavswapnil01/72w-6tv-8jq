@@ -342,6 +342,9 @@ MeDid _did(TripItem it, List<_Named> stays, Seen seen, List<Word> words, DateTim
     final there = said.what == 'arrived' && now.difference(said.at) <= const Duration(hours: 2);
     return MeDid(it.id, there ? 'now' : 'done', start: said.at);
   }
+  if (it.mark case final mark?) {
+    return MeDid(it.id, mark.name, sure: it.by == 'you' ? 0.95 : 0.8, start: it.actualStart == null ? null : planTime(it.actualStart), end: it.actualEnd == null ? null : planTime(it.actualEnd));
+  }
   final p = _placed(it.place), a = planHasTime(it.start) ? planTime(it.start) : null;
   if (p != null && a != null) {
     final b = planHasTime(it.end) ? planTime(it.end)! : a.add(const Duration(minutes: 90));
@@ -368,7 +371,7 @@ MeNext? _next(TripPlan plan, List<MeDid> today, List<_Leg> legs, Seen seen, Date
   (TripItem, DateTime?)? best;
   for (final it in plan.items) {
     final d0 = planDay(it.start);
-    if (it.status == 'cancelled' || past.contains(it.id) || d0 == null || d0.isBefore(day)) continue;
+    if (it.status == 'cancelled' || it.mark != null || past.contains(it.id) || d0 == null || d0.isBefore(day)) continue;
     final t = planHasTime(it.start) ? planTime(it.start) : null;
     if ((t != null && t.isBefore(now.subtract(const Duration(minutes: 20))) && it.kind != ItemKind.visit) ||
         (it.kind == ItemKind.stay && t == null && d0 == day)) {

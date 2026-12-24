@@ -24,6 +24,7 @@ import 'trip_api.dart';
 import 'trip_editor.dart';
 import 'trip_next_up.dart';
 import 'trip_now.dart';
+import 'trip_marks.dart';
 import 'trip_plan.dart';
 import 'trip_widgets.dart';
 
@@ -69,7 +70,13 @@ class _TripScreenState extends State<TripScreen> {
     await _load();
   }
 
-  void _reload() => unawaited(_load());
+  Future<void> _reload() async {
+    final kept = await _api.kept(asNow: _view?.keptAt == null); // what was tapped shows at once, the server's answer after it
+    if (mounted && kept != null && _view != null) setState(() => _view = kept);
+    await _load();
+  }
+
+  void _mark(TripItem it, TripMark? mark) => unawaited(TripMarks.instance.set(context, it, mark));
 
   Future<void> _load({bool again = true}) async {
     try {
@@ -251,6 +258,7 @@ class _TripScreenState extends State<TripScreen> {
     if (!mounted || act == null) return;
     if (act == 'edit') await _edit(item: _view?.plan.items.where((i) => i.id == item.id).firstOrNull ?? item); // a check may have changed it
     if (act == 'remove') await _remove(item);
+    if (act.startsWith('m:') && mounted) _mark(item, TripMark.values.asNameMap()[act.substring(2)]);
     if (act.startsWith('s:')) {
       final s = sugg.elementAtOrNull(int.parse(act.substring(2)));
       if (s != null) await _onSuggestion(s);
@@ -390,7 +398,7 @@ class _TripScreenState extends State<TripScreen> {
         padding: const EdgeInsets.only(top: AppSpacing.sm),
         child: Opacity(
           // What is already behind today steps back.
-          opacity: now != null && (itemEnd(it)?.isBefore(now) ?? false) ? 0.55 : 1,
+          opacity: now != null && isOver(it, now) ? 0.55 : 1,
           child: TourSpot(
             Spots.tripItem,
             ready: widget.tab && i == 0,
@@ -399,6 +407,7 @@ class _TripScreenState extends State<TripScreen> {
               suggestions: [for (final x in v.forItem(it.id)) if (!x.warn) x],
               onTap: () => _open(it),
               onSuggestion: _onSuggestion,
+              onMark: canMark(it, DateTime.now()) ? (m) => _mark(it, m) : null,
             ),
           ),
         ),
@@ -588,6 +597,9 @@ class _EarlierTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final n = days.fold(0, (sum, d) => sum + d.$2.length);
+    int marked(TripMark m) => days.fold(0, (sum, d) => sum + d.$2.where((i) => i.mark == m).length);
+    final done = marked(TripMark.done), skipped = marked(TripMark.skipped);
+    final what = done + skipped == 0 ? '$n ${n == 1 ? 'thing' : 'things'}' : [if (done > 0) '$done done', if (skipped > 0) '$skipped skipped'].join(', ');
     return Material(
       color: scheme.surfaceContainer,
       shape: RoundedRectangleBorder(
@@ -609,7 +621,7 @@ class _EarlierTile extends StatelessWidget {
                   children: [
                     const Text('Earlier', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
                     Text(
-                      '${days.length == 1 ? dayText(days.single.$1) : '${days.length} days'}  ·  $n ${n == 1 ? 'thing' : 'things'}',
+                      '${days.length == 1 ? dayText(days.single.$1) : '${days.length} days'}  ·  $what',
                       style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
                     ),
                   ],
@@ -796,7 +808,13 @@ class _TripItemSheetState extends State<TripItemSheet> {
     // The ticket below says it better than its hint.
     bool said(TripSuggestion s) => _rail != null && s.kind == 'ticket';
     final suggestions = widget.suggestions;
+    final a = clockText(item.actualStart), b = clockText(item.actualEnd);
     final rows = <Glance>[
+      if (item.mark case final mark?)
+        Glance(markIcon(mark), item.by == 'saarthi' ? 'Noticed by Saarthi' : 'Marked by you', [
+          switch (mark) { TripMark.done => 'Done', TripMark.skipped => 'Skipped', TripMark.missed => 'Missed' },
+          if (a.isNotEmpty && b.isNotEmpty) '$a to $b' else if (b.isNotEmpty) 'at $b',
+        ].join('\n'), wide: true),
       if (item.kind == ItemKind.travel) ...[
         Glance(Iconsax.export_1, 'Leaves', [whenText(item.start), ?item.from?.name].where((x) => x.isNotEmpty).join('\n'),
             wide: true),
@@ -852,7 +870,25 @@ class _TripItemSheetState extends State<TripItemSheet> {
           spacing: AppSpacing.sm,
           runSpacing: AppSpacing.sm,
           children: [
-            FilledButton.icon(
+            if (item.mark != null)
+              FilledButton.tonalIcon(
+                onPressed: () => Navigator.pop(context, 'm:open'),
+                icon: const Icon(Iconsax.undo, size: 16),
+                label: const Text('Open again'),
+              )
+            else if (canMark(item, DateTime.now())) ...[
+              FilledButton.icon(
+                onPressed: () => Navigator.pop(context, 'm:done'),
+                icon: const Icon(Iconsax.tick_circle, size: 16),
+                label: const Text('Done'),
+              ),
+              FilledButton.tonalIcon(
+                onPressed: () => Navigator.pop(context, 'm:skipped'),
+                icon: const Icon(Iconsax.next, size: 16),
+                label: const Text('Skip'),
+              ),
+            ],
+            FilledButton.tonalIcon(
               onPressed: () => Navigator.pop(context, 'edit'),
               icon: const Icon(Iconsax.edit_2, size: 16),
               label: const Text('Change'),

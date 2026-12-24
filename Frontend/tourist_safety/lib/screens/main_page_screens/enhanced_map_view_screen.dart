@@ -25,7 +25,6 @@ import 'package:tourist_safety/core/location/location_service.dart';
 import 'package:tourist_safety/core/places/places_client.dart';
 import 'package:tourist_safety/core/ui/glance.dart';
 import 'package:tourist_safety/core/ui/presentation.dart';
-import 'package:tourist_safety/features/me/me_state.dart';
 import 'package:tourist_safety/features/me/me_store.dart';
 import 'package:tourist_safety/features/me/me_words.dart';
 import 'package:tourist_safety/features/ai/assistant/assistant_screen.dart';
@@ -60,6 +59,7 @@ import 'package:tourist_safety/features/trips/add_place_card.dart';
 import 'package:tourist_safety/features/trips/trip_api.dart';
 import 'package:tourist_safety/features/trips/trip_changes.dart';
 import 'package:tourist_safety/features/trips/trip_next_up.dart';
+import 'package:tourist_safety/features/trips/trip_marks.dart';
 import 'package:tourist_safety/features/trips/trip_plan.dart';
 import 'package:tourist_safety/features/trips/trip_screen.dart' show TripItemSheet;
 import 'package:tourist_safety/main_screen.dart';
@@ -970,6 +970,8 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
         await _editItem(_trip?.plan.items.where((i) => i.id == it.id).firstOrNull ?? it); // a check may have changed it
       case 'remove':
         await TripChanges.instance.remove(context, it);
+      case final m when m.startsWith('m:'):
+        await TripMarks.instance.set(context, it, TripMark.values.asNameMap()[m.substring(2)]);
       default:
         context.go(Routes.trip); // a suggestion: the Trip page does what it offers
     }

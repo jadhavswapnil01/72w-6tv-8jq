@@ -383,6 +383,8 @@ def _did(it: Item, stays: list[tuple[Stay, Optional[Named]]], seen: Seen, words:
         return Did(item=it.id, state="now" if now_there else "done", sure=round(mine[-1][1].sure, 2), start=mine[0][0].start, end=None if now_there else s.end)
     if said:
         return Did(item=it.id, state="now" if said.what == "arrived" and now - said.at <= timedelta(hours=2) else "done", start=said.at)
+    if it.state:                                                 # as it was marked on the trip
+        return Did(item=it.id, state=it.state, sure=0.95 if it.by == "you" else 0.8, start=at(it.actual_start), end=at(it.actual_end))
     if has_time(it.start) and _placed(it.place):
         a = at(it.start)
         b = at(it.end) if has_time(it.end) else a + timedelta(minutes=90)
@@ -401,7 +403,7 @@ def _next(plan: Plan, today: list[Did], legs: list[_Leg], seen: Seen, now: datet
     best: Optional[tuple] = None
     for i, it in enumerate(plan.items):
         d0 = day_of(it.start)
-        if it.status == "cancelled" or it.id in past or d0 is None or d0 < day:
+        if it.status == "cancelled" or it.state or it.id in past or d0 is None or d0 < day:
             continue
         t = at(it.start) if has_time(it.start) else None
         if t and t < now - timedelta(minutes=20) and it.kind != "visit" or it.kind == "stay" and not t and d0 == day:

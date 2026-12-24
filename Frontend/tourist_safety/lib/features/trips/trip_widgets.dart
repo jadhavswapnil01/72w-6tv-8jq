@@ -51,12 +51,15 @@ class TripChip extends StatelessWidget {
 
 /// One leg, stay or visit as a card: the icon of how or what, the name, the times, the booking.
 class TripItemCard extends StatelessWidget {
-  const TripItemCard({super.key, required this.item, this.suggestions = const [], this.onTap, this.onSuggestion});
+  const TripItemCard({super.key, required this.item, this.suggestions = const [], this.onTap, this.onSuggestion, this.onMark});
 
   final TripItem item;
   final List<TripSuggestion> suggestions;
   final VoidCallback? onTap;
   final ValueChanged<TripSuggestion>? onSuggestion;
+
+  /// The circle was tapped: done, or open again. Null shows no circle.
+  final ValueChanged<TripMark?>? onMark;
 
   @override
   Widget build(BuildContext context) {
@@ -88,6 +91,7 @@ class TripItemCard extends StatelessWidget {
                       ItemKind.visit => _VisitBody(item: item),
                     },
                   ),
+                  if (onMark != null) MarkCircle(item: item, onMark: onMark!),
                 ],
               ),
               if (suggestions.isNotEmpty) ...[
@@ -275,6 +279,79 @@ class _StayBody extends StatelessWidget {
   }
 }
 
+IconData markIcon(TripMark m) => switch (m) {
+  TripMark.done => Iconsax.tick_circle,
+  TripMark.skipped => Iconsax.next,
+  TripMark.missed => Iconsax.close_circle,
+};
+
+/// "Done, 9:10 am to 10:20 am", "Done at 10:20 am", "Skipped".
+String markText(TripItem it) {
+  final a = clockText(it.actualStart), b = clockText(it.actualEnd);
+  return switch (it.mark) {
+    TripMark.done => a.isNotEmpty && b.isNotEmpty ? 'Done, $a to $b' : (b.isNotEmpty ? 'Done at $b' : 'Done'),
+    TripMark.skipped => 'Skipped',
+    TripMark.missed => 'Missed',
+    null => '',
+  };
+}
+
+/// Whether something can be ticked: a place whose day has come, or one for any day.
+bool canMark(TripItem it, DateTime now) {
+  final day = tripDay(it.start);
+  return it.kind == ItemKind.visit && (it.mark != null || day == null || !day.isAfter(now));
+}
+
+/// The circle beside a place: empty, ticked, or crossed over. It answers in the same frame it is touched.
+class MarkCircle extends StatelessWidget {
+  const MarkCircle({super.key, required this.item, required this.onMark});
+
+  final TripItem item;
+  final ValueChanged<TripMark?> onMark;
+
+  @override
+  Widget build(BuildContext context) {
+    final mark = item.mark, done = mark == TripMark.done;
+    final still = MediaQuery.disableAnimationsOf(context);
+    final line = done ? AppColors.success : AppColors.textSecondary.withValues(alpha: 0.55);
+    return Semantics(
+      button: true,
+      checked: done,
+      label: mark == null ? 'Mark ${item.label} as done' : '${markText(item)}. Tap to open it again',
+      excludeSemantics: true,
+      child: InkResponse(
+        radius: 24,
+        onTap: () => onMark(mark == null ? TripMark.done : null),
+        child: SizedBox.square(
+          dimension: 44,
+          child: Center(
+            child: AnimatedContainer(
+              duration: still ? Duration.zero : AppMotion.short,
+              curve: AppMotion.standard,
+              width: 26,
+              height: 26,
+              decoration: BoxDecoration(shape: BoxShape.circle, color: done ? AppColors.success : Colors.transparent, border: Border.all(color: line, width: 2)),
+              child: AnimatedSwitcher(
+                duration: still ? Duration.zero : AppMotion.medium,
+                switchInCurve: Curves.easeOutBack,
+                transitionBuilder: (child, a) => ScaleTransition(scale: a, child: child),
+                child: mark == null
+                    ? const SizedBox.shrink()
+                    : Icon(
+                        key: ValueKey(mark),
+                        done ? Icons.check_rounded : (mark == TripMark.skipped ? Icons.redo_rounded : Icons.close_rounded),
+                        size: 16,
+                        color: done ? Colors.white : line,
+                      ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _VisitBody extends StatelessWidget {
   const _VisitBody({required this.item});
 
@@ -293,8 +370,12 @@ class _VisitBody extends StatelessWidget {
           spacing: 6,
           runSpacing: 6,
           children: [
-            TripChip(when, icon: Icons.schedule_rounded),
-            if (item.place?.placeId != null) TripChip('In the guide', icon: Iconsax.book_1, color: kindColor(ItemKind.visit)),
+            if (item.mark case final mark?) ...[
+              TripChip(markText(item), icon: markIcon(mark), color: mark == TripMark.done ? AppColors.successText : AppColors.textSecondary),
+              if (item.by == 'saarthi') const TripChip('Noticed by Saarthi', icon: Iconsax.magic_star),
+            ] else
+              TripChip(when, icon: Icons.schedule_rounded),
+            if (item.mark == null && item.place?.placeId != null) TripChip('In the guide', icon: Iconsax.book_1, color: kindColor(ItemKind.visit)),
             if (item.place != null && !item.place!.placed)
               TripChip('Not on the map', icon: Icons.location_off_outlined, color: AppColors.warningText),
           ],

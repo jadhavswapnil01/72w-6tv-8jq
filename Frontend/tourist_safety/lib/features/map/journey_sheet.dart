@@ -315,7 +315,7 @@ class _JourneySheetState extends State<JourneySheet> {
             first: i == 0,
             last: i == items.length - 1,
             on: isToday && it.id == on?.id,
-            over: isToday && (itemEnd(it)?.isBefore(now) ?? false),
+            over: it.mark != null || isToday && isOver(it, now),
             look: v.forItem(it.id).where((s) => s.warn).firstOrNull,
             onLook: widget.onPage,
             onTap: () => widget.onOpen(it),

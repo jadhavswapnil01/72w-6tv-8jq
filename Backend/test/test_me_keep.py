@@ -147,7 +147,14 @@ async def test_only_whoever_has_it_is_asked_for_more(s, monkeypatch):
 
     async def plan(_):
         return PLAN, {}, b"", b""
+    held = {"plan": PLAN}
+
+    async def change(_, do, **kw):
+        new = do(held["plan"].model_copy(deep=True))
+        held["plan"] = new or held["plan"]
+        return new
     monkeypatch.setattr(me_v2, "load", plan)
+    monkeypatch.setattr(me_v2, "change_for", change)
     monkeypatch.setattr(switches, "_chosen", {})
     monkeypatch.setenv("DEV_ACCOUNTS", "")
     batch = {"items": seen(GARDEN, 2, 0) + [{"kind": "new thing"}], "sent_at": datetime.now(timezone.utc).isoformat(), "state": True}
@@ -161,7 +168,7 @@ async def test_only_whoever_has_it_is_asked_for_more(s, monkeypatch):
         assert got["today"] == [{**got["today"][0], "item": "g", "state": "done"}]
         tapped = (datetime.now(timezone.utc) + timedelta(minutes=1)).replace(microsecond=0).isoformat()      # a clock that is a little fast
         got = (await c.post("/v2/me/said", json={"what": "skipped", "item": "g", "at": tapped})).json()
-        assert got["today"][0]["state"] == "skipped"
+        assert got["today"][0]["state"] == "skipped" and [i.state for i in held["plan"].items] == [None, "skipped"]
         assert (await c.put("/v2/me/pause", params={"yes": True})).status_code == 204
         assert not (await c.post("/v2/me/observe", json=batch)).json()["go_on"]
         assert (await c.get("/v2/me/history")).json()["paused"]
@@ -230,7 +237,7 @@ async def test_a_question_goes_out_once_and_its_answer_changes_the_plan(s, monke
     async def plan(_):
         return held["plan"], {}, b"", b""
 
-    async def change(_, do):
+    async def change(_, do, **kw):
         new = do(held["plan"].model_copy(deep=True))
         held["plan"] = new or held["plan"]
         return new
@@ -256,6 +263,22 @@ async def test_a_question_goes_out_once_and_its_answer_changes_the_plan(s, monke
 
 async def _is(yes):
     return yes
+
+
+@pytest.mark.asyncio
+async def test_saarthi_ticks_what_they_were_at_and_have_left(s):
+    from server.intel.trips import marks
+    morning = keep.wall(NOW - timedelta(hours=6))                                   # whatever the time of this test, the day of the visit
+    plan = PLAN.model_copy(deep=True)
+    plan.items[1].start = f"{morning:%Y-%m-%d}"
+    await put(s, seen(GARDEN, 6, 4) + seen(HOTEL, 3.5, 0))
+    first = await keep.newest(s, ASHA, NOW - timedelta(hours=2))
+    await keep.settle(s, ASHA, plan, first, NOW)
+    been = await keep.been(s, ASHA, first - timedelta(days=1), NOW)
+    assert [b.item for b in been] == ["g"]                                          # they are still at the hotel
+    ticked = marks.ticks(been)(plan.model_copy(deep=True)).items[1]
+    assert (ticked.state, ticked.by) == ("done", "saarthi")
+    assert abs(datetime.fromisoformat(ticked.actual_start) - morning) < timedelta(minutes=15)
 
 
 @pytest.mark.asyncio

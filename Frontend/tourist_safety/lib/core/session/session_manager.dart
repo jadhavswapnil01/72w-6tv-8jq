@@ -143,6 +143,7 @@ class SessionManager {
       'ai_answer_length',
       'trip_view_v2', // the kept trip, with its bookings
       'trip_cleared_v1',
+      'trip_marks_v1',
       'trip_roads_v1',
       'now_card_v1',
       'profile_cache_v1',

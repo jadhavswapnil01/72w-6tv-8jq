@@ -27,7 +27,7 @@ from ..intel.me.keep import wall
 from ..intel.rail import options as rail_options
 from ..intel.rail import status as rail_status
 from ..intel.rail import ticket
-from ..intel.trips import advice, extract, places
+from ..intel.trips import advice, extract, marks, places
 from ..intel.trips import roads as roads_mod
 from ..intel.trips import plan as plan_mod
 from ..intel.trips.plan import Plan, Spot
@@ -47,12 +47,13 @@ async def load(user: Tourist) -> tuple[Plan, dict, bytes, bytes]:
     return plan, profile, dek, master
 
 
-async def save(user: Tourist, db: AsyncSession, profile: dict, dek: bytes, master: bytes, plan: Plan) -> Plan:
+async def save(user: Tourist, db: AsyncSession, profile: dict, dek: bytes, master: bytes, plan: Plan, *, same_rev: bool = False) -> Plan:
+    """[same_rev]: only marks changed. They are kept whatever a phone sends, so an edit begun before them still fits."""
     from .itinerary import update_and_encrypt_profile
 
     itin = profile.get("itinerary") if isinstance(profile.get("itinerary"), dict) else {}
     plan = plan_mod.tidy(plan)
-    plan.rev = (plan_mod.load(itin.get("plan")) or Plan()).rev + 1
+    plan.rev = (plan_mod.load(itin.get("plan")) or Plan()).rev + (0 if same_rev else 1)
     plan.updated_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     itin["plan"] = plan_mod.dump(plan)
     itin["destinations"] = plan_mod.stops_from(plan, itin.get("destinations") or [])
@@ -72,7 +73,7 @@ async def load_for(uid: str) -> Optional[Plan]:
         return plan
 
 
-async def change_for(uid: str, change) -> Optional[Plan]:
+async def change_for(uid: str, change, *, same_rev: bool = False) -> Optional[Plan]:
     """Loads [uid]'s plan, applies [change] (a function of the plan that returns it changed, or None to leave it)
     and keeps the result, outside a request (Saarthi's decisions). None when nothing was kept."""
     async with AsyncSessionLocal() as db:
@@ -83,7 +84,7 @@ async def change_for(uid: str, change) -> Optional[Plan]:
         new = change(plan.model_copy(deep=True))
         if new is None:
             return None
-        return await save(user, db, profile, dek, master, new)
+        return await save(user, db, profile, dek, master, new, same_rev=same_rev)
 
 
 def _tips_soon(plan: Plan) -> None:
@@ -158,7 +159,7 @@ async def put_trip(body: SaveIn, user: Tourist = Depends(get_current_user), db: 
     current, profile, dek, master = await load(user)
     if body.rev != current.rev and not body.force:
         raise HTTPException(409, "The trip changed on another device or in chat. Look at it again.")
-    new = plan_mod.tidy(body.plan)
+    new = marks.carry(current, plan_mod.tidy(body.plan))
     missing = await _place_missing(new)
     saved = await save(user, db, profile, dek, master, new)
     return {**await _view(saved), "missing": missing}
@@ -177,6 +178,30 @@ async def preview(body: PreviewIn, user: Tourist = Depends(get_current_user)):
     missing = await _place_missing(new)
     view = await _view(new)
     return {**view, "base_rev": current.rev, "changes": plan_mod.diff(current, new), "missing": missing}
+
+
+class MarkIn(BaseModel):
+    state: Literal["open", "done", "skipped", "missed"]
+    start: Optional[str] = Field(None, max_length=32, description="when it really was, on the clock in India")
+    end: Optional[str] = Field(None, max_length=32)
+    by: Optional[Literal["you", "saarthi"]] = Field("you", description="Undo sends what it was: saarthi for its own mark, null for none at all")
+    at: Optional[datetime] = Field(None, description="when they tapped, with a time zone: a phone without internet sends it later")
+
+
+@router.post("/items/{item}/state")
+async def mark_item(item: str, body: MarkIn, user: Tourist = Depends(get_current_user)):
+    """Marks one thing as done, skipped or missed, or open again. The trip after it."""
+    from .me_v2 import heard
+    await _limit(user.id, "mark", 300)
+    state = None if body.state == "open" else body.state
+    plan = await change_for(user.id, marks.mark(item, state, start=body.start, end=body.end, by=body.by), same_rev=True)
+    if plan is None:
+        plan, *_ = await load(user)
+        if all(it.id != item for it in plan.items):
+            raise HTTPException(404, "This is no longer on your trip")
+    if state != "missed":
+        await heard(user, state or "later", item, body.at)
+    return await _view(plan)
 
 
 class RailIn(BaseModel):
