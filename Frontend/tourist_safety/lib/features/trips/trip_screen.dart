@@ -1,3 +1,7 @@
+// lib/features/trips/trip_screen.dart
+//
+// The Trip tab, in the order of the day: what is on, today, tonight, what comes as one line per day, what is behind closed at the end.
+// What goes where decides trip_sections.dart; what the card on top says, now_faces.dart.
 import 'dart:async';
 
 import 'package:go_router/go_router.dart';
@@ -6,62 +10,93 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/routes.dart';
 import '../../app/shell/saarthi_top_bar.dart';
+import '../../app/shell/shell_tabs.dart';
+import '../../app/shell/tab_activity.dart';
 import '../../app/theme/tokens.dart';
 import '../../app/tour/spots.dart';
 import '../../app/tour/tour.dart';
 import '../../core/ui/glance.dart';
+import '../../core/ui/motion.dart';
 import '../../core/ui/presentation.dart';
+import '../../main_screen.dart' show MainShell;
 import '../../utils/app_colors.dart';
+import '../../widgets/loading_skeleton.dart';
+import '../ai/assistant/assistant_screen.dart';
 import '../ai/assistant/chat_cards.dart' show cardIcon;
-import '../map/way_on_map.dart';
+import '../me/how_sheet.dart';
 import '../me/me_question.dart';
-import '../reminders/place_reminders.dart' show ReminderReach;
-import '../reminders/reminders_screen.dart' show ReminderPlace, showReminderSheet;
-import 'day_groups.dart';
-import 'rail.dart';
+import '../me/me_state.dart';
+import '../me/me_store.dart';
+import 'day_line.dart';
+import 'now_faces.dart';
+import 'plan_row.dart';
 import 'rail_card.dart';
+import 'today_list.dart';
 import 'trip_api.dart';
+import 'trip_around.dart';
+import 'trip_changes.dart';
 import 'trip_editor.dart';
-import 'trip_next_up.dart';
-import 'trip_now.dart';
+import 'trip_header.dart';
+import 'trip_item_sheet.dart';
 import 'trip_marks.dart';
 import 'trip_plan.dart';
+import 'trip_sections.dart';
 import 'trip_widgets.dart';
+import 'trips_list.dart';
 
-/// The trip (`/trip`): every leg with how it is travelled, every stay and visit, day by day, with what needs
-/// a look on top. Import from tickets and plans, or add by hand; Saarthi's changes arrive as previews.
 class TripScreen extends StatefulWidget {
-  const TripScreen({super.key, this.tab = false});
+  const TripScreen({super.key, this.clock});
 
-  /// Shown as the Trip tab of the main shell: the floating top bar, no back button, and what is on now above the
-  /// whole plan.
-  final bool tab;
+  /// For drawings.
+  final DateTime Function()? clock;
 
   @override
   State<TripScreen> createState() => _TripScreenState();
 }
 
 class _TripScreenState extends State<TripScreen> {
-  final _api = TripApi.instance;
+  final _api = TripApi.instance, _changes = TripChanges.instance;
+  final _scroll = ScrollController();
+  final _tab = TabActivity(tab: ShellTabs.trip, current: MainShell.currentTab);
   TripView? _view;
-  bool _loading = true;
+  bool _loading = true, _saving = false;
   String? _error;
-  bool _saving = false;
 
-  /// The days behind stay closed while the trip goes on, until they are asked for.
-  bool _showEarlier = false;
+  /// Another trip of theirs than the one this day belongs to.
+  String? _picked;
+
+  /// Days that were opened or closed by hand; the others are as the sections say.
+  final _days = <DateTime?, bool>{};
+  bool _earlier = false;
+  final _keys = <DateTime?, GlobalKey>{};
+
+  /// The words of the page ("in 20 min") move with the clock while it is looked at.
+  Timer? _minute;
+
+  DateTime _now() => (widget.clock ?? DateTime.now)();
 
   @override
   void initState() {
     super.initState();
     _api.changed.addListener(_reload);
+    _tab.addListener(_onTab);
+    _onTab();
     unawaited(_start());
   }
 
   @override
   void dispose() {
     _api.changed.removeListener(_reload);
+    _tab.dispose();
+    _minute?.cancel();
+    _scroll.dispose();
     super.dispose();
+  }
+
+  void _onTab() {
+    _minute?.cancel();
+    _minute = _tab.value ? Timer.periodic(const Duration(minutes: 1), (_) => setState(() {})) : null;
+    if (_tab.value && mounted && _view != null) setState(() {});
   }
 
   Future<void> _start() async {
@@ -75,8 +110,6 @@ class _TripScreenState extends State<TripScreen> {
     if (mounted && kept != null && _view != null) setState(() => _view = kept);
     await _load();
   }
-
-  void _mark(TripItem it, TripMark? mark) => unawaited(TripMarks.instance.set(context, it, mark));
 
   Future<void> _load({bool again = true}) async {
     try {
@@ -93,6 +126,7 @@ class _TripScreenState extends State<TripScreen> {
         if (mounted) await _load(again: false);
       }
     } catch (e) {
+      debugPrint('[trip] not loaded: $e');
       if (!mounted) return;
       setState(() {
         _loading = false;
@@ -101,126 +135,118 @@ class _TripScreenState extends State<TripScreen> {
     }
   }
 
-  Future<void> _commit(TripPlan plan, String done) async {
-    final v = _view;
-    if (v == null || _saving) return;
+  // ------------------------------------------------------------------------------------- changing it
+
+  void _mark(TripItem it, TripMark? mark) => unawaited(TripMarks.instance.set(context, it, mark));
+
+  /// Shows that something is being kept while [work] runs.
+  Future<void> _busy(Future<Object?> Function() work) async {
     setState(() => _saving = true);
     try {
-      final saved = await _api.save(plan, rev: v.plan.rev);
-      if (!mounted) return;
-      setState(() => _view = saved);
-      _snack(saved.missing.isEmpty ? done : '$done. Not found on the map: ${saved.missing.join(', ')}');
-    } on TripConflict {
-      await _load(again: false);
-      _snack('Your trip changed elsewhere. This is the latest; make the change again.');
-    } catch (e) {
-      _snack('Could not save. Check the internet and try again.');
+      await work();
     } finally {
       if (mounted) setState(() => _saving = false);
     }
   }
 
-  void _snack(String text) => ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(text)));
-
-  // ------------------------------------------------------------------------------------- editing
-
-  Future<void> _edit({TripItem? item, ItemKind? kind, TripItem? seed}) async {
-    final v = _view;
-    if (v == null) return;
-    final result = await Navigator.of(context).push<TripItem>(
-      MaterialPageRoute(builder: (_) => TripItemEditor(item: item, kind: kind, seed: seed, plan: v.plan), fullscreenDialog: true),
-    );
-    if (result == null) return;
-    final items = [...v.plan.items];
-    final at = items.indexWhere((i) => i.id == result.id);
-    if (at >= 0) {
-      items[at] = result;
-    } else {
-      items.add(result);
-    }
-    await _commit(v.plan.withItems(items), at >= 0 ? 'Saved' : 'Added to your trip');
+  Future<void> _change(TripItem item) async {
+    final plan = _view?.plan;
+    if (plan != null) await _busy(() => _changes.edit(context, item, plan));
   }
 
-  Future<void> _remove(TripItem item) async {
-    final v = _view;
-    if (v == null) return;
-    final ok = await confirmAction(
+  Future<void> _add(ItemKind kind, {TripItem? seed}) async {
+    final plan = _view?.plan;
+    if (plan == null) return;
+    final item = await Navigator.of(context).push<TripItem>(
+      MaterialPageRoute(builder: (_) => TripItemEditor(kind: kind, seed: seed, plan: plan), fullscreenDialog: true),
+    );
+    if (item != null && mounted) await _busy(() => _changes.add(context, item));
+  }
+
+  /// A stay for the night of [day].
+  Future<void> _pickBed(DateTime day, String? city) => _add(
+    ItemKind.stay,
+    seed: TripItem(
+      id: '',
+      kind: ItemKind.stay,
+      place: TripSpot(name: '', city: city),
+      start: wireDay(day),
+      end: wireDay(DateTime(day.year, day.month, day.day + 1)),
+    ),
+  );
+
+  Future<void> _addMenu({DateTime? day}) async {
+    final pick = await showQuickCard<String>(context, builder: (_) => const _AddMenu());
+    if (mounted && pick != null) _addPick(pick, day: day);
+  }
+
+  void _addPick(String pick, {DateTime? day}) {
+    if (pick == 'import') {
+      unawaited(context.push(Routes.tripImport));
+      return;
+    }
+    final kind = ItemKind.values.byName(pick), next = day == null ? null : DateTime(day.year, day.month, day.day + 1);
+    unawaited(
+      _add(
+        kind,
+        seed: day == null ? null : TripItem(id: '', kind: kind, start: wireDay(day), end: kind == ItemKind.stay ? wireDay(next!) : null),
+      ),
+    );
+  }
+
+  Future<void> _menu(TripBrief? trip, String title, TripSections s) async {
+    final act = await showQuickCard<TripDo>(
       context,
-      title: 'Remove from the trip?',
-      message: item.locked ? '${item.label} came from a ticket. Removing it here does not cancel the booking.' : item.label,
-      confirmLabel: 'Remove',
-      destructive: true,
-      icon: Iconsax.trash,
+      builder: (_) => TripMenu(
+        title: title,
+        can: {
+          TripDo.add,
+          TripDo.import,
+          TripDo.change,
+          TripDo.all,
+          if (trip != null) TripDo.name,
+          if (trip != null && (s.stage == TripStage.on || s.stage == TripStage.over)) TripDo.end,
+        },
+      ),
     );
-    if (!ok) return;
-    await _commit(v.plan.withItems([for (final i in v.plan.items) if (i.id != item.id) i]), 'Removed');
-  }
-
-  Future<void> _addMenu() async {
-    final pick = await showQuickCard<String>(context, builder: (ctx) => const _AddMenu());
-    if (!mounted || pick == null) return;
-    switch (pick) {
-      case 'import':
+    if (!mounted || act == null) return;
+    switch (act) {
+      case TripDo.add:
+        await _addMenu();
+      case TripDo.import:
         await context.push(Routes.tripImport);
-      case 'travel':
-        await _edit(kind: ItemKind.travel);
-      case 'stay':
-        await _edit(kind: ItemKind.stay);
-      case 'visit':
-        await _edit(kind: ItemKind.visit);
+      case TripDo.change:
+        AssistantScreen.ask(context, 'Look at my trip${trip == null ? '' : ' to ${trip.title}'} and tell me what you would change');
+      case TripDo.name:
+        await _busy(() => nameTrip(context, trip!));
+      case TripDo.all:
+        await _trips();
+      case TripDo.end:
+        await _busy(() => endTrip(context, trip!));
     }
   }
 
-  // ----------------------------------------------------------------------------------- suggestions
+  Future<void> _trips() async {
+    final id = await openTrips(context);
+    if (!mounted || id == null) return;
+    setState(() {
+      _picked = id;
+      _days.clear();
+      _earlier = false;
+    });
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+  }
 
   Future<void> _onSuggestion(TripSuggestion s) async {
     final a = s.action ?? const {};
     if (a['kind'] == 'rail') return showRailTicket(context, '${a['item']}');
     final item = _view?.plan.items.where((i) => i.id == s.item).firstOrNull;
-    final label = switch (a['kind']) {
-      'add_stay' => 'Add a stay',
-      'swap' => 'Swap to ${a['name']}',
-      'edit' => 'Change it',
-      'zone' => 'See the area',
-      _ => null,
-    };
-    final go = await showQuickCard<bool>(
-      context,
-      builder: (ctx) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              IconDisc(cardIcon(s.icon), color: s.warn ? AppColors.warningText : AppColors.primary, size: 42),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Text(s.title, style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-              ),
-            ],
-          ),
-          if (s.line.isNotEmpty) ...[
-            const SizedBox(height: AppSpacing.md),
-            Text(s.line, style: TextStyle(fontSize: 14, height: 1.4, color: AppColors.textSecondary)),
-          ],
-          if (item != null) ...[
-            const SizedBox(height: AppSpacing.md),
-            PointLine(icon: item.icon, text: item.label),
-          ],
-          if (label != null) ...[
-            const SizedBox(height: AppSpacing.lg),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(label)),
-            ),
-          ],
-        ],
-      ),
-    );
+    final go = await showQuickCard<bool>(context, builder: (_) => _SuggestionCard(s: s, item: item));
     if (go != true || !mounted) return;
     switch (a['kind']) {
       case 'add_stay':
-        await _edit(
-          kind: ItemKind.stay,
+        await _add(
+          ItemKind.stay,
           seed: TripItem(
             id: '',
             kind: ItemKind.stay,
@@ -238,72 +264,117 @@ class _TripScreenState extends State<TripScreen> {
           cityId: (a['city_id'] as num?)?.toInt(),
           city: item.place?.city,
         );
-        final v = _view!;
-        await _commit(
-          v.plan.withItems([for (final i in v.plan.items) i.id == item.id ? i.copyWith(place: spot) : i]),
-          'Swapped to ${spot.name}',
+        await _busy(
+          () => _changes.apply(
+            context,
+            (now) => now.withItems([for (final i in now.items) i.id == item.id ? i.copyWith(place: spot) : i]),
+            said: 'Swapped to ${spot.name}',
+          ),
         );
       case 'edit' when item != null:
-        await _edit(item: item);
+        await _change(item);
       case 'zone':
         await context.push(Routes.zone((a['zone_id'] as num).toInt()));
     }
   }
 
-  // ------------------------------------------------------------------------------------ item sheet
-
   Future<void> _open(TripItem item) async {
-    final sugg = _view?.forItem(item.id) ?? const <TripSuggestion>[];
-    final act = await showQuickCard<String>(context, builder: (ctx) => TripItemSheet(item: item, suggestions: sugg, rail: _view?.rail[item.id]));
+    final looks = _view?.forItem(item.id) ?? const <TripSuggestion>[];
+    final act = await showQuickCard<String>(context, builder: (_) => TripItemSheet(item: item, suggestions: looks, rail: _view?.rail[item.id]));
     if (!mounted || act == null) return;
-    if (act == 'edit') await _edit(item: _view?.plan.items.where((i) => i.id == item.id).firstOrNull ?? item); // a check may have changed it
-    if (act == 'remove') await _remove(item);
-    if (act.startsWith('m:') && mounted) _mark(item, TripMark.values.asNameMap()[act.substring(2)]);
+    final now = _view?.plan.items.where((i) => i.id == item.id).firstOrNull ?? item; // a check may have changed it
+    if (act == 'edit') return _change(now);
+    if (act == 'remove') return _busy(() => _changes.remove(context, now));
+    if (act.startsWith('m:')) return _mark(now, TripMark.values.asNameMap()[act.substring(2)]);
     if (act.startsWith('s:')) {
-      final s = sugg.elementAtOrNull(int.parse(act.substring(2)));
-      if (s != null) await _onSuggestion(s);
+      if (looks.elementAtOrNull(int.parse(act.substring(2))) case final s?) await _onSuggestion(s);
     }
   }
 
+  void _onFace(FaceDo act, NowFace f, TripSections s) {
+    switch (act) {
+      case FaceDo.way:
+        if (f.way case final to?) wayTo(context, to);
+      case FaceDo.done:
+        if (f.item case final it?) _mark(it, TripMark.done);
+      case FaceDo.open:
+        if (f.item case final it?) unawaited(_open(it));
+      case FaceDo.wake:
+        if (f.item case final it?) unawaited(wakeBefore(context, it));
+      case FaceDo.ask:
+        if (f.ask case final q?) AssistantScreen.ask(context, q);
+      case FaceDo.bed:
+        unawaited(_pickBed(s.day, _town(s)));
+      case FaceDo.add:
+        unawaited(_addMenu(day: s.stage == TripStage.on ? s.day : null));
+    }
+  }
+
+  static String? _town(TripSections s) => (s.now ?? s.today.lastOrNull ?? s.next)?.spot?.city;
+
   // ------------------------------------------------------------------------------------------ build
 
-  /// Below the floating top bar (the tab only).
-  double _barClearance(BuildContext context) =>
-      widget.tab ? MediaQuery.paddingOf(context).top + AppBars.gap + AppBars.topHeight + AppSpacing.md : AppSpacing.sm;
+  double _top(BuildContext context) => MediaQuery.paddingOf(context).top + AppBars.gap + AppBars.topHeight + AppSpacing.md;
+
+  bool _isOpen(DateTime? day, TripSections s) => _days[day] ?? (day != null && day == s.openDay);
+
+  void _toDay(DateTime day, TripSections s) {
+    setState(() {
+      if (day.isBefore(s.day)) _earlier = true;
+      if (day != s.day) _days[day] = true;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final there = _keys[day]?.currentContext;
+      if (there == null || !there.mounted) return;
+      unawaited(
+        Scrollable.ensureVisible(
+          there,
+          alignment: 0.16, // clear of the bar on top
+          duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : AppMotion.long,
+          curve: AppMotion.standard,
+        ),
+      );
+    });
+  }
 
   @override
-  Widget build(BuildContext context) {
-    final v = _view;
-    final content = v == null
-        ? Center(
-            child: _loading
-                ? const CircularProgressIndicator()
-                : _Message(icon: Iconsax.cloud_cross, text: _error ?? 'Nothing here yet', onRetry: _load),
-          )
-        : RefreshIndicator(
-            edgeOffset: widget.tab ? _barClearance(context) : 0,
-            onRefresh: () => _load(again: false),
-            child: v.plan.isEmpty
-                ? _Empty(onPick: _addMenuPick, top: widget.tab ? _barClearance(context) : 0)
-                : _body(v),
-          );
-    if (widget.tab) {
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: MeStore.instance.state,
+    builder: (context, me, _) {
+      final v = _view, now = _now(), day = dayMeant(now);
+      final own = v?.tripOn(day);
+      final trip = v?.trips.where((t) => t.id == _picked).firstOrNull ?? own;
+      final items = v?.itemsOf(trip) ?? const <TripItem>[];
+      // What Saarthi knows of them is about the trip they are on.
+      final s = v == null ? null : sectionsOf(items, now, me: trip?.id == own?.id ? me : null);
+      final title = trip?.title ?? v?.plan.title ?? 'Your trip';
       return Scaffold(
         backgroundColor: AppColors.background,
         body: Stack(
           children: [
-            Positioned.fill(child: content),
+            Positioned.fill(
+              child: v == null
+                  ? (_loading ? _Loading(top: _top(context)) : Center(child: _Message(icon: Iconsax.cloud_cross, text: _error ?? 'Nothing here yet', onRetry: _load)))
+                  : RefreshIndicator(
+                      edgeOffset: _top(context),
+                      onRefresh: () => _load(again: false),
+                      child: v.plan.isEmpty ? _Empty(onPick: _addPick, onTrips: _trips, top: _top(context)) : _body(v, trip, own, items, s!, now, me),
+                    ),
+            ),
             Positioned(
               top: 0,
               left: 0,
               right: 0,
               child: SaarthiTopBar(
-                title: v?.plan.title ?? 'Your trip',
+                title: title,
                 icon: Iconsax.routing_2,
                 compactStatus: true,
                 actions: [
                   if (_saving)
-                    const Padding(padding: EdgeInsets.all(14), child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))),
+                    const Padding(
+                      padding: EdgeInsets.all(14),
+                      child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+                    ),
                   TourSpot(
                     Spots.tickets,
                     ready: v != null && !v.plan.isEmpty,
@@ -313,359 +384,366 @@ class _TripScreenState extends State<TripScreen> {
                       icon: const Icon(Iconsax.document_upload),
                     ),
                   ),
-                  if (v != null && !v.plan.isEmpty)
-                    IconButton(tooltip: 'Add to the trip', onPressed: _addMenu, icon: const Icon(Iconsax.add_circle)),
+                  if (s != null && !v!.plan.isEmpty)
+                    IconButton(tooltip: 'More for this trip', onPressed: () => _menu(trip, title, s), icon: const Icon(Icons.more_vert_rounded)),
                 ],
               ),
             ),
           ],
         ),
       );
-    }
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      appBar: AppBar(
-        title: Text(v?.plan.title ?? 'Your trip'),
-        actions: [
-          IconButton(
-            tooltip: 'Import tickets and plans',
-            onPressed: () => context.push(Routes.tripImport),
-            icon: const Icon(Iconsax.document_upload),
-          ),
-        ],
-        bottom: _saving
-            ? const PreferredSize(preferredSize: Size.fromHeight(2), child: LinearProgressIndicator(minHeight: 2))
-            : null,
+    },
+  );
+
+  Widget _body(TripView v, TripBrief? trip, TripBrief? own, List<TripItem> items, TripSections s, DateTime now, MeState? me) {
+    final ids = {for (final i in items) i.id};
+    // What is about something of today stands on its own line there.
+    final past = {for (final (_, its) in s.earlier) for (final i in its) i.id, if (s.stage == TripStage.on) for (final i in [...s.today, ?s.tonight]) i.id};
+    final warn = [for (final x in v.suggestions) if (x.warn && !past.contains(x.item) && (ids.contains(x.item) || !v.plan.items.any((i) => i.id == x.item))) x];
+    final face = faceOf(s, now, me: me), known = s.seen ? me : null;
+    final around = switch (s.stage) {
+      TripStage.on => s.now?.spot ?? s.today.where((i) => !s.behind.contains(i.id)).firstOrNull?.spot ?? s.tonight?.place ?? s.today.lastOrNull?.spot,
+      TripStage.over => null,
+      _ => [for (final (_, its) in s.coming) ...its, ...s.anyDay].where((i) => i.kind != ItemKind.travel).firstOrNull?.place ?? s.coming.firstOrNull?.$2.first.to,
+    };
+    final others = [for (final t in v.trips) if (t.id != trip?.id && (t.from?.isAfter(s.day) ?? true)) t];
+
+    Widget rows(List<TripItem> its, DateTime? day) => DayRows(
+      items: its,
+      day: day,
+      now: now,
+      onOpen: _open,
+      onMark: _mark,
+      looks: v.forItem,
+      onLook: _onSuggestion,
+      on: s.now,
+    );
+    Widget tile(DateTime? day, List<TripItem> its) => Padding(
+      key: _keys[day] ??= GlobalKey(),
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: DayTile(
+        day: day,
+        today: s.day,
+        items: its,
+        open: _isOpen(day, s),
+        onTap: () => setState(() => _days[day] = !_isOpen(day, s)),
+        onAdd: day != null && day.isBefore(s.day) ? null : () => unawaited(_addMenu(day: day)),
+        child: rows(its, day),
       ),
-      floatingActionButton: v == null || v.plan.isEmpty
-          ? null
-          : FloatingActionButton.extended(
-              onPressed: _addMenu,
-              icon: const Icon(Iconsax.add),
-              label: const Text('Add'),
+    );
+
+    return SingleChildScrollView(
+      controller: _scroll,
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: EdgeInsets.fromLTRB(AppSpacing.lg, _top(context), AppSpacing.lg, AppBars.bottomSpace(MediaQuery.paddingOf(context)) + AppSpacing.md),
+      child: EntranceScope(
+        child: Column(
+          key: ValueKey(trip?.id),
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (v.keptAt != null) PointLine(icon: Iconsax.cloud_cross, text: 'Offline: as it was ${whenText(wireTime(v.keptAt!))}'),
+            if (trip?.id != own?.id)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                  child: ActionChip(
+                    avatar: Icon(Icons.arrow_back_rounded, size: 16, color: AppColors.primary),
+                    label: Text(own!.title),
+                    tooltip: 'Back to this trip',
+                    onPressed: () => setState(() => _picked = null),
+                  ),
+                ),
+              ),
+            Entrance(child: TripHead(s: s, onDay: (d) => _toDay(d, s))),
+            SizedBox(height: s.first == null ? 0 : AppSpacing.md),
+            TourSpot(
+              Spots.today,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Entrance(
+                    order: 1,
+                    child: NowCard(
+                      face: face,
+                      onDo: (act) => _onFace(act, face, s),
+                      onOpen: face.item == null ? null : () => unawaited(_open(face.item!)),
+                      sure: known?.sure,
+                      onHow: () => unawaited(showHow(context, plan: v.plan)),
+                      planOnly: s.stage == TripStage.on && MeStore.instance.on && known == null,
+                    ),
+                  ),
+                  // What Saarthi asks is about now.
+                  if (trip?.id == own?.id) const OpenQuestion(padding: EdgeInsets.only(top: AppSpacing.md)),
+                  ..._look(warn),
+                  if (s.stage == TripStage.on)
+                    Entrance(
+                      key: _keys[s.day] ??= GlobalKey(),
+                      order: 2,
+                      child: TodayList(
+                        s: s,
+                        now: now,
+                        roads: _tab.value,
+                        onOpen: _open,
+                        onMark: _mark,
+                        looks: v.forItem,
+                        onLook: _onSuggestion,
+                        onAdd: () => unawaited(_addMenu(day: s.day)),
+                        onPick: () => unawaited(_pickBed(s.day, _town(s))),
+                      ),
+                    ),
+                ],
+              ),
             ),
-      body: content,
+            TripAround(spot: around, items: items, now: now, title: s.stage == TripStage.on ? null : _worth(around)),
+            if (s.coming.isNotEmpty) ...[
+              PartTitle(s.stage == TripStage.on ? 'Coming up' : 'Day by day'),
+              for (final (d, its) in s.coming) tile(d, its),
+            ],
+            if (s.anyDay.isNotEmpty) ...[const PartTitle('Any day'), tile(null, s.anyDay)],
+            if (s.stage == TripStage.over) ...[
+              const PartTitle('Day by day'),
+              if (s.today.isNotEmpty) tile(s.day, s.today),
+              for (final (d, its) in s.earlier) tile(d, its),
+            ] else if (s.earlier.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.lg),
+              _Earlier(days: s.earlier, today: s.day, open: _earlier, onTap: () => setState(() => _earlier = !_earlier)),
+              const SizedBox(height: AppSpacing.sm),
+              if (_earlier)
+                for (final (d, its) in s.earlier) tile(d, its),
+            ],
+            if (others.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.sm),
+              _OtherTrips(next: others.first, day: s.day, onTap: _trips),
+            ],
+          ],
+        ),
+      ),
     );
   }
 
-  void _addMenuPick(String pick) {
-    switch (pick) {
-      case 'import':
-        context.push(Routes.tripImport);
-      case 'travel':
-        unawaited(_edit(kind: ItemKind.travel));
-      case 'stay':
-        unawaited(_edit(kind: ItemKind.stay));
-      default:
-        unawaited(_edit(kind: ItemKind.visit));
-    }
-  }
+  static String? _worth(TripSpot? spot) => spot == null ? null : 'Worth seeing in ${spot.city ?? spot.name}';
 
-  /// What needs a look, three rows at most and the rest on a card.
+  /// What needs a look, two rows at most and the rest on a card.
   List<Widget> _look(List<TripSuggestion> warn) => [
     if (warn.isNotEmpty) ...[
-      const SizedBox(height: AppSpacing.lg),
-      _Section(icon: Iconsax.flag, title: 'Needs a look', count: warn.length),
-      for (final x in warn.take(3)) SuggestionRow(s: x, onTap: () => _onSuggestion(x)),
-      if (warn.length > 3)
-        DetailsLink(
-          label: 'View all ${warn.length}',
-          onTap: () => showQuickCard<void>(
-            context,
-            builder: (ctx) => Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (final x in warn)
-                  SuggestionRow(
-                    s: x,
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      unawaited(_onSuggestion(x));
-                    },
+      PartTitle('Needs a look', note: '${warn.length}'),
+      TripCard(
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.xs),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final x in warn.take(2)) SuggestionRow(s: x, onTap: () => _onSuggestion(x)),
+            if (warn.length > 2)
+              DetailsLink(
+                label: 'View all ${warn.length}',
+                onTap: () => showQuickCard<void>(
+                  context,
+                  builder: (ctx) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (final x in warn)
+                        SuggestionRow(
+                          s: x,
+                          onTap: () {
+                            Navigator.pop(ctx);
+                            unawaited(_onSuggestion(x));
+                          },
+                        ),
+                    ],
                   ),
-              ],
-            ),
-          ),
-        ),
-    ],
-  ];
-
-  List<Widget> _day(TripView v, DateTime? day, List<TripItem> items, {DateTime? now}) => [
-    const SizedBox(height: AppSpacing.lg),
-    _DayHeader(day: day, items: items),
-    for (final (i, it) in items.indexed)
-      Padding(
-        padding: const EdgeInsets.only(top: AppSpacing.sm),
-        child: Opacity(
-          // What is already behind today steps back.
-          opacity: now != null && isOver(it, now) ? 0.55 : 1,
-          child: TourSpot(
-            Spots.tripItem,
-            ready: widget.tab && i == 0,
-            child: TripItemCard(
-              item: it,
-              suggestions: [for (final x in v.forItem(it.id)) if (!x.warn) x],
-              onTap: () => _open(it),
-              onSuggestion: _onSuggestion,
-              onMark: canMark(it, DateTime.now()) ? (m) => _mark(it, m) : null,
-            ),
-          ),
+                ),
+              ),
+          ],
         ),
       ),
+    ],
   ];
-
-  /// Read the way somebody on the trip reads it: what is on now, the rest of today, what comes, and at the end what
-  /// is over and the trip in numbers.
-  Widget _body(TripView v) {
-    final s = v.summary;
-    final from = tripDay(s['from'] as String?), to = tripDay(s['to'] as String?);
-    final cities = [for (final c in (s['cities'] as List? ?? const [])) '$c'];
-    final now = DateTime.now();
-    final days = groupDays(v.plan.byDay(), now);
-    final past = {for (final (_, items) in days.earlier) for (final it in items) it.id};
-    final todays = {for (final it in days.today) it.id};
-    final warn = [for (final x in v.suggestions) if (x.warn && !past.contains(x.item)) x];
-    final warnToday = [for (final x in warn) if (todays.contains(x.item)) x];
-    final warnLater = [for (final x in warn) if (!todays.contains(x.item)) x];
-
-    // The tab's top card shows what is on, or what comes next when nothing is: not the same thing twice.
-    final on = widget.tab ? itemOnNow(v.plan.items, now) : null;
-    final next = widget.tab && on == null ? null : nextItem(v.plan.items, now, after: on);
-    final nextUp = [
-      if (next != null) ...[
-        const SizedBox(height: AppSpacing.md),
-        TripNextUp(item: next, onOpen: () => unawaited(_open(next))),
-      ],
-    ];
-    final whole = [
-      if (from != null)
-        Text(
-          from == to || to == null ? dayText(from) : '${dayText(from)} to ${dayText(to)}',
-          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textSecondary),
-        ),
-      if (cities.isNotEmpty) ...[
-        const SizedBox(height: 2),
-        Text(
-          cities.join('  ·  '),
-          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, height: 1.3),
-        ),
-      ],
-    ];
-    final today = [
-      if (days.underWay) ...[
-        ...nextUp,
-        ..._look(warnToday),
-        if (days.today.isNotEmpty)
-          ..._day(v, DateUtils.dateOnly(now), days.today, now: now)
-        else ...[
-          const SizedBox(height: AppSpacing.lg),
-          _DayHeader(day: DateUtils.dateOnly(now), items: const []),
-          _FreeDay(onAdd: () => unawaited(_addMenu())),
-        ],
-      ],
-    ];
-    return ListView(
-      padding: EdgeInsets.fromLTRB(AppSpacing.lg, _barClearance(context), AppSpacing.lg, AppBars.bottomSpace(MediaQuery.paddingOf(context)) + AppSpacing.md),
-      children: [
-        if (v.keptAt != null)
-          Padding(
-            padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-            child: PointLine(icon: Iconsax.cloud_cross, text: 'Offline: as it was ${whenText(wireTime(v.keptAt!))}'),
-          ),
-        if (widget.tab) const OpenQuestion(padding: EdgeInsets.only(bottom: AppSpacing.md)),
-        if (widget.tab) TourSpot(Spots.today, child: TripNowSection(plan: v.plan, today: today)) else ...today,
-        if (days.underWay) ...[
-          if (days.coming.isNotEmpty || warnLater.isNotEmpty) const _PartTitle('Coming up'),
-          ..._look(warnLater),
-        ] else ...[
-          if (widget.tab && !days.over) const _PartTitle('Your whole trip'),
-          ...whole,
-          ...nextUp,
-          ..._look(warn),
-        ],
-        for (final (day, items) in days.coming) ..._day(v, day, items),
-        if (days.over)
-          for (final (day, items) in days.earlier) ..._day(v, day, items),
-        if (days.anyDay.isNotEmpty) ..._day(v, null, days.anyDay),
-        if (days.earlier.isNotEmpty && !days.over) ...[
-          const SizedBox(height: AppSpacing.lg),
-          _EarlierTile(
-            days: days.earlier,
-            open: _showEarlier,
-            onTap: () => setState(() => _showEarlier = !_showEarlier),
-          ),
-          if (_showEarlier)
-            for (final (day, items) in days.earlier.reversed) ..._day(v, day, items),
-        ],
-        if (days.underWay) ...[const _PartTitle('Your whole trip'), ...whole, const SizedBox(height: AppSpacing.md)] else
-          const SizedBox(height: AppSpacing.xl),
-        GlanceGrid([
-          Glance(Iconsax.calendar_1, 'Days', '${s['days'] ?? 0}'),
-          Glance(Iconsax.routing_2, 'Journeys', '${s['legs'] ?? 0}'),
-          Glance(Icons.hotel_outlined, 'Nights booked', '${s['nights'] ?? 0}'),
-          Glance(Iconsax.location, 'Places', '${s['visits'] ?? 0}'),
-        ]),
-      ],
-    );
-  }
 }
 
-/// Begins a part of the page: what comes, the whole trip.
-class _PartTitle extends StatelessWidget {
-  const _PartTitle(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: AppSpacing.xl, bottom: AppSpacing.xs),
-    child: Text(text, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, height: 1.2)),
-  );
-}
-
-class _Section extends StatelessWidget {
-  const _Section({required this.icon, required this.title, this.count});
-
-  final IconData icon;
-  final String title;
-  final int? count;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: AppSpacing.xs),
-    child: Row(
-      children: [
-        Icon(icon, size: 16, color: AppColors.warningText),
-        const SizedBox(width: AppSpacing.xs),
-        Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-        if (count != null) ...[
-          const SizedBox(width: AppSpacing.xs),
-          TripChip('$count', color: AppColors.warningText),
-        ],
-      ],
-    ),
-  );
-}
-
-class _DayHeader extends StatelessWidget {
-  const _DayHeader({required this.day, required this.items});
-
-  final DateTime? day;
-  final List<TripItem> items;
-
-  @override
-  Widget build(BuildContext context) {
-    final city = items.map((i) => i.spot?.city).whereType<String>().lastOrNull;
-    final today = DateUtils.dateOnly(DateTime.now());
-    final tag = day == null
-        ? null
-        : day == today
-        ? 'Today'
-        : day == today.add(const Duration(days: 1))
-        ? 'Tomorrow'
-        : null;
-    return Row(
-      children: [
-        Container(
-          width: 4,
-          height: 18,
-          decoration: BoxDecoration(color: AppColors.primary, borderRadius: AppRadii.pillAll),
-        ),
-        const SizedBox(width: AppSpacing.sm),
-        Text(
-          day == null ? 'No date yet' : dayText(day!),
-          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-        ),
-        if (tag != null) ...[const SizedBox(width: AppSpacing.sm), TripChip(tag, color: AppColors.primary)],
-        const Spacer(),
-        if (city != null)
-          Text(city, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
-      ],
-    );
-  }
-}
-
-/// The days behind in one line; a tap opens them, the newest first.
-class _EarlierTile extends StatelessWidget {
-  const _EarlierTile({required this.days, required this.open, required this.onTap});
+/// The days behind, closed: "Yesterday  5 done, 1 skipped".
+class _Earlier extends StatelessWidget {
+  const _Earlier({required this.days, required this.today, required this.open, required this.onTap});
 
   final List<(DateTime, List<TripItem>)> days;
+  final DateTime today;
   final bool open;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final n = days.fold(0, (sum, d) => sum + d.$2.length);
-    int marked(TripMark m) => days.fold(0, (sum, d) => sum + d.$2.where((i) => i.mark == m).length);
-    final done = marked(TripMark.done), skipped = marked(TripMark.skipped);
-    final what = done + skipped == 0 ? '$n ${n == 1 ? 'thing' : 'things'}' : [if (done > 0) '$done done', if (skipped > 0) '$skipped skipped'].join(', ');
-    return Material(
-      color: scheme.surfaceContainer,
-      shape: RoundedRectangleBorder(
-        borderRadius: AppRadii.lgAll,
-        side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.5)),
-      ),
-      clipBehavior: Clip.antiAlias,
+    final one = days.length == 1 ? days.single.$1 : null;
+    return _Line(
+      icon: Iconsax.clock,
+      title: one == null ? 'Earlier' : (daysBetween(one, today) == 1 ? 'Yesterday' : dayText(one)),
+      line: [if (one == null) '${days.length} days', doneWords([for (final (_, its) in days) ...its])].join('  ·  '),
+      open: open,
+      onTap: onTap,
+    );
+  }
+}
+
+class _OtherTrips extends StatelessWidget {
+  const _OtherTrips({required this.next, required this.day, required this.onTap});
+
+  final TripBrief next;
+  final DateTime day;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => _Line(
+    icon: Iconsax.calendar_1,
+    title: 'Next trip: ${next.title}',
+    line: next.from == null ? 'No dates yet' : '${dayText(next.from!)}, in ${daysBetween(day, next.from!)} days',
+    onTap: onTap,
+  );
+}
+
+/// One quiet line that leads somewhere, or opens what is under it.
+class _Line extends StatelessWidget {
+  const _Line({required this.icon, required this.title, required this.line, required this.onTap, this.open});
+
+  final IconData icon;
+  final String title, line;
+  final VoidCallback onTap;
+
+  /// Null: it leads to another page.
+  final bool? open;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    expanded: open,
+    child: TripCard(
       child: InkWell(
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.md),
           child: Row(
             children: [
-              IconDisc(Iconsax.clock, color: AppColors.textSecondary, size: 36),
+              IconDisc(icon, color: AppColors.textSecondary, size: 36),
               const SizedBox(width: AppSpacing.md),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Earlier', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
                     Text(
-                      '${days.length == 1 ? dayText(days.single.$1) : '${days.length} days'}  ·  $what',
-                      style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 14.5, height: 1.3, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+                    ),
+                    Text(
+                      line,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12.5, height: 1.4, color: AppColors.textSecondary),
                     ),
                   ],
                 ),
               ),
               AnimatedRotation(
-                turns: open ? 0.5 : 0,
-                duration: const Duration(milliseconds: 180),
-                child: Icon(Iconsax.arrow_down_1, size: 18, color: AppColors.textSecondary),
+                turns: open ?? false ? 0.5 : 0,
+                duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : AppMotion.medium,
+                child: Icon(open == null ? Iconsax.arrow_right_3 : Iconsax.arrow_down_1, size: open == null ? 16 : 18, color: AppColors.textSecondary),
               ),
             ],
           ),
         ),
       ),
+    ),
+  );
+}
+
+/// What a suggestion is about, and what a tap would do.
+class _SuggestionCard extends StatelessWidget {
+  const _SuggestionCard({required this.s, this.item});
+
+  final TripSuggestion s;
+  final TripItem? item;
+
+  @override
+  Widget build(BuildContext context) {
+    final a = s.action ?? const {};
+    final label = switch (a['kind']) {
+      'add_stay' => 'Add a stay',
+      'swap' => 'Swap to ${a['name']}',
+      'edit' => 'Change it',
+      'zone' => 'See the area',
+      _ => null,
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            IconDisc(cardIcon(s.icon), color: s.warn ? AppColors.warningText : AppColors.primary, size: 42),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: Text(s.title, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+            ),
+          ],
+        ),
+        if (s.line.isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.md),
+          Text(s.line, style: TextStyle(fontSize: 14, height: 1.4, color: AppColors.textSecondary)),
+        ],
+        if (item case final it?) ...[const SizedBox(height: AppSpacing.md), PointLine(icon: it.icon, text: it.label)],
+        if (label != null) ...[
+          const SizedBox(height: AppSpacing.lg),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(label)),
+          ),
+        ],
+      ],
     );
   }
 }
 
-/// Today has nothing in the plan while the trip goes on.
-class _FreeDay extends StatelessWidget {
-  const _FreeDay({required this.onAdd});
+/// The page's own shape while it is read for the first time.
+class _Loading extends StatelessWidget {
+  const _Loading({required this.top});
 
-  final VoidCallback onAdd;
+  final double top;
 
   @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      Expanded(
-        child: Text('Nothing planned today', style: TextStyle(fontSize: 14, color: AppColors.textSecondary)),
+  Widget build(BuildContext context) {
+    final day = DateTime(2026, 5, 4);
+    TripItem it(String name, String at) => TripItem(id: name, kind: ItemKind.visit, place: TripSpot(name: name), start: '2026-05-04T$at');
+    final items = [it('The old palace', '10:00'), it('A garden by the lake', '13:00'), it('The evening market', '18:00')];
+    return LoadingSkeleton(
+      child: ListView(
+        physics: const NeverScrollableScrollPhysics(),
+        padding: EdgeInsets.fromLTRB(AppSpacing.lg, top, AppSpacing.lg, 0),
+        children: [
+          NowCard(face: NowFace(Iconsax.location, 'NEXT', items.first.label, line: '10:00 am'), onDo: (_) {}),
+          const PartTitle('Today'),
+          TripCard(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            child: DayRows(items: items, day: day, now: day, onOpen: (_) {}),
+          ),
+        ],
       ),
-      TextButton.icon(onPressed: onAdd, icon: const Icon(Iconsax.add, size: 18), label: const Text('Add')),
-    ],
-  );
+    );
+  }
 }
 
 class _Empty extends StatelessWidget {
-  const _Empty({required this.onPick, this.top = 0});
+  const _Empty({required this.onPick, required this.onTrips, this.top = 0});
 
   final ValueChanged<String> onPick;
+  final VoidCallback onTrips;
   final double top;
 
   @override
   Widget build(BuildContext context) => ListView(
-    padding: EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.lg + top, AppSpacing.lg, AppBars.bottomSpace(MediaQuery.paddingOf(context)) + AppSpacing.md),
+    padding: EdgeInsets.fromLTRB(
+      AppSpacing.lg,
+      AppSpacing.lg + top,
+      AppSpacing.lg,
+      AppBars.bottomSpace(MediaQuery.paddingOf(context)) + AppSpacing.md,
+    ),
     children: [
       const SizedBox(height: AppSpacing.lg),
       TourSpot(
@@ -686,6 +764,8 @@ class _Empty extends StatelessWidget {
       ),
       const SizedBox(height: AppSpacing.xl),
       _AddMenu(inline: true, onPick: onPick),
+      const SizedBox(height: AppSpacing.lg),
+      _Line(icon: Iconsax.flag, title: 'Earlier trips', line: 'Day by day, as they were', onTap: onTrips),
     ],
   );
 }
@@ -778,165 +858,3 @@ class _Message extends StatelessWidget {
   );
 }
 
-/// An item's details, its suggestions and what can be done with it.
-class TripItemSheet extends StatefulWidget {
-  const TripItemSheet({super.key, required this.item, required this.suggestions, this.rail});
-
-  final TripItem item;
-  final List<TripSuggestion> suggestions;
-
-  /// Its train ticket, while the journey is ahead.
-  final RailTicket? rail;
-
-  @override
-  State<TripItemSheet> createState() => _TripItemSheetState();
-}
-
-class _TripItemSheetState extends State<TripItemSheet> {
-  late TripItem _item = widget.item;
-  late RailTicket? _rail = widget.rail;
-
-  /// Still to get off: a train or a bus that has not arrived.
-  bool get _rides {
-    final it = _item, end = itemEnd(it);
-    return (it.mode == TravelMode.train || it.mode == TravelMode.bus) && (it.to?.placed ?? false) && end != null && end.isAfter(DateTime.now());
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final item = _item, spot = item.spot;
-    // The ticket below says it better than its hint.
-    bool said(TripSuggestion s) => _rail != null && s.kind == 'ticket';
-    final suggestions = widget.suggestions;
-    final a = clockText(item.actualStart), b = clockText(item.actualEnd);
-    final rows = <Glance>[
-      if (item.mark case final mark?)
-        Glance(markIcon(mark), item.by == 'saarthi' ? 'Noticed by Saarthi' : 'Marked by you', [
-          switch (mark) { TripMark.done => 'Done', TripMark.skipped => 'Skipped', TripMark.missed => 'Missed' },
-          if (a.isNotEmpty && b.isNotEmpty) '$a to $b' else if (b.isNotEmpty) 'at $b',
-        ].join('\n'), wide: true),
-      if (item.kind == ItemKind.travel) ...[
-        Glance(Iconsax.export_1, 'Leaves', [whenText(item.start), ?item.from?.name].where((x) => x.isNotEmpty).join('\n'),
-            wide: true),
-        Glance(Iconsax.import_1, 'Arrives', [whenText(item.end), ?item.to?.name].where((x) => x.isNotEmpty).join('\n'),
-            wide: true),
-        if (item.mode != null) Glance(item.mode!.icon, 'Travel by', item.mode!.label),
-        if (durationText(item.start, item.end) != null) Glance(Icons.timelapse_rounded, 'Takes', durationText(item.start, item.end)!),
-      ] else ...[
-        if (item.start != null)
-          Glance(Iconsax.calendar_1, item.kind == ItemKind.stay ? 'Check-in' : 'When', whenText(item.start), wide: true),
-        if (item.end != null)
-          Glance(Iconsax.calendar_tick, item.kind == ItemKind.stay ? 'Check-out' : 'Until', whenText(item.end), wide: true),
-      ],
-      if (item.seat != null) Glance(Icons.event_seat_outlined, 'Seat', item.seat!),
-      if (item.ref != null) Glance(Icons.confirmation_number_outlined, 'Booking', item.ref!),
-    ];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            IconDisc(item.icon, color: kindColor(item.kind), size: 44),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Text(item.label, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, height: 1.25)),
-            ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.md),
-        if (rows.isNotEmpty) GlanceGrid(rows),
-        if (item.notes != null && item.notes!.isNotEmpty) ...[
-          const SizedBox(height: AppSpacing.md),
-          InlineExpand(text: item.notes!, collapsedLines: 3),
-        ],
-        if (_rail != null) ...[
-          const SizedBox(height: AppSpacing.md),
-          RailCard(
-            item: item,
-            ticket: _rail!,
-            onChanged: (v) => setState(() {
-              _item = v.plan.items.where((i) => i.id == item.id).firstOrNull ?? item;
-              _rail = v.rail[item.id] ?? _rail;
-            }),
-          ),
-        ],
-        if (suggestions.any((s) => !said(s))) ...[
-          const SizedBox(height: AppSpacing.md),
-          for (final (i, s) in suggestions.indexed)
-            if (!said(s)) SuggestionRow(s: s, onTap: () => Navigator.pop(context, 's:$i')),
-        ],
-        const SizedBox(height: AppSpacing.lg),
-        Wrap(
-          spacing: AppSpacing.sm,
-          runSpacing: AppSpacing.sm,
-          children: [
-            if (item.mark != null)
-              FilledButton.tonalIcon(
-                onPressed: () => Navigator.pop(context, 'm:open'),
-                icon: const Icon(Iconsax.undo, size: 16),
-                label: const Text('Open again'),
-              )
-            else if (canMark(item, DateTime.now())) ...[
-              FilledButton.icon(
-                onPressed: () => Navigator.pop(context, 'm:done'),
-                icon: const Icon(Iconsax.tick_circle, size: 16),
-                label: const Text('Done'),
-              ),
-              FilledButton.tonalIcon(
-                onPressed: () => Navigator.pop(context, 'm:skipped'),
-                icon: const Icon(Iconsax.next, size: 16),
-                label: const Text('Skip'),
-              ),
-            ],
-            FilledButton.tonalIcon(
-              onPressed: () => Navigator.pop(context, 'edit'),
-              icon: const Icon(Iconsax.edit_2, size: 16),
-              label: const Text('Change'),
-            ),
-            if (spot?.placeId != null && spot?.cityId != null)
-              FilledButton.tonalIcon(
-                onPressed: () {
-                  Navigator.pop(context);
-                  context.push(Routes.guidePlace(spot!.cityId!, spot.placeId!));
-                },
-                icon: const Icon(Iconsax.book_1, size: 16),
-                label: const Text('In the guide'),
-              ),
-            if (spot != null && spot.placed)
-              OutlinedButton.icon(
-                onPressed: () => WayOnMap.show(
-                  context,
-                  spot.name,
-                  lat: spot.lat,
-                  lng: spot.lng,
-                  googleId: spot.gplace,
-                  address: spot.address,
-                  city: spot.city,
-                ),
-                icon: const Icon(Iconsax.direct_right, size: 16),
-                label: const Text('Directions'),
-              ),
-            if (_rides)
-              OutlinedButton.icon(
-                onPressed: () => showReminderSheet(
-                  context,
-                  note: 'Get off at ${item.to!.name}',
-                  place: ReminderPlace(item.to!.name, item.to!.lat!, item.to!.lng!, city: true),
-                  reach: ReminderReach.city,
-                  alarm: true,
-                ),
-                icon: const Icon(Icons.alarm_rounded, size: 16),
-                label: const Text('Wake me before'),
-              ),
-            TextButton.icon(
-              onPressed: () => Navigator.pop(context, 'remove'),
-              style: TextButton.styleFrom(foregroundColor: AppColors.errorText),
-              icon: const Icon(Iconsax.trash, size: 16),
-              label: const Text('Remove'),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-}

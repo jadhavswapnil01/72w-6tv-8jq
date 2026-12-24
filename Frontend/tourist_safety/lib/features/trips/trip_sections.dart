@@ -1,0 +1,166 @@
+// lib/features/trips/trip_sections.dart
+//
+// What the Trip page shows, and in which order: what is on, what is left of today, tonight, what comes, what is behind. Only the plan, the
+// clock and, where it is known, what Saarthi saw decide; the page draws it.
+import 'package:flutter/foundation.dart';
+
+import '../me/me_state.dart';
+import 'day_groups.dart';
+import 'trip_next_up.dart';
+import 'trip_plan.dart';
+
+/// [open]: nothing on it has a day yet.
+enum TripStage { open, before, on, over }
+
+/// The day somebody means at [now]: until four in the morning it is still the evening before.
+DateTime dayMeant(DateTime now) => now.hour < 4 ? DateTime(now.year, now.month, now.day - 1) : DateTime(now.year, now.month, now.day);
+
+@immutable
+class TripSections {
+  const TripSections({
+    required this.stage,
+    required this.day,
+    this.first,
+    this.last,
+    this.now,
+    this.seen = false,
+    this.next,
+    this.today = const [],
+    this.behind = const {},
+    this.tonight,
+    this.needsBed = false,
+    this.coming = const [],
+    this.earlier = const [],
+    this.anyDay = const [],
+    this.openDay,
+  });
+
+  final TripStage stage;
+
+  /// The day this is for ([dayMeant]).
+  final DateTime day;
+
+  /// The trip's first and last day.
+  final DateTime? first, last;
+
+  /// What is on, and what comes after it. [seen]: Saarthi saw them there, it is not only the plan that says so.
+  final TripItem? now, next;
+  final bool seen;
+
+  /// Everything of today in its order, but for the bed of [tonight]. [behind]: which of it is ticked, skipped or past its time.
+  final List<TripItem> today;
+  final Set<String> behind;
+
+  /// Where they sleep. [needsBed]: nothing is booked, and they are neither home nor on a night train by then.
+  final TripItem? tonight;
+  final bool needsBed;
+  final List<(DateTime, List<TripItem>)> coming;
+
+  /// The newest day first.
+  final List<(DateTime, List<TripItem>)> earlier;
+  final List<TripItem> anyDay;
+
+  /// The coming day that stands open without a tap: tomorrow, once today is done or it is evening.
+  final DateTime? openDay;
+
+  /// Places of today that were ticked, and how many there are.
+  int get done => today.where((i) => i.mark == TripMark.done).length;
+  int get places => today.where((i) => i.kind == ItemKind.visit && i.mark != TripMark.skipped).length;
+  int get left => today.where((i) => !behind.contains(i.id)).length;
+  int get days => first == null || last == null ? 0 : daysBetween(first!, last!) + 1;
+
+  /// "Day 3 of 5"; null when they are not on the trip.
+  int? get dayNumber => stage != TripStage.on || first == null ? null : daysBetween(first!, day) + 1;
+}
+
+bool _sleepsThere(TripItem it, DateTime day) {
+  if (it.kind != ItemKind.stay || it.status == 'cancelled' || it.mark == TripMark.skipped) return false;
+  final a = tripDay(it.start), b = tripDay(it.end);
+  return a != null && !a.isAfter(day) && (b == null ? a == day : b.isAfter(day));
+}
+
+/// The plan's items as [now] finds them. [me] counts before the clock where it is sure enough.
+TripSections sectionsOf(List<TripItem> items, DateTime now, {MeState? me}) {
+  final day = dayMeant(now), tomorrow = DateTime(day.year, day.month, day.day + 1);
+  final groups = groupDays(TripPlan(items: items).byDay(), day);
+
+  // What leaves in the small hours belongs to the night before.
+  bool small(TripItem it) => hasClock(it.start) && tripTime(it.start)!.hour < 4 && tripDay(it.start) == tomorrow;
+  final night = [
+    for (final (d, its) in groups.coming)
+      if (d == tomorrow) ...its.where(small),
+  ];
+  final coming = [
+    for (final (d, its) in groups.coming)
+      if (its.where((i) => !night.contains(i)).toList() case final rest when rest.isNotEmpty) (d, rest),
+  ];
+
+  // The bed stands at the end of the day, but while they have still to check in at an hour of today.
+  final bed = groups.today.where((i) => _sleepsThere(i, day)).lastOrNull;
+  final later = bed != null && hasClock(bed.start) && tripTime(bed.start)!.isAfter(now);
+  final today = [
+    for (final i in groups.today)
+      if (later || i.id != bed?.id) i,
+    ...night,
+  ];
+  final behind = {
+    for (final i in today)
+      if (isOver(i, now)) i.id,
+  };
+  final left = today.where((i) => !behind.contains(i.id));
+
+  final dated = [
+    for (final i in items)
+      if (i.status != 'cancelled') ...[?tripDay(i.start), ?tripDay(i.end)],
+  ]..sort();
+  final first = dated.firstOrNull, last = dated.lastOrNull;
+  final home = today.lastOrNull;
+  final stage = first == null || last == null
+      ? TripStage.open
+      : day.isBefore(first)
+      ? TripStage.before
+      : (day.isAfter(last) || (day == last && left.isEmpty && bed == null && home?.kind == ItemKind.travel))
+      ? TripStage.over
+      : TripStage.on;
+  final onBoard = today.any((i) {
+    if (i.kind != ItemKind.travel || i.status == 'cancelled' || i.mark == TripMark.missed) return false;
+    final a = tripTime(i.start), b = tripDay(i.end);
+    return night.contains(i) || (b != null && b.isAfter(day)) || (b == null && hasClock(i.start) && a!.hour >= 20);
+  });
+
+  final known = _seen(items, me);
+  final on = known?.now ?? (known == null ? itemOnNow(items, now) : null);
+  final evening = now.hour >= 18 || now.hour < 4;
+  return TripSections(
+    stage: stage,
+    day: day,
+    first: first,
+    last: last,
+    now: on,
+    seen: known != null,
+    next: known?.next ?? nextItem(items, now, after: on),
+    today: today,
+    behind: behind,
+    tonight: later ? null : bed,
+    needsBed: stage == TripStage.on && bed == null && day.isBefore(last!) && !onBoard,
+    coming: coming,
+    earlier: groups.earlier.reversed.toList(),
+    anyDay: groups.anyDay,
+    openDay: switch (stage) {
+      TripStage.before => coming.firstOrNull?.$1,
+      TripStage.on when evening || left.isEmpty => coming.firstOrNull?.$1 == tomorrow ? tomorrow : null,
+      _ => null,
+    },
+  );
+}
+
+/// What Saarthi saw, where it is sure enough to count before the plan's times.
+({TripItem? now, TripItem? next})? _seen(List<TripItem> items, MeState? me) {
+  if (me == null || me.sure < 0.6 || const {MePhase.none, MePhase.unsure, MePhase.over, MePhase.before}.contains(me.phase)) return null;
+  TripItem? find(String? id) => id == null ? null : items.where((i) => i.id == id && i.mark == null).firstOrNull;
+  final leg = me.leg, place = me.place;
+  return (
+    now: me.phase == MePhase.journey && leg?.state == 'on' ? find(leg!.item) : (place?.since != null && !place!.near ? find(place.item) : null),
+    next: find(me.next?.item),
+  );
+}

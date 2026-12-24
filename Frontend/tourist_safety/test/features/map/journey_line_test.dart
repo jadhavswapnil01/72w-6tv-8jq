@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tourist_safety/features/map/journey_sheet.dart';
+import 'package:tourist_safety/features/trips/plan_row.dart';
 import 'package:tourist_safety/features/trips/trip_plan.dart';
 
 void main() {

@@ -11,71 +11,12 @@ import '../../core/ui/glance.dart';
 import '../../utils/app_colors.dart';
 import '../../widgets/loading_skeleton.dart';
 import '../trips/day_groups.dart';
+import '../trips/plan_row.dart';
 import '../trips/trip_api.dart';
 import '../trips/trip_changes.dart';
 import '../trips/trip_next_up.dart';
 import '../trips/trip_plan.dart';
 import '../trips/trip_widgets.dart';
-
-/// How [it] reads on [day] (null: it has no date): what stands in the time column, and the facts under its name.
-/// [city] is the day's own city, which its rows do not repeat.
-({String time, String facts}) journeyLine(TripItem it, DateTime? day, {String? city}) {
-  final starts = tripDay(it.start), ends = tripDay(it.end);
-  final before = day != null && starts != null && starts.isBefore(day);
-  String at(String? v, String otherwise) => clockText(v).isEmpty ? otherwise : clockText(v);
-  String? until() => ends == null || starts == null || ends == starts ? null : 'until ${dayText(ends)}';
-
-  final String time;
-  final List<String?> facts;
-  switch (it.kind) {
-    case ItemKind.travel when before:
-      final from = it.from?.name ?? it.from?.city;
-      time = at(it.end, 'Arrives');
-      facts = [from == null ? 'Arrives' : 'Arrives from $from'];
-    case ItemKind.travel:
-      final from = it.from?.name ?? it.from?.city;
-      final arrives = clockText(it.end);
-      time = at(it.start, 'Any time');
-      facts = [
-        if (from != null) 'From $from',
-        if (arrives.isNotEmpty)
-          'arrives $arrives${ends != null && starts != null && ends.isAfter(starts) ? ' ${dayText(ends).split(' ').first}' : ''}',
-        it.seat,
-      ];
-    case ItemKind.stay when before && ends != null && ends.isAfter(day):
-      time = 'Tonight';
-      facts = ['Out ${whenText(it.end)}'];
-    case ItemKind.stay when before:
-      time = at(it.end, 'Check out');
-      facts = [if (hasClock(it.end)) 'Check out'];
-    case ItemKind.stay:
-      final nights = starts == null || ends == null ? 0 : daysBetween(starts, ends);
-      time = at(it.start, day == null ? 'Any day' : 'Check in');
-      facts = [
-        if (hasClock(it.start)) 'Check in',
-        if (nights > 0) '$nights night${nights == 1 ? '' : 's'}, out ${dayText(ends!)}',
-      ];
-    case ItemKind.visit:
-      final c = it.place?.city;
-      time = before ? 'All day' : at(it.start, day == null ? 'Any day' : 'Any time');
-      facts = [
-        until() ?? (hasClock(it.end) && hasClock(it.start) ? 'until ${clockText(it.end)}' : null),
-        if (c != null && c != city && c != it.label) c,
-      ];
-  }
-  final line = facts.whereType<String>().where((f) => f.isNotEmpty).join(' · ');
-  return (time: time, facts: line.isEmpty ? line : line[0].toUpperCase() + line.substring(1));
-}
-
-/// Where a day is spent: "Kochi", "Kochi to Munnar" on a day of travel, "Ooty, Coonoor".
-String? dayCities(List<TripItem> items) {
-  final cities = <String>{
-    for (final it in items) ...[if (it.kind == ItemKind.travel) ?it.from?.city, ?it.spot?.city],
-  }.toList();
-  if (cities.isEmpty) return null;
-  if (cities.length == 2 && items.any((i) => i.kind == ItemKind.travel)) return cities.join(' to ');
-  return cities.length > 2 ? '${cities.take(2).join(', ')} +${cities.length - 2}' : cities.join(', ');
-}
 
 class JourneySheet extends StatefulWidget {
   const JourneySheet({
@@ -240,7 +181,7 @@ class _JourneySheetState extends State<JourneySheet> {
       child: Column(
         children: [
           for (var i = 0; i < 5; i++)
-            _Row(
+            PlanRow(
               item: const TripItem(
                 id: '',
                 kind: ItemKind.visit,
@@ -290,6 +231,19 @@ class _JourneySheetState extends State<JourneySheet> {
     ),
   ];
 
+  /// The pin's number, or a sign that it has no spot on the map.
+  Widget? _trailing(TripItem it) => switch (widget.numbers[it.id]) {
+    final n? => Padding(padding: const EdgeInsets.only(top: 4), child: _Number(n)),
+    null when it.kind != ItemKind.travel && !(it.spot?.placed ?? false) => Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Tooltip(
+        message: 'Not found on the map yet',
+        child: Icon(Iconsax.location_slash, size: 18, color: AppColors.textHint),
+      ),
+    ),
+    null => null,
+  };
+
   List<Widget> _days(TripView v) {
     final now = widget.now ?? DateTime.now();
     final today = DateUtils.dateOnly(now);
@@ -308,10 +262,10 @@ class _JourneySheetState extends State<JourneySheet> {
           onMap: items.any((i) => widget.numbers.containsKey(i.id)) ? () => widget.onDay(items) : null,
         ),
         for (final (i, it) in items.indexed)
-          _Row(
+          PlanRow(
             item: it,
             line: journeyLine(it, d, city: city),
-            number: widget.numbers[it.id],
+            trailing: _trailing(it),
             first: i == 0,
             last: i == items.length - 1,
             on: isToday && it.id == on?.id,
@@ -634,165 +588,6 @@ class _Number extends StatelessWidget {
       ),
     ),
   );
-}
-
-/// One thing of a day: its time, its sign on the day's line, its name and what matters about it.
-class _Row extends StatelessWidget {
-  const _Row({
-    required this.item,
-    required this.line,
-    required this.onTap,
-    this.number,
-    this.first = false,
-    this.last = false,
-    this.on = false,
-    this.over = false,
-    this.look,
-    this.onLook,
-  });
-
-  final TripItem item;
-  final ({String time, String facts}) line;
-  final VoidCallback onTap;
-  final int? number;
-  final bool first;
-  final bool last;
-
-  /// It is going on now.
-  final bool on;
-
-  /// It is over already today.
-  final bool over;
-
-  /// Something about it needs a look.
-  final TripSuggestion? look;
-  final VoidCallback? onLook;
-
-  static const _disc = 32.0;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final c = kindColor(item.kind);
-    final wide = 64.0 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.4);
-    final (String, Color)? state = switch (item.status) {
-      'waitlist' => ('Waitlisted', AppColors.warningText),
-      'rac' => ('RAC', AppColors.warningText),
-      'cancelled' => ('Cancelled', AppColors.errorText),
-      _ => null,
-    };
-    final timed = line.time.startsWith(RegExp(r'\d'));
-    final content = Padding(
-      padding: const EdgeInsets.symmetric(vertical: 7),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: wide,
-            child: Padding(
-              padding: const EdgeInsets.only(top: 7),
-              child: Text(
-                line.time,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w700,
-                  color: on
-                      ? AppColors.primary
-                      : timed
-                      ? AppColors.textPrimary
-                      : AppColors.textSecondary,
-                ),
-              ),
-            ),
-          ),
-          Container(
-            width: _disc,
-            height: _disc,
-            decoration: BoxDecoration(
-              // Solid, so the day's line does not show through.
-              color: on ? c : Color.alphaBlend(c.withValues(alpha: 0.14), scheme.surface),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(item.icon, size: 17, color: on ? Colors.white : c),
-          ),
-          const SizedBox(width: AppSpacing.md),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.only(top: 5),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    item.label,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 14.5, height: 1.25, fontWeight: FontWeight.w700),
-                  ),
-                  if (line.facts.isNotEmpty)
-                    Text(
-                      line.facts,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12.5, height: 1.35, color: AppColors.textSecondary),
-                    ),
-                  if (state != null || look != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 5),
-                      child: Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
-                        children: [
-                          if (state != null) TripChip(state.$1, icon: Icons.hourglass_bottom_rounded, color: state.$2),
-                          if (look case final s? when s.title.isNotEmpty)
-                            TripChip(s.title, icon: Iconsax.flag, color: AppColors.warningText, onTap: onLook),
-                        ],
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          if (number case final n?)
-            Padding(padding: const EdgeInsets.only(top: 4), child: _Number(n))
-          else if (item.kind != ItemKind.travel && !(item.spot?.placed ?? false))
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Tooltip(
-                message: 'Not found on the map yet',
-                child: Icon(Iconsax.location_slash, size: 18, color: AppColors.textHint),
-              ),
-            ),
-        ],
-      ),
-    );
-    return Opacity(
-      opacity: over ? 0.5 : 1,
-      child: InkWell(
-        borderRadius: AppRadii.mdAll,
-        onTap: () {
-          HapticFeedback.selectionClick();
-          onTap();
-        },
-        child: Stack(
-          children: [
-            if (!(first && last))
-              Positioned(
-                left: wide + _disc / 2 - 1,
-                top: first ? 23 : 0,
-                bottom: last ? null : 0,
-                height: last ? 23 : null,
-                width: 2,
-                child: ColoredBox(color: AppColors.textHint.withValues(alpha: 0.35)),
-              ),
-            content,
-          ],
-        ),
-      ),
-    );
-  }
 }
 
 class _Earlier extends StatelessWidget {

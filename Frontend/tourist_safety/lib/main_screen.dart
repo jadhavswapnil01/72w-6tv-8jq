@@ -151,7 +151,7 @@ class MainShellState extends ConsumerState<MainShell>
         onSwipePastStart: () => _selectTab(ShellTabs.home),
         onSwipePastEnd: () => _selectTab(ShellTabs.trip),
       ),
-      const TripScreen(tab: true),
+      const TripScreen(),
       const EnhancedMapViewScreen(),
     ].map((page) => _KeepAlivePage(child: page)).toList();
 
