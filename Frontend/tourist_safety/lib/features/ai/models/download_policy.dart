@@ -4,9 +4,6 @@ import 'model_entry.dart';
 
 const _mib = 1024 * 1024;
 
-/// Settings > Storage & data: offline models download on Wi-Fi only (besides the phone's Data Saver).
-const wifiOnlyDownloadsKey = 'downloads_wifi_only';
-
 /// Where a model download stands. [none]: not downloading (never started, or canceled).
 enum DownloadPhase {
   none,

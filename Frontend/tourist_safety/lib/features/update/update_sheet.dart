@@ -8,6 +8,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../app/theme/tokens.dart';
+import '../../core/net/wifi_only.dart';
 import '../../utils/app_colors.dart';
 import 'update_download.dart';
 import 'update_installer.dart';
@@ -317,7 +318,7 @@ class _UpdateSheetState extends State<UpdateSheet> {
       final doneMb = (dl.progress * _o.size / 1048576).toStringAsFixed(0);
       final label = switch (dl.phase) {
         UpdatePhase.paused => 'Paused at $percent%  ·  $doneMb of $_size',
-        UpdatePhase.waiting => 'Waiting for a connection  ·  $percent%',
+        UpdatePhase.waiting => '${WifiOnly.waiting}  ·  $percent%',
         UpdatePhase.verifying => 'Checking the download',
         _ => 'Downloading $percent%  ·  $doneMb of $_size',
       };

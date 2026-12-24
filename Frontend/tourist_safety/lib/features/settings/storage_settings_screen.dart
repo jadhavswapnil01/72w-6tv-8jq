@@ -11,7 +11,7 @@ import 'settings_device.dart';
 import 'settings_page.dart';
 import 'storage_usage.dart';
 
-/// Settings > Storage & data: what Saarthi keeps on the phone, clearing the cache, and Wi-Fi only downloads.
+/// Settings > Storage & data: what Saarthi keeps on the phone, clearing the cache, and downloads on Wi-Fi only.
 class StorageSettingsScreen extends StatefulWidget {
   const StorageSettingsScreen({
     super.key,
@@ -230,16 +230,16 @@ class _StorageSettingsScreenState extends State<StorageSettingsScreen> {
             ],
           ),
           SettingsGroup(
-            title: 'Data saver',
+            title: 'Downloads',
             children: [
               SwitchListTile(
                 key: const ValueKey('wifi-only-switch'),
                 secondary: const SettingsIcon(Iconsax.wifi),
-                title: const Text('Offline models on Wi-Fi only'),
+                title: const Text('Download on Wi-Fi only'),
                 subtitle: Text(
                   stats?.dataSaver == true
-                      ? 'Data Saver is on for this phone, so big downloads already wait for Wi-Fi.'
-                      : 'Big downloads wait for Wi-Fi instead of using mobile data.',
+                      ? 'Data Saver is on for this phone, so offline models already wait for Wi-Fi.'
+                      : 'Offline models, guides, pictures and app updates',
                 ),
                 value: _wifiOnly ?? false,
                 onChanged: _wifiOnly == null

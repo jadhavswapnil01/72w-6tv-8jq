@@ -39,7 +39,7 @@ Future<void> showOfflineSetupSheet(BuildContext context, {bool firstOffer = fals
     return;
   }
   final started = await OfflineSetup.instance.start(
-    wifiOnly: choice.wifiOnly,
+    wifiOnly: choice.wifiOnly == await OfflineSetup.instance.wifiOnly() ? null : choice.wifiOnly,
     model: choice.model,
     guides: choice.guides,
   );
@@ -198,7 +198,7 @@ class _OfflineSetupSheetState extends State<_OfflineSetupSheet> {
     final pick = choices.firstWhere((p) => p.entry.variantId == _variant, orElse: () => plan.pick(tier)!);
     final model = pick.entry;
     final installed = ready.contains(model.variantId);
-    final wifiOnly = _wifiOnly ?? (savedWifiOnly || model.sizeBytes > 250 * 1000 * 1000);
+    final wifiOnly = _wifiOnly ?? savedWifiOnly;
     final style = TierStyle.of(tier);
     return [
       TierGrid(
@@ -251,7 +251,7 @@ class _OfflineSetupSheetState extends State<_OfflineSetupSheet> {
           },
           secondary: Icon(Iconsax.wifi, color: scheme.onSurfaceVariant),
           title: const Text('Only on Wi-Fi'),
-          subtitle: Text(wifiOnly ? 'Waits for Wi-Fi, so mobile data is not used' : 'Starts now, on any connection'),
+          subtitle: Text(wifiOnly ? 'This and all other downloads wait for Wi-Fi' : 'Starts now, on any connection'),
         ),
       _Advanced(
         open: _advanced,
