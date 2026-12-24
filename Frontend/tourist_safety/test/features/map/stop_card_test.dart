@@ -19,7 +19,7 @@ void main() {
     expect(_leg('DRIVE', 7400, 1080).distanceText, '7.4 km');
     expect(_leg('DRIVE', 130000, 7500).timeText, '2 h 5 min');
     expect(_leg('WALK', 850, 600).distanceText, '850 m');
-    expect(RoadLeg.fromJson(_leg('DRIVE', 100, 60).toJson()).line.length, 2);
+    expect(RoadLeg.kept(_leg('DRIVE', 100, 60).toKeep()).line.length, 2);
   });
 
   testWidgets('the stop card shows the way from here and lets the traveller pick how to go', (tester) async {
