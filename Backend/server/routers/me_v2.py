@@ -3,7 +3,7 @@ the traveller sees, corrects, pauses and deletes it. Behind the switch `understa
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -16,6 +16,8 @@ from server.db import Alert, AlertStatus, AlertType, Tourist
 from server.routers.auth import get_current_user
 
 from .. import switches
+from ..dev_access import require_dev
+from ..intel import alerts
 from ..intel import db as intel_db
 from ..intel.common import cache
 from ..intel.me import asked, keep, observe, questions
@@ -26,6 +28,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/v2/me", tags=["Understanding"])
 MOST = 200                                      # observations in one call
 SETTLE_S = 3600                                 # older days are written down once an hour
+FRESH = timedelta(minutes=20)                   # a position that says where they are
 ASK_S = 240                                     # whether to ask something is looked at this often at most
 
 
@@ -68,6 +71,17 @@ async def _state(s: AsyncSession, user: Tourist, now: datetime) -> dict:
     return st.wire() | {"question": q.model_dump(exclude_none=True) if q else None}
 
 
+async def _follow(user: Tourist, items: list[observe.Obs], now: datetime) -> None:
+    """The alerts of the area go with the phone, also while the app is closed."""
+    last = max((o for o in items if o.kind == "position" and now - o.at <= FRESH), key=lambda o: o.at, default=None)
+    if last is None:
+        return
+    try:
+        await alerts.move_watch(user.id, last.data["lat"], last.data["lng"])
+    except Exception as exc:  # noqa: BLE001 - what the phone sent is kept, whatever happens here
+        logger.warning("me: the alerts did not follow: %r", exc)
+
+
 async def _in_danger(user: Tourist) -> bool:
     async with AsyncSessionLocal() as db:
         return (await db.execute(select(Alert.id).where(Alert.tourist_id == user.id, Alert.alert_type == AlertType.SOS, Alert.status.in_(
@@ -95,6 +109,8 @@ async def observe_(body: ObserveIn, user: Tourist = Depends(get_current_user), s
         return {"kept": 0, "go_on": False}
     items = observe.read(body.items, now, observe.clock_off(body.sent_at, now))
     n = await keep.add(s, uid, items, now)
+    if n:
+        await _follow(user, items, now)
     if n and await cache.incr_window(f"intel:me:settle:{uid}", SETTLE_S) == 1:
         if (first := await keep.newest(s, uid, now - timedelta(seconds=2 * SETTLE_S))) is not None:
             plan, *_ = await load(user)
@@ -108,6 +124,16 @@ async def observe_(body: ObserveIn, user: Tourist = Depends(get_current_user), s
 async def state(user: Tourist = Depends(theirs), s: AsyncSession = Depends(intel_db.get_session)):
     """Where they are, what they are doing, since when, how sure that is and why (intel/me/state.py)."""
     return await _state(s, user, datetime.now(timezone.utc))
+
+
+@router.get("/replay", dependencies=[Depends(require_dev)])
+async def replay(day: date, user: Tourist = Depends(theirs), s: AsyncSession = Depends(intel_db.get_session)):
+    """The developer's own [day] once more: the state wherever it changed."""
+    now = datetime.now(timezone.utc)
+    if not timedelta(0) <= keep.wall(now) - datetime.combine(day, time()) <= keep.RAW:
+        raise HTTPException(status_code=422, detail="Positions are kept for 30 days")
+    plan, *_ = await load(user)
+    return {"day": day.isoformat(), "states": [st.wire() for st in await keep.replay(s, _uid(user), plan, datetime.combine(day, time()), now)]}
 
 
 @router.post("/said")

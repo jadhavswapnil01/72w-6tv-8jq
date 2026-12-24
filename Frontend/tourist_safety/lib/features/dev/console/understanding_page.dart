@@ -11,6 +11,8 @@ import '../../me/me_days_page.dart';
 import '../../me/me_state.dart';
 import '../../me/me_store.dart';
 import '../../me/me_words.dart';
+import '../../me/timeline.dart' show indiaClock;
+import '../../trips/trip_plan.dart' show dayText;
 import 'dev_widgets.dart';
 
 class UnderstandingPage extends StatelessWidget {
@@ -64,9 +66,68 @@ class UnderstandingPage extends StatelessWidget {
               subtitle: 'The stays and ways that were noted',
               onTap: () => Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => const MeDaysPage())),
             ),
+            DevRow(
+              icon: Iconsax.video_play,
+              title: 'A day once more',
+              subtitle: 'What Saarthi thought, wherever it changed',
+              onTap: () => Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => const ReplayPage())),
+            ),
           ],
         ),
       ];
     },
   );
+}
+
+/// A real day by the rules of today: each time the state changed, with its reasons.
+class ReplayPage extends StatefulWidget {
+  const ReplayPage({super.key});
+
+  @override
+  State<ReplayPage> createState() => _ReplayPageState();
+}
+
+class _ReplayPageState extends State<ReplayPage> {
+  int _back = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final now = indiaClock(DateTime.now());
+    DateTime dayOf(int back) => DateTime.utc(now.year, now.month, now.day - back);
+    return DevPage(
+      key: ValueKey(_back),
+      title: 'A day once more',
+      load: () async => {'states': await MeStore.instance.replay(dayOf(_back))},
+      builder: (context, d, again) {
+        final states = d['states']! as List<MeState>;
+        return [
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              spacing: AppSpacing.sm,
+              children: [
+                for (var i = 0; i < 8; i++)
+                  ChoiceChip(
+                    label: Text(switch (i) { 0 => 'Today', 1 => 'Yesterday', _ => dayText(dayOf(i)) }),
+                    selected: i == _back,
+                    onSelected: (_) => setState(() => _back = i),
+                  ),
+              ],
+            ),
+          ),
+          SettingsGroup(
+            children: [
+              for (final s in states)
+                DevRow(
+                  icon: MeWords.of(s)?.icon ?? Iconsax.minus_cirlce,
+                  title: '${clockWords(s.at)}  ${MeWords.of(s)?.title ?? 'Nothing to say'}',
+                  subtitle: '${s.phase.wire}, ${(s.sure * 100).round()} %  ${s.because.map((w) => w.text).join(', ')}',
+                  onTap: () => unawaited(showRaw(context, clockWords(s.at), s.toJson())),
+                ),
+            ],
+          ),
+        ];
+      },
+    );
+  }
 }

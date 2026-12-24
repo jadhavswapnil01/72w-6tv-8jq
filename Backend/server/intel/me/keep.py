@@ -31,6 +31,7 @@ IST = ZoneInfo("Asia/Kolkata")
 WINDOW = timedelta(hours=36)                    # what the state looks at
 KEEP_ASKED = timedelta(days=60)                 # questions and their answers
 RAW = timedelta(days=29)                        # positions older than that may be gone already
+STEP = timedelta(minutes=15)                    # of a replay
 AROUND_M = 1200.0                               # so far from a stay places are looked for
 SERVICE = ("atm", "toilets", "fuel", "information", "pharmacy")
 
@@ -115,6 +116,25 @@ async def state(s: AsyncSession, uid: str, plan: Optional[Plan], now: datetime) 
     town = await town_of(s, last.lat, last.lng) if last else None
     planned = plans.town_at(plan, plans.moment(plan, here)) if plan and plan.items else None
     return derive(plan, seen, words, known=known, town=town, plan_town=planned)
+
+
+async def replay(s: AsyncSession, uid: str, plan: Optional[Plan], day: datetime, now: datetime) -> list[State]:
+    """The state as it was all through [day] (its midnight in India), every quarter of an hour, by the rules of today and with the plan of
+    today: what the developer looks at after a real day. Only where something changed."""
+    out: list[State] = []
+    t = utc(day) + STEP
+    while t <= min(now, utc(day + timedelta(days=1))):
+        st = await state(s, uid, plan, t)
+        if not out or _short(st) != _short(out[-1]):
+            out.append(st)
+        t += STEP
+    return out
+
+
+def _short(st: State) -> tuple:
+    leg = (st.leg.item, st.leg.state) if st.leg else None
+    return (st.phase, st.place.name if st.place else None, st.town.name if st.town else None, leg, tuple((d.item, d.state) for d in st.today),
+            tuple((a.kind, a.item) for a in st.ask))
 
 
 # ---------------------------------------------------------------------------------------------- older days

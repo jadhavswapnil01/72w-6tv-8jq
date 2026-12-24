@@ -256,3 +256,40 @@ async def test_a_question_goes_out_once_and_its_answer_changes_the_plan(s, monke
 
 async def _is(yes):
     return yes
+
+
+@pytest.mark.asyncio
+async def test_a_day_once_more(s):
+    await put(s, seen(GARDEN, 9, 6) + seen(HOTEL, 5.5, 0))
+    today = keep.wall(NOW).replace(hour=0, minute=0, second=0)
+    days = [await keep.replay(s, ASHA, PLAN, day, NOW) for day in (today - timedelta(days=1), today)]
+    states = [st for day in days for st in day]
+    names = [st.place.name for st in states if st.place]
+    assert "Botanical garden" in names and names[-1] == "Hill View" and [st.at for st in states] == sorted(st.at for st in states)
+    assert all(keep._short(a) != keep._short(b) for day in days for a, b in zip(day, day[1:])) and states[-1].at <= keep.wall(NOW)
+
+
+@pytest.mark.asyncio
+async def test_alerts_follow_the_phone_only_for_whoever_has_them_on(monkeypatch):
+    import json
+
+    from server.intel import alerts
+
+    class Store(dict):
+        async def get(self, k):
+            return dict.get(self, k)
+
+        async def set(self, k, v, ex):
+            self[k] = v
+
+        async def geoadd(self, k, what):
+            self[k] = what
+
+        async def zadd(self, k, what):
+            self[k] = what
+    r = Store({"intel:watch:on": json.dumps({"at": "x", "lat": 1, "lng": 1, "trip": [{"name": "Ooty"}], "brief": False})})
+    monkeypatch.setattr(alerts.cache, "redis", lambda: r)
+    assert not await alerts.move_watch("off", *GARDEN) and len(r) == 1
+    assert await alerts.move_watch("on", 11.41804, 76.71096)
+    w = json.loads(r["intel:watch:on"])
+    assert (w["lat"], w["lng"], w["brief"]) == (11.418, 76.711, False) and r["intel:watch:geo"] == (76.711, 11.418, "on") and "on" in r["intel:watch:trip"]

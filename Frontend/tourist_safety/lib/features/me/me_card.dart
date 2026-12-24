@@ -20,6 +20,30 @@ import 'me_state.dart';
 import 'me_store.dart';
 import 'me_words.dart';
 
+/// Shows [child] only while [MeCard] does not tell the same: on a day of the trip it says where they are and what comes next.
+class UnlessMeSays extends StatelessWidget {
+  const UnlessMeSays({super.key, required this.tripToday, required this.child});
+
+  final bool tripToday;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => DevSwitch(
+    MeStore.flag,
+    instead: child,
+    child: ValueListenableBuilder(
+      valueListenable: MeStore.instance.state,
+      child: child,
+      builder: (context, state, child) => AnimatedSize(
+        duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : AppMotion.medium,
+        curve: AppMotion.enter,
+        alignment: Alignment.topCenter,
+        child: tripToday && state != null && state.phase.onTrip ? const SizedBox(width: double.infinity) : child,
+      ),
+    ),
+  );
+}
+
 class MeCard extends StatelessWidget {
   const MeCard({super.key});
 

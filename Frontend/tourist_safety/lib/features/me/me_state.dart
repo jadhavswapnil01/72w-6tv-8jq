@@ -24,6 +24,12 @@ enum MePhase {
   home,
   unsure;
 
+  /// Somewhere on the trip, and known where.
+  bool get onTrip => index >= toStation.index && index <= night.index;
+
+  /// Between two places: where they are going matters more than what is planned.
+  bool get underway => index >= toStation.index && index <= journey.index;
+
   String get wire => this == toStation ? 'to_station' : name;
   static MePhase parse(Object? v) => values.firstWhere((p) => p.wire == v, orElse: () => unsure);
 }

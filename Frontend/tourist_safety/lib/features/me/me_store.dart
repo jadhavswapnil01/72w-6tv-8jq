@@ -287,6 +287,12 @@ class MeStore with WidgetsBindingObserver {
     }
   }
 
+  /// The developer's own [day] once more: the state wherever it changed.
+  Future<List<MeState>> replay(DateTime day) async {
+    final j = await ChatV2Api.instance.send('GET', '/v2/me/replay', query: {'day': day.toIso8601String().substring(0, 10)}) as Map;
+    return [for (final s in j['states'] as List) MeState.fromJson((s as Map).cast<String, Object?>())];
+  }
+
   // ---- older days ---------------------------------------------------------------------------------------------------
 
   Future<({bool paused, List<MeDay> days})> history({DateTime? before}) async {
