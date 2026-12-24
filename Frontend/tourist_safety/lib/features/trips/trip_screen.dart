@@ -450,7 +450,7 @@ class _TripScreenState extends State<TripScreen> {
       ],
     ];
     return ListView(
-      padding: EdgeInsets.fromLTRB(AppSpacing.lg, _barClearance(context), AppSpacing.lg, 120),
+      padding: EdgeInsets.fromLTRB(AppSpacing.lg, _barClearance(context), AppSpacing.lg, AppBars.bottomSpace(MediaQuery.paddingOf(context)) + AppSpacing.md),
       children: [
         if (v.keptAt != null)
           Padding(
@@ -646,7 +646,7 @@ class _Empty extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListView(
-    padding: EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.lg + top, AppSpacing.lg, 120),
+    padding: EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.lg + top, AppSpacing.lg, AppBars.bottomSpace(MediaQuery.paddingOf(context)) + AppSpacing.md),
     children: [
       const SizedBox(height: AppSpacing.lg),
       TourSpot(

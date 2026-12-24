@@ -193,6 +193,9 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
   /// Where map controls start: just under the floating journey bar.
   double get _headerBottom => MediaQuery.paddingOf(context).top + AppBars.gap + AppBars.topHeight + AppSpacing.md;
 
+  /// Where the open map ends: just above the bottom bar, so Google's name stays readable on it.
+  double get _foot => AppBars.bottomSpace(MediaQuery.paddingOf(context)) - AppBars.bottomRise + AppSpacing.xs;
+
   Size get _mapSize => (context.findRenderObject() as RenderBox?)?.size ?? MediaQuery.sizeOf(context);
 
   // ----------------------------------------------------------------------------------------------- life
@@ -472,7 +475,7 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
   }
 
   EdgeInsets get _mapPadding =>
-      _searchOpen ? EdgeInsets.only(top: _headerBottom + 40) : EdgeInsets.only(top: _headerBottom, bottom: 100);
+      _searchOpen ? EdgeInsets.only(top: _headerBottom + 40) : EdgeInsets.only(top: _headerBottom, bottom: _foot);
 
   /// Moves the map so that [points] stand in its open part: under the bar and above the card.
   void _fit(List<LatLng> points, {double zoom = 16}) {
@@ -1513,7 +1516,7 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
           if (!_isLoading)
             Positioned(
               top: top + 40,
-              bottom: 230,
+              bottom: _foot + 90,
               left: AppSpacing.lg,
               right: 84,
               child: IgnorePointer(
@@ -1559,7 +1562,7 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
           if (!_isLoading) ...[
             Positioned(top: top, right: AppSpacing.lg, child: _unlessSearching(_buttons())),
             Positioned(
-              bottom: 160,
+              bottom: _foot + 28,
               left: AppSpacing.lg,
               child: _unlessSearching(
                 Material(

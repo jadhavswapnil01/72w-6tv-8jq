@@ -34,7 +34,7 @@ void main() {
     await tester.pumpAndSettle();
     final screenHeight = 2400 / 2.75;
     final field = find.byType(TextField);
-    final clearance = AppBars.gap + AppBars.bottomHeight;
+    final clearance = AppBars.bottomSpace(EdgeInsets.zero);
     expect(screenHeight - tester.getBottomLeft(field).dy, greaterThan(clearance));
 
     const keyboard = 300.0;

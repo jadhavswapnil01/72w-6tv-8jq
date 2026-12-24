@@ -8,7 +8,6 @@ import 'package:go_router/go_router.dart';
 import 'package:iconsax/iconsax.dart';
 
 import '../../../app/routes.dart';
-import '../../../app/shell/saarthi_bottom_bar.dart';
 import '../../../app/shell/shell_tabs.dart';
 import '../../../app/shell/tab_activity.dart';
 import '../../../main_screen.dart' show MainShell;
@@ -75,7 +74,6 @@ class ConversationsScreen extends StatelessWidget {
             right: 0,
             child: ChatHeader(
               title: 'Messages',
-              icon: Iconsax.message_text_1,
               inTour: true,
               actions: [
                 IconButton(
@@ -102,11 +100,7 @@ class ConversationsScreen extends StatelessWidget {
 /// Below the header and clear of its shadow.
 double _top(BuildContext context) => ChatHeader.heightOf(context) + AppSpacing.md;
 
-double _bottom(BuildContext context) =>
-    MediaQuery.paddingOf(context).bottom +
-    AppBars.gap +
-    AppBars.bottomHeight +
-    SaarthiBottomBar.sosOverhang;
+double _bottom(BuildContext context) => AppBars.bottomSpace(MediaQuery.paddingOf(context)) + AppSpacing.md;
 
 enum _Filter { all, unread, groups, people }
 

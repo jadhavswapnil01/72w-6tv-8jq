@@ -18,7 +18,7 @@ import '../../../core/notifications/app_events.dart';
 import '../../../core/push/push_channels.dart';
 import 'assistant_session.dart' show AssistantSession;
 import '../../../app/routes.dart';
-import '../../../app/shell/saarthi_bottom_bar.dart';
+import '../../../app/shell/header_room.dart';
 import '../../../app/shell/shell_tabs.dart';
 import '../../../app/theme/app_layout.dart';
 import '../../../app/theme/tokens.dart';
@@ -285,6 +285,7 @@ class _AssistantScreenState extends State<AssistantScreen>
     await _stop();
     final saved = await _store.messages(id);
     if (!mounted) return;
+    _headerBack();
     setState(() {
       _conversationId = id;
       _placeKept = false;
@@ -345,8 +346,12 @@ class _AssistantScreenState extends State<AssistantScreen>
       setState(() => _images.add(bytes));
   }
 
+  /// The header that went out of the way comes back: what is on the screen now is new.
+  void _headerBack() => HeaderRoomScope.of(context)?.show();
+
   void _newChat() {
     unawaited(_stop());
+    _headerBack();
     setState(() {
       _messages.clear();
       _conversationId = null;
@@ -685,6 +690,7 @@ class _AssistantScreenState extends State<AssistantScreen>
       _messages.add(answer);
       _roomy = true;
     });
+    _headerBack();
     _hold = true;
     _toBottom(force: true);
     _running = answer;
@@ -1243,10 +1249,7 @@ class _AssistantScreenState extends State<AssistantScreen>
     // The shell hides its bottom bar while the keyboard is up.
     final barClearance = _keyboardOpen
         ? AppSpacing.sm
-        : padding.bottom +
-              AppBars.gap +
-              AppBars.bottomHeight +
-              SaarthiBottomBar.sosOverhang;
+        : AppBars.bottomSpace(padding) + AppSpacing.xs;
     final top = ChatHeader.heightOf(context) + AppSpacing.md;
 
     return Scaffold(
@@ -1319,7 +1322,6 @@ class _AssistantScreenState extends State<AssistantScreen>
             right: 0,
             child: ChatHeader(
               title: 'Saarthi',
-              icon: Iconsax.magic_star,
               actions: [
                 IconButton(
                   tooltip: 'On-device AI',

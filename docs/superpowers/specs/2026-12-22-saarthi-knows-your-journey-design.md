@@ -698,7 +698,11 @@ show the framing as a faint outline.
 
 ## 20. Chat screen details
 
-- Header and switch are one solid block; messages slide under its lower edge.
+- The header is one row on a solid block: the switch Saarthi | Messages says where one is, the page's signs stand beside it.
+  Messages slide under its lower edge. While somebody reads on, the row goes out of the way with their finger, and it is
+  back as soon as they scroll back, ask something, change the section or come to the tab. A screen reader keeps it.
+- The bottom bar is as low as thumbs allow (54, with a rise of 8 around SOS) and never goes away: SOS stays one tap away.
+  Every page takes its room from one number, `AppBars.bottomSpace`.
 - Models, new chat and the menu become one small group of 36 px signs with full-size touch areas; the same in Messages.
 - Sources stack at most 8 px above the reply.
 - Offline: a slim strip joined to the top of the text bar, "No internet. Set up offline Saarthi", with a cross. It

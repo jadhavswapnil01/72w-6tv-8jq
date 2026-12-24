@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tourist_safety/app/theme/tokens.dart';
 import 'package:tourist_safety/app/shell/edge_scrims.dart';
 import 'package:tourist_safety/app/shell/keyboard_aware_bar.dart';
 import 'package:tourist_safety/app/shell/saarthi_top_bar.dart';
@@ -55,7 +56,7 @@ void main() {
   test('scrim extents follow the spec (top: status bar + 72, bottom: bar + 24 + inset)', () {
     const insets = EdgeInsets.only(top: 24, bottom: 16);
     expect(topScrimExtent(insets), 96);
-    expect(bottomScrimExtent(insets), 68 + 24 + 16);
+    expect(bottomScrimExtent(insets), 16 + AppBars.bottomGap + AppBars.bottomHeight + 24);
   });
 
   test('NetState.offline and serverDown: no internet vs dead server', () {
