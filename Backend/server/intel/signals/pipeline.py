@@ -16,18 +16,18 @@ from typing import Optional
 
 from geoalchemy2.shape import from_shape, to_shape
 from shapely import geometry as sg
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import db
-from ..cities import _box_around, active_cities, norm
+from ..cities import _box_around, active_cities, norm, note
 from ..common import cache
 from ..geo import shapes
 from ..geo.resolve import Resolved, city_area, resolve
 from ..models import City, Event, RawItem, Signal, Zone
 from . import events as ev_mod
-from . import close_calls, extract, reading, sources, zones
+from . import close_calls, extract, reading, sources, worth, zones
 from .taxonomy import CATEGORIES, LASTING, TOWNWIDE, looks_like_incident
 
 logger = logging.getLogger(__name__)
@@ -350,6 +350,25 @@ async def ingest_official() -> dict:
         return {"fetched": len(rows), "new": len(new_ids), "events": made, "zones": z}
     finally:
         await cache.redis().delete("intel:lock:official")
+
+
+async def rejudge(limit: int = 5) -> dict:
+    """Once whenever the rules changed (worth.RULE): a model reads what is still shown of every town, also of those on hold,
+    whose news nobody reads any more. While no model answers, the word lists judge, and the town comes again next time."""
+    now, towns, gone = datetime.now(timezone.utc), 0, 0
+    async with db.session() as s:
+        rows = (await s.execute(select(City).where(
+            func.coalesce(City.meta["judged"].astext, "") != str(worth.RULE),
+            City.id.in_(select(Zone.city_id).where(Zone.deleted.is_(False), Zone.valid_until > now, Zone.event_id.isnot(None))))
+            .order_by(City.trip_count.desc(), City.id).limit(limit))).scalars().all()
+        for city in rows:
+            await reading.read_new(s, city, now)
+            gone += (await zones.rebuild_city(s, city, now))["retired"]
+            if not await reading.unread(s, city, now):
+                await note(s, city, judged=worth.RULE)
+                towns += 1
+            await s.commit()
+    return {"towns": towns, "areas gone": gone} if rows else {}
 
 
 async def rebuild_all_zones() -> dict:

@@ -49,7 +49,8 @@ TASKS: dict[str, TaskSpec] = {
                             timeout_s=90, version="2", notes="ten news events in, what each one is out (signals/reading.py)"),
     "official_alert": TaskSpec(SMALL + LITE[:1], max_tokens=1200, cache_ttl=3 * 86400, safety_off=True),
     "resolve_place": TaskSpec(SMALL, max_tokens=500, cache_ttl=30 * 86400),
-    # Measured on 24 December 2026 (test/same_stories.json): both alike, Gemma did not answer once.
+    # Measured on 24 December 2026 on 120 pairs (test/same_stories.json): 3.5 has 111 right and joins 5 wrongly, 3.1 104 and 4, the
+    # words of the stories alone 67 and 11; Gemma did not answer once.
     "same_event": TaskSpec(LITE[:2], max_tokens=1500, temperature=0.0, cache_ttl=7 * 86400, safety_off=True, timeout_s=60, version="3", notes="eight new stories in, the earlier one each belongs to (signals/close_calls.py)"),
     "zone_copy": TaskSpec(SMALL, max_tokens=700, cache_ttl=86400, safety_off=True),
     "verdict": TaskSpec(FLASH + LITE, max_tokens=1500, thinking="high", priority="batch", daily_limit=12,

@@ -1,9 +1,10 @@
 """The same happening or another of its kind? A small model reads close calls side by side (design 13).
 
 same_event.py knows a copy at a glance; "Toll in jeep accident goes up to four" and "Two killed as jeep falls into gorge" share
-hardly a word, and two chain thefts at one temple share nearly all. On 96 pairs of that sort (test/same_stories.json) the words
-were right on 54, and neither the meaning model nor a small reranker told them apart better. So every new story that is no copy is
-shown with the few earlier ones it could belong to, eight stories in one call. When no model answers, the words decide.
+hardly a word, and two chain thefts at one temple share nearly all. On 120 pairs of that sort (test/same_stories.json) the words
+were right on 67 and the model on 111; neither the meaning model nor a small reranker did better than the words. So every new
+story that is no copy is shown with the few earlier ones it could belong to, eight stories in one call. When no model answers, the
+words decide.
 """
 from __future__ import annotations
 

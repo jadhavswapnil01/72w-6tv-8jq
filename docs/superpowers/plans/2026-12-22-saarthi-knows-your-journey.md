@@ -897,19 +897,19 @@ zone|town_note|trip_note|nothing, why`; `def decide(story, now) -> Worth`; `LIMI
 ### Task 7.2: Same event with a model, patterns
 
 - [ ] The news judge (2.14) reads every headline first; only what it is unsure about goes to a Google model.
-- [ ] `same_event.py`: near pairs (0.4 to 0.7) go to task `same_event`; different events of one kind join as
+- [x] `same_event.py`: near pairs (0.4 to 0.7) go to task `same_event`; different events of one kind join as
   `Pattern(count, first, last)`; text "3 thefts reported here since October". Tests: wire copies count once; certainty no
   longer rises with unrelated stories. Commit.
 
 ### Task 7.3: For whom, and the new card
 
-- [ ] `Zone.who`; `score` in `alerts.py` uses it with the state and the profile; `zone_sheet.dart`: what, when, where, what
+- [x] `Zone.who`; `score` in `alerts.py` uses it with the state and the profile; `zone_sheet.dart`: what, when, where, what
   to do, papers with dates. Tests: `a night-only risk is quiet at noon`; `not on my route and not in my town: no
   notification`; `the card names real publishers`. Commit.
 
 ### Task 7.4: Judge everything once more
 
-- [ ] Job `zones.rejudge` (once), developer page Risk with the failed test of each story, sample of 50 to mark useful or
+- [x] Job `zones.rejudge` (once), developer page Risk with the failed test of each story, sample of 50 to mark useful or
   not. One shared speed limit for the news source, 15-minute files instead of a request per town. Tests: `limiter spaces
   requests 5 s apart across workers`. Commit.
 

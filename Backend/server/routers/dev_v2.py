@@ -19,6 +19,7 @@ from ..intel import clock, db as intel_db, review, trace
 from ..intel.kb import backstage
 from ..intel.kb.topics import GUIDE_SECTIONS
 from ..intel.models import City
+from ..intel.signals import ledger
 from .auth import get_current_user
 
 router = APIRouter(prefix="/v2/dev", tags=["developer"], dependencies=[Depends(require_dev)])
@@ -272,6 +273,28 @@ async def speed(days: int = Query(1, ge=1, le=30), s: AsyncSession = Depends(int
 class SettleIn(BaseModel):
     keys: list[str] = Field(min_length=1, max_length=400)
     state: State
+
+
+class MarkIn(BaseModel):
+    right: Optional[bool] = Field(None, description="what became of the story is right; null takes the mark back")
+
+
+@router.get("/risk")
+async def risk(s: AsyncSession = Depends(intel_db.get_session)):
+    """What became of the stories of two weeks, and which test kept each from being an area."""
+    return await ledger.overview(s)
+
+
+@router.get("/risk/sample")
+async def risk_sample(s: AsyncSession = Depends(intel_db.get_session)):
+    return await ledger.sample(s)
+
+
+@router.post("/risk/{event_id}")
+async def mark_story(event_id: int, body: MarkIn, s: AsyncSession = Depends(intel_db.get_session)):
+    if not await ledger.mark(s, event_id, body.right):
+        raise HTTPException(404, "This story is not here any more")
+    return {"ok": True}
 
 
 @router.get("/feedback")

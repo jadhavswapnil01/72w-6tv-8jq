@@ -20,6 +20,7 @@ import hashlib
 import json
 import logging
 import math
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 from zoneinfo import ZoneInfo
@@ -295,6 +296,41 @@ async def _advice(s: AsyncSession, event_ids: list[int]) -> dict[int, str]:
     return out
 
 
+@dataclass(frozen=True)
+class Judged:
+    """What the rules make of one event. Only an outcome of worth.py that is not [lost] is shown to anybody."""
+    value: worth.Worth
+    cases: worth.Pattern
+    cat: Optional[Category]
+    official: bool                              # somebody whose word is final
+    feed: bool                                  # an alert with its own window
+    authority: bool
+    checking: bool
+    wide: bool                                  # known only by its town
+    lost: bool                                  # nothing can be drawn
+
+    @property
+    def by_authority(self) -> bool:
+        return self.official or self.feed or self.authority
+
+
+async def judged(s: AsyncSession, ev: Event, now: datetime) -> Judged:
+    cat = CATEGORIES.get(ev.category)
+    official = any(x.get("r", 0) >= 0.95 for x in ev.sources or [])
+    feed = any(x.get("kind") == "official" for x in ev.sources or [])
+    authority = any(x.get("kind") == "authority" for x in ev.sources or [])
+    wide = ev.geom is not None and not feed and not authority and town_only(ev)
+    value, cases = worth.Worth("nothing"), worth.Pattern()
+    if cat is not None and ev.geom is not None and ev.status != "refuted":
+        if not (official or feed or authority):
+            cases = await worth.others_near(s, ev, now)
+        value = worth.judge(ev, now, official or feed or authority, cases.others, wide, cases.newest)
+    # Known only by its town: there is no area to draw, but what has no place anyway is told.
+    lost = value.outcome != "note" and (cat is None or ev.geom is None or ev.status == "refuted" or
+                                        (wide and (cat.key not in TOWNWIDE or ev.status == "checking")))
+    return Judged(value, cases, cat, official, feed, authority, ev.status == "checking" and ev.confidence < 0.5 and not official, wide, lost)
+
+
 async def build_for_events(s: AsyncSession, events: list[Event], now: Optional[datetime] = None) -> dict:
     """Creates, updates or retires the zone of each event. Caller commits."""
     now = now or datetime.now(timezone.utc)
@@ -305,23 +341,10 @@ async def build_for_events(s: AsyncSession, events: list[Event], now: Optional[d
         select(Zone).where(Zone.event_id.in_([e.id for e in events]), Zone.deleted.is_(False)))).scalars().all()}
     advice = await _advice(s, [e.id for e in events])
     for ev in events:
-        cat = CATEGORIES.get(ev.category)
-        z = existing.get(ev.id)
-        official = any(x.get("r", 0) >= 0.95 for x in ev.sources or [])
-        feed = any(x.get("kind") == "official" for x in ev.sources or [])   # an alert with its own window
-        authority = any(x.get("kind") == "authority" for x in ev.sources or [])
-        checking = ev.status == "checking" and ev.confidence < 0.5 and not official
-        wide = ev.geom is not None and not feed and not authority and town_only(ev)
-        by_authority = official or feed or authority
-        value, cases = worth.NOTHING, worth.Pattern()
-        if cat is not None and ev.geom is not None and ev.status != "refuted":
-            if not by_authority:
-                cases = await worth.others_near(s, ev, now)
-            value = worth.judge(ev, now, by_authority, cases.others, wide, cases.newest)
-        # Known only by its town: there is no area to draw, but what has no place anyway is told.
-        lost = value.outcome != "note" and (cat is None or ev.geom is None or ev.status == "refuted" or
-                                            (wide and (cat.key not in TOWNWIDE or ev.status == "checking")))
-        if lost or value.outcome == "nothing":
+        j = await judged(s, ev, now)
+        z, value, cases, cat = existing.get(ev.id), j.value, j.cases, j.cat
+        official, feed, authority, checking, wide, by_authority = j.official, j.feed, j.authority, j.checking, j.wide, j.by_authority
+        if j.lost or value.outcome == "nothing":
             if value.outcome == "nothing" and ev.status in ("checking", "confirmed") and \
                     (ev.last_signal_at or ev.time_start or now) < now - SETTLED:
                 ev.status = "over"               # nobody tells it on, and nothing came of it

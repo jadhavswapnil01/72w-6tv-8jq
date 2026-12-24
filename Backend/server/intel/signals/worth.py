@@ -12,7 +12,7 @@ answer only while no model has. Then decide() draws the conclusion, always in th
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Literal, Optional
 from zoneinfo import ZoneInfo
@@ -26,6 +26,7 @@ from ..geo import shapes
 from ..models import Event
 
 IST = ZoneInfo("Asia/Kolkata")
+RULE = 1                                        # one more when the rules here change: every town is judged once more by them
 CRIME = {"violent_crime", "street_crime", "harassment"}
 FRESH, FRESH_GRAVE = timedelta(hours=6), timedelta(hours=24)      # right after violence the place may still be unsafe
 GRAVE = 0.85
@@ -79,9 +80,17 @@ class Worth:
     outcome: Literal["zone", "past", "note", "nothing"]
     until: Optional[datetime] = None            # over by then, whatever the kind's usual timetable says
     mild: bool = False                          # asks for care, never for a detour
+    failed: Optional[str] = field(default=None, compare=False)  # which of TESTS keeps it from being an area
 
 
-NOTHING = Worth("nothing")
+# What a story must be to become an area, in the order in which it is asked, and what is said when it is not.
+TESTS = {"event": ("Something happened", "Nothing happened there"), "visitor": ("A visitor can meet it", "No visitor can meet it"),
+         "use": ("There is something to do about it", "Nothing to do about it"), "place": ("It belongs to one place", "It belongs to no place"),
+         "lasts": ("It goes on, or comes back", "It is over"), "spot": ("The place is known well enough", "The place is not known well enough")}
+
+
+def _nothing(failed: str) -> Worth:
+    return Worth("nothing", failed=failed)
 
 
 # ----------------------------------------------------------------------------------------- the word lists
@@ -100,6 +109,8 @@ _PRIVATE = _words(rf"by (?:his |her |their )?(?:\w+ )?{_KIN}", rf"{_KIN} (?:kill
                   r"at (?:his|her|their) (?:home|house|flat|residence|apartment|office)", r"burgl",
                   r"(?:broke|break|broken) into (?:\w+ ){0,3}(?:house|flat|home|shop|office|apartment)",
                   r"(?:hostel|school|college|factory|construction site|under construction|mess)\b", r"workers? (?:dies?|died|killed|falls?)")
+# "Near the school gate" only says where it is.
+_BESIDE = _words(r"(?:near|outside|opposite|behind|beside|next to|in front of|close to) (?:[\w-]+ ){0,3}(?:hostel|school|college|factory|mess)")
 _WHILE = r"(?:in|within|this|since) (?:\w+ ){0,2}(?:hours?|days?|weeks?|fortnight|months?)\b"
 _SERIES = _words(rf"(?:third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|\d+th) (?:[\w-]+ ){{1,3}}{_WHILE}",
                  rf"(?:three|four|five|six|seven|eight|nine|ten|a dozen|\d+) (?:[\w-]+ ){{0,3}}(?:thefts|robberies|snatchings|burglaries|assaults|"
@@ -150,7 +161,7 @@ def told(ev: Event) -> str:
 def by_words(ev: Event, now: datetime) -> Reading:
     """The word lists' answer, for a story that no model has read yet."""
     text, cat = told(ev), ev.category
-    story = ev.summary or ""
+    story, private = ev.summary or "", _PRIVATE.search(_BESIDE.sub(" ", text))
     if (ev.time_start or now) > now:
         return Reading(state="ahead")
     if _TALK.search(story) and not _SERIES.search(story):
@@ -160,10 +171,10 @@ def by_words(ev: Event, now: datetime) -> Reading:
             return Reading(state="once", where="anywhere", visitor=False, do="nothing")
         if _REMOTE.search(text):
             return Reading(state="again", where="anywhere", do="know")
-        if _PRIVATE.search(text) or not _MET.search(text):
+        if private or not _MET.search(text):
             return Reading(state="once", visitor=False, do="nothing")
         return Reading(state="once" if _CAUGHT.search(text) else "again", do="careful")
-    if _PRIVATE.search(text):
+    if private:
         return Reading(state="once", visitor=False, do="nothing")
     if cat in CRIME:
         return Reading(state="again" if _SERIES.search(text) and not _CAUGHT.search(text) else "once")
@@ -192,8 +203,8 @@ def reading_of(ev: Event) -> Optional[Reading]:
     return None
 
 
-def _told_for(outcome: str, start: datetime, span: timedelta, now: datetime) -> Worth:
-    return Worth(outcome, start + span) if now < start + span else NOTHING
+def _told_for(outcome: str, start: datetime, span: timedelta, now: datetime, failed: str) -> Worth:
+    return Worth(outcome, start + span, failed=failed) if now < start + span else _nothing(failed)
 
 
 def decide(ev: Event, r: Reading, now: datetime, others: int = 0, wide: bool = False, newest: bool = True) -> Worth:
@@ -202,12 +213,16 @@ def decide(ev: Event, r: Reading, now: datetime, others: int = 0, wide: bool = F
     start = ev.time_start or now
     last = max(start, ev.time_end or start)
     again = others + 1 >= PATTERN and newest
-    if r.state == "talk" or not r.visitor or (r.do == "nothing" and not again):
-        return NOTHING
+    if r.state == "talk":
+        return _nothing("event")
+    if not r.visitor:
+        return _nothing("visitor")
+    if r.do == "nothing" and not again:
+        return _nothing("use")
     if r.where == "anywhere":
-        return _told_for("note", start, TOLD_FOR, now)
+        return _told_for("note", start, TOLD_FOR, now, "place")
     if ev.category in IN_WORDS and not wide:
-        return _told_for("note", last if r.state != "once" else start, TOLD_FOR, now)
+        return _told_for("note", last if r.state != "once" else start, TOLD_FOR, now, "place")
     if start > now:
         return Worth("zone")
     mild = r.do in ("careful", "know")
@@ -218,7 +233,7 @@ def decide(ev: Event, r: Reading, now: datetime, others: int = 0, wide: bool = F
         fresh = start + (FRESH_GRAVE if ev.severity >= GRAVE else FRESH)
         if ev.category == "violent_crime" and now < fresh:
             return Worth("zone", fresh)
-        return _told_for("past", start, TOLD_FOR, now)
+        return _told_for("past", start, TOLD_FOR, now, "lasts")
     if r.state == "once":
         held_up = start + (BLOCKED if _SHUT.search(told(ev)) else JAMMED)
         crash = was_a_crash(ev) and not _OVER.search(told(ev))
@@ -227,16 +242,16 @@ def decide(ev: Event, r: Reading, now: datetime, others: int = 0, wide: bool = F
         if again and case_of(ev) in ("crash", "fall"):
             return Worth("zone", last + BAD_SPOT, True)     # a bend, a ledge, a fall: the place itself is the reason
         if crash:
-            return _told_for("past", start, CLEARED, now)
+            return _told_for("past", start, CLEARED, now, "lasts")
         ended = bool(_OVER.search(told(ev)))
         if ended and ev.category not in _ENDS:
-            return NOTHING                      # the road is open, the water is gone: as if nothing had been
+            return _nothing("lasts")            # the road is open, the water is gone: as if nothing had been
         if ev.category == "fire_collapse" and not ended and now < start + FRESH:
             return Worth("zone", start + FRESH)  # smoke, gas or a loose wall may still be there
-        return _told_for("past", start, TOLD.get(ev.category, timedelta(0)), now)
+        return _told_for("past", start, TOLD.get(ev.category, timedelta(0)), now, "lasts")
     keep = KEPT.get(ev.category)
     if keep and now >= last + keep:
-        return NOTHING
+        return _nothing("lasts")
     return Worth("zone", last + keep if keep else None, mild or ev.category == "scam")
 
 

@@ -61,6 +61,22 @@ async def poll_official():
     return await pipeline.ingest_official()
 
 
+@job("rejudge", "Judged once more", "After a change of the rules a model reads what is still shown of every town", every=30 * 60, timeout_s=1500,
+     task="intel.zones.rejudge", off="Towns on hold keep the areas they have until those run out.")
+async def rejudge_zones():
+    """Once per town whenever worth.RULE is raised."""
+    from server.intel.signals import pipeline
+    return await pipeline.rejudge()
+
+
+@job("archive", "News archive", "What Indian towns are named in, from a file every quarter of an hour", every=15 * 60, timeout_s=800,
+     task="intel.news.archive", off="Towns ask the archive one by one, and soon it refuses.")
+async def news_archive():
+    """GDELT's newest files, once for all towns."""
+    from server.intel.web import archive
+    return await archive.tick()
+
+
 @job("news", "City news", "Headlines of towns in use become reports and areas", every=30 * 60, timeout_s=2900, task="intel.signals.news")
 async def poll_news():
     """Every active city: headlines, extraction, places, events, zones."""

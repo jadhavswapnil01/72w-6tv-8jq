@@ -161,13 +161,18 @@ async def ask(events: list[Event], now: datetime, town: str = "") -> dict[int, t
     return {x.id - 1: (x.reading(), res.model) for x in res.data.stories if 1 <= x.id <= len(events)}
 
 
-async def read_new(s: AsyncSession, city: City, now: Optional[datetime] = None) -> int:
-    """Reads the stories of a town that no model has read since they changed, the newest first. Commits."""
-    now = now or datetime.now(timezone.utc)
+async def unread(s: AsyncSession, city: City, now: datetime) -> list[Event]:
+    """The stories of a town that no model has read since they changed, the newest first."""
     rows = (await s.execute(select(Event).where(
         Event.city_id == city.id, Event.status.in_(["checking", "confirmed"]), Event.geom.isnot(None),
         Event.time_end > now - timedelta(days=100)).order_by(Event.last_signal_at.desc().nullslast()).limit(300))).scalars().all()
-    todo = [ev for ev in rows if is_new(ev) and not any((x.get("r") or 0) >= OFFICIAL for x in ev.sources or [])][:PER_RUN]
+    return [ev for ev in rows if is_new(ev) and not any((x.get("r") or 0) >= OFFICIAL for x in ev.sources or [])]
+
+
+async def read_new(s: AsyncSession, city: City, now: Optional[datetime] = None) -> int:
+    """Reads what is [unread], a part of it at a time. Commits."""
+    now = now or datetime.now(timezone.utc)
+    todo = (await unread(s, city, now))[:PER_RUN]
     n, town = 0, city.name
     for i in range(0, len(todo), BATCH):
         part = todo[i:i + BATCH]
