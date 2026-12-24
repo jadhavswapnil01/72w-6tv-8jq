@@ -1,7 +1,7 @@
 name: tourist_safety
 description: "Saarthi - your travel companion: explore, plan and stay safe."
 publish_to: 'none'
-version: 3.3.8+38
+version: 3.3.9+39
 
 environment:
   sdk: ^3.12.0
@@ -56,6 +56,7 @@ dependencies:
   speech_to_text: ^7.0.0
   flutter_tts: ^4.2.0
   cached_network_image: ^4.1.1
+  flutter_cache_manager: ^3.6.0
 
   # UI
   cupertino_icons: ^2.0.0

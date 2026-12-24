@@ -7,6 +7,7 @@ import 'package:saarthi_core/saarthi_core.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/routes.dart';
+import '../../app/theme/app_theme.dart' show kAppFontFamily;
 import '../../app/theme/tokens.dart';
 import '../../core/emergency/emergency_numbers.dart';
 import '../../utils/app_colors.dart';
@@ -332,6 +333,7 @@ class _SosScreenState extends State<SosScreen> {
             minimumSize: const Size.fromHeight(56),
             shape: const RoundedRectangleBorder(borderRadius: AppRadii.lgAll),
             textStyle: const TextStyle(
+              fontFamily: kAppFontFamily,
               fontSize: 17,
               fontWeight: FontWeight.w700,
             ),

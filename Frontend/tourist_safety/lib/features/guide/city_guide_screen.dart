@@ -9,6 +9,7 @@ import 'package:skeletonizer/skeletonizer.dart';
 import '../../app/routes.dart';
 import '../../app/theme/tokens.dart';
 import '../../core/ui/glance.dart';
+import '../../core/ui/place_picture.dart';
 import '../../core/ui/presentation.dart';
 import '../../utils/app_colors.dart';
 import '../../widgets/app_page.dart';
@@ -599,7 +600,7 @@ class _Places extends StatelessWidget {
                 : null,
           ),
           SizedBox(
-            height: 168,
+            height: _PlaceTile.band + MediaQuery.textScalerOf(context).scale(96),
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               clipBehavior: Clip.none,
@@ -630,6 +631,9 @@ class _Places extends StatelessWidget {
 class _PlaceTile extends StatelessWidget {
   const _PlaceTile({required this.place, required this.onTap, this.km});
 
+  /// The height of its picture.
+  static const band = 108.0;
+
   final PackPlace place;
   final double? km;
   final VoidCallback onTap;
@@ -649,56 +653,46 @@ class _PlaceTile extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 34,
-                      height: 34,
-                      decoration: BoxDecoration(
-                        color: AppColors.primary.withValues(alpha: 0.1),
-                        borderRadius: AppRadii.smAll,
-                      ),
-                      child: Icon(placeIcon(p.category), size: 18, color: AppColors.primary),
-                    ),
-                    const Spacer(),
-                    if (km case final k?)
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                height: band,
+                width: double.infinity,
+                child: PlacePicture(p.photos, free: p.picture, google: false, meanwhile: CategoryBand(p.category)),
+              ),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.sm, AppSpacing.md, AppSpacing.sm),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                       Text(
-                        formatKm(k),
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.textSecondary,
+                        p.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 14.5, height: 1.25, fontWeight: FontWeight.w700),
+                      ),
+                      Text(
+                        [if (km case final k?) formatKm(k), p.categoryLabel].join('  ·  '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11.5, height: 1.35, color: AppColors.primary, fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      Expanded(
+                        child: Text(
+                          p.about ?? 'Tap for how to get there.',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 12.5, height: 1.35, color: AppColors.textSecondary),
                         ),
                       ),
-                  ],
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                Text(
-                  p.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-                ),
-                Text(
-                  p.categoryLabel,
-                  style: TextStyle(fontSize: 11.5, color: AppColors.primary, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: AppSpacing.xs),
-                Expanded(
-                  child: Text(
-                    p.about ?? 'Tap for how to get there.',
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12.5, height: 1.35, color: AppColors.textSecondary),
+                    ],
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
@@ -807,15 +801,7 @@ class _AllPlacesState extends State<_AllPlaces> {
         for (final p in list)
           ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                color: AppColors.primary.withValues(alpha: 0.1),
-                borderRadius: AppRadii.smAll,
-              ),
-              child: Icon(placeIcon(p.category), size: 19, color: AppColors.primary),
-            ),
+            leading: PlaceThumb(p),
             title: Text(p.name, style: const TextStyle(fontWeight: FontWeight.w600)),
             subtitle: Text(
               [
@@ -1093,7 +1079,7 @@ class _SearchResults extends StatelessWidget {
           for (final (p, _) in places.take(8))
             ListTile(
               contentPadding: EdgeInsets.zero,
-              leading: Icon(placeIcon(p.category), color: AppColors.primary),
+              leading: PlaceThumb(p),
               title: Text(p.name, style: const TextStyle(fontWeight: FontWeight.w600)),
               subtitle: Text(
                 p.about ?? p.categoryLabel,

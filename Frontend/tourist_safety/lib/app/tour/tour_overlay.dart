@@ -7,7 +7,6 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../shell/saarthi_bottom_bar.dart';
 import '../theme/tokens.dart';
 import 'tour.dart';
 import 'tour_card.dart';
@@ -166,7 +165,7 @@ class _TourOverlayState extends State<TourOverlay> with TickerProviderStateMixin
       4,
       pad.top + AppBars.gap + AppBars.topHeight,
       _screen.right - 4,
-      _screen.bottom - pad.bottom - AppBars.gap - AppBars.bottomHeight - SaarthiBottomBar.sosOverhang,
+      _screen.bottom - AppBars.bottomSpace(pad),
     );
   }
 

@@ -25,7 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..cities import km
 from ..models import City, Fact, GuideSection, KbSource, Place
-from . import essentials
+from . import essentials, pictures
 from .guide import SERVICE
 
 logger = logging.getLogger(__name__)
@@ -39,6 +39,7 @@ ATTRIBUTION = {
     "youtube": "Tips from public YouTube videos, linked at the moment they appear",
     "youtube_comment": "Updates from viewers' comments on those videos",
 }
+PICTURES = "Pictures from Wikimedia Commons, made smaller, each with who took it and its licence"
 
 
 def seconds(at) -> Optional[int]:
@@ -83,7 +84,7 @@ async def pack_data(s: AsyncSession, city: City) -> dict:
         "places": [{"id": p.id, "name": p.name, "aliases": p.aliases, "category": p.category, "lat": p.lat,
                     "lng": p.lng, "popularity": p.popularity, "summary": p.summary,
                     "card": (p.details or {}).get("card"), "google_place_id": p.google_place_id,
-                    "osm_id": p.osm_id, "hours_osm": (p.details or {}).get("opening_hours"),
+                    "osm_id": p.osm_id, "hours_osm": (p.details or {}).get("opening_hours"), "picture": pictures.shown(p),
                     # The guided tour, so it works offline (museum basements rarely have signal).
                     "tour": {k: v for k, v in t.items() if k not in ("fact_ids", "model")}
                     if (t := (p.details or {}).get("tour")) else None}
@@ -98,7 +99,8 @@ async def pack_data(s: AsyncSession, city: City) -> dict:
                   for f in facts],
         "sources": [{"id": x.id, "kind": x.kind, "title": x.title, "url": x.url, "licence": x.licence,
                      "author": x.author} for x in sources],
-        "attribution": sorted({ATTRIBUTION[x.kind] for x in sources if x.kind in ATTRIBUTION}),
+        "attribution": sorted({ATTRIBUTION[x.kind] for x in sources if x.kind in ATTRIBUTION} | (
+            {PICTURES} if any(pictures.shown(p) for p in sights) else set())),
     }
 
 

@@ -16,7 +16,7 @@ Widget app(Widget body) => ProviderScope(
 );
 
 void main() {
-  testWidgets('title, buttons and switch are one solid block from the top edge down', (t) async {
+  testWidgets('buttons and switch are one solid row from the top edge down', (t) async {
     t.view.physicalSize = const Size(1080, 2400);
     t.view.devicePixelRatio = 3;
     t.view.padding = const FakeViewPadding(top: 90);
@@ -32,7 +32,6 @@ void main() {
               right: 0,
               child: ChatHeader(
                 title: 'Saarthi',
-                icon: Iconsax.magic_star,
                 actions: [button('one'), button('two'), button('three')],
               ),
             ),
@@ -44,8 +43,8 @@ void main() {
     final block = t.getRect(find.byKey(ChatHeader.blockKey));
     expect(block.topLeft, Offset.zero);
     expect(block.width, 360);
-    expect(block.height, lessThan(140), reason: 'status bar 30 included');
-    final box = t.widget<AnimatedContainer>(find.byKey(ChatHeader.blockKey)).decoration! as BoxDecoration;
+    expect(block.height, lessThan(90), reason: 'status bar 30 included');
+    final box = t.widget<Container>(find.byKey(ChatHeader.blockKey)).decoration! as BoxDecoration;
     expect(box.color!.a, 1, reason: 'nothing shows through');
     final section = t.getRect(find.byType(ChatSectionSwitch));
     expect(block.contains(section.topLeft) && block.contains(section.bottomRight), isTrue);

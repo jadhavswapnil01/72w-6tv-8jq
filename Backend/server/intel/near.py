@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .cities import km
 from .geo import google
 from .geo.names import similar
+from .kb import pictures
 from .kb.guide import SERVICE
 from .models import Place
 from .small import heads
@@ -135,6 +136,7 @@ class Near:
     place_id: Optional[int] = None         # ours: a card with the guide's facts
     category: Optional[str] = None
     emergency: bool = False
+    picture: Optional[dict] = None         # a free one from our guide, with who took it
     source: str = "google"                 # google | own
 
     def json(self) -> dict:
@@ -222,7 +224,7 @@ async def _own(s: AsyncSession, kind: Optional[Kind], key: Optional[str], words:
         dd = p.details or {}
         out.append(Near(p.name, p.lat, p.lng, int(d), hours=dd.get("opening_hours"), phone=dd.get("phone"), place_id=p.id,
                         open_now=True if dd.get("opening_hours") == "24/7" else None, category=p.category,
-                        emergency=dd.get("emergency") in (True, "yes"), source="own"))
+                        emergency=dd.get("emergency") in (True, "yes"), picture=pictures.shown(p), source="own"))
     return out
 
 
@@ -237,7 +239,7 @@ def join(theirs: list[Near], ours: list[Near]) -> list[Near]:
             continue
         twin.place_id = twin.place_id or o.place_id
         twin.phone, twin.hours = twin.phone or o.phone, twin.hours or o.hours
-        twin.emergency = twin.emergency or o.emergency
+        twin.emergency, twin.picture = twin.emergency or o.emergency, twin.picture or o.picture
     return out
 
 

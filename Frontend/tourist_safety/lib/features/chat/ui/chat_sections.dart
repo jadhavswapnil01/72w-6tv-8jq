@@ -2,9 +2,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
+import '../../../app/theme/app_layout.dart';
+import '../../../app/theme/tokens.dart';
 import '../../../app/tour/spots.dart';
 import '../../../app/tour/tour.dart';
-import '../../../app/theme/tokens.dart';
 
 /// The Chat tab holds Saarthi (the assistant) and Messages (groups and direct chats).
 enum ChatSection { saarthi, messages }
@@ -32,18 +33,14 @@ abstract final class ChatSections {
   static final assistantUnread = ValueNotifier<bool>(false);
 }
 
-/// "Saarthi | Messages" switch.
+/// "Saarthi | Messages": two halves as wide as the wider word needs, and a thumb that slides to the one on show.
 class ChatSectionSwitch extends StatelessWidget {
-  const ChatSectionSwitch({super.key, this.inTour = false, this.expand = false});
+  const ChatSectionSwitch({super.key, this.inTour = false});
 
-  /// Its height when [expand] is on.
-  static const double wideHeight = 40;
+  static const double height = 38;
 
   /// The tour points at the Messages side of this one (each section has its own switch).
   final bool inTour;
-
-  /// Two equal halves across the whole width it is given (the header), instead of hugging the words.
-  final bool expand;
 
   @override
   Widget build(BuildContext context) {
@@ -51,49 +48,63 @@ class ChatSectionSwitch extends StatelessWidget {
     return ValueListenableBuilder<ChatSection>(
       valueListenable: ChatSections.current,
       builder: (context, section, _) => Container(
-        height: expand ? wideHeight : 36,
+        height: height,
         padding: const EdgeInsets.all(AppSpacing.xxs + 1),
-        decoration: BoxDecoration(
-          color: scheme.surfaceContainerHighest,
-          borderRadius: AppRadii.pillAll,
-        ),
-        child: Row(
-          mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
-          children: [
-            _half(
-              ValueListenableBuilder<bool>(
-                valueListenable: ChatSections.assistantUnread,
-                builder: (context, dot, _) => _Segment(
-                  label: 'Saarthi',
-                  selected: section == ChatSection.saarthi,
-                  section: ChatSection.saarthi,
-                  dot: dot,
+        decoration: BoxDecoration(color: scheme.surfaceContainerHighest, borderRadius: AppRadii.pillAll),
+        child: IntrinsicWidth(
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Positioned.fill(
+                child: AnimatedAlign(
+                  duration: AppLayout.motion(context, AppMotion.medium),
+                  curve: AppMotion.standard,
+                  alignment: section == ChatSection.saarthi ? AlignmentDirectional.centerStart : AlignmentDirectional.centerEnd,
+                  child: FractionallySizedBox(
+                    widthFactor: 0.5,
+                    heightFactor: 1,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(color: scheme.primary, borderRadius: AppRadii.pillAll),
+                    ),
+                  ),
                 ),
               ),
-            ),
-            _half(
-              ValueListenableBuilder<int>(
-                valueListenable: ChatSections.unread,
-                builder: (context, unread, _) {
-                  final side = _Segment(
-                    label: 'Messages',
-                    selected: section == ChatSection.messages,
-                    section: ChatSection.messages,
-                    badge: unread,
-                  );
-                  return inTour ? TourSpot(Spots.messages, child: side) : side;
-                },
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: ValueListenableBuilder<bool>(
+                      valueListenable: ChatSections.assistantUnread,
+                      builder: (context, dot, _) => _Segment(
+                        label: 'Saarthi',
+                        selected: section == ChatSection.saarthi,
+                        section: ChatSection.saarthi,
+                        dot: dot,
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: ValueListenableBuilder<int>(
+                      valueListenable: ChatSections.unread,
+                      builder: (context, unread, _) {
+                        final side = _Segment(
+                          label: 'Messages',
+                          selected: section == ChatSection.messages,
+                          section: ChatSection.messages,
+                          badge: unread,
+                        );
+                        return inTour ? TourSpot(Spots.messages, child: side) : side;
+                      },
+                    ),
+                  ),
+                ],
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
-}
-
-extension on ChatSectionSwitch {
-  Widget _half(Widget child) => expand ? Expanded(child: child) : child;
 }
 
 class _Segment extends StatelessWidget {
@@ -130,24 +141,15 @@ class _Segment extends StatelessWidget {
           HapticFeedback.selectionClick();
           ChatSections.current.value = section;
         },
-        child: AnimatedContainer(
-          duration: AppMotion.medium,
-          curve: AppMotion.standard,
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: selected ? scheme.primary : Colors.transparent,
-            borderRadius: AppRadii.pillAll,
-          ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md + 2),
           child: Row(
-            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Text(
-                label,
-                style: theme.textTheme.labelLarge?.copyWith(
-                  color: fg,
-                  fontWeight: FontWeight.w600,
-                ),
+              AnimatedDefaultTextStyle(
+                duration: AppLayout.motion(context, AppMotion.medium),
+                style: theme.textTheme.labelLarge!.copyWith(color: fg, fontWeight: FontWeight.w600),
+                child: Text(label, maxLines: 1),
               ),
               if (dot && !selected) ...[
                 const SizedBox(width: AppSpacing.xs),

@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Optional, Type, TypeVar
 
 import httpx
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from ..common import cache
 from ..common.http import client
@@ -730,6 +730,25 @@ def _fit(value: Any, node: dict, defs: dict) -> Any:
 def fit(model_cls: Type[BaseModel], data: Any) -> Any:
     full = model_cls.model_json_schema()
     return _fit(data, full, full.get("$defs", {}))
+
+
+def asks_for(*fields: str) -> ConfigDict:
+    """For a form whose [fields] have a default in the code: the model is still told to answer them. What it leaves out would
+    count as said otherwise."""
+    return ConfigDict(json_schema_extra=lambda schema: schema.update(required=list(fields)))
+
+
+def whole(form: Type[T], items: Any) -> list[T]:
+    """Those of [items] that are a whole [form]: one odd answer does not spoil the others. Raises ValueError when none is."""
+    out = []
+    for x in items if isinstance(items, list) else []:
+        try:
+            out.append(form.model_validate(x))
+        except ValidationError:
+            continue
+    if items and not out:
+        raise ValueError("no whole answer among them")
+    return out
 
 
 def _schema_hint(model_cls: Type[BaseModel]) -> str:

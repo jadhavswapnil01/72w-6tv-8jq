@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
+import '../../core/places/free_picture.dart';
 import '../../core/places/place_photos.dart' show PhotoPlace;
 import '../ai/rag/city_guides.dart';
 import '../ai/rag/city_guides_service.dart';
@@ -372,6 +373,7 @@ class PackPlace {
     this.googlePlaceId,
     this.hours,
     this.tour,
+    this.picture,
   });
 
   factory PackPlace.fromJson(Map<String, Object?> j) => PackPlace(
@@ -385,6 +387,7 @@ class PackPlace {
     googlePlaceId: j['google_place_id'] as String?,
     hours: j['hours_osm'] as String?,
     tour: (j['tour'] as Map?)?.cast<String, Object?>(),
+    picture: FreePicture.from(j['picture']),
   );
 
   final int id;
@@ -403,6 +406,7 @@ class PackPlace {
 
   /// The guided tour written for this place (server kb/tour.py), so the guide works offline.
   final Map<String, Object?>? tour;
+  final FreePicture? picture;
 
   String? get about {
     final s = card['summary'] ?? summary;
@@ -599,7 +603,7 @@ double distanceKm(double lat1, double lng1, double lat2, double lng2) {
 }
 
 String formatKm(double km) =>
-    km < 1 ? '${(km * 1000 / 50).round() * 50} m' : '${km.toStringAsFixed(km < 10 ? 1 : 0)} km';
+    km < 0.975 ? '${(km * 1000 / 50).round() * 50} m' : '${km.toStringAsFixed(km < 9.95 ? 1 : 0)} km';
 
 /// The offline city packs downloaded to this phone (see [CityGuides.downloadPack]).
 class CityPacks {

@@ -116,10 +116,7 @@ class _RouteCompareCardState extends State<RouteCompareCard> {
       minutes: r.minutes,
       km: r.km,
       line: r.line,
-      destination: (
-        at: d,
-        name: name is String && name.isNotEmpty ? name : 'there',
-      ),
+      destination: RouteStop(d, name is String && name.isNotEmpty ? name : 'there'),
       origin: _point('origin'),
       via: r.via,
       mode: '${widget.card['mode'] ?? 'walk'}',

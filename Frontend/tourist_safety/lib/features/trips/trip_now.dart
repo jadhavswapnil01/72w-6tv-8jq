@@ -9,7 +9,7 @@ import '../../core/ui/place_picture.dart';
 import '../../utils/app_colors.dart';
 import '../ai/assistant/assistant_screen.dart';
 import '../guide/city_pack.dart';
-import '../guide/guide_sheets.dart' show CategoryBand, placeIcon, showPlaceSheet;
+import '../guide/guide_sheets.dart' show CategoryBand, PlaceThumb, showPlaceSheet;
 import '../map/way_on_map.dart';
 import '../home/explore_card.dart' show DayPart, dayPartOf, goodNow, kmLabel, pickExplorePlaces;
 import '../onboarding/travel_style.dart';
@@ -350,7 +350,7 @@ class _PlaceRow extends StatelessWidget {
             padding: const EdgeInsets.all(AppSpacing.md),
             child: Row(
               children: [
-                IconDisc(placeIcon(place.category), size: 38),
+                PlaceThumb(place),
                 const SizedBox(width: AppSpacing.md),
                 Expanded(
                   child: Column(
@@ -402,7 +402,7 @@ class _MustTile extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(child: PlacePicture(place.photos, meanwhile: CategoryBand(place.category))),
+              Expanded(child: PlacePicture(place.photos, free: place.picture, meanwhile: CategoryBand(place.category))),
               Padding(
                 padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.sm, AppSpacing.md, AppSpacing.sm + 2),
                 child: Column(

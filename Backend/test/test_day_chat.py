@@ -14,6 +14,8 @@ CARD = {"type": "day_timeline", "id": "day_timeline:1", "title": "Day in Pune", 
         "stops": [{"key": "p1", "place_id": 1, "name": "Old Fort", "start": "09:00", "end": "10:30"},
                   {"key": "lunch", "kind": "break", "name": "Lunch", "start": "12:30", "end": "13:15"},
                   {"key": "p3", "place_id": 3, "name": "City Museum", "start": "13:30", "end": "15:00"}]}
+PICTURE = {"url": "/v2/guide/pictures/0123456789abcdef.webp", "small": "/v2/guide/pictures/0123456789abcdef-s.webp", "by": "Asha K",
+           "licence": "CC BY-SA 4.0", "link": "https://commons.wikimedia.org/wiki/File:Lake.jpg", "ratio": 1.5}
 
 
 def ctx(last=None, plan=None, heard=()):
@@ -200,8 +202,10 @@ def test_only_an_answer_that_hands_a_plan_over_is_short():
 
 def test_a_changed_card_comes_back_without_anything_a_plan_does_not_have():
     sent = {**CARD, "junk": "x", "stops": CARD["stops"][:1] + [{"name": "no time"}, {"name": "A" * 400, "start": "19:00", "end": "20:00", "html": "<b>"}]}
-    sent |= {"tips": [{"icon": "schedule", "text": "Closed on Mondays", "x": 1}, "y"], "more": [{"key": "p5", "name": "Lake", "lat": 18.5, "lng": 73.8}], "replaces": ["a", 5]}
+    sent |= {"tips": [{"icon": "schedule", "text": "Closed on Mondays", "x": 1}, "y"], "more": [{"key": "p5", "name": "Lake", "lat": 18.5, "lng": 73.8, "picture": PICTURE}], "replaces": ["a", 5]}
+    sent["stops"][2] |= {"picture": {**PICTURE, "small": "https://elsewhere.example/x.webp"}}
     kept = day_plan.clean(sent)
+    assert kept["more"][0]["picture"] == PICTURE and "picture" not in kept["stops"][1]                    # only pictures we gave out
     assert kept["tips"] == [{"icon": "schedule", "text": "Closed on Mondays"}] and kept["more"][0]["key"] == "p5" and kept["replaces"] == ["a"]
     assert [len(s["name"]) for s in kept["stops"]] == [8, 160] and "junk" not in kept and "html" not in kept["stops"][1]
     assert kept["asked"] == {"pace": "normal", "wishes": "history"} and kept["city_id"] == 7

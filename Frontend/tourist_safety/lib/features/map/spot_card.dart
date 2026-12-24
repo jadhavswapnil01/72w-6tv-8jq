@@ -10,9 +10,12 @@ import 'package:iconsax/iconsax.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme/tokens.dart';
+import '../../core/places/free_picture.dart';
+import '../../core/places/place_photos.dart' show PhotoPlace;
 import '../../core/places/places_client.dart';
 import '../../core/places/point_name.dart';
 import '../../core/ui/glance.dart';
+import '../../core/ui/place_picture.dart';
 import '../../utils/app_colors.dart';
 import '../../widgets/loading_skeleton.dart';
 import '../guide/city_pack.dart' show distanceKm;
@@ -20,6 +23,8 @@ import '../near/near.dart';
 import '../near/near_row.dart';
 import '../trips/trip_plan.dart';
 import 'google_maps.dart';
+import 'shown_route.dart';
+import 'spot_photos.dart';
 import 'stop_card.dart';
 import 'zone_line.dart';
 import 'zones_v2.dart';
@@ -32,6 +37,7 @@ class MapSpot {
     this.address,
     this.city,
     this.googleId,
+    this.picture,
     this.near,
     this.kind,
     this.held = false,
@@ -44,9 +50,12 @@ class MapSpot {
       address = p.address,
       city = null,
       googleId = p.googleId,
+      picture = p.picture,
       near = p,
       held = false,
       person = false;
+
+  MapSpot.ofDay(RouteStop s) : this(at: s.at, name: s.name, googleId: s.googleId, picture: s.picture);
 
   final LatLng at;
 
@@ -55,6 +64,9 @@ class MapSpot {
   final String? address;
   final String? city;
   final String? googleId;
+
+  /// The free photo of our guide, when it knows the place.
+  final FreePicture? picture;
 
   /// Opening times, stars and phone when it was found with "Show on map".
   final NearPlace? near;
@@ -66,8 +78,17 @@ class MapSpot {
   /// Somebody who needs help, not a place: nothing to add to the trip or to ask about.
   final bool person;
 
+  /// How its photos are found; null while nobody knows what stands here.
+  PhotoPlace? get photos => switch (name) {
+    final n? => (googleId: googleId, name: n, lat: at.latitude, lng: at.longitude),
+    null => null,
+  };
+
+  /// A place that people take photos of: no point somebody marked, and nobody who needs help.
+  bool get pictured => !person && (!held || googleId != null);
+
   MapSpot renamed(String to) =>
-      MapSpot(at: at, name: to, address: address, city: city, googleId: googleId, near: near, kind: kind, held: held);
+      MapSpot(at: at, name: to, address: address, city: city, googleId: googleId, picture: picture, near: near, kind: kind, held: held);
 
   TripSpot toTrip() => TripSpot(
     name: name ?? 'Pinned place',
@@ -184,22 +205,23 @@ class SpotCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final s = spot, z = zone, near = spot.near;
     final color = s.kind?.color ?? AppColors.primary;
+    final sign = IconDisc(
+      s.kind?.icon ??
+          (s.person
+              ? Iconsax.user
+              : s.held
+              ? Icons.push_pin_outlined
+              : Iconsax.location),
+      color: s.person ? AppColors.error : color,
+      size: 42,
+    );
     final head = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        IconDisc(
-          s.kind?.icon ??
-              (s.person
-                  ? Iconsax.user
-                  : s.held
-                  ? Icons.push_pin_outlined
-                  : Iconsax.location),
-          color: s.person ? AppColors.error : color,
-          size: 42,
-        ),
+        // On the way there the map needs the room: the photo is small.
+        if (forWay) SightThumb(s.picture, sign: sign, size: 42, large: s.photos) else sign,
         const SizedBox(width: AppSpacing.md),
         Expanded(
           child: Column(
@@ -246,14 +268,9 @@ class SpotCard extends StatelessWidget {
       minimumSize: const Size.fromHeight(46),
       shape: RoundedRectangleBorder(borderRadius: AppRadii.mdAll),
     );
-    return Container(
-      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.62),
-      decoration: BoxDecoration(
-        color: scheme.surface,
-        borderRadius: AppRadii.xlAll,
-        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.14), blurRadius: 28, offset: const Offset(0, 8))],
-      ),
-      child: SingleChildScrollView(
+    return MapCard(
+      photos: SpotPhotos(s.photos, free: s.picture, wanted: s.pictured && !forWay),
+      child: Padding(
         padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.md, AppSpacing.md, AppSpacing.lg),
         child: Column(
           mainAxisSize: MainAxisSize.min,

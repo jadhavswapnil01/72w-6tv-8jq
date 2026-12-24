@@ -35,6 +35,7 @@ import '../features/onboarding/travel_style.dart';
 import '../features/guide/tour/tour_screen.dart';
 import '../features/guide/city_guide_screen.dart';
 import '../features/map/zone_screen.dart';
+import '../features/map/zones_v2.dart' show legacyZoneIdOffset;
 import '../features/mesh/mesh_status_screen.dart';
 import '../features/sos/mesh_sos_detail_screen.dart';
 import '../features/sos/sos_screen.dart';
@@ -338,7 +339,12 @@ GoRouter buildRouter(AuthState auth) {
       ),
       screen(
         '/alerts/:alertId',
-        (state) => AlertDetailScreen(alertId: state.pathParameters['alertId']!),
+        (state) {
+          final id = state.pathParameters['alertId']!;
+          // An area of ours has a page that also says what to do, why, and who reported it.
+          final zone = (int.tryParse(id) ?? 0) - legacyZoneIdOffset;
+          return zone > 0 ? ZoneScreen(zoneId: zone) : AlertDetailScreen(alertId: id);
+        },
       ),
       // CHANGED: the SOS screen rises over the app (vertical shared axis).
       screen(

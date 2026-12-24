@@ -6,8 +6,7 @@ import '../theme/tokens.dart';
 double topScrimExtent(EdgeInsets padding) => padding.top + 72;
 
 /// Height of the bottom scrim: the bar, 24 dp above it, and the system navigation inset.
-double bottomScrimExtent(EdgeInsets padding) =>
-    AppBars.bottomHeight + 24 + padding.bottom;
+double bottomScrimExtent(EdgeInsets padding) => AppBars.bottomSpace(padding) + 24 - AppBars.bottomRise;
 
 /// Hides content scrolling under the status bar (filled with the page background) and fades it
 /// out under the floating top bar.

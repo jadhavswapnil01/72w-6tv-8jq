@@ -170,7 +170,7 @@ class TourLater with WidgetsBindingObserver {
             0,
             pad.top + AppBars.topHeight + AppBars.gap,
             screen.right,
-            screen.bottom - pad.bottom - AppBars.bottomHeight - AppBars.gap,
+            screen.bottom - AppBars.bottomSpace(pad) + AppBars.bottomRise,
           );
     final seen = at.intersect(clear);
     if (seen.width < at.width * 0.6 || seen.height <= 0) return null;

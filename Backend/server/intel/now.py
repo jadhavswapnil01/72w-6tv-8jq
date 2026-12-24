@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .alerts import (IST, LEVEL_LABEL, LEVEL_RANK, _clock, _day, _peak, _span, _watch, score)
 from .cities import km
 from .models import City, Fact, Place, Zone
+from .signals.zones import TOLD
 
 logger = logging.getLogger(__name__)
 
@@ -107,7 +108,7 @@ async def _zones_near(s: AsyncSession, points: list[tuple[float, float, float]],
     for lat, lng, radius_km in points:
         pt = func.ST_SetSRID(func.ST_MakePoint(lng, lat), 4326)
         rows = (await s.execute(select(Zone).where(
-            Zone.deleted.is_(False), Zone.valid_until > now, Zone.kind != "past",
+            Zone.deleted.is_(False), Zone.valid_until > now, Zone.kind.notin_(TOLD),
             func.ST_DWithin(func.Geography(Zone.geom), func.Geography(pt), radius_km * 1000.0)).limit(200))).scalars()
         for z in rows:
             found[z.id] = z

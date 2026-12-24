@@ -169,8 +169,8 @@ def _when_text(z: Zone, now: datetime) -> str:
 
 def score(z: Zone, w: dict, now: datetime, weight: float = 1.0) -> Optional[dict]:
     """How much zone `z` matters to the traveller behind watch `w` (None: not at all)."""
-    if z.kind == "diffuse":
-        return None          # history zones are drawn on the map and checked on the phone, never pushed
+    if z.kind in ("diffuse", "note"):
+        return None          # history zones are drawn on the map and checked on the phone, never pushed; a note concerns no place
     peak, at = _peak(z, now)
     if peak is None:
         return None
@@ -336,7 +336,7 @@ async def _deliver(z: Zone, now: datetime, stats: dict) -> None:
 async def _cleared(z: Zone, now: datetime, stats: dict) -> None:
     """A zone was refuted or ended: whoever was pushed about it in the last 12 hours sees it cleared."""
     r = cache.redis()
-    if z.kind == "past":                         # it was told as over already
+    if z.kind in ("past", "note"):               # it was told as over already, or never told
         await r.delete(f"intel:zone_told:{z.id}")
         return
     for m in await r.smembers(f"intel:zone_told:{z.id}"):

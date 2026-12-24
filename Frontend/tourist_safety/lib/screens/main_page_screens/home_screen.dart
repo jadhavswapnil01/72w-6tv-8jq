@@ -409,7 +409,7 @@ Future<void> _refreshAll() async {
                         ),
                       ),
                     ),
-                    const SizedBox(height: 140),
+                    SizedBox(height: AppBars.bottomSpace(MediaQuery.paddingOf(context)) + AppSpacing.xl),
                   ],
                 ),
               ),

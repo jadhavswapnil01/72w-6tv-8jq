@@ -25,7 +25,7 @@ void main() {
     expect(AppBars.horizontalMargin, 12);
     expect(AppBars.radius, 22);
     expect(AppBars.topHeight, 56);
-    expect(AppBars.bottomHeight, 68);
+    expect(AppBars.bottomHeight, 54);
   });
 
   group('bar shadows', () {

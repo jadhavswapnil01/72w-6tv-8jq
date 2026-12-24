@@ -1,11 +1,12 @@
-"""Saarthi as a guide (`/v2/guide`): the guided tour of a place, and the guide-worthy places around the traveller."""
+"""Saarthi as a guide (`/v2/guide`): the guided tour of a place, the guide-worthy places around the traveller, pictures of sights."""
 from __future__ import annotations
 
 import asyncio
 import logging
+from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import text
 
 from server.db import Tourist
@@ -13,7 +14,7 @@ from server.routers.auth import get_current_user
 
 from ..intel import db as intel_db
 from ..intel.common import cache
-from ..intel.kb import tour
+from ..intel.kb import pictures, tour
 from ..intel.models import City, Place
 
 logger = logging.getLogger(__name__)
@@ -62,6 +63,28 @@ async def get_tour(place_id: int, _: Tourist = Depends(get_current_user)):
                 task.add_done_callback(_writing.discard)
             return JSONResponse({"building": True, "place": tour.view(p, {}, city)["place"]}, status_code=202)
         return tour.view(p, t, city)
+
+
+@router.get("/pictures/{name}")
+async def picture(name: str):
+    """A free picture of a sight (`picture` of a place in the guide, in a card, in a plan). Open to everybody, and the same for ever
+    under this name: phones and servers in between keep it."""
+    file = pictures.path(name)
+    if file is None:
+        raise HTTPException(404, "No such picture")
+    return FileResponse(file, media_type="image/webp", headers={"Cache-Control": "public, max-age=31536000, immutable"})
+
+
+@router.get("/photo")
+async def photo(name: str = Query(..., min_length=2, max_length=200), lat: float = Query(..., ge=-90, le=90),
+                lng: float = Query(..., ge=-180, le=180), place_id: Optional[int] = Query(None),
+                google_id: Optional[str] = Query(None, max_length=255), _: Tourist = Depends(get_current_user)):
+    """The free picture of a place somebody opened on the map, when it is a sight of the guide; {} for any other. The phone asks
+    before it loads a photo from Google, which costs."""
+    _ready()
+    async with intel_db.session() as s:
+        p = await pictures.sight(s, name, lat, lng, place_id=place_id, google_id=google_id)
+        return {"place_id": p.id, "picture": pictures.shown(p)} if p is not None else {}
 
 
 @router.get("/near")

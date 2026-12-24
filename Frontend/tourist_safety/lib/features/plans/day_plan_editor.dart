@@ -14,10 +14,10 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/theme/tokens.dart';
 import '../../core/net/connectivity_service.dart';
 import '../../core/ui/motion.dart';
+import '../../core/ui/place_picture.dart';
 import '../../core/ui/presentation.dart';
 import '../../utils/app_colors.dart';
 import '../../widgets/app_feedback.dart';
-import '../guide/guide_sheets.dart' show placeIcon;
 import '../trips/trip_plan.dart' show dayText, daysBetween;
 import 'day_map.dart';
 import 'day_plan.dart';
@@ -694,23 +694,88 @@ class _Others extends StatelessWidget {
           style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
         ),
         const SizedBox(height: AppSpacing.sm),
-        Wrap(
-          spacing: AppSpacing.sm,
-          runSpacing: AppSpacing.xs,
-          children: [
-            for (final p in places)
-              ActionChip(
-                avatar: Icon(
-                  p.isMeal ? Icons.restaurant_outlined : placeIcon(p.category ?? ''),
-                  size: 16,
-                  color: AppColors.primary,
-                ),
-                label: Text(p.name),
-                onPressed: () => onPut(p),
-              ),
-          ],
+        SizedBox(
+          height: _Other.band + MediaQuery.textScalerOf(context).scale(56),
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            clipBehavior: Clip.none,
+            itemCount: places.length,
+            separatorBuilder: (_, _) => const SizedBox(width: AppSpacing.sm),
+            itemBuilder: (_, i) => _Other(places[i], key: ValueKey(places[i].key), onPut: () => onPut(places[i])),
+          ),
         ),
       ],
+    ),
+  );
+}
+
+/// One of them: a tap puts it into the day.
+class _Other extends StatelessWidget {
+  const _Other(this.place, {super.key, required this.onPut});
+
+  /// The height of its picture.
+  static const band = 84.0;
+
+  final DayStep place;
+  final VoidCallback onPut;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: 'Put in ${place.name}',
+    excludeSemantics: true,
+    child: SizedBox(
+      width: 136,
+      child: Material(
+        color: AppColors.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: AppRadii.lgAll,
+          side: BorderSide(color: AppColors.border),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onPut,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                height: band,
+                width: double.infinity,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    PlacePicture(place.photos, free: place.picture, google: false, meanwhile: StepSignBand(place)),
+                    Positioned(
+                      top: AppSpacing.xs + 2,
+                      right: AppSpacing.xs + 2,
+                      child: Container(
+                        width: 26,
+                        height: 26,
+                        decoration: BoxDecoration(color: AppColors.primary, shape: BoxShape.circle),
+                        child: Icon(Icons.add_rounded, size: 18, color: AppColors.onPrimary),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm + 2),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      place.name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 13, height: 1.25, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     ),
   );
 }

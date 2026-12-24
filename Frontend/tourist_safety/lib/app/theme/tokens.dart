@@ -41,13 +41,22 @@ abstract final class AppMotion {
   static const Curve standard = Curves.easeInOutCubic;
 }
 
-/// Geometry shared by the floating top bar and bottom bar.
+/// Geometry shared by the floating top bar and bottom bar. Both stand in the way of what they float over: they stay low.
 abstract final class AppBars {
   static const double horizontalMargin = 12;
   static const double radius = 22;
   static const double topHeight = 56;
-  static const double bottomHeight = 68;
+  static const double bottomHeight = 54;
+
+  /// How far the bottom bar rises in its middle, around the SOS button.
+  static const double bottomRise = 8;
   static const double gap = 8;
+
+  /// Between the bottom bar and the system's own.
+  static const double bottomGap = 6;
+
+  /// What the bottom bar takes from the foot of the screen, the system's bar included.
+  static double bottomSpace(EdgeInsets padding) => padding.bottom + bottomGap + bottomHeight + bottomRise;
 
   /// Room kept below a top bar for its edge shadow.
   static const double shadowRoom = 8;

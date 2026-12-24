@@ -25,6 +25,7 @@ from ..llm import LLMError, run_json
 from ..models import City, Fact, Place
 from ..web import wiki
 from ..web.search import web_search
+from . import pictures
 
 logger = logging.getLogger(__name__)
 
@@ -271,7 +272,7 @@ def view(p: Place, tour: dict, city: Optional[City] = None) -> dict:
     d = p.details or {}
     card = d.get("card") or {}
     return {"place": {"id": p.id, "name": p.name, "category": p.category, "city": city.name if city else None,
-                      "city_id": p.city_id, "lat": p.lat, "lng": p.lng, "image_url": p.image_url,
+                      "city_id": p.city_id, "lat": p.lat, "lng": p.lng, "picture": pictures.shown(p),
                       "hours": card.get("hours") or d.get("opening_hours"), "tickets": card.get("tickets"),
                       "google_place_id": p.google_place_id},
             "tour": {k: v for k, v in tour.items() if k not in ("fact_ids", "model")}}

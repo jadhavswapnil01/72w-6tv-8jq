@@ -261,7 +261,7 @@ def osm_facts(place: Place) -> list[FactItem]:
 
 async def put_right(s: AsyncSession, city: City) -> int:
     """Facts about the town that were hung on a place of a similar name become facts of the town again."""
-    places = {p.id: p for p in (await s.execute(select(Place).where(Place.city_id == city.id))).scalars()}
+    places = {p.id: p for p in (await s.execute(select(Place).where(Place.city_id == city.id, Place.status == "active"))).scalars()}
     index, n = PlaceIndex(list(places.values()), city), 0
     for f in (await s.execute(select(Fact).where(Fact.city_id == city.id, Fact.place_id.is_not(None)))).scalars():
         if f.place_id in places and index.misplaced(f, places[f.place_id]):
@@ -271,7 +271,7 @@ async def put_right(s: AsyncSession, city: City) -> int:
 
 async def from_skeleton(s: AsyncSession, city: City) -> dict:
     """Facts from Wikivoyage (sections and listings) and map tags. Idempotent through upsert merging."""
-    places = list((await s.execute(select(Place).where(Place.city_id == city.id))).scalars().all())
+    places = list((await s.execute(select(Place).where(Place.city_id == city.id, Place.status == "active"))).scalars().all())
     index = PlaceIndex(places, city)
     sources = {k.kind: k for k in (await s.execute(select(KbSource).where(KbSource.city_id == city.id))).scalars()}
     total = {"facts": 0}

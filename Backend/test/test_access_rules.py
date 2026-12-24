@@ -29,6 +29,7 @@ PUBLIC = {
     ("GET", "/app/download/{token}"): "the update file; the link carries a random token",
     ("POST", "/app/logs"): "write only, small and rate limited; problems happen before sign-in too",
     ("GET", "/models/catalog"): "list of downloadable models",
+    ("GET", "/v2/guide/pictures/{name}"): "free pictures of sights, for everybody",
     ("GET", "/mesh/authority"): "public key",
     ("GET", "/knowledge-base/list"): "city guides are public reading",
     ("GET", "/knowledge-base/get-kb/{city_name}"): "city guides are public reading",

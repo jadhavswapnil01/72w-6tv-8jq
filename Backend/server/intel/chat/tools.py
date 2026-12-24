@@ -577,11 +577,13 @@ async def t_safety_check(ctx: Ctx, place: Optional[str] = None, city: Optional[s
     at_traveller = ctx.lat is not None and (lat, lng) == (ctx.lat, ctx.lng)
     radius = 2500 if (p or at_traveller) else 6000
     rows = await zone_mod.zones_at(ctx.s, lat, lng, at=datetime.now(timezone.utc), radius_m=radius)
-    zones_out, lately, top = [], [], "clear"
+    zones_out, lately, known, top = [], [], [], "clear"
     for z, lvl, d in sorted(rows, key=lambda r: r[2])[:12]:
         if z.kind == "past" and len(lately) < 3:
             lately.append({"title": z.title, "when": zone_mod.days_ago(z.valid_from, datetime.now(timezone.utc)), "distance_m": int(d),
                            "summary": z.summary})
+        if z.kind == "note" and len(known) < 2 and z.title not in {x["title"] for x in known}:
+            known.append({"title": z.title, "summary": z.summary, "advice": z.advice})
         if not lvl or len(zones_out) >= 8:
             continue
         cat = CATEGORIES.get(z.category)
@@ -607,6 +609,7 @@ async def t_safety_check(ctx: Ctx, place: Optional[str] = None, city: Optional[s
     points = [{"icon": z["icon"], "text": f"{z['title']}" + (f" ({z['when']})" if z.get("when") else "")}
               for z in zones_out[:4]]
     points += [{"icon": "info", "text": f"{x['title']}, {x['when']}: happened once"} for x in lately[:2]]
+    points += [{"icon": "info", "text": f"{x['title']}: {x['advice']}"} for x in known[:1]]
     if not points:
         points = [{"icon": "verified_user", "text": "Usual care: keep valuables close, use registered taxis at night."}]
     ctx.add_block(blocks.safety_brief(top, headline, points, zones_out))
@@ -614,8 +617,10 @@ async def t_safety_check(ctx: Ctx, place: Optional[str] = None, city: Optional[s
         ctx.add_block(blocks.map_preview((lat, lng), [{"lat": lat, "lng": lng, "label": label, "icon": "place"}],
                                          zone_ids=[z["id"] for z in zones_out if not z["whole_town"]], title=f"Zones near {label}"))
     return {"where": label, "overall": top, "zones": zones_out, "recent_incidents": events, "happened_once": lately,
+            "good_to_know": known,
             "note": "Zones come from news, official alerts and authorities; 'checking' ones are not confirmed. What is in "
-                    "happened_once is over: tell it as information, not as a danger."}
+                    "happened_once is over: tell it as information, not as a danger. What is in good_to_know can reach anybody "
+                    "anywhere: it says nothing about this place."}
 
 
 async def t_weather(ctx: Ctx, place: Optional[str] = None) -> dict:

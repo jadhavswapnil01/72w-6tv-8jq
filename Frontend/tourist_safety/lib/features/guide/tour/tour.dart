@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/places/free_picture.dart';
+import '../../../core/places/place_photos.dart' show PhotoPlace;
 import '../../ai/assistant/chat_v2_api.dart';
 import '../city_pack.dart';
 
@@ -117,6 +119,7 @@ class TourPlace {
     this.hours,
     this.tickets,
     this.googlePlaceId,
+    this.picture,
   });
 
   static TourPlace? fromJson(Object? raw) {
@@ -133,6 +136,7 @@ class TourPlace {
       hours: _text(j['hours']),
       tickets: _text(j['tickets']),
       googlePlaceId: _text(j['google_place_id']),
+      picture: FreePicture.from(j['picture']),
     );
   }
 
@@ -147,6 +151,7 @@ class TourPlace {
     hours: p.field('hours') ?? p.hours,
     tickets: p.field('tickets'),
     googlePlaceId: p.googlePlaceId,
+    picture: p.picture,
   );
 
   final int id;
@@ -159,6 +164,10 @@ class TourPlace {
   final String? hours;
   final String? tickets;
   final String? googlePlaceId;
+  final FreePicture? picture;
+
+  /// How Google's photos of it are found.
+  PhotoPlace get photos => (googleId: googlePlaceId, name: name, lat: lat, lng: lng);
 }
 
 String? _text(Object? v) => v == null || '$v'.trim().isEmpty ? null : '$v'.trim();

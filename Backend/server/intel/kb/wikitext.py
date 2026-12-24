@@ -68,16 +68,12 @@ def clean(value: str) -> str:
 
 
 def listings(text: str) -> Iterator[dict]:
-    """Every listing template with its section ("See", "Eat"...) and cleaned fields."""
-    section = ""
-    heads = [(m.start(), m.group(1).strip()) for m in re.finditer(r"^==+\s*([^=]+?)\s*==+\s*$", text, re.M)]
+    """Every listing template with the chapter it stands in ("See", "Get around") and cleaned fields."""
+    chapters = [(m.start(), m.group(1).strip().lower()) for m in re.finditer(r"^==\s*([^=]+?)\s*==\s*$", text, re.M)]
     for m in re.finditer(r"\{\{\s*(\w+)\s*\n?\s*\|", text):
         name = m.group(1).lower()
         if name not in LISTINGS:
             continue
-        for pos, h in heads:
-            if pos < m.start():
-                section = h
         end = _end_of_template(text, m.start())
         body = text[m.start() + 2:end - 2]
         params = _split_params(body)[1:]
@@ -89,7 +85,7 @@ def listings(text: str) -> Iterator[dict]:
         if not fields.get("name"):
             continue
         fields["type"] = fields.get("type") or name
-        fields["section"] = section
+        fields["chapter"] = next((h for pos, h in reversed(chapters) if pos < m.start()), "")
         for k in ("lat", "long"):
             try:
                 fields[k] = float(fields[k]) if fields.get(k) else None

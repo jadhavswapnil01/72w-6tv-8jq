@@ -62,7 +62,8 @@ async def zones_sync(bbox: str, since: int = Query(0, ge=0), kinds: str = Query(
     sb, wb, nb, eb = _bbox(bbox)
     now = datetime.now(timezone.utc)
     env = func.ST_MakeEnvelope(wb, sb, eb, nb, 4326)
-    unseen = ("town",) if "past" in kinds.split(",") else zone_mod.NOTICES      # never drawn, or not known to this app
+    known = set(kinds.split(",")) & {"past"}
+    unseen = tuple(k for k in zone_mod.NOTICES if k not in known)      # never drawn, or not known to this app
     q = select(Zone).where(Zone.seq > since, Zone.geom.op("&&")(env))
     if since == 0:
         q = q.where(Zone.deleted.is_(False), Zone.valid_until > now, Zone.kind.notin_(unseen))
@@ -92,6 +93,8 @@ async def zones_at(lat: float = Query(..., ge=-90, le=90), lng: float = Query(..
     found = await zone_mod.zones_at(s, lat, lng, now, radius_m)
     out = []
     for z, lvl, dist in found:
+        if z.kind == "note":
+            continue                             # it is about no place
         j = zone_mod.zone_json(z, at=now)
         j["distance_m"] = round(dist)
         j["inside"] = dist <= 0.5
@@ -313,6 +316,7 @@ async def place_detail(place_id: int, _: Tourist = Depends(get_current_user),
                        s: AsyncSession = Depends(intel_db.get_session)):
     """One place: its card and every fact known about it, each with where it came from and when."""
     _ready()
+    from ..intel.kb import pictures
     from ..intel.kb.export import cites
     p = await s.get(Place, place_id)
     if p is None:
@@ -322,7 +326,7 @@ async def place_detail(place_id: int, _: Tourist = Depends(get_current_user),
     d = p.details or {}
     return {"id": p.id, "city_id": p.city_id, "name": p.name, "aliases": p.aliases, "category": p.category,
             "lat": p.lat, "lng": p.lng, "popularity": p.popularity, "summary": p.summary, "card": d.get("card"),
-            "phone": d.get("phone"), "website": d.get("website"), "hours_osm": d.get("opening_hours"),
+            "phone": d.get("phone"), "website": d.get("website"), "hours_osm": d.get("opening_hours"), "picture": pictures.shown(p),
             "facts": [{"id": f.id, "topic": f.topic, "key": f.key, "text": f.text, "value": f.value,
                        "confidence": f.confidence, "status": f.status, "sources": f.n_sources,
                        "seen": f.observed_at.isoformat() if f.observed_at else None,

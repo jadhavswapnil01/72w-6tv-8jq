@@ -1,12 +1,10 @@
 // lib/features/map/marker_icon_cache.dart
 //
-// Marker bitmaps are decoded/painted once per (asset, size, pixel ratio) instead of for every
-// marker on every rebuild. Failures are not cached.
+// Marker bitmaps are painted once per look, size and pixel ratio instead of for every marker on every rebuild. Failures are
+// not cached.
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 class MarkerIconCache {
@@ -15,55 +13,31 @@ class MarkerIconCache {
 
   final _cache = <String, Future<BitmapDescriptor>>{};
 
+  /// Numbered pins lean and stand in many ways; the ones used last are worth keeping.
+  static const _most = 240;
+
   void clear() => _cache.clear();
 
   Future<BitmapDescriptor> _once(String key, Future<BitmapDescriptor> Function() make) {
-    return _cache.putIfAbsent(key, () {
-      return make().catchError((Object e) {
-        debugPrint('[markers] $key: $e');
-        _cache.remove(key);
-        return BitmapDescriptor.defaultMarker;
+    if (_cache.remove(key) case final had?) return _cache[key] = had;
+    if (_cache.length >= _most) _cache.remove(_cache.keys.first);
+    return _cache[key] = make().catchError((Object e) {
+      debugPrint('[markers] $key: $e');
+      _cache.remove(key);
+      return BitmapDescriptor.defaultMarker;
+    });
+  }
+
+  /// What [paint] draws around the point it marks, which is the origin; [box] is how far that reaches, in dp.
+  Future<BitmapDescriptor> painted(String key, Rect box, double dpr, void Function(Canvas canvas) paint) =>
+      _once('p|$key|$dpr', () {
+        final recorder = ui.PictureRecorder();
+        final canvas = Canvas(recorder)
+          ..scale(dpr, dpr)
+          ..translate(-box.left, -box.top);
+        paint(canvas);
+        return _done(recorder, box.width, box.height, dpr);
       });
-    });
-  }
-
-  /// A PNG asset scaled to [logicalWidth] dp.
-  Future<BitmapDescriptor> asset(String path, {required double logicalWidth, required double dpr}) {
-    return _once('a|$path|$logicalWidth|$dpr', () async {
-      final data = await rootBundle.load(path);
-      final codec = await ui.instantiateImageCodec(
-        data.buffer.asUint8List(),
-        targetWidth: (logicalWidth * dpr).round(),
-      );
-      final frame = await codec.getNextFrame();
-      final bytes = await frame.image.toByteData(format: ui.ImageByteFormat.png);
-      // Drawn at device pixels: the ratio makes the map show it at its dp size, not 2-3x bigger.
-      return BitmapDescriptor.bytes(bytes!.buffer.asUint8List(), imagePixelRatio: dpr);
-    });
-  }
-
-  /// The drawn pin used past the 25 asset pins (and when an asset is missing).
-  Future<BitmapDescriptor> numbered(int number, Color color, double dpr) {
-    return _once('n|$number|${color.toARGB32()}|$dpr', () async {
-      const size = Size(35, 48);
-      final recorder = ui.PictureRecorder();
-      final canvas = Canvas(recorder)..scale(dpr, dpr);
-      final path = Path()
-        ..moveTo(size.width / 2, size.height)
-        ..quadraticBezierTo(0, size.height * 0.6, size.width / 2, 0)
-        ..quadraticBezierTo(size.width, size.height * 0.6, size.width / 2, size.height);
-      canvas.drawPath(path, Paint()..color = color);
-      canvas.drawCircle(Offset(size.width / 2, size.width / 2 - 2), size.width * 0.3, Paint()..color = Colors.white);
-      final tp = TextPainter(
-        text: TextSpan(text: '$number', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: color)),
-        textDirection: ui.TextDirection.ltr,
-      )..layout();
-      tp.paint(canvas, Offset(size.width / 2 - tp.width / 2, size.width / 2 - tp.height / 2 - 2));
-      final img = await recorder.endRecording().toImage((size.width * dpr).toInt(), (size.height * dpr).toInt());
-      final data = await img.toByteData(format: ui.ImageByteFormat.png);
-      return BitmapDescriptor.bytes(data!.buffer.asUint8List(), imagePixelRatio: dpr);
-    });
-  }
 
   /// The pin of a point somebody holds or taps: a drop with a white eye, larger than the trip's own pins.
   Future<BitmapDescriptor> drop(Color color, double dpr) => _once('d|${color.toARGB32()}|$dpr', () async {
@@ -90,6 +64,36 @@ class MarkerIconCache {
     return _done(recorder, w, h, dpr);
   });
 
+  /// The traveller, as Google draws it: a blue dot with a white ring. [live]: the phone finds it now; else it is the last place
+  /// that is known, and says so with a small clock.
+  Future<BitmapDescriptor> me(double dpr, {required bool live}) {
+    final r = live ? 8.5 : 12.0;
+    return painted('me|$live', Rect.fromCircle(center: Offset.zero, radius: r + 4), dpr, (canvas) {
+      canvas
+        ..drawCircle(
+          const Offset(0, 1),
+          r + 0.5,
+          Paint()
+            ..color = const Color(0x59000000)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2),
+        )
+        ..drawCircle(Offset.zero, r, Paint()..color = Colors.white)
+        ..drawCircle(Offset.zero, r - 2.5, Paint()..color = const Color(0xFF1A73E8));
+      if (live) return;
+      const icon = Icons.schedule_rounded;
+      final sign = TextPainter(
+        text: TextSpan(
+          text: String.fromCharCode(icon.codePoint),
+          style: TextStyle(fontSize: 14, height: 1, fontFamily: icon.fontFamily, package: icon.fontPackage, color: Colors.white),
+        ),
+        textDirection: ui.TextDirection.ltr,
+      )..layout();
+      sign
+        ..paint(canvas, -Offset(sign.width / 2, sign.height / 2))
+        ..dispose();
+    });
+  }
+
   /// A place found near the traveller: the sign of its kind in a coloured disc, [d] wide.
   Future<BitmapDescriptor> disc(IconData icon, Color color, double dpr, {double d = 34}) =>
       _once('k|${icon.codePoint}|${color.toARGB32()}|$dpr|$d', () async {
@@ -113,6 +117,7 @@ class MarkerIconCache {
   Future<BitmapDescriptor> _done(ui.PictureRecorder recorder, double w, double h, double dpr) async {
     final img = await recorder.endRecording().toImage((w * dpr).ceil(), (h * dpr).ceil());
     final data = await img.toByteData(format: ui.ImageByteFormat.png);
+    img.dispose();
     return BitmapDescriptor.bytes(data!.buffer.asUint8List(), imagePixelRatio: dpr);
   }
 
@@ -130,9 +135,7 @@ class MarkerIconCache {
         textDirection: ui.TextDirection.ltr,
       )..layout();
       tp.paint(canvas, Offset(d / 2 - tp.width / 2, d / 2 - tp.height / 2));
-      final img = await recorder.endRecording().toImage((d * dpr).toInt(), (d * dpr).toInt());
-      final data = await img.toByteData(format: ui.ImageByteFormat.png);
-      return BitmapDescriptor.bytes(data!.buffer.asUint8List(), imagePixelRatio: dpr);
+      return _done(recorder, d, d, dpr);
     });
   }
 }

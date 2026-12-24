@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..cities import km, norm
 from ..geo import names
-from ..kb import guide
+from ..kb import guide, pictures
 from ..models import City, Fact, Place, Zone
 from ..now import OUTDOOR, _bad_zone, _zones_near
 from ..trips.advice import EARLY_MIN
@@ -284,12 +284,14 @@ def _of_day(hhmm: str) -> int:
     return int(hhmm[:2]) * 60 + int(hhmm[3:5])
 
 
-def _once(places: list, facts: dict[int, list]) -> list:
-    """Each place once: the map and the guide sometimes have it twice under one name."""
+def _once(places: list, facts: dict[int, list], towns: Iterable[str] = ()) -> list:
+    """Each place once: the map and the guide sometimes have it twice under one name, and a fort is also the hill it stands on."""
     keep: list = []
+    drop = {w for t in towns for w in re.findall(r"[a-z]{3,}", t.lower())}
     for p in sorted(places, key=lambda p: (-len(facts.get(p.id, ())), -(p.popularity or 0))):
-        n = norm(p.name)
-        if not any((d := km(p.lat, p.lng, k.lat, k.lng)) < 1.5 and (n == norm(k.name) or (d < 0.3 and names.similar(p.name, k.name)))
+        n = names.plain(p.name)
+        if not any((d := km(p.lat, p.lng, k.lat, k.lng)) < 1.5 and (n == names.plain(k.name) or (d < 0.3 and names.similar(p.name, k.name))
+                                                                   or names.same_sight(p.name, k.name, d, drop))
                    for k in keep if abs(p.lat - k.lat) < 0.015):
             keep.append(p)
     return keep
@@ -353,7 +355,7 @@ def _one_day(town: Town, ask: Ask, day: date, now: datetime, here: Optional[Poin
     most, longer = PACE.get(ask.pace or "normal", PACE["normal"])
     morning = datetime.combine(day, datetime.min.time(), tzinfo=IST).replace(hour=9)
     towns = [city.name, *(city.aliases or [])]
-    places = _once(town.places, town.facts)
+    places = _once(town.places, town.facts, towns)
 
     def stop_of(p: Any, **more) -> Stop:
         facts = town.facts.get(p.id, [])
@@ -719,7 +721,7 @@ def _row(town: Town, m: Made, i: int, v: Visit, diet: str) -> dict:
     if p is not None:
         closes = next((b for a, b in about["open"] if a <= v.start < b), None) if about["sure"] else None
         ticket = about.get("ticket")
-        row.update(place_id=p.id, category=p.category, icon=CATEGORY_ICONS.get(p.category, "place"), image=p.image_url)
+        row.update(place_id=p.id, category=p.category, icon=CATEGORY_ICONS.get(p.category, "place"), picture=pictures.shown(p))
         if closes and closes < 23 * 60:
             row["closes"] = _hhmm(closes)
         if ticket is not None:
@@ -740,7 +742,8 @@ def _day_card(town: Town, m: Made, diet: str) -> dict:
     costs = [t for v in m.plan.visits if (t := m.about.get(v.stop.key, {}).get("ticket")) is not None]
     wx = {k: x for k, x in (m.weather or {}).items() if x is not None}
     more = [{"key": s.key, "name": s.name, "why": why, "lat": s.lat, "lng": s.lng,
-             **({"place_id": p.id, "category": p.category} if (p := m.about.get(s.key, {}).get("place")) is not None else {})}
+             **({"place_id": p.id, "category": p.category, **({"picture": x} if (x := pictures.shown(p)) else {})}
+                if (p := m.about.get(s.key, {}).get("place")) is not None else {})}
             for s, why in m.plan.left if why in ("time", "hours") and s.lat is not None][:6]
     out = {"date": m.day.isoformat(), "stops": stops, "tips": m.notes, "weather": wx, "replaces": m.replaces, "instead": m.instead, "more": more,
            "from": here,

@@ -106,8 +106,10 @@ async def overpass_or_none(query: str, ttl: int = TTL) -> Optional[list[dict]]:
             try:
                 resp = await client().post(url, data={"data": query}, timeout=60)
                 if resp.status_code == 200:
-                    return resp.json().get("elements") or []
-                logger.info("overpass %s -> %s", url.split("/")[2], resp.status_code)
+                    said = resp.json()
+                    if "runtime error" not in (said.get("remark") or ""):      # it ran out of time and gives what it has, or nothing
+                        return said.get("elements") or []
+                logger.info("overpass %s -> %s", url.split("/")[2], resp.status_code if resp.status_code != 200 else "half an answer")
             except Exception as exc:  # noqa: BLE001
                 logger.info("overpass %s failed: %r", url.split("/")[2], exc)
         return None

@@ -28,6 +28,7 @@ OFFICIAL = 0.95
 MAJOR = 0.8
 LOCAL = 0.62
 UNKNOWN = 0.5
+CLIP = 0.3                     # a video or a post: often a copy, often of another place or day
 MAJOR_OUTLETS = (
     "thehindu", "timesofindia", "indianexpress", "hindustantimes", "deccanherald", "newindianexpress", "ndtv",
     "indiatoday", "deccanchronicle", "thenewsminute", "news18", "livemint", "economictimes", "dinamalar",
@@ -40,11 +41,24 @@ _MAJOR = tuple(sorted((re.sub(r"[^a-z0-9]", "", m) for m in MAJOR_OUTLETS), key=
 OFFICIAL_HINTS = ("gov.in", "nic.in", "police", "sachet", "ndma", "imd", "usgs", "weather_api")
 COMPATIBLE = [{"protest", "traffic", "unrest", "transport", "crowd"}, {"flood", "traffic", "weather"},
               {"landslide", "road_hazard", "traffic", "weather"}, {"street_crime", "violent_crime"}]
+QUIET = timedelta(days=2)      # a story that is told again after so long is news again
 JOIN_RULE = 2                  # raise it when the rule for joining changes: every town's events are sorted again once
+
+
+# Who found a page is not who wrote it: these names stood where the paper's should (rows before 3.3.9 still have them).
+SERVICES = {"tavily", "serper", "you", "exa", "brave", "duckduckgo", "wiki", "web"}
+_SOCIAL = re.compile(r"(^|\.)(youtube\.com|youtu\.be|instagram\.com|facebook\.com|fb\.watch|twitter\.com|x\.com|threads\.(net|com)|reddit\.com|"
+                     r"quora\.com|t\.me|telegram\.\w+|whatsapp\.com|linkedin\.com|pinterest\.\w+|sharechat\.com)$")
+
+
+def is_social(url: Optional[str]) -> bool:
+    return bool(_SOCIAL.search(urlparse(url or "").netloc.lower()))
 
 
 def reliability(source: str, outlet: Optional[str], url: Optional[str]) -> float:
     o = f"{outlet or ''} {urlparse(url or '').netloc}".lower()
+    if source not in ("sachet", "usgs", "weather_api", "authority") and is_social(url):
+        return CLIP
     if source in ("sachet", "usgs", "weather_api", "authority") or any(h in o for h in OFFICIAL_HINTS):
         return OFFICIAL
     if outlet_key(outlet, url) in _MAJOR:
@@ -59,7 +73,8 @@ _TLD = re.compile(r"\.(com|in|co|net|org|news|tv|live|gov|nic)(\.[a-z]{2})?$")
 
 def outlet_key(outlet: Optional[str], url: Optional[str] = None) -> str:
     """One key per publisher whichever feed carried it ("The Hindu" and thehindu.com are the same outlet)."""
-    raw = (outlet or "").lower().strip() or urlparse(url or "").netloc.lower()
+    raw = (outlet or "").lower().strip()
+    raw = urlparse(url or "").netloc.lower() if not raw or raw in SERVICES else raw
     raw = re.sub(r"^www\.", "", raw)
     raw = _TLD.sub("", raw)
     flat = re.sub(r"[^a-z0-9\u0080-\uffff]", "", raw)
@@ -80,7 +95,8 @@ _PAPERS = {"thehindu": "The Hindu", "timesofindia": "The Times of India", "india
 
 def paper_name(outlet: Optional[str], url: Optional[str] = None) -> str:
     """A publisher as people know it: "The Hindu" for thehindu.com; a name that is no address stays as it is."""
-    raw = (outlet or urlparse(url or "").netloc).strip()
+    raw = (outlet or "").strip()
+    raw = urlparse(url or "").netloc.strip() if not raw or raw.lower() in SERVICES else raw
     if " " in raw or (raw and "." not in raw):
         return raw
     host = re.sub(r"^www\.", "", raw.lower())
@@ -98,12 +114,13 @@ def combine(sources: list[dict]) -> float:
     """1 - prod(1 - r*s) over distinct outlets (best signal per outlet); a headline printed again adds nothing."""
     best: dict[str, float] = {}
     told: dict[str, str] = {}
-    for s in sorted(sources, key=lambda x: -float(x.get("r", 0.5)) * float(x.get("s", 0.5))):
+    weight = lambda x: min(float(x.get("r", 0.5)), CLIP if is_social(x.get("url")) else 1.0) * float(x.get("s", 0.5))  # noqa: E731
+    for s in sorted(sources, key=lambda x: -weight(x)):
         k = outlet_key(s.get("outlet"), s.get("url"))
         h = _headline(s.get("title"))
         if len(h) > 20 and told.setdefault(h, k) != k:
             continue
-        best[k] = max(best.get(k, 0.0), float(s.get("r", 0.5)) * float(s.get("s", 0.5)))
+        best[k] = max(best.get(k, 0.0), weight(s))
     p = 1.0
     for v in best.values():
         p *= (1.0 - min(0.98, v))
@@ -165,6 +182,8 @@ def _start(sig: Signal, geom: Optional[BaseGeometry], entry: dict, title: str, n
 
 def _join(ev: Event, sig: Signal, geom: Optional[BaseGeometry], entry: dict, now: datetime) -> None:
     start, end = sig.time_start, sig.time_end
+    if ev.status == "over" and (end > now or now - (ev.last_signal_at or now) > QUIET):
+        ev.status = "checking"                   # told on: whether it is over is judged again
     sources = list(ev.sources or [])
     if not any((x.get("url") and x.get("url") == entry["url"]) for x in sources):
         sources.append(entry)

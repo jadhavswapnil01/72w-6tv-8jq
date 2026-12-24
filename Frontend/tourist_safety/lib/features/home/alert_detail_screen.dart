@@ -16,7 +16,7 @@ Future<HomeAlert?> _fromPhone(String id) async {
   return row == null ? null : HomeAlert.fromRow(row);
 }
 
-/// One alert (`/alerts/:alertId`), from what the phone has saved.
+/// One alert of an authority (`/alerts/:alertId`), from what the phone has saved. Areas of our own open a ZoneScreen.
 class AlertDetailScreen extends StatelessWidget {
   const AlertDetailScreen({super.key, required this.alertId, this.load, this.now});
 
@@ -101,14 +101,10 @@ class _Body extends StatelessWidget {
         ],
         const SizedBox(height: AppSpacing.xl),
         if (a.city != null && a.city!.isNotEmpty) _Fact(icon: Iconsax.location, label: 'Place', value: placeName(a.city!)),
-        if (a.past)
-          const _Fact(icon: Iconsax.tick_circle, label: 'Now', value: 'It is over; usual care is enough')
-        else ...[
-          if (a.radius != null && a.radius! > 0)
-            _Fact(icon: Iconsax.radar_2, label: 'Area', value: 'About ${a.radius} m around the spot'),
-          if (a.issued != null) _Fact(icon: Iconsax.clock, label: 'Issued', value: when.format(a.issued!.toLocal())),
-          if (a.expires != null) _Fact(icon: Iconsax.timer_1, label: 'Until', value: when.format(a.expires!.toLocal())),
-        ],
+        if (a.radius != null && a.radius! > 0)
+          _Fact(icon: Iconsax.radar_2, label: 'Area', value: 'About ${a.radius} m around the spot'),
+        if (a.issued != null) _Fact(icon: Iconsax.clock, label: 'Issued', value: when.format(a.issued!.toLocal())),
+        if (a.expires != null) _Fact(icon: Iconsax.timer_1, label: 'Until', value: when.format(a.expires!.toLocal())),
         const SizedBox(height: AppSpacing.xl),
         FilledButton.icon(
           onPressed: () => context.go(Routes.map),

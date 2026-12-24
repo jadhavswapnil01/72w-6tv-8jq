@@ -10,6 +10,8 @@ import json
 import uuid
 from typing import Any, Optional
 
+from ..kb import pictures
+
 CATALOGUE = {
     "place_card": 1, "place_list": 1, "map_preview": 1, "safety_brief": 1, "weather_strip": 1,
     "day_timeline": 1, "checklist": 1, "phrase_card": 1, "source_list": 1, "trip_change": 1,
@@ -46,7 +48,7 @@ def place_card(p, facts: Optional[list] = None) -> dict:
         place_id=p.id, name=p.name, category=p.category, icon=CATEGORY_ICONS.get(p.category, "place"),
         lat=p.lat, lng=p.lng, summary=summary, tickets=c.get("tickets"), hours=hours,
         time_needed=c.get("time_needed"), best_time=c.get("best_time"), how_to_reach=c.get("how_to_reach"),
-        tips=(c.get("tips") or [])[:3], warnings=(c.get("warnings") or [])[:2], phone=d.get("phone"),
+        tips=(c.get("tips") or [])[:3], warnings=(c.get("warnings") or [])[:2], phone=d.get("phone"), picture=pictures.shown(p),
         facts=[{"text": f.text, "seen": f.observed_at.strftime("%b %Y") if f.observed_at else None,
                 "sources": f.n_sources, "conflicting": f.status == "conflicting"} for f in (facts or [])[:6]],
     )
@@ -96,7 +98,7 @@ def weather_strip(place: str, w: dict, aqi: Optional[dict] = None) -> dict:
 
 def day_timeline(title: str, date: Optional[str], stops: list[dict], notes: Optional[list[str]] = None, **more) -> dict:
     """A day as plans/draft.card made it. stops: {key, start, end, name, place_id, lat, lng, category, icon, travel_min, mode, km,
-    closes, ticket, image, note, fixed, kind, usual, stay, at}; minutes: [usual] how long people stay where the day has them longer,
+    closes, ticket, picture, note, fixed, kind, usual, stay, at}; minutes: [usual] how long people stay where the day has them longer,
     [stay] how long they chose; [at] when something booked begins that they would reach late. Editable on the phone; changes come back as block events."""
     fb = "; ".join(f"{s['start']} {s['name']}" for s in stops)
     return _block("day_timeline", f"{title}: {fb}", title=title, date=date, stops=stops, notes=notes or [], **more,
@@ -162,7 +164,7 @@ def tour_card(p, t: Optional[dict]) -> dict:
     return _block("tour_card", fb, place_id=p.id, name=p.name, category=p.category,
                   icon=(t or {}).get("icon") or CATEGORY_ICONS.get(p.category, "museum"), hook=(t or {}).get("hook"),
                   stops=stops[:8], time_needed=(t or {}).get("time_needed"), era=(t or {}).get("era"),
-                  ready=t is not None)
+                  picture=pictures.shown(p), ready=t is not None)
 
 
 def fare_check(r: dict, origin: str, dest: str, tips: list[dict]) -> dict:

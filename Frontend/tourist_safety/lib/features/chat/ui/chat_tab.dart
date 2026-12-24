@@ -1,10 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
-import '../../../app/shell/saarthi_bottom_bar.dart';
+import '../../../app/shell/header_room.dart';
 import '../../../app/theme/tokens.dart';
 import '../../../app/tour/spots.dart';
 import '../../../app/tour/tour.dart';
+import '../../../main_screen.dart' show MainShell;
 import '../../ai/assistant/assistant_screen.dart';
 import 'chat_header.dart';
 import 'chat_sections.dart';
@@ -35,7 +36,7 @@ class ChatTab extends StatefulWidget {
   State<ChatTab> createState() => _ChatTabState();
 }
 
-class _ChatTabState extends State<ChatTab> with SingleTickerProviderStateMixin {
+class _ChatTabState extends State<ChatTab> with TickerProviderStateMixin {
   /// A swipe: this far, or a quick flick a little way.
   static const _distance = 72.0;
   static const _flick = 700.0;
@@ -56,15 +57,23 @@ class _ChatTabState extends State<ChatTab> with SingleTickerProviderStateMixin {
   double _from = 1;
   double _dragged = 0;
 
+  /// One for both sections: whoever comes to the other one, back to the tab, or on the tour, finds the header in its place.
+  late final HeaderRoom _room = HeaderRoom(this, height: ChatHeader.row);
+
   @override
   void initState() {
     super.initState();
     ChatSections.current.addListener(_follow);
+    MainShell.currentTab.addListener(_room.show);
+    Tour.showing.addListener(_room.show);
   }
 
   @override
   void dispose() {
     ChatSections.current.removeListener(_follow);
+    MainShell.currentTab.removeListener(_room.show);
+    Tour.showing.removeListener(_room.show);
+    _room.dispose();
     _enter.dispose();
     super.dispose();
   }
@@ -72,6 +81,7 @@ class _ChatTabState extends State<ChatTab> with SingleTickerProviderStateMixin {
   void _follow() {
     final to = ChatSections.current.value;
     if (to == _shown) return;
+    _room.show();
     setState(() {
       _from = to.index > _shown.index ? 1 : -1;
       _shown = to;
@@ -122,54 +132,60 @@ class _ChatTabState extends State<ChatTab> with SingleTickerProviderStateMixin {
       widget.saarthi ?? const AssistantScreen(),
       widget.messages ?? const ConversationsScreen(),
     ];
-    return GestureDetector(
-      // Free space counts too, and anything inside that scrolls sideways keeps its own drag.
-      behavior: HitTestBehavior.translucent,
-      onHorizontalDragStart: (_) => _dragged = 0,
-      onHorizontalDragUpdate: (d) => _dragged += d.primaryDelta ?? 0,
-      onHorizontalDragEnd: _onDragEnd,
-      onHorizontalDragCancel: () => _dragged = 0,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          for (final (i, page) in pages.indexed)
-            Offstage(
-              offstage: i != _shown.index,
-              child: TickerMode(
-                enabled: i == _shown.index,
-                // The same shape for both, so switching never rebuilds a section from scratch.
-                child: AnimatedBuilder(
-                  animation: i == _shown.index
-                      ? _fade
-                      : kAlwaysCompleteAnimation,
-                  builder: (context, child) {
-                    final t = i == _shown.index ? _fade.value : 1.0;
-                    return Opacity(
-                      opacity: t,
-                      child: Transform.translate(
-                        offset: Offset(_from * 24 * (1 - t), 0),
-                        child: child,
-                      ),
-                    );
-                  },
-                  child: page,
-                ),
-              ),
-            ),
-          // The page between its bars: what the tour lights to show the swipe.
-          Positioned.fill(
-            top: ChatHeader.heightOf(context),
-            bottom:
-                MediaQuery.paddingOf(context).bottom +
-                AppBars.gap +
-                AppBars.bottomHeight +
-                SaarthiBottomBar.sosOverhang,
-            child: IgnorePointer(
-              child: TourSpot(Spots.chatPage, show: _swipeForTour, child: const SizedBox.expand()),
-            ),
-          ),
-        ],
+    return HeaderRoomScope(
+      room: _room,
+      child: GestureDetector(
+        // Free space counts too, and anything inside that scrolls sideways keeps its own drag.
+        behavior: HitTestBehavior.translucent,
+        onHorizontalDragStart: (_) => _dragged = 0,
+        onHorizontalDragUpdate: (d) => _dragged += d.primaryDelta ?? 0,
+        onHorizontalDragEnd: _onDragEnd,
+        onHorizontalDragCancel: () => _dragged = 0,
+        child: _sections(pages),
       ),
     );
   }
+
+  Widget _sections(List<Widget> pages) => Stack(
+    fit: StackFit.expand,
+    children: [
+      for (final (i, page) in pages.indexed)
+        Offstage(
+          offstage: i != _shown.index,
+          child: TickerMode(
+            enabled: i == _shown.index,
+            // The same shape for both, so switching never rebuilds a section from scratch.
+            child: AnimatedBuilder(
+              animation: i == _shown.index ? _fade : kAlwaysCompleteAnimation,
+              builder: (context, child) {
+                final t = i == _shown.index ? _fade.value : 1.0;
+                return Opacity(
+                  opacity: t,
+                  child: Transform.translate(
+                    offset: Offset(_from * 24 * (1 - t), 0),
+                    child: child,
+                  ),
+                );
+              },
+              child: NotificationListener<ScrollNotification>(
+                onNotification: _room.heard,
+                child: page,
+              ),
+            ),
+          ),
+        ),
+      // The page between its bars: what the tour lights to show the swipe.
+      Positioned.fill(
+        top: ChatHeader.heightOf(context),
+        bottom: AppBars.bottomSpace(MediaQuery.paddingOf(context)),
+        child: IgnorePointer(
+          child: TourSpot(
+            Spots.chatPage,
+            show: _swipeForTour,
+            child: const SizedBox.expand(),
+          ),
+        ),
+      ),
+    ],
+  );
 }

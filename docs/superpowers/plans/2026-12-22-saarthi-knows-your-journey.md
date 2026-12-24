@@ -848,9 +848,10 @@ zone|town_note|trip_note|nothing, why`; `def decide(story, now) -> Worth`; `LIMI
   nothing`. `a stabbing two days ago: information, never an area`; `the same two hours later: an area until six hours
   after`; `a spate of thefts, or the third in one place: an area, never red`; `a crash 30 hours ago: nothing`. Zone kind
   `past`: a grey mark on the map, "Good to know" on Home, not in fences, routes, score, pushes.
-- [ ] The model's reading replaces the word lists of `worth.py` (does it come back, is it over, can a visitor meet it), and
-  crimes near each other in kind count together. Compare with the rules on 50 stories before the switch.
-- [ ] Tests: `card fraud against a resident: nothing or town note`; `fake taxi touts at the station: zone`; `crash 30 hours
+- [x] The model's reading replaces the word lists of `worth.py` (does it come back, is it over, can a visitor meet it), and
+  crimes near each other in kind count together. Compare with the rules on 50 stories before the switch. Done in 3.3.9
+  (`signals/reading.py`, compared on 151); the word lists stand in while no model answers.
+- [x] Tests: `card fraud against a resident: nothing or town note`; `fake taxi touts at the station: zone`; `crash 30 hours
   ago: nothing`; `known only by its town: never a zone`; `three thefts in one market in 90 days: zone as a pattern`; `New
   Year traffic order for tonight: zone until its end`; `article of today about an event of last year: nothing`. Commit.
 

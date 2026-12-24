@@ -76,6 +76,15 @@ class PlacePhotos {
     return id == null ? const [] : _client.photosOf(id);
   }
 
+  /// The numbers of [place]'s photos that this phone has loaded already: showing them again costs nothing.
+  Future<List<int>> kept(PhotoPlace place) async {
+    final start = '${_key(place)}#', all = await (_kept ??= _load());
+    return [
+      for (final MapEntry(:key, :value) in all.entries)
+        if (key.startsWith(start) && _now().difference(value.at) < _keep) ?int.tryParse(key.substring(start.length)),
+    ]..sort();
+  }
+
   /// Photo number [i] of [place], or null when there is none.
   Future<PhotoLink?> link(PhotoPlace place, int i) async {
     final id = '${_key(place)}#$i';

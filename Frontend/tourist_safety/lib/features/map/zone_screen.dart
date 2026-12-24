@@ -4,13 +4,14 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/routes.dart';
 import '../../app/theme/tokens.dart';
+import '../../services/database_service.dart';
 import '../../utils/app_colors.dart';
 import '../../widgets/app_page.dart';
 import 'zone_sheet.dart';
 import 'zones_v2.dart';
 
-/// One risk zone as a page: where an area alert opens (`/zones/:id`). Shows the copy on the phone at
-/// once, then what the server knows now; says so plainly when the zone has been lifted.
+/// One risk zone, or something good to know, as a page: where an area alert and a card on Home open (`/zones/:id`). Shows
+/// the copy on the phone at once, then what the server knows now; says so plainly when the zone has been lifted.
 class ZoneScreen extends StatefulWidget {
   const ZoneScreen({super.key, required this.zoneId});
 
@@ -38,6 +39,11 @@ class _ZoneScreenState extends State<ZoneScreen> {
     for (final z in store.zones) {
       if (z.id == widget.zoneId) zone = z;
     }
+    if (zone == null) {
+      // The map does not keep it; the list on Home does.
+      final row = await DatabaseService().getGeofenceById('${widget.zoneId + legacyZoneIdOffset}');
+      if (row != null) zone = ZoneV2.fromRow(row);
+    }
     if (mounted && zone != null) setState(() => _zone = zone);
     try {
       final d = await store.detail(widget.zoneId);
@@ -56,7 +62,7 @@ class _ZoneScreenState extends State<ZoneScreen> {
 
   @override
   Widget build(BuildContext context) => AppPage(
-    title: 'Risk zone',
+    title: _zone?.goodToKnow ?? false ? 'Good to know' : 'Risk zone',
     fallbackRoute: Routes.map,
     bodyBuilder: (context, inset) {
       if (_zone case final zone?) {

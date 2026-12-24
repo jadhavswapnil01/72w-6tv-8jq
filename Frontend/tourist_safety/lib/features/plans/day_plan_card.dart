@@ -6,7 +6,6 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:iconsax/iconsax.dart';
@@ -15,14 +14,17 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/routes.dart';
 import '../../app/theme/tokens.dart';
+import '../../core/places/free_picture.dart';
 import '../../core/ui/fold.dart';
 import '../../core/ui/motion.dart';
+import '../../core/ui/place_picture.dart';
 import '../../utils/app_colors.dart';
 import '../ai/assistant/build_in.dart';
 import '../ai/assistant/chat_cards.dart' show CardChanged, cardIcon;
 import '../guide/city_pack.dart';
 import '../guide/guide_sheets.dart';
 import '../map/shown_route.dart';
+import '../map/stop_pins.dart';
 import '../map/trip_roads.dart';
 import '../map/way_on_map.dart';
 import '../near/near_row.dart' show NearCredit;
@@ -174,7 +176,8 @@ class _DayPlanCardState extends State<DayPlanCard> {
   void _onMap(PlannedDay day) {
     final stops = <RouteStop>[
       for (final s in day.steps)
-        if (s.at case final at?) (at: at, name: s.name),
+        if (s.at case final at?)
+          RouteStop(at, s.name, googleId: s.photos.googleId, picture: s.picture),
     ];
     if (stops.isEmpty) return;
     HapticFeedback.selectionClick();
@@ -335,6 +338,10 @@ class _DayPlanCardState extends State<DayPlanCard> {
                     child: _Line(cardIcon(t['icon']), '${t['text']}'),
                   ),
                 if (_card['credit'] case final String credit) ...[const SizedBox(height: AppSpacing.sm), NearCredit(credit)],
+                if (shown.any((s) => s.$2.picture != null)) ...[
+                  SizedBox(height: _card['credit'] is String ? AppSpacing.xxs : AppSpacing.sm),
+                  const NearCredit(FreePicture.source),
+                ],
                 if (!over || inside) ...[const SizedBox(height: AppSpacing.md), _action(days, inside: inside)],
               ],
             ),
@@ -568,7 +575,7 @@ class StepRow extends StatelessWidget {
         children: [
           Column(
             children: [
-              StepTile(step: s, number: number, over: over),
+              StepTile(step: s, number: number, over: over, opens: true),
               if (!last)
                 Expanded(
                   child: Padding(
@@ -660,9 +667,23 @@ class StepRow extends StatelessWidget {
   }
 }
 
+/// The sign of a step's kind.
+class StepSignBand extends StatelessWidget {
+  const StepSignBand(this.step, {super.key});
+
+  final DayStep step;
+
+  @override
+  Widget build(BuildContext context) => CategoryBand(
+    step.isMeal ? 'food' : step.category ?? '',
+    icon: step.isMeal ? Icons.restaurant_outlined : (step.category == null ? cardIcon(step.raw['icon']) : null),
+    size: 22,
+  );
+}
+
 /// The picture of a step, or the sign of its kind, with the number it has on the map.
 class StepTile extends StatelessWidget {
-  const StepTile({super.key, required this.step, required this.number, this.over = false});
+  const StepTile({super.key, required this.step, required this.number, this.over = false, this.opens = false});
 
   static const size = 46.0;
 
@@ -672,15 +693,12 @@ class StepTile extends StatelessWidget {
   /// Behind them: pale, as on the map.
   final bool over;
 
+  /// A tap shows its picture large.
+  final bool opens;
+
   @override
   Widget build(BuildContext context) {
     final s = step;
-    final sign = CategoryBand(
-      s.isMeal ? 'food' : s.category ?? '',
-      icon: s.isMeal ? Icons.restaurant_outlined : (s.category == null ? cardIcon(s.raw['icon']) : null),
-      size: 22,
-    );
-    final image = s.image;
     return AnimatedOpacity(
       opacity: over ? 0.45 : 1,
       duration: AppMotion.medium,
@@ -690,50 +708,26 @@ class StepTile extends StatelessWidget {
         child: Stack(
           clipBehavior: Clip.none,
           children: [
-            Positioned.fill(
-              child: ClipRRect(
-                borderRadius: AppRadii.mdAll,
-                child: image == null
-                    ? sign
-                    : CachedNetworkImage(
-                        imageUrl: image,
-                        fit: BoxFit.cover,
-                        memCacheWidth: (size * MediaQuery.devicePixelRatioOf(context)).round(),
-                        placeholder: (_, _) => sign,
-                        errorWidget: (_, _, _) => sign,
-                      ),
-              ),
+            SightThumb(
+              s.picture,
+              size: size,
+              large: opens ? s.photos : null,
+              sign: ClipRRect(borderRadius: AppRadii.mdAll, child: StepSignBand(s)),
             ),
-            if (number case final n?) Positioned(right: -5, bottom: -5, child: _Number(n)),
+            if (number case final n?)
+              Positioned(
+                right: -6,
+                bottom: -6,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(color: AppColors.surface, shape: BoxShape.circle),
+                  child: Padding(padding: const EdgeInsets.all(2), child: StopPinIcon.head(n, size: 21)),
+                ),
+              ),
           ],
         ),
       ),
     );
   }
-}
-
-/// As it stands on the map.
-class _Number extends StatelessWidget {
-  const _Number(this.n);
-
-  final int n;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    constraints: const BoxConstraints(minWidth: 20),
-    height: 20,
-    alignment: Alignment.center,
-    decoration: BoxDecoration(
-      color: AppColors.primary,
-      borderRadius: AppRadii.pillAll,
-      border: Border.all(color: AppColors.surface, width: 2),
-    ),
-    child: Text(
-      '$n',
-      textScaler: TextScaler.noScaling, // the badge does not grow
-      style: TextStyle(fontSize: 10, height: 1, fontWeight: FontWeight.w800, color: AppColors.onPrimary),
-    ),
-  );
 }
 
 /// The way to the next step and the time left before it.

@@ -1,10 +1,12 @@
 import 'dart:async';
 
+import 'package:go_router/go_router.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../app/routes.dart';
 import '../../app/theme/tokens.dart';
 import '../../utils/app_colors.dart';
 import '../../core/ui/glance.dart';
@@ -12,6 +14,7 @@ import '../../core/ui/presentation.dart';
 import '../ai/assistant/chat_cards.dart' show cardIcon;
 import '../feedback/helpful_bar.dart';
 import '../feedback/thumbs.dart';
+import '../guide/guide_sheets.dart' show callNumber;
 import 'zones_v2.dart';
 
 /// The colour of a zone level (null: not in force at that time).
@@ -22,7 +25,17 @@ Color zoneColor(ZoneLevel? level) => switch (level) {
   null => const Color(0xFF94A3B8),
 };
 
-/// What happened once and is over: a small mark to read, in no warning colour.
+/// An area another screen wants shown on the map. The map takes it and clears it.
+abstract final class ZoneOnMap {
+  static final asked = ValueNotifier<ZoneV2?>(null);
+
+  static void show(BuildContext context, ZoneV2 zone) {
+    asked.value = zone;
+    GoRouter.of(context).go(Routes.map);
+  }
+}
+
+/// What is only good to know: a small mark to read, in no warning colour.
 const pastColor = Color(0xFF64748B);
 
 String _day(DateTime t) {
@@ -123,15 +136,18 @@ class _ZoneDetailsState extends State<ZoneDetails> {
     final now = DateTime.now();
     final at = widget.at ?? now;
     final level = z.levelAt(at);
-    final color = z.past ? pastColor : zoneColor(level ?? z.level);
-    final next = z.past ? null : z.nextChange(at);
+    final color = z.goodToKnow ? pastColor : zoneColor(level ?? z.level);
+    final next = z.goodToKnow ? null : z.nextChange(at);
     final event = (_detail?['event'] as Map?)?.cast<String, Object?>();
     final sources = z.sources;
     final confidence = z.confidence ?? (z.checking ? 0.4 : 0.8);
     final glance = <Glance>[
-      if (z.past) ...[
-        if (z.validFrom case final from?) Glance(Iconsax.calendar_1, 'Happened', _day(from), color: pastColor),
-        Glance(Iconsax.tick_circle, 'Now', 'It is over', color: AppColors.successText),
+      if (z.goodToKnow) ...[
+        if (z.validFrom case final from?)
+          Glance(Iconsax.calendar_1, z.past ? 'Happened' : 'In the news', _day(from), color: pastColor),
+        z.past
+            ? Glance(Iconsax.tick_circle, 'Now', 'It is over', color: AppColors.successText)
+            : Glance(Iconsax.tick_circle, 'Places to avoid', 'None', color: AppColors.successText),
       ] else
         Glance(
           _levelIcon(level),
@@ -149,7 +165,11 @@ class _ZoneDetailsState extends State<ZoneDetails> {
       else if (z.validUntil case final until? when level != null)
         Glance(Iconsax.clock, 'Until', _time(context, until.toLocal()), color: AppColors.textSecondary),
     ];
-    final reasons = z.reasons;
+    // Their day stands in the tile already.
+    final reasons = [
+      for (final r in z.reasons)
+        if (!z.goodToKnow || !RegExp('^(Happened once|In the news)').hasMatch(r)) r,
+    ];
     return ConstrainedBox(
       constraints: BoxConstraints(
         maxHeight: widget.padding != null
@@ -189,7 +209,7 @@ class _ZoneDetailsState extends State<ZoneDetails> {
                             child: Text(
                               [
                                 z.categoryLabel,
-                                z.past
+                                z.goodToKnow
                                     ? 'good to know'
                                     : z.checking
                                     ? 'being checked'
@@ -251,6 +271,16 @@ class _ZoneDetailsState extends State<ZoneDetails> {
                               color: AppColors.textPrimary,
                             ),
                           ),
+                          if (_helpline(advice) case final number?)
+                            Padding(
+                              padding: const EdgeInsets.only(top: AppSpacing.sm),
+                              child: FilledButton.tonalIcon(
+                                onPressed: () => unawaited(callNumber(context, number, number)),
+                                icon: const Icon(Iconsax.call, size: 16),
+                                label: Text('Call $number'),
+                                style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
+                              ),
+                            ),
                         ],
                       ),
                     ),
@@ -274,7 +304,7 @@ class _ZoneDetailsState extends State<ZoneDetails> {
               _DayStrip(zone: z, day: at),
             ],
             if (reasons.isNotEmpty) ...[
-              const _Heading('Why'),
+              if (z.goodToKnow) const SizedBox(height: AppSpacing.md) else const _Heading('Why'),
               for (final r in reasons.take(3)) PointLine(icon: _reasonIcon(r), text: r),
               if (reasons.length > 3)
                 DetailsLink(
@@ -287,6 +317,17 @@ class _ZoneDetailsState extends State<ZoneDetails> {
             if ((event?['check'] as Map?)?.cast<String, Object?>()
                 case final check?)
               _CheckCard(check: check, checking: z.checking),
+            if (widget.padding != null && !z.note) ...[
+              const SizedBox(height: AppSpacing.sm),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: () => ZoneOnMap.show(context, z),
+                  icon: const Icon(Iconsax.map_1, size: 18),
+                  label: const Text('Show on map'),
+                ),
+              ),
+            ],
             const SizedBox(height: AppSpacing.md),
             Wrap(
               crossAxisAlignment: WrapCrossAlignment.center,
@@ -319,6 +360,7 @@ class _ZoneDetailsState extends State<ZoneDetails> {
                 'level': level?.label,
                 'checking': z.checking,
                 'past': z.past,
+                if (z.note) 'note': true,
                 'reasons': reasons,
               },
             ),
@@ -335,6 +377,9 @@ IconData _levelIcon(ZoneLevel? level) => switch (level) {
   ZoneLevel.caution => Iconsax.warning_2,
   null => Iconsax.tick_circle,
 };
+
+/// A helpline named in an advice ("Report fraud on 1930"): one tap instead of a number to remember.
+String? _helpline(String advice) => RegExp(r'\b(?:on|call|dial) (\d{3,5})\b', caseSensitive: false).firstMatch(advice)?.group(1);
 
 /// An icon for a reason, from what it is about (news, traffic, police, weather, people).
 IconData _reasonIcon(String r) {

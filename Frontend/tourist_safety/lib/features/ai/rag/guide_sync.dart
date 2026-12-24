@@ -9,6 +9,7 @@ import 'package:saarthi_core/saarthi_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/net/connectivity_service.dart';
+import '../../../core/places/free_picture.dart';
 import '../assistant/city_context.dart';
 import '../assistant/user_context.dart';
 import 'city_guides.dart';
@@ -207,10 +208,12 @@ class GuideSync {
   List<PlannedGuide> get planned => _planned;
 
   static const _lastRunKey = 'ai_guide_sync_at';
+  static const _picturesKey = 'ai_guide_pictures';
   static const _minGap = Duration(minutes: 5);
   static const _movedMetres = 10000.0;
   StreamSubscription<NetState>? _sub;
   bool _running = false;
+  bool _picturing = false;
   Timer? _first;
   Timer? _next;
   Timer? _watch;
@@ -364,6 +367,7 @@ class GuideSync {
       }
       problems.value = missing;
       await _writeShared(dir, stops);
+      if (onWifi) unawaited(_fetchPictures());
 
       // By name: the current city's guide when the city changed (any network, also for guides the
       // server's plan does not cover), newer versions of guides on the phone (Wi-Fi, every [every]),
@@ -415,6 +419,37 @@ class GuideSync {
       _running = false;
     }
     return fetched;
+  }
+
+  /// The small pictures of the best known sights in the guides they need: then they show at once, and without internet. A guide
+  /// whose pictures are all here is left alone until it changes.
+  Future<void> _fetchPictures() async {
+    if (_picturing) return;
+    _picturing = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final versions = await guides.packVersions();
+      for (final PlannedGuide(cityId: id) in _planned) {
+        final version = versions[id], done = prefs.getStringList(_picturesKey) ?? const [];
+        if (version == null || done.contains('$id:$version')) continue;
+        final found = await compute(picturesOf, (await guides.packFile(id)).path);
+        if (!await FreePicture.fetchAhead([for (final p in found) ?FreePicture.from(p)])) return;
+        await prefs.setStringList(_picturesKey, [...done.where((d) => !d.startsWith('$id:')), '$id:$version']);
+      }
+    } catch (e) {
+      debugPrint('[guides] pictures: $e');
+    } finally {
+      _picturing = false;
+    }
+  }
+
+  /// The first pictures in a guide's file, whose places stand in the order of their fame.
+  @visibleForTesting
+  static List<Object?> picturesOf(String path) {
+    var bytes = File(path).readAsBytesSync();
+    if (bytes.length > 2 && bytes[0] == 0x1f && bytes[1] == 0x8b) bytes = Uint8List.fromList(gzip.decode(bytes));
+    final places = (jsonDecode(utf8.decode(bytes)) as Map)['places'] as List? ?? const [];
+    return [for (final p in places.whereType<Map>()) ?p['picture']].take(40).toList();
   }
 
   /// Tells the guardian what the phone has and where the trip goes, so it fetches only what is

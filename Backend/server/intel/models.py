@@ -148,7 +148,7 @@ class Zone(IntelBase):
     id = Column(BigInteger, primary_key=True)
     city_id = Column(Integer, ForeignKey("cities.id", ondelete="CASCADE"), index=True)
     event_id = Column(BigInteger, ForeignKey("events.id", ondelete="SET NULL"), index=True)
-    kind = Column(String(16), nullable=False)          # explicit | diffuse | checking | official | authority | town | past
+    kind = Column(String(16), nullable=False)          # explicit | diffuse | checking | official | authority | town | past | note
     level = Column(String(10), nullable=False)          # caution | avoid | danger
     category = Column(String(32), nullable=False)
     title = Column(Text, nullable=False)

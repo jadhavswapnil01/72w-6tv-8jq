@@ -3,9 +3,19 @@ import 'package:flutter/services.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/places/free_picture.dart';
 import 'trip_roads.dart';
 
-typedef RouteStop = ({LatLng at, String name});
+/// A place on the way; [googleId] and [picture] are for its card.
+@immutable
+class RouteStop {
+  const RouteStop(this.at, this.name, {this.googleId, this.picture});
+
+  final LatLng at;
+  final String name;
+  final String? googleId;
+  final FreePicture? picture;
+}
 
 /// A way to go that was chosen in chat, or the places of one day: the main map draws it with a summary chip until the
 /// traveller closes it.

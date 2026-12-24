@@ -9,10 +9,11 @@ from typing import Literal, Optional
 from zoneinfo import ZoneInfo
 
 from bs4 import BeautifulSoup
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from ..common.http import client
 from ..llm import LLMError, run_json
+from ..llm.run import asks_for, whole
 from ..models import City, RawItem
 from .taxonomy import CATEGORIES
 
@@ -43,6 +44,8 @@ class TimeInfo(BaseModel):
 
 
 class ExtractedEvent(BaseModel):
+    model_config = asks_for("category", "summary", "severity", "tourist_relevance", "location", "time", "still_relevant", "confidence")
+
     category: str
     subtype: Optional[str] = None
     summary: str = Field(..., description="neutral English, under 160 characters, no names of private people")
@@ -63,12 +66,26 @@ class ExtractedEvent(BaseModel):
 
 class ItemResult(BaseModel):
     id: int
-    relevant: bool = False
-    events: list[ExtractedEvent] = Field(default_factory=list)
+    relevant: bool
+    events: list[ExtractedEvent]
+
+    @model_validator(mode="before")
+    @classmethod
+    def _said(cls, v):
+        """Events without "relevant" are relevant; neither of the two is no answer. An event that cannot be read is left out."""
+        if not isinstance(v, dict) or not isinstance(v.get("events", []), list):
+            return v
+        events = whole(ExtractedEvent, v.get("events", []))
+        return {**({"relevant": True} if events else {}), **v, "events": events}
 
 
 class ExtractionBatch(BaseModel):
-    items: list[ItemResult] = Field(default_factory=list)
+    items: list[ItemResult]
+
+    @field_validator("items", mode="before")
+    @classmethod
+    def _whole(cls, v):
+        return whole(ItemResult, v)
 
 
 def _system(city: City, now: datetime) -> str:

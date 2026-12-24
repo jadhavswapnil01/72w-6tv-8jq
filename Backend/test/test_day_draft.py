@@ -77,6 +77,8 @@ def test_the_rainy_one_of_two_days_gets_the_places_under_a_roof():
 
 
 def test_the_same_place_from_two_sources_is_one_stop():
+    assert len(draft._once([place(21, "Ramshej Fort", "heritage", 1.0), place(22, "Ramshej", "viewpoint", 1.1), place(23, "Lingmala Falls", "sight", 4),
+                            place(24, "Lingmala Waterfalls", "nature", 4.6), place(25, "राम मंदिर", "religious", 7), place(26, "गणपती मंदिर", "religious", 7.2)], {})) == 4
     twice = [*PLACES, place(11, "Old  fort", "sight", 1.2, popularity=0.9)]
     assert sum(n.lower().split() == ["old", "fort"] for n in names(made(town_=town(twice))[0])) == 1
 
@@ -137,7 +139,9 @@ def test_a_wet_day_is_spent_under_a_roof():
 
 
 def test_what_the_phone_gets():
-    c = draft.card(town(), made())
+    seen = place(11, "Clock Tower", "heritage", 0.6, 0.2, popularity=0.05, picture={"id": "0123456789abcdef", "by": "Asha K", "licence": "CC0", "page": None, "ratio": 1.5})
+    c = draft.card(town([*PLACES, seen]), made(town_=town([*PLACES, seen])))
+    assert {x["name"]: x["picture"]["by"] for x in c["more"] if x.get("picture")} == {"Clock Tower": "Asha K"}
     fort = next(s for s in c["stops"] if s["name"] == "Old Fort")
     assert fort["place_id"] == 1 and fort["ticket"] == "₹25" and fort["closes"] == "17:30" and fort["key"] == "p1"
     assert fort["start"] < fort["end"] and len(fort["start"]) == 5
