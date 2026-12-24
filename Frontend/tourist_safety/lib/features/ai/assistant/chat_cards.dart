@@ -16,6 +16,7 @@ import '../../../core/ui/fold.dart';
 import '../../../core/ui/place_picture.dart';
 import '../../../core/ui/presentation.dart' show InlineExpand;
 import '../../../utils/app_colors.dart';
+import '../../best_plans/plan_parts.dart' show BestPlansCard;
 import '../../trips/trip_chat_card.dart';
 import '../../emergency/profile_change_card.dart';
 import '../../guide/guide_sheets.dart' show CategoryBand;
@@ -82,7 +83,7 @@ IconData cardIcon(Object? name) => switch ('$name') {
   'warning' => Icons.warning_amber_rounded,
   'thunderstorm' => Icons.thunderstorm_outlined,
   'ac_unit' => Icons.ac_unit,
-  'rainy' => Icons.umbrella_outlined,
+  'rainy' => Iconsax.cloud_drizzle,
   'foggy' => Icons.foggy,
   'air' => Icons.air,
   'partly_cloudy_day' => Icons.wb_cloudy_outlined,
@@ -152,6 +153,10 @@ IconData cardIcon(Object? name) => switch ('$name') {
   'shield' => Icons.shield_outlined,
   'wb_twilight' => Icons.wb_twilight,
   'weekend' => Icons.weekend_outlined,
+  // Ready plans (server plans/best.py and plans/verdict.py).
+  'auto_awesome' => Icons.auto_awesome_outlined,
+  'check_circle' => Icons.check_circle_outline,
+  'roofing' || 'umbrella' => Iconsax.cloud_drizzle,
   _ => Icons.place_outlined,
 };
 
@@ -292,6 +297,7 @@ class ChatCards extends StatelessWidget {
         'price_check' => PriceCheckCard(card: c),
         'did' => DidCard(card: c, onChanged: onChanged),
         'ask' => AskCard(card: c, onChanged: onChanged, onReply: onReply),
+        'best_plans' => BestPlansCard(card: c),
         _ => _Shell(
           child: Text(
             _s(c['fallback']) ?? '',

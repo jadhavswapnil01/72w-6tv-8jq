@@ -26,6 +26,7 @@ import '../../widgets/app_feedback.dart';
 import '../../widgets/loading_skeleton.dart';
 import '../ai/assistant/assistant_screen.dart';
 import '../ai/assistant/chat_cards.dart' show cardIcon;
+import '../best_plans/plan_parts.dart' show PlansDoor;
 import '../me/how_sheet.dart';
 import '../me/me_question.dart';
 import '../me/me_state.dart';
@@ -229,8 +230,8 @@ class _TripScreenState extends State<TripScreen> {
   }
 
   void _addPick(String pick, {DateTime? day}) {
-    if (pick == 'import') {
-      unawaited(context.push(Routes.tripImport));
+    if (pick == 'import' || pick == 'plans') {
+      unawaited(context.push(pick == 'import' ? Routes.tripImport : Routes.plans));
       return;
     }
     final kind = ItemKind.values.byName(pick), next = day == null ? null : DateTime(day.year, day.month, day.day + 1);
@@ -662,6 +663,11 @@ class _TripScreenState extends State<TripScreen> {
                 ),
               ),
               TripAround(spot: around, items: items, now: now, title: s.stage == TripStage.on ? null : _worth(around)),
+              if (around != null && (around.city != null || around.cityId != null))
+                Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.md),
+                  child: PlansDoor(cityId: around.cityId, city: around.city, top: AppSpacing.sm),
+                ),
               if (s.ahead.isNotEmpty) ...[
                 PartTitle(s.stage == TripStage.on ? 'Coming up' : 'Day by day'),
                 for (final (d, its) in s.ahead) tile(d, its),
@@ -1034,6 +1040,8 @@ class _AddMenu extends StatelessWidget {
           const SizedBox(height: AppSpacing.md),
         ],
         tile('import', Iconsax.document_upload, 'Import tickets and plans', 'PDF, screenshots, photos, a message or your voice', big: true),
+        const SizedBox(height: AppSpacing.sm),
+        tile('plans', Iconsax.magic_star, 'A ready day', 'Whole days in a town, with times and the way'),
         const SizedBox(height: AppSpacing.sm),
         tile('travel', Iconsax.routing_2, 'A journey', 'Train, bus, flight, your own car or bike, a cab'),
         const SizedBox(height: AppSpacing.sm),

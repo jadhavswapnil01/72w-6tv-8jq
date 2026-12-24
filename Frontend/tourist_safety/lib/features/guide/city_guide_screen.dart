@@ -15,6 +15,7 @@ import '../../core/ui/presentation.dart';
 import '../../utils/app_colors.dart';
 import '../../widgets/app_page.dart';
 import '../ai/assistant/chat_cards.dart' show cardIcon;
+import '../best_plans/plan_parts.dart' show PlansDoor;
 import '../feedback/helpful_bar.dart';
 import '../feedback/thumbs.dart';
 import '../map/way_on_map.dart';
@@ -221,6 +222,10 @@ class _CityGuideScreenState extends State<CityGuideScreen> {
               onTap: _jumpTo,
             ),
             const SizedBox(height: AppSpacing.lg),
+            if (pack.places.length > 3) ...[
+              PlansDoor(cityId: pack.id, city: pack.name, top: 0),
+              const SizedBox(height: AppSpacing.lg),
+            ],
             EssentialsRow(pack: pack),
             if (pack.services.isNotEmpty)
               KeyedSubtree(

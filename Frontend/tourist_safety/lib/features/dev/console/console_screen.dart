@@ -10,6 +10,7 @@ import '../../me/me_store.dart';
 import 'dev_widgets.dart';
 import 'kinds_page.dart';
 import 'risk_page.dart';
+import 'trip_plans_page.dart';
 import 'understanding_page.dart';
 
 class ConsoleScreen extends StatelessWidget {
@@ -120,6 +121,12 @@ class ConsoleScreen extends StatelessWidget {
               title: 'Kinds of travellers',
               subtitle: 'Found in what people like, used after your yes',
               onTap: () => Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => const KindsPage())),
+            ),
+            DevRow(
+              icon: Iconsax.routing_2,
+              title: 'Trip plans',
+              subtitle: 'Ready plans and the tours read from the web',
+              onTap: () => Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => const TripPlansPage())),
             ),
             if (MeStore.instance.on)
               DevRow(

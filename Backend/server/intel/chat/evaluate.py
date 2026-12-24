@@ -362,7 +362,12 @@ def main() -> None:
     a.add_argument("--same", action="store_true", help="judge which news stories tell of one happening (test/same_stories.json) instead of answers")
     a.add_argument("--stories", action="store_true", help="judge the news stories of test/worth_stories.json instead of answers")
     a.add_argument("--serves", action="store_true", help="say what people go to the sights of test/what_sights_are_for.json for, instead of answers")
+    a.add_argument("--plans", action="store_true", help="read the invented tours of test/what_tours_say.json instead of answers")
     o = a.parse_args()
+    if o.plans:
+        from ..plans import trial
+        print(asyncio.run(trial.compare(Path("test/what_tours_say.json"), [m for m in o.models.split(",") if m])))
+        return
     if o.same:
         from ..signals import close_calls
         print(asyncio.run(close_calls.compare(Path("test/same_stories.json"), [m for m in o.models.split(",") if m])))

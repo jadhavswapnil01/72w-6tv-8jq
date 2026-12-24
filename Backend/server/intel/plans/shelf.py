@@ -200,7 +200,8 @@ async def one(s: AsyncSession, r: BestPlan, city: City, day: date, now: datetime
             "card": card or None, "notes": [n["text"] for m in made for n in m.notes] if not card else [],
             "verdict": verdict.said(looks, now, asked=day, roof=bool(body.get("roof"))),
             "week": [{k: v for k, v in {"date": x.day.isoformat(), "good": round(x.score, 2), "rain_pct": x.rain, "closed": x.closed[:3], "holiday": x.holiday,
-                                        "avoid": bool(x.zone) or None}.items() if v not in (None, [])} for x in looks],
+                                        "icon": (weather.get(x.day.isoformat()) or {}).get("icon"), "avoid": bool(x.zone) or None}.items() if v not in (None, [])}
+                     for x in looks],
             "holiday": holidays_in.on(day, city.state), "offers": fitting(found, {p.id for p, _ in stops}),
             "tickets": {"sum": (card.get("totals") or {}).get("cost") if card else None, "known": sum(1 for m in made for v in m.plan.visits
                         if m.about.get(v.stop.key, {}).get("ticket") is not None), "of": len(stops)}}

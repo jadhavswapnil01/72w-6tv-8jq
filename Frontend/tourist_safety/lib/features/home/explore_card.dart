@@ -12,6 +12,7 @@ import '../../core/ui/place_picture.dart';
 import '../../utils/app_colors.dart';
 import '../ai/assistant/assistant_screen.dart';
 import '../ai/rag/city_guides_service.dart';
+import '../best_plans/plan_parts.dart' show PlansDoor;
 import '../guide/city_pack.dart';
 import '../guide/guide_sheets.dart' show CategoryBand, showPlaceSheet;
 import '../me/tastes.dart';
@@ -309,6 +310,7 @@ class _ExploreCardState extends State<ExploreCard> {
                   ),
                 ),
         ),
+        PlansDoor(cityId: pack?.id, city: pack?.name),
       ],
     );
   }

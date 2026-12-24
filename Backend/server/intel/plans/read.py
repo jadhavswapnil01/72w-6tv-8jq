@@ -221,8 +221,10 @@ def _stops(said: list[str], places: list, towns: list[str]) -> list[Seen]:
 
 
 def _is_named(business: str, page: Page) -> bool:
-    b = norm(business)
-    return len(b) >= 3 and (b in norm(page.text) or b in norm(page.title) or b in norm(page.site))
+    b, said = norm(business), " ".join(business.split()).casefold()
+    if len(b) < 3:                                      # not in Latin letters
+        return len(said) >= 3 and said in " ".join(f"{page.title} {page.text}".split()).casefold()
+    return b in norm(page.text) or b in norm(page.title) or b in norm(page.site)
 
 
 def checked(said: XPage, page: Page, places: list, towns: list[str], today: date, seen: bool = False) -> Read:
@@ -265,7 +267,7 @@ async def page(p: Page, town: str, places: list, towns: list[str], today: date) 
     """The offers on a page. Raises LLMError when no model answers: the page is read another time."""
     if (old := date_of(p, today))[0] is None:
         return Read(why=f"Too old: {old[1]}")
-    if not re.search(r"₹|\brs\b|\binr\b|/-", p.text, re.I):
+    if not re.search(r"₹|\brs\b|\binr\b|/-|\b(?:tariff|fare|price|rate|cost|rupee)s?\b|किराया|रुप", p.text, re.I):
         return Read(why="No price on the page")
     res = await run_json("plan_offers", f"Town: {town}\nPage: {p.title}\nSite: {p.site}\n\n{_worth_reading(p.lines)}", XPage,
                          system=_SYSTEM.format(what="a page of the web", town=town))

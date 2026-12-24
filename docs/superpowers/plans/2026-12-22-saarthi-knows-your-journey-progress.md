@@ -16,7 +16,7 @@
 | R6 Map and live directions (3.6) | Done: roads by zoom and day (6.1), the one place card (6.2), the journey sheet (6.3), what the map shows (6.4) and the way you are on (6.5) merged with pull request 37; cell towers (6.6) in 3.6.0 came from country files, which hold none of India: back to town by town with 3.7.0 |
 | R7 Risk zones and guides (3.7) | 7.1 live since 3.3.9; the same happening or another (7.2), for whom and the new card (7.3), judged once more and the page Risk (7.4), guides that fill up (7.5), walks that talk by themselves (7.6) are live since 25 December (pull request 38). Open: the first step of 7.2, which needs a taught model of our own |
 | R8 Taste (3.8) | The numbers (8.1), what teaches them (8.2), where they are used (8.3), the page (8.4) and the search for more types (8.5) are live since 25 December (pull request 38) |
-| R9 Best trip plans (3.9) | In work, branch `saarthi-3.7` |
+| R9 Best trip plans (3.9) | Done (9.1 to 9.6), branch `saarthi-3.7`, pull request 39. Tours from the web wait behind the switch `offers` for the owner's look; Viator waits for a key |
 | R10 | Not started; each task is read again against the code before it begins |
 
 R2, task by task:

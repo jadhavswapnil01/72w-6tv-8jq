@@ -110,7 +110,7 @@ def said(looks: list[Look], now: datetime, asked: Optional[date] = None, roof: b
     if holiday and x.holiday:
         return {"verdict": "good", **of_holiday(day, x.state)}
     if x.wet:
-        return {"verdict": "good", "date": day.isoformat(), "icon": "umbrella", "text": f"Rain is likely {_when(day, today)} ({x.wet}%), as on the days around it"}
+        return {"verdict": "good", "date": day.isoformat(), "icon": "rainy", "text": f"Rain is likely {_when(day, today)} ({x.wet}%), as on the days around it"}
     if x.closed:
         return {"verdict": "good", "date": day.isoformat(), "icon": "event_busy", "text": f"{_and(x.closed)} closed {_when(day, today)}, the rest is open"}
     why = ": all under a roof" if roof and (x.rain or 0) >= 60 else ": dry" if x.rain is not None and x.rain < 30 else ""

@@ -40,7 +40,7 @@ jobs:
           python-version: "3.11"
       - name: The few libraries the chat agent needs
         run: |
-          grep -iE '^(sqlalchemy|geoalchemy2|pgvector|shapely|httpx|pydantic|redis|hiredis|beautifulsoup4|lxml|langchain-core|orjson|asyncpg|greenlet|h3|cryptography|numpy|onnxruntime|tokenizers)==' requirements.txt | sed 's/#.*//' > "$RUNNER_TEMP/needs.txt"
+          grep -iE '^(sqlalchemy|geoalchemy2|pgvector|shapely|httpx|pydantic|redis|hiredis|beautifulsoup4|lxml|langchain-core|orjson|asyncpg|greenlet|h3|cryptography|numpy|onnxruntime|tokenizers|pillow|pytesseract)==' requirements.txt | sed 's/#.*//' > "$RUNNER_TEMP/needs.txt"
           pip install -q -r "$RUNNER_TEMP/needs.txt"
       - uses: actions/cache@v4
         with:

@@ -48,17 +48,18 @@ class Theme:
     title: str                                          # {} is the town
     icon: str
     dims: tuple[str, ...]                               # me/taste.py
+    least: float = serves.ALSO                          # a church between flowers is no day of gardens, a fort with a view is one of views
 
 
 THEMES = (
     Theme("history", "Forts, palaces and old {}", "account_balance", ("history",)),
     Theme("temples", "Temples and holy places", "temple_hindu", ("temples",)),
     Theme("views", "Views, falls and lakes", "landscape", ("views", "falls", "water", "beaches")),
-    Theme("green", "Gardens and wildlife", "park", ("gardens", "wildlife")),
+    Theme("green", "Gardens and wildlife", "park", ("gardens", "wildlife"), serves.MAIN),
     Theme("family", "A day with children", "family_restroom", ("family", "rides", "wildlife", "gardens")),
     Theme("photos", "The places for photos", "photo_camera", ("photos", "views")),
     Theme("markets", "Markets and life in {}", "storefront", ("markets", "local_life", "street_food", "shows")),
-    Theme("active", "Treks and adventure", "hiking", ("treks", "adventure")),
+    Theme("active", "Treks and adventure", "hiking", ("treks", "adventure"), serves.MAIN),
 )
 
 
@@ -124,7 +125,7 @@ def pools(places: list, city: Any, often: dict[int, float]) -> list[Pool]:
         out.append(Pool(f"side:{g[0].id}", _side_name(g, city), "explore", {p.id: 0.4 + 0.6 * worth[p.id] for p in g[:POOL]}))
     for t in THEMES:
         fits = {p.id: max((v for k, v in serves.of(p).items() if k in t.dims), default=0.0) for p in places}
-        chosen = sorted((p for p in places if fits[p.id] >= 0.7), key=lambda p: -(fits[p.id] + worth[p.id]))[:POOL]
+        chosen = sorted((p for p in places if fits[p.id] >= t.least), key=lambda p: -(fits[p.id] + worth[p.id]))[:POOL]
         out.append(Pool(f"for:{t.key}", t.title.format(city.name), t.icon, {p.id: 0.5 * fits[p.id] + 0.5 * worth[p.id] for p in chosen}, t.dims, alike=True))
     dry = [p for p in places if p.category in ("museum", "market", "shopping", "religious") or p.category not in (*OUTDOOR, "trek") and _ROOF.search(p.name)
            and not {k for k, v in serves.of(p).items() if v == serves.MAIN} & _OPEN_AIR and not re.search(r"\bboat|\blight ?house", p.name, re.I)]
