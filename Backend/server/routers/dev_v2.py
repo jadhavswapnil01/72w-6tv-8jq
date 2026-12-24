@@ -16,6 +16,9 @@ from .. import pulse
 from ..db import Tourist
 from ..dev_access import allowed, require_dev
 from ..intel import clock, db as intel_db, review, trace
+from ..intel.kb import backstage
+from ..intel.kb.topics import GUIDE_SECTIONS
+from ..intel.models import City
 from .auth import get_current_user
 
 router = APIRouter(prefix="/v2/dev", tags=["developer"], dependencies=[Depends(require_dev)])
@@ -58,12 +61,13 @@ async def overview():
     """The state of everything in a few numbers. What cannot be read now is null."""
     clock.load()
     from ..intel.llm import quota
-    checks, jobs, use, kinds, answers = await asyncio.gather(
-        pulse.checks(), _else(None, clock.overview()), quota.usage_report(), _else(None, pulse.errors_since(86400)), _else(None, _answers()))
+    checks, jobs, use, kinds, answers, guides_now = await asyncio.gather(
+        pulse.checks(), _else(None, clock.overview()), quota.usage_report(), _else(None, pulse.errors_since(86400)), _else(None, _answers()),
+        _else(None, backstage.brief()))
     models = use.get("models", {})
     return {
         "at": datetime.now(timezone.utc).isoformat(), "version": trace.version(), "up_s": int(time.time() - pulse.BEGAN),
-        "checks": checks, "machine": pulse.machine(), "answers": answers, "errors": kinds,
+        "checks": checks, "machine": pulse.machine(), "answers": answers, "errors": kinds, "guides": guides_now,
         "jobs": None if jobs is None else {
             "all": len(jobs), "off": [j["title"] for j in jobs if not j["enabled"]],
             "failing": [j["title"] for j in jobs if (j["last"] or {}).get("state") in ("failed", "lost", "dropped")]},
@@ -135,6 +139,87 @@ async def run_job(name: str):
     """At the clock's next look, within 20 seconds; also while the job is off."""
     await _job(name)
     return {"run": await clock.start(name), "job": await _job(name)}
+
+
+# ---- town guides -----------------------------------------------------------------------------------------------------
+
+class GuideIn(BaseModel):
+    paused: Optional[bool] = Field(None, description="the builder leaves this town alone")
+    hidden: Optional[bool] = Field(None, description="nobody is offered this guide")
+
+
+class BuildIn(BaseModel):
+    all: bool = Field(False, description="read every source again, not only what is due")
+    section: Optional[str] = Field(None, max_length=64, description="only write this section again")
+
+
+async def _town(city_id: int, s: AsyncSession = Depends(intel_db.get_session)) -> City:
+    if (town := await s.get(City, city_id)) is None:
+        raise HTTPException(404, "No such town")
+    return town
+
+
+@router.get("/guides")
+async def guides(s: AsyncSession = Depends(intel_db.get_session)):
+    """Every town with something of a guide, or in need of one: how far it is, and what is built next."""
+    return await backstage.overview(s)
+
+
+@router.get("/guides/{city_id}")
+async def guide(town: City = Depends(_town), s: AsyncSession = Depends(intel_db.get_session)):
+    return await backstage.town(s, town)
+
+
+@router.get("/guides/{city_id}/sections/{slug}")
+async def guide_section(slug: str, town: City = Depends(_town), s: AsyncSession = Depends(intel_db.get_session)):
+    """A section with every fact it may be written from."""
+    if (found := await backstage.section(s, town, slug)) is None:
+        raise HTTPException(404, "No such section")
+    return found
+
+
+@router.get("/guides/{city_id}/raw/{what}")
+async def guide_raw(what: Literal["facts", "places", "videos", "sources", "essentials"], q: str = Query("", max_length=80),
+                    offset: int = Query(0, ge=0), town: City = Depends(_town), s: AsyncSession = Depends(intel_db.get_session)):
+    return await backstage.raw(s, town, what, q, offset)
+
+
+@router.post("/guides/{city_id}")
+async def change_guide(body: GuideIn, town: City = Depends(_town), s: AsyncSession = Depends(intel_db.get_session)):
+    if body.paused is not None:
+        await backstage.pause(s, town, body.paused)
+    if body.hidden is not None:
+        await backstage.hide(s, town, body.hidden)
+    return await backstage.town(s, town)
+
+
+@router.post("/guides/{city_id}/build")
+async def build_guide(body: BuildIn, town: City = Depends(_town), s: AsyncSession = Depends(intel_db.get_session)):
+    """One step on this town now, before its turn; the worker does it."""
+    from ..tasks import intel_tasks
+    if body.section and body.section not in {slug for slug, *_ in GUIDE_SECTIONS}:
+        raise HTTPException(404, "No such section")
+    try:
+        step = await backstage.ask(s, town, body.section)
+    except backstage.Busy:
+        raise HTTPException(409, "A step on this town is running already") from None
+    try:
+        await asyncio.to_thread(intel_tasks.kb_city.apply_async, args=[town.id], queue="intel", expires=1800, kwargs={
+            "force": ["skeleton", "text", "discover", "pictures"] if body.all else [], "section": body.section, "asked": step.id})
+    except Exception as exc:  # noqa: BLE001
+        step.state, step.error = "failed", "The worker cannot be reached"
+        await s.commit()
+        raise HTTPException(503, step.error) from exc
+    return await backstage.town(s, town)
+
+
+@router.delete("/guides/{city_id}")
+async def delete_guide(town: City = Depends(_town), s: AsyncSession = Depends(intel_db.get_session)):
+    try:
+        await backstage.wipe(s, town)
+    except backstage.Busy:
+        raise HTTPException(409, "A step is writing this guide; delete it when the step is over") from None
+    return await backstage.town(s, town)
 
 
 # ---- answers ---------------------------------------------------------------------------------------------------------

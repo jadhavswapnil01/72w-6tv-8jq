@@ -460,6 +460,25 @@ class JobRun(IntelBase):
     note = Column(Text)
 
 
+class KbStep(IntelBase):
+    """One step of work on a town's guide: what was done, how long it took, what it cost and what it brought. It goes after
+    60 days."""
+    __tablename__ = "kb_steps"
+    __table_args__ = (Index("ix_kb_steps_city", "city_id", "at"),)
+
+    id = Column(BigInteger, primary_key=True)
+    city_id = Column(Integer, ForeignKey("cities.id", ondelete="CASCADE"), nullable=False)
+    at = Column(DateTime(timezone=True), nullable=False)
+    state = Column(String(8), nullable=False, default="running")     # asked | running | done | failed
+    why = Column(String(60))                                         # why this town now; "asked": by the developer
+    section = Column(String(64))                                     # only this section was written again
+    took_s = Column(Float)
+    # [{"stage", "at": seconds from the start, "took_s", "got": {..}, "models": {name: [calls, tokens in, tokens out]}}]
+    stages = Column(JSONB, nullable=False, default=list)
+    gained = Column(JSONB, nullable=False, default=dict)             # {"facts": 12, "sections": 2}
+    error = Column(Text)
+
+
 # Statements create_all cannot express; all idempotent.
 POST_CREATE_SQL = [
     "CREATE INDEX IF NOT EXISTS ix_kb_chunks_embedding ON kb_chunks USING hnsw (embedding vector_cosine_ops)",

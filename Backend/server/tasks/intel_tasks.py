@@ -95,11 +95,14 @@ async def kb_tick():
 
 
 @celery_app.task(name="intel.kb.city", ignore_result=True, time_limit=2400, soft_time_limit=2300)
-def kb_city(city_id: int, force=None):
+def kb_city(city_id: int, force=None, section=None, asked=None):
+    """A step somebody asked for: on the whole guide, or only [section] written again."""
     async def go():
         if await _ready():
             from server.intel.kb import build
-            return await build.step(int(city_id), force=list(force or []))
+            if section:
+                return await build.rewrite(int(city_id), section, asked)
+            return await build.step(int(city_id), force=list(force or []), why="asked", asked=asked)
     return _run(go())
 
 
@@ -145,12 +148,13 @@ async def alerts_run():
     return await alerts.run()
 
 
-@job("tidy", "Tidying up", "What was kept for its time goes: flows, thumbs, runs of jobs", at="03:11", timeout_s=280, task="intel.traces.clean",
+@job("tidy", "Tidying up", "What was kept for its time goes: flows, thumbs, runs of jobs, guide steps", at="03:11", timeout_s=280, task="intel.traces.clean",
      off="Data stays longer than the app promises.")
 async def traces_clean():
     """How answers came about is kept for 30 days, what was said about them for a year."""
     from server.intel import clock, feedback, trace
-    return {"thumbs": await feedback.clean(), "flows": await trace.clean(), "runs": await clock.clean()}
+    from server.intel.kb import backstage
+    return {"thumbs": await feedback.clean(), "flows": await trace.clean(), "runs": await clock.clean(), "guide steps": await backstage.clean()}
 
 
 @job("history", "Past events", "Ten years of news per town from GDELT; it is read when missing or a month old", at="03:41", timeout_s=2300,

@@ -403,6 +403,8 @@ async def t_search_guide(ctx: Ctx, query: str, city: Optional[str] = None) -> di
     c = await find_city(ctx, city)
     if city and not c:
         return {"note": f"No guide for {city} yet. Use web_search."}
+    if c and not c.kb_version and kb_build.set_aside(c):
+        return {"city": c.name, "note": "There is no guide for this town. Use web_search."}
     if c and not c.kb_version and not in_use(c):
         return {"city": c.name, "note": "No guide: guides are written for towns on somebody's trip; it is written once this "
                                         "town is added to the trip. Use web_search."}

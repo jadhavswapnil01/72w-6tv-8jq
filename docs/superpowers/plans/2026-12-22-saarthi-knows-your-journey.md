@@ -550,9 +550,19 @@ about 100 m; a case has a fourth state, "for the test"; an error is one line wit
 **Files:** `lib/features/dev/console/guides_page.dart`, `guide_raw_page.dart`; `dev_v2.py`; `kb/build.py` writes a
 `KbStep(city_id, at, stage, took_s, model, tokens, gained)`.
 
-- [ ] Tests: `progress is sections ready of 12`; `raw shows section text, facts with sources, places, videos, essentials`;
+- [x] Tests: `progress is sections ready of 12`; `raw shows section text, facts with sources, places, videos, essentials`;
   `pause, build now, redo section, hide, delete act on one town`.
-- [ ] Commit.
+- [x] Commit.
+
+Built as: `kb/steps.py` (writes a step down while it runs), `kb/backstage.py` (what the pages show, and the five things that
+can be done with a town), `/v2/dev/guides` in `dev_v2.py`; the pages have no test of their own, the server's tests are in
+`test_kb_backstage.py`.
+Rulings: one row per step with its stages inside, not one row per stage: a step is what somebody looks for, and its stages
+belong side by side on one time line. A hidden guide keeps its number and goes on being built, only nobody is offered it, and
+phones that have it put it away. A deleted one starts from nothing, but its next edition has a higher number, so that phones
+take it. While a step runs or waits its town cannot be deleted.
+Found on the way: the guide's steps, the news and the enrichment each wrote a town's whole state back from their own copy, so
+one undid what the other had noted. Now every note is merged in the database (`cities.note`).
 
 ### Task 3.6: Safer storage
 

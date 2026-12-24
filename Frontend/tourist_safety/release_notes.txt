@@ -1,11 +1,4 @@
 # Notes shown in the app's "Update available" for the release that changes this file.
 # One per line: title :: detail :: icon (icons: chat sos map bluetooth shield speed battery location
 # notification assistant group health offline update). At most eight lines are used.
-Your pins on every map :: Numbered stops that never hide each other. Tap one for its photos :: map
-Fewer, truer areas :: Only what goes on or comes back is an area. The rest is told under Good to know :: shield
-See it before you go :: Sights have their photo in the guide, the chat, your day plan and the guided tour :: map
-Photos without internet :: On Wi-Fi the best known sights of your next towns bring their photos along :: offline
-Choose by eye :: More places for your day have their photo. Tap one to put it in :: assistant
-Cleaner guides :: No more offices or car hires among the sights, and no sight twice :: update
-More room to read :: Slimmer bars, and the chat's top bar steps aside while you read :: chat
-Lighter :: Every photo is loaded only as large as it is shown :: speed
+Guides that keep up :: What the news and the guide of a town find out now stays together :: update

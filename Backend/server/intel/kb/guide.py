@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..cities import km
+from ..cities import km, note
 from ..llm import LLMError, run_json
 from ..models import City, Fact, GuideSection, KbChunk, Place
 from ..small import meaning
@@ -25,6 +25,7 @@ from .topics import GUIDE_SECTIONS, TOPICS
 
 logger = logging.getLogger(__name__)
 ALIKE = 0.61                   # how close a passage must be in meaning to count (nothing to do with the question: under 0.6)
+ENOUGH = 2                     # facts a section needs to be written
 SERVICE = ("atm", "toilets", "fuel", "pharmacy", "clinic", "hospital", "police", "information", "transport")
 
 
@@ -110,26 +111,47 @@ words each. tips and warnings: at most 3 each, one short line. Leave a field emp
 the fact ids you used."""
 
 
-async def write_sections(s: AsyncSession, city: City, force: bool = False) -> dict:
-    facts = list((await s.execute(select(Fact).where(Fact.city_id == city.id, Fact.status.in_(
-        ["active", "conflicting"])).order_by(Fact.confidence.desc()))).scalars().all())
-    places = list((await s.execute(select(Place).where(Place.city_id == city.id, Place.status == "active"))).scalars().all())
-    names = {p.id: p.name for p in places}
+def _pools(facts: list[Fact], places: list[Place]) -> tuple[dict[str, list[Fact]], set[int]]:
+    """For each section the facts it is written from, the surest first; and the best known sights."""
     top = {p.id for p in sorted([p for p in places if p.category not in SERVICE], key=lambda p: -p.popularity)[:15]}
-    existing = {g.slug: g for g in (await s.execute(select(GuideSection).where(
-        GuideSection.city_id == city.id))).scalars().all()}
     stations = {p.id for p in places if p.category in SERVICE}      # the airport, the hospital: part of "getting there", "health"
-    stats = {"written": 0, "kept": 0, "empty": 0, "failed": 0}
-    pools: dict[str, list[int]] = dict((city.meta or {}).get("kb_pools") or {})
-    for order, (slug, title, icon, topics) in enumerate(GUIDE_SECTIONS):
+    out = {}
+    for slug, _, _, topics in GUIDE_SECTIONS:
         # City-wide facts, plus place facts for the sections that are about places.
         pool = [f for f in facts if f.topic in topics and
                 (f.place_id is None or f.place_id in stations or slug in ("food", "day_plans", "safety", "shopping"))]
         if slug == "top_sights":
             pool = [f for f in facts if f.place_id in top and f.topic in ("overview", "tickets", "hours",
                                                                        "duration", "best_time", "tips")]
-        pool = pool[:70]
-        if len(pool) < 2:
+        out[slug] = pool[:70]
+    return out, top
+
+
+async def _facts_and_places(s: AsyncSession, city: City) -> tuple[list[Fact], list[Place]]:
+    facts = list((await s.execute(select(Fact).where(Fact.city_id == city.id, Fact.status.in_(
+        ["active", "conflicting"])).order_by(Fact.confidence.desc()))).scalars().all())
+    places = list((await s.execute(select(Place).where(Place.city_id == city.id, Place.status == "active"))).scalars().all())
+    return facts, places
+
+
+async def pools(s: AsyncSession, city: City) -> dict[str, list[Fact]]:
+    return _pools(*await _facts_and_places(s, city))[0]
+
+
+async def write_sections(s: AsyncSession, city: City, again: Optional[str] = None) -> dict:
+    """The sections whose facts changed. [again]: only this one, in other words than before."""
+    facts, places = await _facts_and_places(s, city)
+    ready, top = _pools(facts, places)
+    names = {p.id: p.name for p in places}
+    existing = {g.slug: g for g in (await s.execute(select(GuideSection).where(
+        GuideSection.city_id == city.id))).scalars().all()}
+    stats = {"written": 0, "kept": 0, "empty": 0, "failed": 0}
+    pools: dict[str, list[int]] = dict((city.meta or {}).get("kb_pools") or {})
+    for order, (slug, title, icon, _) in enumerate(GUIDE_SECTIONS):
+        if again and slug != again:
+            continue
+        pool = ready[slug]
+        if len(pool) < ENOUGH:
             stats["empty"] += 1
             continue
         ids = sorted(f.id for f in pool)
@@ -137,7 +159,7 @@ async def write_sections(s: AsyncSession, city: City, force: bool = False) -> di
         before = set(pools.get(slug) or [])
         # Rewritten when facts behind it went away, or at least 3 new ones arrived (not for every new tip, so
         # phones do not download a new guide for each video), or it has no key points yet.
-        if g and g.points and not force and before and not (before - set(ids)) and len(set(ids) - before) < 3:
+        if g and g.points and not again and before and not (before - set(ids)) and len(set(ids) - before) < 3:
             stats["kept"] += 1
             continue
         extra = ""
@@ -147,7 +169,7 @@ async def write_sections(s: AsyncSession, city: City, force: bool = False) -> di
                 f"{p.name} ({p.category}, {km(city.lat, city.lng, p.lat, p.lng):.1f} km)" for p in sights)
         prompt = f"Section: {title}{extra}\n\nFacts:\n" + "\n".join(_fact_line(f, names) for f in pool)
         try:
-            res = await run_json("kb_guide", prompt, SectionOut, system=SECTION_SYSTEM.format(
+            res = await run_json("kb_guide", prompt, SectionOut, use_cache=not again, system=SECTION_SYSTEM.format(
                 city=city.name, state=city.state or "India", icons=", ".join(POINT_ICONS)))
         except LLMError as exc:
             logger.info("guide %s/%s failed: %s", city.name, slug, exc)
@@ -168,7 +190,7 @@ async def write_sections(s: AsyncSession, city: City, force: bool = False) -> di
             g.points = points
         g.fact_ids = used
         pools[slug] = ids
-        city.meta = {**(city.meta or {}), "kb_pools": pools}
+        await note(s, city, kb_pools=pools)
         stats["written"] += 1
         await s.commit()
     return stats

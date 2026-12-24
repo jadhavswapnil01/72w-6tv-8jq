@@ -23,7 +23,7 @@ from typing import Optional
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..cities import km
+from ..cities import km, note
 from ..models import City, Fact, GuideSection, KbSource, Place
 from . import essentials, pictures
 from .guide import SERVICE
@@ -112,14 +112,19 @@ def pack_path(city_id: int, version: int) -> str:
     return os.path.join(PACK_DIR, f"city-{city_id}-v{version}.json.gz")
 
 
+def written(city: City) -> int:
+    """The number of the guide there is; the one of a hidden guide is kept apart, and everybody else sees none."""
+    return int((city.meta or {}).get("kb_hidden") or city.kb_version or 0)
+
+
 async def publish(s: AsyncSession, city: City) -> dict:
     """Writes a new pack version (and the legacy guide) when the content changed."""
     data = await pack_data(s, city)
     digest = _hash(data)
-    meta = city.meta or {}
-    if meta.get("kb_hash") == digest and os.path.exists(pack_path(city.id, city.kb_version)):
-        return {"changed": False, "version": city.kb_version}
-    version = (city.kb_version or 0) + 1
+    meta, now = city.meta or {}, written(city)
+    if meta.get("kb_hash") == digest and os.path.exists(pack_path(city.id, now)):
+        return {"changed": False, "version": now}
+    version = max(now, int(meta.get("kb_last") or 0)) + 1
     data["version"] = version
     data["generated_at"] = datetime.now(timezone.utc).isoformat()
     os.makedirs(PACK_DIR, exist_ok=True)
@@ -131,19 +136,36 @@ async def publish(s: AsyncSession, city: City) -> dict:
     old = pack_path(city.id, version - 2)
     if os.path.exists(old):
         os.remove(old)
-    city.kb_version = version
+    hidden = "kb_hidden" in meta                 # work goes on, but nobody is offered it (kb/backstage.py)
+    if not hidden:
+        city.kb_version = version
     city.kb_refreshed_at = datetime.now(timezone.utc)
-    city.meta = {**meta, "kb_hash": digest, "kb_pack_bytes": os.path.getsize(path), "kb_raw_bytes": len(raw)}
-    legacy = None
+    await note(s, city, kb_hash=digest, kb_pack_bytes=os.path.getsize(path), kb_raw_bytes=len(raw), **({"kb_hidden": version} if hidden else {}))
+    if not hidden:
+        await _by_name(s, city, data)
+    await s.commit()
+    return {"changed": True, "version": version, "bytes": os.path.getsize(path)}
+
+
+async def _by_name(s: AsyncSession, city: City, data: dict) -> None:
+    """The same guide in its older form, for phones that download guides by the name in /knowledge-base/list."""
     try:
-        legacy = await asyncio.to_thread(write_legacy, city.name, list(city.aliases or []), legacy_guide(city, data))
+        made = await asyncio.to_thread(write_legacy, city.name, list(city.aliases or []), legacy_guide(city, data))
+        await note(s, city, kb_legacy={"name": made["name"], "version": made["version"]})
     except Exception as exc:  # noqa: BLE001 - the v2 pack is still published
         logger.warning("legacy guide for %s not written: %s", city.name, exc)
-    if legacy:
-        # The name the guide has in /knowledge-base/list, for phones that download guides by name.
-        city.meta = {**city.meta, "kb_legacy": {"name": legacy["name"], "version": legacy["version"]}}
-    await s.commit()
-    return {"changed": True, "version": version, "bytes": os.path.getsize(path), "legacy": legacy}
+
+
+async def offer(s: AsyncSession, city: City, on: bool) -> None:
+    """Whether the guide in its older form is there to be downloaded by name."""
+    if on:
+        await _by_name(s, city, {**await pack_data(s, city), "version": written(city), "generated_at": datetime.now(timezone.utc).isoformat()})
+        await s.commit()
+        return
+    try:
+        await asyncio.to_thread(withdraw_legacy, city.name, list(city.aliases or []))
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("legacy guide for %s not withdrawn: %s", city.name, exc)
 
 
 # ------------------------------------------------------------------------------------- legacy guide JSON
@@ -186,6 +208,15 @@ def legacy_guide(city: City, data: dict) -> dict:
 def _norm_legacy(name: str) -> str:
     """Same rule as routers/knowledge_base.normalize_city_name."""
     return re.sub(r"[^a-z0-9_]", "", (name or "").strip().lower().replace(" ", "_"))
+
+
+def withdraw_legacy(name: str, aliases: list[str]) -> None:
+    """The guide file stays, but nobody is offered it any more; the next one that is written is offered again."""
+    from server.db import CityKnowledgeBase, SessionLocal
+    with SessionLocal() as db:
+        for row in db.query(CityKnowledgeBase).filter(CityKnowledgeBase.city_name_normalized.in_([_norm_legacy(n) for n in [name, *aliases] if n])):
+            row.is_active = False
+        db.commit()
 
 
 def write_legacy(name: str, aliases: list[str], generated: dict) -> dict:

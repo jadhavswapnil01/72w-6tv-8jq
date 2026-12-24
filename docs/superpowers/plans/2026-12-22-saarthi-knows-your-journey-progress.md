@@ -40,11 +40,13 @@ R3, task by task:
 | 3.2 Thumbs everywhere | Done under answers, places nearby, zones, the score, "right now", guide parts, ways on the map and read trips | `f898780` |
 | 3.3 Jobs with history and controls | Done on the server: a clock of our own in place of Celery's beat. The developer's page for it comes with 3.4 | the commit "A clock that remembers" |
 | 3.4 Developer section | Done: Settings > Developer shows answers with a timeline, what people said, jobs, models and errors, only to the accounts the server names | `b69002e`, `e160e87`, `4e7fb9e` |
-| 3.5 to 3.7 | Open: guides in the section, safer storage, switches | |
+| 3.5 City guides in the developer section | Done: how far each town is, what is built next and why, every step with its time, models and gain, all that is kept with its sources; build now, pause, hide, one section again, delete | the commit "City guides in the developer section" |
+| 3.6 and 3.7 | Open: safer storage, switches | |
 | 3.8 A plan from the chat goes into the trip | Done: worked out by code before the answer is written, drawn as a card with a map, put into the trip with one tap, changed by hand or in words, also in the middle of the day | `56bf849`, `0fc0366`, `1ad1a3c`, `91bb7f7`, `d1db27b`, `f0d77b8` |
 | Found on the way: what a guide takes for a sight, and photos that cost nothing | Done: offices and car hires are out, no sight is there twice, and the known ones have a free photo with its author, in the guide, the chat, the day plan and the tour | `8d61b16`, `50349ae`, the commit "See it before you go" |
 | Asked for: more room to read | Done: slimmer bars, and the chat's top bar steps aside while somebody reads | `a5aaaa0` |
 | Asked for: the numbered pins on every map, photos in a place's card, the dot where the phone was last | Done | `612c9cb` |
+| Found on the way: notes about a town undid each other | Done: the guide's steps, the news and the enrichment each wrote the whole state of a town back from their own copy; now each note is merged in the database | the commit "Notes about a town are merged" |
 | 7.1 Does it deserve a place on the map? | Done (reported: two areas that were none): a model reads each story once, code decides what it is worth | `20b9ef3`, `9a83bc2`, `b3af6c0`, `238ccf0` |
 | Reported: the safety card closed out of sight in the tour, "Map" with nothing happening | Done: what folds comes back into view, the tour makes room and says what is loading, the map is made ready ahead | `070f5ad` |
 | Quick also when Google is busy | A silent model gets a resting one beside it at once, nobody is waited for longer than 8 s, and the models stand in the order of how often they answer. To be measured after the next free allowance | `56d3250` |

@@ -12,6 +12,8 @@ import '../features/dev/console/console_screen.dart';
 import '../features/dev/console/dev_api.dart';
 import '../features/dev/console/errors_page.dart';
 import '../features/dev/console/flow_view.dart';
+import '../features/dev/console/guide_raw_page.dart';
+import '../features/dev/console/guides_page.dart';
 import '../features/dev/console/jobs_page.dart';
 import '../features/dev/console/models_page.dart';
 import '../features/dev/console/said_page.dart';
@@ -491,6 +493,33 @@ GoRouter buildRouter(AuthState auth) {
                     path: ':name',
                     builder: (context, state) =>
                         JobPage(state.pathParameters['name']!),
+                  ),
+                ],
+              ),
+              GoRoute(
+                path: 'guides',
+                builder: (context, state) => const GuidesPage(),
+                routes: [
+                  GoRoute(
+                    path: ':town',
+                    builder: (context, state) =>
+                        GuidePage(state.pathParameters['town']!),
+                    routes: [
+                      GoRoute(
+                        path: 'sections/:slug',
+                        builder: (context, state) => GuideSectionPage(
+                          state.pathParameters['town']!,
+                          state.pathParameters['slug']!,
+                        ),
+                      ),
+                      GoRoute(
+                        path: 'raw/:what',
+                        builder: (context, state) => GuideRawPage(
+                          state.pathParameters['town']!,
+                          state.pathParameters['what']!,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),

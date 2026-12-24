@@ -284,6 +284,8 @@ async def kb_pack(city_id: int, request: Request, have: int = Query(0, ge=0),
     city = await s.get(City, city_id)
     if city is None:
         raise HTTPException(404, "city not found")
+    if not city.kb_version and build.set_aside(city):
+        raise HTTPException(404, f"there is no guide for {city.name}")
     if not city.kb_version:
         await build.want(city.id)
         raise HTTPException(404, f"the guide for {city.name} is being prepared; ask again later")

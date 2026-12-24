@@ -29,6 +29,7 @@ class ConsoleScreen extends StatelessWidget {
       final today = answers.part('today'), first = answers.part('first');
       final machine = d.part('machine'), push = checks.firstWhere((c) => c['name'] == 'push', orElse: () => const {});
       final failing = jobs.words('failing'), off = jobs.words('off');
+      final guides = d.part('guides');
       final open = answers.number('open') ?? 0, errors = d.number('errors') ?? 0;
       String of(num? free, num? all, String unit) => free == null || all == null ? 'unknown' : '$free of $all $unit';
       String gb(num? mb) => mb == null ? '' : (mb / 1024).toStringAsFixed(1);
@@ -75,6 +76,15 @@ class ConsoleScreen extends StatelessWidget {
                   ? 'Failed last time: ${failing.join(', ')}'
                   : '${jobs['all'] ?? 'All'} jobs, ${off.isEmpty ? 'all on' : 'off: ${off.join(', ')}'}',
               onTap: () => context.push(Routes.devJobs),
+            ),
+            DevRow(
+              icon: Iconsax.book_1,
+              title: 'Guides',
+              subtitle: [
+                if (guides.words('building').isNotEmpty) 'Being built: ${guides.words('building').join(', ')}',
+                if (guides.number('offered') case final n?) '$n offered to travellers' else 'How far each town is, and all that is in it',
+              ].join('\n'),
+              onTap: () => context.push(Routes.devGuides),
             ),
             DevRow(
               icon: Iconsax.cpu,
