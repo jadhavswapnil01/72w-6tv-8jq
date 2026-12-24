@@ -32,14 +32,16 @@ class TripChanges {
 
   final _api = TripApi.instance;
 
-  /// Applies [change] to the newest trip; once more when somebody else changed it in the same moment.
+  /// Applies [change] to the trip as this phone has it; when the server has a newer one, to that.
   Future<TripView> _put(TripPlan Function(TripPlan now) change) async {
-    for (var again = false; ; again = true) {
-      final now = (await _api.get()).plan;
+    var now = (await _api.kept())?.plan;
+    for (var left = 2; ; left--) {
+      now ??= (await _api.get()).plan;
       try {
         return await _api.save(change(now), rev: now.rev);
       } on TripConflict {
-        if (again) rethrow;
+        if (left == 0) rethrow;
+        now = null;
       }
     }
   }
@@ -83,6 +85,35 @@ class TripChanges {
     final day = it.start == null ? null : whenText(it.start);
     _tell(messenger, day == null ? 'Added to your trip' : 'Added: $day', () => _put((p) => _without(p, it.id)));
     return it;
+  }
+
+  /// Gives the trip a new form in one step ([change] gets it as it is now) and tells it as [said]. Undo takes back exactly
+  /// that; what was changed since stays.
+  Future<bool> apply(BuildContext context, TripPlan Function(TripPlan now) change, {required String said}) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    var was = const <String, TripItem>{}, made = const <String, TripItem>{};
+    final ok = await _try(messenger, () => _put((now) {
+      final to = change(now);
+      was = {for (final i in now.items) i.id: i};
+      made = {for (final i in to.items) i.id: i};
+      return to;
+    }));
+    if (!ok) return false;
+    bool swapped(TripItem i) => made.containsKey(i.id) && !identical(made[i.id], was[i.id]);
+    _tell(
+      messenger,
+      said,
+      () => _put(
+        (now) => _with(
+          now.withItems([
+            for (final i in now.items)
+              if (!made.containsKey(i.id) || was.containsKey(i.id)) swapped(i) ? was[i.id]! : i,
+          ]),
+          [for (final i in was.values) if (!made.containsKey(i.id)) i],
+        ),
+      ),
+    );
+    return true;
   }
 
   /// Opens the editor for [item] and keeps what comes back.

@@ -14,7 +14,7 @@ class MapLoading extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        RepaintBoundary(child: CustomPaint(painter: _MapSketch(dark: dark), isComplex: true)),
+        RepaintBoundary(child: CustomPaint(painter: MapSketch(dark: dark), isComplex: true)),
         // The tour says it itself, right on top of this.
         ValueListenableBuilder(
           valueListenable: Tour.showing,
@@ -27,8 +27,8 @@ class MapLoading extends StatelessWidget {
 }
 
 /// A river, two parks and streets, as faint as the real map draws them. Drawn once.
-class _MapSketch extends CustomPainter {
-  const _MapSketch({required this.dark});
+class MapSketch extends CustomPainter {
+  const MapSketch({required this.dark});
 
   final bool dark;
 
@@ -97,5 +97,5 @@ class _MapSketch extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_MapSketch old) => old.dark != dark;
+  bool shouldRepaint(MapSketch old) => old.dark != dark;
 }

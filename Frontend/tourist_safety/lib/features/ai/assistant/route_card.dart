@@ -7,7 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme/tokens.dart';
 import '../../../utils/app_colors.dart';
-import '../../../utils/theme_manager.dart';
+import '../../map/map_style.dart';
 import '../../map/shown_route.dart';
 import '../../map/way_on_map.dart';
 import '../../map/zone_sheet.dart' show zoneColor;
@@ -75,27 +75,12 @@ class RouteCompareCard extends StatefulWidget {
 
 class _RouteCompareCardState extends State<RouteCompareCard> {
   int _chosen = 0;
-  static Future<String?>? _style;
-  static bool? _styleDark;
 
   late final List<RouteOption> _routes = [
     for (final r
         in (widget.card['routes'] as List? ?? const []).whereType<Map>())
       RouteOption.fromJson(r.cast<String, Object?>()),
   ];
-
-  static Future<String?> _loadStyle() {
-    final dark = ThemeManager().isDarkMode;
-    if (_style == null || _styleDark != dark) {
-      _styleDark = dark;
-      _style = rootBundle
-          .loadString(
-            dark ? 'assets/map_style_dark.json' : 'assets/map_style.json',
-          )
-          .then<String?>((s) => s, onError: (_) => null);
-    }
-    return _style!;
-  }
 
   LatLng? _point(String key) {
     final m = widget.card[key];
@@ -174,7 +159,7 @@ class _RouteCompareCardState extends State<RouteCompareCard> {
             SizedBox(
               height: 180,
               child: FutureBuilder<String?>(
-                future: _loadStyle(),
+                future: mapStyle(),
                 builder: (context, snap) => GoogleMap(
                   initialCameraPosition: _camera(),
                   liteModeEnabled: true,

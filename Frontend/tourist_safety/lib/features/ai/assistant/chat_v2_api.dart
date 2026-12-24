@@ -119,13 +119,14 @@ class ChatV2Api {
     query: key == null ? null : {'key': key},
   );
 
-  /// Tells the server the traveller changed a card, so the next answer knows ("moved X to 5 pm").
-  /// Best effort: the change is already kept on the phone.
+  /// Tells the server the traveller changed a card, so the next answer knows ("moved X to 5 pm"); a day plan goes with it
+  /// whole ([card]). Best effort: the change is already kept on the phone.
   Future<void> cardChanged(
     String conversationId,
     String cardId,
-    String summary,
-  ) async {
+    String summary, {
+    Map<String, Object?>? card,
+  }) async {
     try {
       await _call(
         'POST',
@@ -134,6 +135,7 @@ class ChatV2Api {
           'conversation_id': conversationId,
           'block_id': cardId.length > 80 ? cardId.substring(0, 80) : cardId,
           'summary': summary.length > 500 ? summary.substring(0, 500) : summary,
+          'card': ?card,
         },
       );
     } catch (e) {

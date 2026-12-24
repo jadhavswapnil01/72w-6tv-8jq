@@ -871,6 +871,7 @@ class _AssistantScreenState extends State<AssistantScreen>
           m.conversationId,
           '${card['id']}',
           summary,
+          card: card['type'] == 'day_timeline' ? card : null,
         ),
       );
   }
