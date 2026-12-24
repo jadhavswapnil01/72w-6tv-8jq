@@ -754,14 +754,16 @@ Optional[PnrStatus]` for a 139 message or screenshot text; `async def works_now(
 **Interfaces:** `POST /v2/trip/items/{id}/state {state, at?, by?}` returns the plan; Dart `Future<TripView> mark(String id,
 ItemState s, {DateTime? at})`.
 
-- [ ] Tests: `ticking one of two visits to the same place changes one`; `an old app's save keeps states it does not know`;
+- [x] Tests: `ticking one of two visits to the same place changes one`; `an old app's save keeps states it does not know`;
   `undo brings back the former state and time`; `works offline, sent later`. Commit.
 
 ### Task 5.2: Several trips
 
 **Files:** `Trip` model (encrypted with the person's key), `trips/store.py`, `trip_v2.py`; `lib/features/trips/
 trips_list.dart`; test `Backend/test/test_trip_store.py`.
-**Interfaces:** `def split(plan) -> list[Plan]` (gap of more than two days, or home between); `async def active(uid)`,
+**As built:** one living plan, cut into trips when it is read (`trips/split.py`); only trips that are over leave it
+(`trips/store.py`). No new trip has to be made first: it begins with its first item. See the decisions under R5 in the progress file.
+**Interfaces (as planned first):** `def split(plan) -> list[Plan]` (gap of more than two days, or home between); `async def active(uid)`,
 `async def close(uid, trip_id)`; `GET /v2/trips`, `POST /v2/trips`, `POST /v2/trips/{id}/close`; `/v2/trip` serves the
 active one.
 

@@ -13,6 +13,7 @@ import '../../services/database_service.dart';
 import '../ai/assistant/chat_v2_api.dart';
 import 'rail.dart';
 import 'trip_line.dart';
+import 'trip_marks.dart';
 import 'trip_plan.dart';
 
 /// The trip as the server sees it: the plan, the numbers at the top, and the suggestions.
@@ -160,12 +161,13 @@ class TripApi {
   final _api = ApiService();
   final _chat = ChatV2Api.instance;
 
-  Future<TripView?> kept() async {
+  /// [asNow]: without the day it is from, for a page that only draws anew what changed on this phone.
+  Future<TripView?> kept({bool asNow = false}) async {
     try {
       final raw = (await SharedPreferences.getInstance()).getString(_key);
       if (raw == null) return null;
       final j = (jsonDecode(raw) as Map).cast<String, Object?>();
-      return TripView.fromJson(j, keptAt: DateTime.tryParse('${j['kept_at']}'));
+      return TripView.fromJson(j, keptAt: asNow ? null : DateTime.tryParse('${j['kept_at']}'));
     } catch (_) {
       return null;
     }
@@ -180,20 +182,59 @@ class TripApi {
     unawaited(TripLineSync.instance.refresh()); // the always-on notification's next step
   }
 
-  Future<TripView> get() async {
-    final j = await _chat.send('GET', '/v2/trip');
+  /// Keeps what the server sent, with the marks it does not have yet.
+  Future<TripView> _take(Object? sent) async {
+    final j = await TripMarks.instance.onto(sent);
     await _keep(j);
     return TripView.fromJson((j as Map).cast<String, Object?>());
+  }
+
+  /// A mark was just set and the kept trip has it: whoever asks now because of that gets this one, without another call.
+  DateTime? _marked;
+  bool _reached = false;
+
+  Future<TripView> get() async {
+    if (_marked case final t? when DateTime.now().difference(t) < const Duration(seconds: 3)) {
+      if (await kept(asNow: true) case final v?) return v;
+    }
+    try {
+      final v = await _take(await _chat.send('GET', '/v2/trip'));
+      _reached = true;
+      return v;
+    } catch (_) {
+      _reached = false;
+      rethrow;
+    }
+  }
+
+  /// The server's answer to a mark: the whole trip.
+  Future<void> marked(Object? trip) async {
+    await _take(trip);
+    _marked = DateTime.now();
+    changed.value++;
+  }
+
+  /// The marks changed on this phone: every screen draws the kept trip with them.
+  Future<void> redraw() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_key);
+    if (raw != null) {
+      await prefs.setString(_key, jsonEncode(await TripMarks.instance.onto(jsonDecode(raw))));
+      unawaited(TripLineSync.instance.refresh());
+      if (_reached) _marked = DateTime.now();
+    }
+    changed.value++;
   }
 
   /// Keeps [plan] (edited from [rev]). Throws [TripConflict] when the trip changed meanwhile.
   Future<TripView> save(TripPlan plan, {required int rev, bool force = false}) async {
     try {
       final j = await _chat.send('PUT', '/v2/trip', body: {'rev': rev, 'plan': plan.toJson(), 'force': force});
-      await _keep(j);
+      _marked = null;
+      final view = await _take(j);
       await _syncStops();
       changed.value++;
-      return TripView.fromJson((j as Map).cast<String, Object?>());
+      return view;
     } on ChatV2Exception catch (e) {
       if (e.message.contains('changed on another device')) throw const TripConflict();
       rethrow;
@@ -217,9 +258,9 @@ class TripApi {
   /// What became of a ticket: read from [text] (the reply of 139), else looked up. The trip holds it afterwards.
   Future<RailFound> railCheck({String? item, String? text, String? pnr}) async {
     final j = (await _chat.send('POST', '/v2/trip/rail/check', body: {'item': ?item, 'text': ?text, 'pnr': ?pnr}) as Map).cast<String, Object?>();
-    await _keep(j['trip']);
+    final view = await _take(j['trip']);
     changed.value++;
-    return (item: '${j['item']}', state: j['state'] as String?, view: TripView.fromJson((j['trip'] as Map).cast<String, Object?>()));
+    return (item: '${j['item']}', state: j['state'] as String?, view: view);
   }
 
   /// A typed name as a place on the map, or null.

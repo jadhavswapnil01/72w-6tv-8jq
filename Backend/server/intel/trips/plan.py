@@ -25,6 +25,7 @@ OWN = {"own_car", "own_bike", "rental"}
 SPEED = {"flight": 500, "train": 55, "bus": 35, "cab": 32, "own_car": 35, "own_bike": 32, "rental": 35,
          "auto": 20, "metro": 30, "ferry": 15, "walk": 4.5, "other": 30}
 KINDS = ("travel", "stay", "visit")
+MARKS = ("done", "skipped", "missed")
 SOURCES = ("ticket", "photo", "text", "voice", "manual", "map", "guide", "saarthi", "stops")
 STATUSES = ("confirmed", "waitlist", "rac", "cancelled", "tentative")
 _WHEN = re.compile(r"^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$")
@@ -64,8 +65,13 @@ class Item(BaseModel):
     notes: Optional[str] = Field(None, max_length=500)
     source: Optional[str] = None
     locked: bool = Field(False, description="booked: a ticket backs it")
+    state: Optional[str] = Field(None, description="what became of it: done, skipped or missed (trips/marks.py)")
+    actual_start: Optional[str] = None
+    actual_end: Optional[str] = None
+    by: Optional[str] = Field(None, description="who said so: you or saarthi")
+    trip: Optional[str] = Field(None, max_length=24, description="which trip it is part of (trips/split.py)")
 
-    @field_validator("start", "end")
+    @field_validator("start", "end", "actual_start", "actual_end")
     @classmethod
     def _when_ok(cls, v: Optional[str]) -> Optional[str]:
         return norm_when(v)
@@ -84,6 +90,16 @@ class Item(BaseModel):
     @classmethod
     def _source_ok(cls, v: Optional[str]) -> Optional[str]:
         return v if v in SOURCES else None
+
+    @field_validator("state")
+    @classmethod
+    def _state_ok(cls, v: Optional[str]) -> Optional[str]:
+        return v if v in MARKS else None
+
+    @field_validator("by")
+    @classmethod
+    def _by_ok(cls, v: Optional[str]) -> Optional[str]:
+        return v if v in ("you", "saarthi") else None
 
     def spot(self) -> Optional[Spot]:
         """Where the traveller is because of this item: the arrival of a leg, else the place."""
@@ -114,6 +130,7 @@ class Plan(BaseModel):
     rev: int = 0
     title: Optional[str] = Field(None, max_length=80)
     items: list[Item] = Field(default_factory=list, max_length=120)
+    names: dict[str, str] = Field(default_factory=dict, description="trips they gave a name")
     updated_at: Optional[str] = None
 
 
@@ -274,6 +291,8 @@ def absorb(plan: Optional[Plan], stops: list[dict]) -> Plan:
                 if (it.place and (it.place.lat, it.place.lng) != (lat, lng)):
                     sp.place_id, sp.city_id = None, None
                 it.place, it.title = sp, None
+            if first and day_of(first) != day_of(it.start):
+                it.state = it.actual_start = it.actual_end = it.by = None        # on another day it is open again
             # Dates changed the old way keep the item's times when the day is the same; an end left as it was
             # moves with the start (a visit moved to another day ends on that day).
             old_start, old_end = it.start, it.end
@@ -305,10 +324,12 @@ def absorb(plan: Optional[Plan], stops: list[dict]) -> Plan:
 
 
 def shareable(plan: Plan) -> Plan:
-    """The plan as group members may copy it: no booking references, seats or notes."""
+    """The plan as group members may copy it: no booking references, seats or notes, and not when they were where."""
     p = plan.model_copy(deep=True)
     for it in p.items:
         it.ref, it.seat, it.notes = None, None, None
+        it.state = it.actual_start = it.actual_end = it.by = it.trip = None
+    p.names = {}
     return p
 
 
@@ -449,7 +470,8 @@ def summary(plan: Plan, today: Optional[date] = None) -> dict:
     return {"from": days[0].isoformat() if days else None, "to": days[-1].isoformat() if days else None,
             "days": (days[-1] - days[0]).days + 1 if days else 0, "cities": cities[:8],
             "legs": sum(1 for it in plan.items if it.kind == "travel"), "nights": nights,
-            "visits": sum(1 for it in plan.items if it.kind == "visit")}
+            "visits": sum(1 for it in plan.items if it.kind == "visit"),
+            "done": sum(1 for it in plan.items if it.kind == "visit" and it.state == "done")}
 
 
 def brief(plan: Plan, limit: int = 40) -> str:
@@ -466,7 +488,8 @@ def brief(plan: Plan, limit: int = 40) -> str:
         else:
             sp = it.place
             where = f"{sp.name}" + (f", {sp.city}" if sp and sp.city else "") if sp else "?"
-            lines.append(f"[{it.id}] {it.kind}: {where}, {when}" + (f" to {it.end}" if it.end else ""))
+            lines.append(f"[{it.id}] {it.kind}: {where}, {when}" + (f" to {it.end}" if it.end else "")
+                         + (f" ({it.state}{f', there from {it.actual_start}' if it.actual_start else ''})" if it.state else ""))
     return "\n".join(lines) or "(empty)"
 
 
@@ -519,7 +542,7 @@ def moment(plan: Plan, now: datetime) -> Moment:
     days = sorted(d for it in plan.items for d in (day_of(it.start), day_of(it.end)) if d)
     m.first, m.last = (days[0], days[-1]) if days else (None, None)
     for it in plan.items:
-        if it.status == "cancelled":
+        if it.status == "cancelled" or it.state:
             continue
         a, b = at(it.start), at(it.end)
         d0, d1 = day_of(it.start), day_of(it.end) or day_of(it.start)
@@ -554,7 +577,7 @@ def town_at(plan: Plan, m: Moment) -> Optional[str]:
         return None
     if m.first and m.first > m.now.date():
         return None
-    been = [it for it in plan.items if it.status not in ("cancelled", "waitlist") and it.spot() is not None
+    been = [it for it in plan.items if it.status not in ("cancelled", "waitlist") and it.state not in ("skipped", "missed") and it.spot() is not None
             and (at(it.end if it.kind == "travel" else it.start) or at(it.start) or datetime.max) <= m.now]
     here = m.stay or (been[-1] if been else (m.today[0] if m.today and m.today[0].kind != "travel" else None))
     sp = here.spot() if here else None

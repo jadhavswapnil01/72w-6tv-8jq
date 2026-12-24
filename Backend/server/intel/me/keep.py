@@ -19,6 +19,7 @@ from ..common.seal import ME, seal_json, unseal_json
 from ..geo import towns
 from ..models import Claim, MePause, MeQuestion, Observation, Place
 from ..trips import plan as plans
+from ..trips.marks import Been
 from ..trips.plan import Plan
 from . import naming
 from .naming import Spot
@@ -31,6 +32,7 @@ IST = ZoneInfo("Asia/Kolkata")
 WINDOW = timedelta(hours=36)                    # what the state looks at
 KEEP_ASKED = timedelta(days=60)                 # questions and their answers
 RAW = timedelta(days=29)                        # positions older than that may be gone already
+LEFT = timedelta(minutes=20)                    # nothing was heard from a place for so long: they are gone
 STEP = timedelta(minutes=15)                    # of a replay
 AROUND_M = 1200.0                               # so far from a stay places are looked for
 SERVICE = ("atm", "toilets", "fuel", "information", "pharmacy")
@@ -183,6 +185,13 @@ async def settle(s: AsyncSession, uid: str, plan: Optional[Plan], first: datetim
     await s.execute(insert(Claim).values(rows).on_conflict_do_nothing())
     await s.commit()
     return len(rows)
+
+
+async def been(s: AsyncSession, uid: str, since: datetime, now: datetime) -> list[Been]:
+    """The places of the plan they were at since [since] and have left again."""
+    rows = (await s.execute(select(Claim).where(Claim.user_id == uid, Claim.what == "stay", Claim.start >= since, Claim.end <= now - LEFT)
+                            .order_by(Claim.start))).scalars().all()
+    return [Been(d["item"], wall(c.start), wall(c.end)) for c in rows if (d := _claim(c)).get("item") and not d.get("near")]
 
 
 async def newest(s: AsyncSession, uid: str, since: datetime) -> Optional[datetime]:

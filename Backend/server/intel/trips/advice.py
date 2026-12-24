@@ -23,6 +23,7 @@ from ..common import cache
 from ..models import City, Fact, Place
 from ..rail.rules import chart_times
 from .plan import (MODES, OWN, SPEED, Item, Plan, at, day_of, gap_hours, has_time, when_text)
+from .split import split
 
 logger = logging.getLogger(__name__)
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -255,8 +256,9 @@ async def _zones(s: AsyncSession, items: list[Item], now: datetime) -> list[dict
 async def checks(s: AsyncSession, plan: Plan, now: Optional[datetime] = None) -> list[dict]:
     now = now or datetime.now(timezone.utc)
     items = plan.items
-    out = _clashes(items) + _connections(items) + _nights(items) + _night_arrivals(items) + _tickets(items) \
-        + _unplaced(items)
+    out = _clashes(items) + _night_arrivals(items) + _tickets(items) + _unplaced(items)
+    for t in split(plan, now.astimezone(IST).replace(tzinfo=None)):               # between two trips they are at home
+        out += _connections(t.items) + _nights(t.items)
     try:
         out += await _closures(s, items, now.astimezone(IST).date())
         out += await _zones(s, items, now)

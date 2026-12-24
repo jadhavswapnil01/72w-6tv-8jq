@@ -17,13 +17,16 @@ DateTime? itemEnd(TripItem it) {
   return e == null && hasClock(it.start) ? s!.add(const Duration(hours: 2)) : DateTime(day.year, day.month, day.day + 1);
 }
 
+/// Behind them: marked, or its time is past.
+bool isOver(TripItem it, DateTime now) => it.mark != null || (itemEnd(it)?.isBefore(now) ?? false);
+
 /// What is going on now: the visit or the journey under way, else the stay. A visit without a clock can be any time
 /// of its day, so it is never "now".
 TripItem? itemOnNow(List<TripItem> items, DateTime now) {
   TripItem? on, stay;
   for (final it in items) {
     final s = tripTime(it.start), end = itemEnd(it);
-    if (s == null || end == null || s.isAfter(now) || !end.isAfter(now)) continue;
+    if (it.mark != null || s == null || end == null || s.isAfter(now) || !end.isAfter(now)) continue;
     if (it.kind == ItemKind.stay) {
       stay = it;
     } else if (hasClock(it.start)) {
@@ -40,7 +43,7 @@ TripItem? nextItem(List<TripItem> items, DateTime now, {TripItem? after}) {
   TripItem? next, stay;
   for (final it in items) {
     final s = tripTime(it.start), end = itemEnd(it);
-    if (s == null || end == null || end.isBefore(now) || it.id == after?.id) continue;
+    if (it.mark != null || s == null || end == null || end.isBefore(now) || it.id == after?.id) continue;
     if (it.kind == ItemKind.stay && s.isBefore(now)) {
       stay ??= it;
     } else if (next == null || s.isBefore(tripTime(next.start)!)) {

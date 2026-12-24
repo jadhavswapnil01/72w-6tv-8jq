@@ -1,8 +1,4 @@
 # Notes shown in the app's "Update available" for the release that changes this file.
 # One per line: title :: detail :: icon (icons: chat sos map bluetooth shield speed battery location
 # notification assistant group health offline update). At most eight lines are used.
-Saarthi understands your day :: Being tried by the developer first: where you are, what comes next and when to leave :: location
-You can put it right :: See how Saarthi knows, say what is right, and pause or delete your days :: shield
-One question at the right moment :: Where you sleep, whether you arrived: one tap in the notification, on Home or in the trip :: notification
-Say it in the chat :: "We missed the train" and Saarthi goes on from there :: chat
-Your train ticket :: When the chart comes, what cancelling gives back, and what works if it does not confirm :: update
+Tick off your day :: Tap the circle beside a place when you are done, or skip it; also without internet :: update

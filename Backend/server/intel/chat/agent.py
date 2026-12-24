@@ -32,6 +32,7 @@ from ..me import words as me_words
 from ..me.state import State
 from ..models import ChatTurn
 from ..small import grounded, shelf
+from ..trips import marks
 from ..trips import plan as plan_mod
 from .. import db as intel_db
 from .. import trace
@@ -555,6 +556,9 @@ async def _me(s: AsyncSession, ctx: tools.Ctx, plan, message: Optional[str]) -> 
                 async with intel_db.session() as own:             # it stays, whatever becomes of this answer
                     await me_keep.add(own, ctx.user_id, me_observe.read(
                         [{"kind": "said", "at": ctx.now, "source": "chat", "data": said}], ctx.now), ctx.now)
+                if said.get("item") and said["what"] in marks.SAID:
+                    from ...routers.trip_v2 import change_for
+                    await change_for(ctx.account_id, marks.said(said["item"], said["what"]), same_rev=True)
                 st = await me_keep.state(s, ctx.user_id, plan, ctx.now)
                 logger.info("chat: they said %s", said["what"])
             await _newer_position(s, ctx, st)

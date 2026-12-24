@@ -21,6 +21,8 @@ from ..intel import alerts
 from ..intel import db as intel_db
 from ..intel.common import cache
 from ..intel.me import asked, keep, observe, questions
+from ..intel.trips import marks
+from ..intel.trips.plan import Plan
 from .intel_v2 import _uid
 from .trip_v2 import change_for, load
 
@@ -82,6 +84,37 @@ async def _follow(user: Tourist, items: list[observe.Obs], now: datetime) -> Non
         logger.warning("me: the alerts did not follow: %r", exc)
 
 
+async def _tick(s: AsyncSession, user: Tourist, plan: Plan, first: datetime, now: datetime) -> None:
+    """What they were at is ticked on the plan, with its real times."""
+    try:
+        if plan.items and (seen := await keep.been(s, _uid(user), first - timedelta(days=1), now)):
+            change = marks.ticks(seen)
+            if change(plan.model_copy(deep=True)) is not None:          # most of the time there is nothing new: no need to open the profile again
+                await change_for(user.id, change, same_rev=True)
+    except Exception as exc:  # noqa: BLE001 - what the phone sent is kept, whatever happens here
+        logger.warning("me: the plan was not ticked: %r", exc)
+
+
+async def heard(user: Tourist, what: str, item: str, at: Optional[datetime]) -> None:
+    """A mark set on the trip, for whoever lets Saarthi understand their day."""
+    await switches.begin(user)
+    if not switches.on("understanding"):
+        return
+    try:
+        now = datetime.now(timezone.utc)
+        async with intel_db.session() as s:
+            if not await keep.paused(s, _uid(user)):
+                await keep.add(s, _uid(user), observe.read([{"kind": "answer", "at": _tapped(at, now), "source": "you", "data": {"what": what, "item": item}}], now), now)
+    except Exception as exc:  # noqa: BLE001 - the mark itself is kept
+        logger.warning("me: a mark was not heard: %r", exc)
+
+
+async def _mark(user: Tourist, what: Optional[str], item: Optional[str]) -> None:
+    """The other way round: what they said about a sight stands on the plan too."""
+    if item and what in marks.SAID:
+        await change_for(user.id, marks.said(item, what), same_rev=True)
+
+
 async def _in_danger(user: Tourist) -> bool:
     async with AsyncSessionLocal() as db:
         return (await db.execute(select(Alert.id).where(Alert.tourist_id == user.id, Alert.alert_type == AlertType.SOS, Alert.status.in_(
@@ -115,6 +148,7 @@ async def observe_(body: ObserveIn, user: Tourist = Depends(get_current_user), s
         if (first := await keep.newest(s, uid, now - timedelta(seconds=2 * SETTLE_S))) is not None:
             plan, *_ = await load(user)
             await keep.settle(s, uid, plan, first, now)
+            await _tick(s, user, plan, first, now)
     if n and not body.state and await cache.incr_window(f"intel:me:ask:{uid}", ASK_S) == 1:         # the app is not open: perhaps a notification
         await _perhaps_ask(s, user, now)
     return {"kept": n, "go_on": True, **({"state": await _state(s, user, now)} if body.state else {})}
@@ -142,6 +176,7 @@ async def said(body: SaidIn, user: Tourist = Depends(theirs), s: AsyncSession = 
     now = datetime.now(timezone.utc)
     items = observe.read([{"kind": "answer", "at": _tapped(body.at, now), "source": "you", "data": body.model_dump(exclude_none=True, exclude={"at"})}], now)
     await keep.add(s, _uid(user), items, now)
+    await _mark(user, body.what, body.item)
     return await _state(s, user, now)
 
 
@@ -154,6 +189,7 @@ async def answer(body: AnswerIn, user: Tourist = Depends(theirs), s: AsyncSessio
     if body.answer in questions.SAID.get(body.kind, ()):
         data = {"what": body.answer, **({"item": body.item} if body.item else {})}
         await keep.add(s, uid, observe.read([{"kind": "answer", "at": _tapped(body.at, now), "source": "you", "data": data}], now), now)
+        await _mark(user, body.answer, body.item)
     elif body.answer:
         plan, *_ = await load(user)
         if (c := questions.change(body.kind, body.item, body.answer, await keep.state(s, uid, plan, now))) is not None:

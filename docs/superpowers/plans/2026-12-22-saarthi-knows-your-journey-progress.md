@@ -12,7 +12,8 @@
 | R2 Answers you can trust (3.2.0) | Merged and live since 23 December 2026, pull request 23; our own taught models (2.14) follow without a deploy |
 | R3 Foundations (3.3) | 3.3.0 to 3.3.3 merged and live since 23 December 2026 (pull requests 24, 25, 26): flows, thumbs and what the owner asked for on the way. 3.3.4 (27) writes the whole answer first and its cards after it. The clock (28) and the server side of the developer section (29) are live since 24 December, its pages with 3.3.7 (30). 3.3.8 (31) brings the plan for a day, 3.3.9 (32) photos of sights, the numbered pins and the new judgement of areas |
 | R4 Saarthi understands (3.4) | Built and tested, pull request 34, on top of 3.3.10 (33), both waiting to be merged. Behind the switch `understanding` (first only the developer), except the train ticket card, which everybody gets. Open: the two steps of 4.5 that need our own taught models on the phone |
-| R5 to R10 | Not started, but for the judgement of areas (7.1); each task is read again against the code before it begins |
+| R5 The new Trip page (3.5) | Begun, pull request 35 on top of 34: marks (5.1) are done, the server knows several trips (5.2), the page follows |
+| R6 to R10 | Not started, but for the judgement of areas (7.1); each task is read again against the code before it begins |
 
 R2, task by task:
 
@@ -287,6 +288,26 @@ Each line: what was decided, why, and what it costs if it was wrong.
 - A ticket number is looked up only when somebody taps for it: with RailRadar when the server has a key (at most 480 a month
   for all, 6 a day each), else with an SMS to 139 whose reply is pasted or shared. The number is never logged.
 - `httpx` wrote whole addresses into the server's log; now only its warnings are written.
+
+### R5
+
+- Only done, skipped and missed are stored on an item. "Now" belongs to the clock and the state, "cancelled" stays the state of a
+  ticket, and planned is no mark at all. Marks do not raise the plan's number, so an edit begun before a tap still fits.
+- Undo of a mark sends what it was, with its times and who set it. Saarthi ticks only where the traveller said nothing: also a mark
+  they took away stays away.
+- Several trips are one living plan that is cut when it is read, not several documents. The chat, the alerts, the guides and
+  older apps go on seeing what is on and all that is to come; nothing vanishes for somebody who adds a ticket for next month.
+- A new trip begins after more than two days without anything, or when they set out from home again after having come back. With only a
+  ticket there and one back they are away all the while: that is one trip. Home is where the first ticket starts, unless a bed or a
+  sight is planned there.
+- What has no day goes with the trip to its town, else with the one that is on, else with the next one. It stays when that one closes.
+- A trip has the identity most of its items carry, so its name stays whatever is added, moved or removed.
+- 12 hours after its last thing a trip leaves the plan, but only for an app that says it can show trips that are over
+  (`GET /v2/trip?trips=true`). It is written down first and taken from the plan after it. The trip of a groupmate that is followed is only
+  written down. There is no month with an old copy: nothing is thrown away.
+- Nights and ways between two trips are no gaps any more: they are at home then.
+- A fresh start did not empty the tables of R4 (observations, claims, pauses, questions). It does now, and a test compares its
+  list and that of "Delete account" with every table that is about a person.
 
 ## Small things left for later
 

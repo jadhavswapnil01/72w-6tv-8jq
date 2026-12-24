@@ -112,6 +112,9 @@ class TripSpot {
   };
 }
 
+/// What became of something on the plan.
+enum TripMark { done, skipped, missed }
+
 /// One leg, stay or visit. Times are local wall-clock strings as tickets print them:
 /// "2026-12-21" (a day) or "2026-12-21T06:15".
 @immutable
@@ -134,6 +137,10 @@ class TripItem {
     this.notes,
     this.source,
     this.locked = false,
+    this.mark,
+    this.actualStart,
+    this.actualEnd,
+    this.by,
   });
 
   factory TripItem.fromJson(Map<String, Object?> j) {
@@ -156,6 +163,10 @@ class TripItem {
       notes: j['notes'] as String?,
       source: j['source'] as String?,
       locked: j['locked'] == true,
+      mark: TripMark.values.where((m) => m.name == j['state']).firstOrNull,
+      actualStart: j['actual_start'] as String?,
+      actualEnd: j['actual_end'] as String?,
+      by: j['by'] as String?,
     );
   }
 
@@ -182,6 +193,15 @@ class TripItem {
 
   /// A ticket or a booking backs it.
   final bool locked;
+
+  /// What became of it; null while it is open. Set through [TripMarks], never by saving the plan.
+  final TripMark? mark;
+
+  /// When it really was.
+  final String? actualStart, actualEnd;
+
+  /// Who said so: you or saarthi.
+  final String? by;
 
   TripSpot? get spot => kind == ItemKind.travel ? to : place;
 
@@ -220,6 +240,10 @@ class TripItem {
     'notes': ?notes,
     'source': ?source,
     if (locked) 'locked': true,
+    'state': ?mark?.name,
+    'actual_start': ?actualStart,
+    'actual_end': ?actualEnd,
+    'by': ?by,
   };
 
   TripItem copyWith({
@@ -256,6 +280,10 @@ class TripItem {
     notes: notes ?? this.notes,
     source: source ?? this.source,
     locked: locked,
+    mark: mark,
+    actualStart: actualStart,
+    actualEnd: actualEnd,
+    by: by,
   );
 }
 

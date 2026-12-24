@@ -9,11 +9,12 @@ Each question has a stable `id` so one that was asked is not asked again after t
 """
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Optional
 
 from ..cities import km
 from .plan import Item, Plan, at, day_of, has_time
+from .split import split
 
 MAX_GAPS = 6
 HERE_NAMES = {"my location", "current location", "your location", "here", "my place", "where i am",
@@ -81,7 +82,8 @@ def questions_for(plan: Plan, here: Optional[dict], today: date, skip: tuple[str
     if legs and not _located(legs[0].origin) and not here:
         add(_q("start", "Where does your trip start from?", "text", hint="A place or an address, or send a photo"))
     # 2. Where they sleep.
-    for d in _nights_without_stay(items, today)[:2]:
+    trips = split(Plan(items=items), datetime.combine(today, time(12)))
+    for d in sorted({d for t in trips for d in _nights_without_stay(t.items, today)})[:2]:
         add(_q(f"stay:{d.isoformat()}", f"Where do you stay on the night of {_day_name(d)}?", "text",
                hint="The hotel's name, or send the booking"))
     # 3. How they get between places far apart on the same day.
