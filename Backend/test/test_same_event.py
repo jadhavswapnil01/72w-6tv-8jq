@@ -80,14 +80,18 @@ async def test_zones_from_news_are_one_event_at_one_place():
             # A story that names only the town: a scam makes no zone, a strike becomes a notice that is never drawn.
             town = sg.box(76.85, 11.31, 77.05, 11.51)
             scam, _ = await tell("Visitors cheated with fake tickets", "scam", place=town, kind="city")
+            call, _ = await tell("Man loses Rs 9 lakh in a digital arrest scam after a video call", "scam", place=town, kind="city")
             strike, _ = await tell("Bus strike tomorrow in Testpur", "transport", place=town, kind="city", confidence=0.95)
             await tell("Testpur bus strike tomorrow, no buses", "transport", place=town, kind="city", outlet="DT Next", confidence=0.95)
             assert strike.n_sources == 2 and strike.status == "confirmed"
-            await zones.build_for_events(s, [phone, chain, scam, strike], NOW)
+            await zones.build_for_events(s, [phone, chain, scam, call, strike], NOW)
             await s.flush()
             made = {z.event_id: z for z in (await s.execute(select(Zone).where(Zone.city_id == city.id))).scalars()}
             assert scam.id not in made
             assert made[strike.id].kind == "town"
+            # A scam by phone has no place at all: it is told, and what was an area for it before is one no more.
+            assert (made[call.id].kind, made[call.id].schedule, zones.level_now(made[call.id], NOW)) == ("note", [], None)
+            assert "note" in zones.NOTICES
 
             # A theft that happened once is told, not drawn as an area. Every source is named, with its date.
             shown = zones.zone_json(made[phone.id], detail=True, at=NOW)
@@ -96,12 +100,14 @@ async def test_zones_from_news_are_one_event_at_one_place():
             assert shown["reasons"][0].startswith("Happened once, on ")
             assert shown["reasons"][1] == "Reported by The Hindu and Dinamalar"
 
-            # The third in one place is a pattern, and that is an area to mind.
+            # The third in one place is a pattern, and that is one area to mind: the newest of them carries it.
             bag, _ = await tell("Rucksack stolen from a cafe table beside the clock tower", "street_crime", 40, outlet="Mint")
             assert bag.id not in (phone.id, chain.id)
-            await zones.build_for_events(s, [phone], NOW)
+            await zones.build_for_events(s, [phone, chain, bag], NOW)
             await s.flush()
-            assert made[phone.id].kind != "past" and "3 different cases here in three months" in made[phone.id].reasons
+            made = {z.event_id: z for z in (await s.execute(select(Zone).where(Zone.city_id == city.id))).scalars()}
+            assert [made[e.id].kind == "past" for e in (phone, chain, bag)] == [True, False, True]
+            assert "3 different cases here in three months" in made[chain.id].reasons
 
             # An event that an older rule had put together is taken apart once.
             chain_sig.event_id, phone.n_signals = phone.id, 3

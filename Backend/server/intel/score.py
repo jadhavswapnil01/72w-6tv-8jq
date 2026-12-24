@@ -15,7 +15,7 @@ from typing import Optional
 
 from . import db
 from .signals.taxonomy import CATEGORIES
-from .signals.zones import IST, RANK, level_now, zones_at
+from .signals.zones import IST, RANK, TOLD, level_now, zones_at
 
 logger = logging.getLogger(__name__)
 
@@ -102,7 +102,7 @@ async def nearby(lat: float, lng: float, now: datetime) -> list[Near]:
     try:
         async with db.session() as s:
             found = await zones_at(s, lat, lng, now, NEAR_M)
-        return [Near(z, d) for z, _lvl, d in found if z.kind != "past"]
+        return [Near(z, d) for z, _lvl, d in found if z.kind not in TOLD]
     except Exception:  # noqa: BLE001 - the score must not fail because the zone store is down
         logger.exception("score: zones lookup failed")
         return []

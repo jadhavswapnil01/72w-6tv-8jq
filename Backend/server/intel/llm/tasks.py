@@ -44,6 +44,8 @@ TASKS: dict[str, TaskSpec] = {
     "extract_signals": TaskSpec(SMALL + LITE[:2], max_tokens=6000, cache_ttl=7 * 86400, escalate_below=None,
                                 safety_off=True, timeout_s=90, version="3",
                                 notes="batched: 8-15 news items in, signals out"),
+    "event_worth": TaskSpec(SMALL + LITE[:2], max_tokens=4000, temperature=0.0, cache_ttl=7 * 86400, safety_off=True,
+                            timeout_s=90, notes="ten news events in, what each one is out (signals/reading.py)"),
     "official_alert": TaskSpec(SMALL + LITE[:1], max_tokens=1200, cache_ttl=3 * 86400, safety_off=True),
     "resolve_place": TaskSpec(SMALL, max_tokens=500, cache_ttl=30 * 86400),
     "same_event": TaskSpec(SMALL, max_tokens=400, cache_ttl=86400),

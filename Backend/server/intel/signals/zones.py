@@ -6,8 +6,9 @@ score(t) = severity x confidence x traveller weight x intensity(t) x hour weight
 An event known only by its town makes no zone: a whole town in red helps nobody. What does concern a whole town (a
 bandh, a transport strike) becomes a notice of kind "town" once it is confirmed: alerts, the score, the arrival brief
 and Saarthi's answers use it, the map, the fences and the directions do not.
-A crime that happened once and is over is of kind "past" (worth.py): it is told as information, never as an area to keep
-away from, and changes neither the score nor a route.
+What each story is worth, worth.py decides. What happened once and is over is of kind "past", and what has no place to keep
+away from (a scam by phone, an illness going round) of kind "note": both are told as information, never as an area, and
+change neither the score nor a route.
 Levels: danger >= 0.55, avoid >= 0.32, caution >= the category's minimum. A schedule in 30-minute steps covers
 60 hours from the last 12-hour mark (00:00 or 12:00 IST), so it always reaches 48 hours ahead and only changes
 twice a day unless the event itself changes (phones download a zone again only when its seq moves). After the
@@ -42,9 +43,13 @@ HORIZON = timedelta(hours=48)
 TOWN_M2 = 8e6                  # a named area larger than this (about 3 km across) is a town, not a place in one
 LEVELS = ("caution", "avoid", "danger")
 RANK = {None: 0, "caution": 1, "avoid": 2, "danger": 3}
-LEGACY = {"caution": "MEDIUM", "avoid": "HIGH", "danger": "CRITICAL", "checking": "LOW", "past": "LOW"}
-NOTICES = ("town", "past")     # told in words: never an area on the map, a fence or a reason for a detour
+LEGACY = {"caution": "MEDIUM", "avoid": "HIGH", "danger": "CRITICAL", "checking": "LOW", "past": "LOW", "note": "LOW"}
+TOLD = ("past", "note")        # good to know: no danger any more, or none that a place could be avoided for
+NOTICES = ("town", *TOLD)      # told in words: never an area on the map, a fence or a reason for a detour
+SETTLED = timedelta(days=2)    # so long a story worth nothing is still judged again: a follow-up may change it
 PAST_ADVICE = "It is over; usual care is enough."
+# 1930 and cybercrime.gov.in are the national help against such fraud (the Cyber Crime Coordination Centre's advisory).
+SCAM_ADVICE = "Never pay or share a code because of a call, a message or a link. Report fraud on 1930."
 
 
 def level_for(score: float, cat: Category) -> Optional[str]:
@@ -190,7 +195,7 @@ def _papers(ev: Event) -> list[str]:
     """Who reported it, each publisher once, the most reliable first."""
     names: dict[str, str] = {}
     for x in sorted(ev.sources or [], key=lambda x: -float(x.get("r") or 0)):
-        if x.get("kind") not in ("traffic", "sos", "saarthi", "official"):
+        if x.get("kind") not in ("traffic", "sos", "saarthi", "official") and not ev_mod.is_social(x.get("url")):
             names.setdefault(ev_mod.outlet_key(x.get("outlet"), x.get("url")), ev_mod.paper_name(x.get("outlet"), x.get("url")))
     return [n for n in names.values() if n]
 
@@ -208,9 +213,13 @@ def _date_line(ev: Event) -> Optional[str]:
     return f"{day(a)}, {a:%H:%M} to {b:%H:%M}" if a.date() == b.date() else f"{day(a)} {a:%H:%M} to {day(b)} {b:%H:%M}"
 
 
+def _day(t: datetime) -> str:
+    t = t.astimezone(IST)
+    return f"{t:%a} {t.day} {t:%b}"
+
+
 def _happened(ev: Event) -> str:
-    t = ev.time_start.astimezone(IST) if ev.time_start else None
-    return f"Happened once, on {t:%a} {t.day} {t:%b}" if t else "Happened once"
+    return f"Happened once, on {_day(ev.time_start)}" if ev.time_start else "Happened once"
 
 
 def days_ago(t: Optional[datetime], now: datetime) -> str:
@@ -218,13 +227,14 @@ def days_ago(t: Optional[datetime], now: datetime) -> str:
     return "today" if days <= 0 else "yesterday" if days == 1 else f"{days} days ago"
 
 
-def _reasons(ev: Event, cat: Category, past: bool = False, others: int = 0) -> list[str]:
+def _reasons(ev: Event, cat: Category, kind: str = "explicit", others: int = 0) -> list[str]:
     reasons = []
     if any(x.get("r", 0) >= 0.95 for x in ev.sources or []):
         reasons.append("Official alert")
     papers = _papers(ev)
-    if past:
-        return [_happened(ev), *([f"Reported by {' and '.join(papers[:2])}"] if papers else [])]
+    if kind in TOLD:
+        first = _happened(ev) if kind == "past" else f"In the news on {_day(ev.time_start or datetime.now(IST))}"
+        return [first, *([f"Reported by {' and '.join(papers[:2])}"] if papers else [])]
     if others + 1 >= worth.PATTERN:
         reasons.append(f"{others + 1} different cases here in three months")
     if len(papers) > 2:
@@ -241,11 +251,24 @@ def _reasons(ev: Event, cat: Category, past: bool = False, others: int = 0) -> l
     return reasons
 
 
-def _title(ev: Event, cat: Category) -> str:
+def _title(ev: Event, cat: Category, kind: str = "explicit") -> str:
+    label = "Accident" if kind == "past" and cat.key == "road_hazard" else cat.label
+    if kind == "note":                           # it has no place: what it is says more than where it was in the news
+        what = (ev.subtype or "").replace("_", " ").strip()
+        return f"{label}: {what}" if 3 < len(what) < 40 and what.lower() not in label.lower() else label
     place = (ev.place_text or "").strip()
     if place and len(place) < 60:
-        return f"{cat.label}: {place}"
-    return cat.label
+        return f"{label}: {place}"
+    return label
+
+
+def _advice_for(ev: Event, cat: Category, kind: str, line: Optional[str]) -> str:
+    """[line]: what the story itself advises."""
+    if kind == "past":
+        # The thief is gone; the river, the ledge and the weir are as they were.
+        stays = cat.key == "nature" or (cat.key == "road_hazard" and not worth.was_a_crash(ev))
+        return (line or (cat.advice if cat.key == "nature" else PAST_ADVICE)) if stays else PAST_ADVICE
+    return line or (SCAM_ADVICE if kind == "note" and cat.key == "scam" else cat.advice)
 
 
 async def next_seq(s: AsyncSession) -> int:
@@ -287,26 +310,34 @@ async def build_for_events(s: AsyncSession, events: list[Event], now: Optional[d
         authority = any(x.get("kind") == "authority" for x in ev.sources or [])
         checking = ev.status == "checking" and ev.confidence < 0.5 and not official
         wide = ev.geom is not None and not feed and not authority and town_only(ev)
-        if cat is None or ev.geom is None or ev.status == "refuted" or \
-                (wide and (cat.key not in TOWNWIDE or ev.status == "checking")):
+        by_authority = official or feed or authority
+        value, others, newest = worth.NOTHING, 0, True
+        if cat is not None and ev.geom is not None and ev.status != "refuted":
+            if not by_authority:
+                others, newest = await worth.others_near(s, ev, now)
+            value = worth.judge(ev, now, by_authority, others, wide, newest)
+        # Known only by its town: there is no area to draw, but what has no place anyway is told.
+        lost = value.outcome != "note" and (cat is None or ev.geom is None or ev.status == "refuted" or
+                                            (wide and (cat.key not in TOWNWIDE or ev.status == "checking")))
+        if lost or value.outcome == "nothing":
+            if value.outcome == "nothing" and ev.status in ("checking", "confirmed") and \
+                    (ev.last_signal_at or ev.time_start or now) < now - SETTLED:
+                ev.status = "over"               # nobody tells it on, and nothing came of it
             if z:
                 z.deleted, z.seq, z.version = True, await next_seq(s), z.version + 1
                 stats["retired"] += 1
             continue
-        by_authority = official or feed or authority
-        others = 0 if by_authority else await worth.others_near(s, ev, now)
-        value = worth.judge(ev, now, by_authority, others)
-        past = value.outcome == "past"
+        in_words = value.outcome in TOLD
         # "Stay away" needs an event that is dangerous in itself, or an official word for it; a crime needs that word.
         may_be_danger = official or (ev.severity >= 0.6 and cat.key not in worth.CRIME)
         sched, best, until, pattern = [], 0.0, value.until or now, None
         if value.outcome == "zone":
-            sched, best, until = schedule(ev, cat, now, checking, lasting=not feed, may_be_danger=may_be_danger,
+            sched, best, until = schedule(ev, cat, now, checking or value.mild, lasting=not feed, may_be_danger=may_be_danger,
                                           stop=value.until)
-            if value.until is None:
-                pattern = hourly_pattern(ev, cat, checking, lasting=not feed, may_be_danger=may_be_danger)
+            if value.until is None or value.until > now + HORIZON:
+                pattern = hourly_pattern(ev, cat, checking or value.mild, lasting=not feed, may_be_danger=may_be_danger)
         future = [x for x in sched if datetime.fromisoformat(x["to"]) > now]
-        if not past and not future and not (pattern and until and until > now + HORIZON):
+        if not in_words and not future and not (pattern and until and until > now + HORIZON):
             if until is not None and until <= now:
                 ev.status = "over" if ev.status != "refuted" else ev.status
             if z:
@@ -318,16 +349,16 @@ async def build_for_events(s: AsyncSession, events: list[Event], now: Optional[d
         poly = shapes.simplify_m(poly, 6)
         lat, lng, radius = shapes.bounding_circle(poly)
         top_level = max((x["level"] for x in sched), key=lambda l: RANK[l], default="caution")
-        kind = ("past" if past else "official" if feed else "authority" if authority else "town" if wide else
+        kind = (value.outcome if in_words else "official" if feed else "authority" if authority else "town" if wide else
                 "checking" if checking else "explicit")
         payload = {
-            "kind": kind, "level": top_level, "category": cat.key, "title": _title(ev, cat)[:200],
-            "summary": ev.summary, "advice": PAST_ADVICE if past else advice.get(ev.id) or cat.advice,
+            "kind": kind, "level": top_level, "category": cat.key, "title": _title(ev, cat, kind)[:200],
+            "summary": ev.summary, "advice": _advice_for(ev, cat, kind, advice.get(ev.id)),
             "shape": shape, "center_lat": round(lat, 6), "center_lng": round(lng, 6), "radius_m": round(radius),
             "score": round(best, 3), "confidence": round(ev.confidence, 3), "schedule": sched,
             "recurrence": pattern, "valid_from": ev.time_start,
             "valid_until": max([t for t in (until, last_to) if t] or [now + HORIZON]),
-            "reasons": _reasons(ev, cat, past, others),
+            "reasons": _reasons(ev, cat, kind, others),
             "sources": [{**{k: x.get(k) for k in ("url", "title", "published_at", "kind")},
                          "outlet": ev_mod.paper_name(x.get("outlet"), x.get("url"))}
                         for x in (ev.sources or [])][-6:],
@@ -379,12 +410,13 @@ def zone_json(z: Zone, detail: bool = False, at: Optional[datetime] = None) -> d
     at = at or datetime.now(timezone.utc)
     minx, miny, maxx, maxy = g.bounds
     cat = CATEGORIES.get(z.category)
+    icon = "directions_car" if z.kind == "past" and z.category == "road_hazard" else cat.icon if cat else "warning"
     out = {
         "id": z.id, "version": z.version, "seq": z.seq, "kind": z.kind, "level": z.level,
         "level_now": level_now(z, at),
-        "legacy_level": LEGACY[z.kind if z.kind in ("checking", "past") else z.level],
+        "legacy_level": LEGACY[z.kind if z.kind in ("checking", *TOLD) else z.level],
         "category": z.category, "category_label": cat.label if cat else z.category,
-        "icon": cat.icon if cat else "warning", "title": z.title, "summary": z.summary, "advice": z.advice,
+        "icon": icon, "title": z.title, "summary": z.summary, "advice": z.advice,
         "shape": z.shape, "center": {"lat": z.center_lat, "lng": z.center_lng}, "radius_m": z.radius_m,
         "bbox": [round(miny, 6), round(minx, 6), round(maxy, 6), round(maxx, 6)],
         "rings": shapes.rings(g), "schedule": z.schedule or [], "pattern": z.recurrence,
@@ -402,7 +434,7 @@ def zone_json(z: Zone, detail: bool = False, at: Optional[datetime] = None) -> d
 
 def level_now(z: Zone, at: datetime) -> Optional[str]:
     """The level a zone has at a moment (schedule first, then the hourly pattern until valid_until)."""
-    if z.kind == "past":
+    if z.kind in TOLD:
         return None
     for step in z.schedule or []:
         if datetime.fromisoformat(step["from"]) <= at < datetime.fromisoformat(step["to"]):
@@ -428,34 +460,53 @@ async def zones_at(s: AsyncSession, lat: float, lng: float, at: Optional[datetim
 
 
 LEGACY_ID_OFFSET = 10_000_000
+NOTES = 3                      # so many things to know at a time: a list of ten is read by nobody
 
 
-async def legacy_nearby(points: list[tuple[float, float, float]], limit: int = 300, past: bool = False) -> list[dict]:
+async def legacy_nearby(points: list[tuple[float, float, float]], limit: int = 300, past: bool = False,
+                        notes: bool = False) -> list[dict]:
     """v2 zones active now near any (lat, lng, radius_km), as v1 circles, for app versions before zones v2 and for the
-    list on Home. [past]: also what happened once and is over; an app that does not know it would draw it as an area."""
+    list on Home. [past], [notes]: also what is only good to know; an app that does not know these kinds would draw them as
+    areas, so they are given on request. Of the notes the newest few, each thing once."""
     from .. import db
     if not db.FEATURES["postgis"] or not points:
         return []
     now = datetime.now(timezone.utc)
-    out: dict[int, dict] = {}
+    wanted = {k for k, on in (("past", past), ("note", notes)) if on}
+    found: dict[int, tuple[Zone, Optional[str], float]] = {}
     async with db.session() as s:
         for lat, lng, radius_km in points[:25]:
             for z, lvl, dist in await zones_at(s, lat, lng, now, radius_km * 1000):
-                over = z.kind == "past"
-                if z.id in out or (not past if over else lvl is None) or z.radius_m > 25_000 or z.kind == "town":
-                    continue              # old apps draw circles only: a district-wide ring would mislead
-                about = z.summary or z.advice
-                out[z.id] = {
-                    "id": LEGACY_ID_OFFSET + z.id, "title": z.title,
-                    "description": f"{(z.reasons or ['Happened once'])[0]}. {about}" if over else about,
-                    "lat": z.center_lat, "lng": z.center_lng, "radius": int(max(50, z.radius_m)),
-                    "risk_level": LEGACY[z.kind if z.kind in ("checking", "past") else lvl],
-                    "severity_score": round(min(1.0, z.score), 3), "category": "past" if over else z.category,
-                    "source": "saarthi_v2", "city": None, "reasoning": "; ".join(z.reasons or []) or None,
-                    "created_at": z.created_at.isoformat() if z.created_at else None,
-                    "expires_at": z.valid_until.isoformat() if z.valid_until else None,
-                    "distance_km": round(dist / 1000.0, 2),
-                }
-                if len(out) >= limit:
-                    break
-    return list(out.values())
+                found.setdefault(z.id, (z, lvl, dist))
+    return as_circles(list(found.values()), wanted, now)[:limit]
+
+
+def as_circles(found: list[tuple[Zone, Optional[str], float]], wanted: set[str], now: datetime) -> list[dict]:
+    """[found] in the v1 form. [wanted]: the kinds of what is only good to know that the app understands."""
+    def shown(z: Zone, lvl: Optional[str]) -> bool:
+        if z.kind in TOLD:
+            return z.kind in wanted and (z.kind == "note" or z.radius_m <= 25_000)
+        return lvl is not None and z.kind != "town" and z.radius_m <= 25_000      # a district-wide ring would mislead
+
+    rows = [r for r in found if shown(r[0], r[1])]
+    notes: dict[str, tuple] = {}
+    for r in sorted((r for r in rows if r[0].kind == "note"), key=lambda r: -(r[0].valid_from or now).timestamp()):
+        notes.setdefault(r[0].title, r)
+    out = []
+    for z, lvl, dist in [*list(notes.values())[:NOTES], *(r for r in rows if r[0].kind != "note")]:
+        if z.kind == "past":
+            parts = [f"{(z.reasons or ['Happened once'])[0]}.", z.summary, z.advice if z.advice != PAST_ADVICE else None]
+            about = " ".join(x for x in parts if x)
+        else:
+            about = " ".join(x for x in (z.summary, z.advice) if x) if z.kind == "note" else z.summary or z.advice
+        out.append({
+            "id": LEGACY_ID_OFFSET + z.id, "title": z.title, "description": about,
+            "lat": z.center_lat, "lng": z.center_lng, "radius": int(max(50, z.radius_m)),
+            "risk_level": LEGACY[z.kind if z.kind in ("checking", *TOLD) else lvl],
+            "severity_score": round(min(1.0, z.score), 3), "category": z.kind if z.kind in TOLD else z.category,
+            "source": "saarthi_v2", "city": None, "reasoning": "; ".join(z.reasons or []) or None,
+            "created_at": z.created_at.isoformat() if z.created_at else None,
+            "expires_at": z.valid_until.isoformat() if z.valid_until else None,
+            "distance_km": round(dist / 1000.0, 2),
+        })
+    return out

@@ -30,11 +30,11 @@ GuardianStart guardianStartAction({
 /// Cached geofence rows (see `DatabaseService.saveGeofence`) as zones for the offline
 /// estimate. Rows without a real position are skipped (the map sync stores 0,0 when the
 /// server sent none); a missing radius is 100 m, severity is clamped to 0..1 (missing: 0.5).
-/// What happened once and is over (category `past`) is no danger any more.
+/// What is only good to know (`past`: over; `note`: tied to no place) is no danger zone.
 List<DangerZone> dangerZonesFromRows(Iterable<Map<String, Object?>> rows) {
   final zones = <DangerZone>[];
   for (final row in rows) {
-    if (row['category'] == 'past') continue;
+    if (row['category'] case 'past' || 'note') continue;
     final lat = (row['latitude'] as num?)?.toDouble();
     final lon = (row['longitude'] as num?)?.toDouble();
     if (lat == null || lon == null || (lat == 0 && lon == 0)) continue;

@@ -13,6 +13,30 @@ import '../../services/api_service.dart';
 /// Ids the server gives v2 zones when it also sends them to older app versions as circles.
 const legacyZoneIdOffset = 10000000;
 
+/// The icon's name for a kind of event, from how the server begins its title ("Scams: fake tickets").
+String? iconOfTitle(String title) => const {
+  'Violent crime': 'gpp_maybe',
+  'Theft and snatching': 'back_hand',
+  'Harassment': 'front_hand',
+  'Scams': 'currency_rupee',
+  'Protest or march': 'campaign',
+  'Unrest or prohibitory orders': 'local_police',
+  'Road closure or diversion': 'traffic',
+  'Road hazard': 'warning',
+  'Accident': 'directions_car',
+  'Landslide or rockfall': 'landslide',
+  'Flooding or waterlogging': 'flood',
+  'Fire or collapse': 'local_fire_department',
+  'Weather warning': 'thunderstorm',
+  'Poor air quality': 'masks',
+  'Wild animal sightings': 'pets',
+  'Natural hazard': 'landscape',
+  'Heavy crowds': 'groups',
+  'Health alert': 'medical_services',
+  'Transport disruption': 'directions_bus',
+  'Isolated after dark': 'nights_stay',
+}[title.split(':').first.trim()];
+
 /// How strong a zone is, weakest first.
 enum ZoneLevel {
   caution('Be careful'),
@@ -43,6 +67,37 @@ class ZoneStep {
 class ZoneV2 {
   const ZoneV2(this.json);
 
+  /// From the phone's list of alerts (`geofences`): enough to read about it without internet.
+  factory ZoneV2.fromRow(Map<String, Object?> r) {
+    double number(String key) => (r[key] as num?)?.toDouble() ?? 0;
+    final title = '${r['title'] ?? ''}';
+    final lat = number('latitude'), lng = number('longitude');
+    final dLat = number('radius') / 111320, dLng = dLat / math.max(0.2, math.cos(lat * math.pi / 180));
+    return ZoneV2({
+      'id': (int.tryParse('${r['id']}') ?? legacyZoneIdOffset) - legacyZoneIdOffset,
+      'kind': switch (r['category']) {
+        'past' || 'note' => r['category'],
+        _ => 'confirmed',
+      },
+      'level': switch (r['risk_level']) {
+        'CRITICAL' => 'danger',
+        'HIGH' => 'avoid',
+        _ => 'caution',
+      },
+      'title': title,
+      'summary': r['description'],
+      'category_label': title.split(':').first,
+      'icon': iconOfTitle(title),
+      'reasons': [
+        for (final x in '${r['reasoning'] ?? ''}'.split('; '))
+          if (x.isNotEmpty) x,
+      ],
+      'center': {'lat': lat, 'lng': lng},
+      'bbox': [lat - dLat, lng - dLng, lat + dLat, lng + dLng],
+      'valid_until': r['expires_at'],
+    });
+  }
+
   final Map<String, Object?> json;
 
   int get id => (json['id'] as num).toInt();
@@ -57,6 +112,12 @@ class ZoneV2 {
 
   /// Happened once and is over: something to know about, never an area to keep away from.
   bool get past => kind == 'past';
+
+  /// Has no place to keep away from (a scam by phone, an illness going round): told, never drawn.
+  bool get note => kind == 'note';
+
+  /// Told as information, never as an area.
+  bool get goodToKnow => past || note;
   ZoneLevel get level => ZoneLevel.parse(json['level']) ?? ZoneLevel.caution;
   String get title => '${json['title'] ?? 'Risk zone'}';
   String? get summary => _s(json['summary']);
@@ -116,7 +177,7 @@ class ZoneV2 {
   /// The level at [at] (null: not in force then). The same rules as the server: the timetable
   /// first, then the hourly pattern until the zone ends.
   ZoneLevel? levelAt(DateTime at) {
-    if (past) return null;
+    if (goodToKnow) return null;
     final steps = schedule;
     for (final s in steps) {
       if (!at.isBefore(s.from) && at.isBefore(s.to)) return s.level;

@@ -80,8 +80,14 @@ class HomeAlert {
     );
   }
 
-  /// Happened once and is over: told as information, not as a warning.
+  /// Happened once and is over.
   bool get past => category == 'past';
+
+  /// Has no place to keep away from (a scam by phone, an illness going round): never drawn on a map.
+  bool get note => category == 'note';
+
+  /// Told as information, not as a warning.
+  bool get goodToKnow => past || note;
 
   bool activeAt(DateTime now) => expires == null || expires!.isAfter(now);
 
@@ -100,7 +106,7 @@ class HomeAlert {
 }
 
 /// The alerts home shows: active ones near the user, authority first, then the more serious, then
-/// the newest; what is over comes last. With an origin, alerts further than [withinKm] are dropped; an alert without a
+/// the newest; what is only good to know comes last. With an origin, alerts further than [withinKm] are dropped; an alert without a
 /// position is kept only when an authority issued it (it cannot be placed, but it is official).
 List<HomeAlert> pickHomeAlerts(
   Iterable<Map<String, Object?>> rows, {
@@ -115,7 +121,7 @@ List<HomeAlert> pickHomeAlerts(
       if (HomeAlert.fromRow(r) case final a? when a.activeAt(now) && _near(a, originLat, originLng, withinKm)) a,
   ];
   alerts.sort((a, b) {
-    if (a.past != b.past) return a.past ? 1 : -1;
+    if (a.goodToKnow != b.goodToKnow) return a.goodToKnow ? 1 : -1;
     if (a.fromAuthority != b.fromAuthority) return a.fromAuthority ? -1 : 1;
     if (a.level != b.level) return a.level.index - b.level.index;
     final at = a.issued?.millisecondsSinceEpoch ?? 0, bt = b.issued?.millisecondsSinceEpoch ?? 0;
@@ -147,7 +153,7 @@ List<HomeAlert> alertsNear(List<HomeAlert> alerts, {required double lat, require
 
 /// Alerts close enough to act on now: inside the zone or within [withinM] of it. A coarse position
 /// widens that a little (half the accuracy, at most 1 km) so approximate tracking does not hide a
-/// zone the user is standing next to, but a zone 500 km away never counts.
+/// zone the user is standing next to, but a zone 500 km away never counts. What is only good to know is no danger, however near.
 List<HomeAlert> urgentAlerts(
   List<HomeAlert> alerts, {
   required double lat,
@@ -158,6 +164,6 @@ List<HomeAlert> urgentAlerts(
   final slack = (accuracyM * 0.5).clamp(0, 1000).toDouble();
   return [
     for (final a in alerts)
-      if (edgeDistanceM(a, lat, lon) case final d? when d <= withinM + slack) a,
+      if (edgeDistanceM(a, lat, lon) case final d? when !a.goodToKnow && d <= withinM + slack) a,
   ];
 }

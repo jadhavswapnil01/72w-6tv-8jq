@@ -1,8 +1,13 @@
-"""What a report is worth to a traveller: an area to mind, something to know about, or nothing (design 13, test 3).
+"""What a report is worth to a traveller: an area to mind, something that is over, something good to know, or nothing.
 
-A zone warns of what goes on, what comes back, and what an authority keeps people away from. A crime that happened once
-is over by the time the papers write about it: good to know, no reason to keep away. The same kind of crime again and
-again in one place is a reason.
+Two steps (design 13). First somebody reads the story and answers five plain questions: does it go on, come back, or is it
+over; is it tied to this spot; could a visitor meet it; what can be done. A model does that (reading.py); the word lists here
+answer only while no model has. Then decide() draws the conclusion, always in the same way:
+
+  zone     goes on or comes back at a spot where a visitor can meet it, or an authority keeps people away
+  past     happened once and is over: a small mark and a line under "Good to know", never an area to avoid
+  note     no place to keep away from (a phone scam reaches people anywhere): a line under "Good to know", no mark
+  nothing  no event at all, or nobody who visits could meet it
 """
 from __future__ import annotations
 
@@ -12,6 +17,7 @@ from datetime import datetime, timedelta
 from typing import Literal, Optional
 
 from geoalchemy2.shape import to_shape
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,55 +25,241 @@ from ..geo import shapes
 from ..models import Event
 
 CRIME = {"violent_crime", "street_crime", "harassment"}
-TOLD_FOR = timedelta(days=7)                    # how long something that is over is still told
 FRESH, FRESH_GRAVE = timedelta(hours=6), timedelta(hours=24)      # right after violence the place may still be unsafe
 GRAVE = 0.85
-CLEARED = timedelta(hours=24)                   # a crash is off the road by then
+JAMMED, BLOCKED = timedelta(hours=3), timedelta(hours=12)         # how long a crash holds up a road: unknown, or "blocked"
 PATTERN = 3                                     # this many different crimes of a kind ...
 PATTERN_M, PATTERN_FOR = 500.0, timedelta(days=90)                # ... this close together, within this time
 PATTERN_M2 = 2e6                                # a place known less exactly than this shows no pattern
 
-_SERIES = re.compile(r"\b(every (day|night|evening|week|weekend)|daily(?! wage)|nightly|often|frequent|frequently|"
-                     r"regularly|repeated (thefts?|robber|snatch|incidents?|cases?|attacks?)|(series|spate|string|wave) of|"
-                     r"(rise|surge|spurt) in)\b", re.I)
-_CRASH = re.compile(r"accident|crash|collision|collid|overturn|pile-?up|run over|\bhit by|rammed", re.I)
-_STAYS = re.compile(r"pothole|repair|dug|cave[sd]?[ -]?in|sinkhole|black ?spot|blind (curve|turn)|unlit|broken|narrow|"
-                    r"accident[- ]prone|frequent", re.I)
+# How long something that is over is still told (a kind that is not listed is simply gone).
+DAY = timedelta(days=1)
+TOLD_FOR = timedelta(days=7)
+TOLD = {**dict.fromkeys(CRIME, TOLD_FOR), "road_hazard": TOLD_FOR, "nature": TOLD_FOR, "scam": TOLD_FOR,
+        "fire_collapse": DAY, "wildlife": DAY}
+CLEARED = DAY                                   # a crash on the road is no news after a day
+# How long a lasting risk is believed without a new report of it. The others end by their own timetable.
+KEPT = {"scam": 45 * DAY, "street_crime": 60 * DAY, "harassment": 60 * DAY, "violent_crime": 30 * DAY,
+        "wildlife": 14 * DAY, "nature": 14 * DAY, "road_hazard": 14 * DAY, "landslide": 7 * DAY}
+# Told in words even where it goes on: nobody walks around an illness or a bus that leaves from another stand.
+IN_WORDS = {"health", "transport"}
+
+
+WHO = ("night", "alone", "women", "foreigners", "children", "two-wheelers", "drivers", "walkers", "swimmers")
+
+
+class Reading(BaseModel):
+    """What a story says, answered by a model or, until then, by the word lists below."""
+    state: Literal["on", "again", "once", "ahead", "talk"] = Field(
+        "on", description="on: goes on until somebody mends, clears or ends it; again: happens there again and again; "
+                          "once: happened and is over; ahead: announced for later; talk: no event")
+    where: Literal["spot", "anywhere"] = "spot"
+    visitor: bool = Field(True, description="a stranger who walks, drives or stays there could meet it")
+    do: Literal["avoid", "careful", "know", "nothing"] = "avoid"
+    who: list[str] = Field(default_factory=list, description="whom it concerns most: " + ", ".join(WHO))
+    why: str = ""
+
+    @field_validator("who", mode="before")
+    @classmethod
+    def _known(cls, v):
+        said = [str(x).strip().lower() for x in ([v] if isinstance(v, str) else v or [])]
+        return [x for x in dict.fromkeys(said) if x in WHO][:6]
+
+    @field_validator("why", mode="before")
+    @classmethod
+    def _short(cls, v):
+        return str(v or "")[:160]
 
 
 @dataclass(frozen=True)
 class Worth:
-    outcome: Literal["zone", "past", "nothing"]
+    outcome: Literal["zone", "past", "note", "nothing"]
     until: Optional[datetime] = None            # over by then, whatever the kind's usual timetable says
+    mild: bool = False                          # asks for care, never for a detour
 
 
-def judge(ev: Event, now: datetime, by_authority: bool = False, others: int = 0) -> Worth:
-    """[by_authority]: an official alert, or the police say so. [others]: different crimes of this kind close by lately."""
+NOTHING = Worth("nothing")
+
+
+# ----------------------------------------------------------------------------------------- the word lists
+
+def _words(*parts: str) -> re.Pattern:
+    return re.compile(rf"\b(?:{'|'.join(parts)})", re.I)
+
+
+_KIN = (r"(?:husband|wife|spouse|son|daughter|brother|sister|father|mother|uncle|nephew|cousin|relatives?|in-laws?|lover|partner|"
+        r"(?:boy|girl)?friends?|room-?mates?|neighbou?rs?|colleagues?|co-?workers?|class-?mates?)\b")
+_HARM = r"(?:kill(?:s|ed)?|stab(?:s|bed)?|attack(?:s|ed)?|murder(?:s|ed)?|beat(?:s|en)?|strangle[sd]?|hack(?:s|ed)?|cheat(?:s|ed)?)"
+_PRIVATE = _words(rf"by (?:his |her |their )?(?:\w+ )?{_KIN}", rf"{_KIN} (?:kills?|stabs?|attacks?|murders?|strangles?|held|arrested|booked)\b",
+                  rf"{_HARM} (?:his|her|their) (?:\w+ )?{_KIN}", r"dowry", r"domestic (?:violence|dispute)",
+                  r"family (?:feud|dispute|quarrel)", r"(?:old|personal|past|previous) (?:rivalry|enmity|feud|grudge|dispute)",
+                  r"rival gangs?", r"gang ?war", r"(?:property|land|money|business) (?:dispute|deal)", r"builder",
+                  r"at (?:his|her|their) (?:home|house|flat|residence|apartment|office)", r"burgl",
+                  r"(?:broke|break|broken) into (?:\w+ ){0,3}(?:house|flat|home|shop|office|apartment)",
+                  r"(?:hostel|school|college|factory|construction site|under construction|mess)\b", r"workers? (?:dies?|died|killed|falls?)")
+_SERIES = _words(r"every (?:day|night|evening|morning|week|weekend)\b", r"daily\b(?! wage)", r"nightly\b", r"often\b", r"frequent(?:ly)?\b",
+                 r"regularly\b", r"repeated (?:thefts?|robber|snatch|incidents?|cases?|attacks?)", r"(?:series|spate|string|wave) of\b",
+                 r"(?:rise|surge|spurt) in\b", r"(?:second|third|fourth|fifth|sixth|seventh|tenth|\d+(?:rd|th)) "
+                 r"(?:crash|accident|death|drowning|tourist|visitor|victim|case|incident|attack)")
+_REMOTE = _words(r"digital arrest", r"online\b", r"cyber", r"phone\b", r"(?:video|voice|what'?s ?app)[ -]?calls?\b", r"callers?\b", r"what'?s ?app",
+                 r"telegram", r"sms\b", r"text messages?", r"otp\b", r"upi\b", r"phishing", r"links?\b", r"web ?(?:site|page)s?\b", r"apps?\b",
+                 r"apk\b", r"sim (?:card|swap)", r"kyc\b", r"net ?banking", r"bank account", r"(?:credit|debit) card", r"parcel", r"courier",
+                 r"electricity bill", r"social media", r"instagram", r"facebook", r"e-?mails?\b")
+_MONEY = _words(r"invest", r"trad(?:er|ing)", r"share (?:market|trading)", r"stocks?\b", r"crypto", r"loan", r"matrimon", r"lottery", r"insurance",
+                r"(?:\w+ )?job (?:offers?|racket|scam|fraud)", r"fake jobs?", r"part-?time (?:job|work)", r"chit fund", r"admission")
+_MET = _words(r"tout", r"taxi", r"cabs?\b", r"autos?\b", r"rickshaw", r"guides?\b", r"tickets?\b", r"parking", r"overcharg", r"fleec", r"meters?\b",
+              r"hotels?\b", r"lodges?\b", r"shops?\b", r"vendors?\b", r"hawkers?\b", r"stalls?\b", r"gem", r"handicraft", r"souvenir", r"tourists?\b",
+              r"visitors?\b", r"pilgrims?\b", r"passengers?\b", r"travell?ers?\b", r"devotees?\b", r"temple", r"station\b", r"airport", r"bus stand",
+              r"entry (?:fee|ticket)", r"donation", r"priest", r"money ?chang", r"currency exchange", r"fake police", r"toll\b")
+_CRASH = _words(r"accident", r"crash", r"collision", r"collid", r"overturn", r"pile-?up", r"run over", r"mowed down", r"knocked down", r"hit by",
+                r"hit-and-run", r"ramm(?:ed|s)", r"skid")
+_HURT = _words(r"fell\b", r"falls? (?:from|into|off)", r"plung", r"drown", r"swept away", r"washed away", r"electrocut", r"slipped", r"dies?\b",
+               r"died\b", r"dead\b", r"death", r"killed", r"injured", r"hurt\b", r"missing\b", r"bod(?:y|ies) (?:found|recovered)", r"rescued\b")
+_HAS_WATER = _words(r"river", r"lake\b(?! road)", r"dam\b", r"weir", r"canal", r"waterfall", r"sea\b", r"beach", r"gorge", r"cliff", r"well\b")
+_STAYS = _words(r"pothole", r"under repair", r"repair work", r"dug\b", r"cave[sd]?[ -]?in", r"sinkhole", r"black ?spot", r"blind (?:curve|turn)",
+                r"unlit", r"no (?:street ?)?lights?", r"accident[- ]prone", r"strong currents?", r"high waves?", r"red flags?", r"banned",
+                r"unsafe", r"damaged", r"loose (?:rocks?|boulders?|stones?)", r"oil (?:spill|slick)", r"debris", r"slippery")
+_FORBIDDEN = _words(r"red flags?", r"banned\b", r"ban on\b", r"clos(?:ed|es)\b", r"prohibit")
+_SHUT = _words(r"block(?:s|ed)\b", r"clos(?:ed|es|ure)\b", r"divert", r"diversion", r"another way", r"jam\b", r"stranded", r"traffic (?:hit|held)")
+_BEAST = r"(?:leopard|tiger|elephant|tusker|bear|bison|gaur|boar|crocodile|snake|cobra|python|viper|monkey|animal)s?\b"
+_TAKEN = r"(?:captur|caught|trapp|tranquil|rescu|relocat|releas|driven (?:back|away))\w*"
+_OVER = _words(r"call(?:s|ed)? off", r"withdrawn", r"cancell?ed", r"postponed", r"re-?open(?:s|ed)?\b", r"open again", r"restored", r"resum(?:es|ed)",
+               r"cleared\b", r"lifted\b", r"(?:has|have|had) been (?:repaired|fixed|mended)", r"reced", r"dous", r"extinguish", r"put out", r"contained",
+               r"under control", r"back to normal", r"normalcy", r"hoax", r"false alarm", rf"{_BEAST}(?: \w+){{0,4}} {_TAKEN}",
+               rf"{_TAKEN}(?: \w+){{0,3}} {_BEAST}")
+_ENDS = {"fire_collapse", "wildlife"}           # these are told for a day when they are over; a road that is open again is not
+_CAUGHT = _words(r"arrest", r"nabbed", r"nab\b", r"caught", r"busted", r"bust\b", r"detained", r"held\b")
+_TALK = _words(r"court\b", r"sentence[sd]?\b", r"convict", r"acquit", r"verdict", r"charge ?sheet", r"bail\b", r"tribunal", r"per ?cent\b", r"statistics",
+               r"data shows?", r"survey", r"awareness", r"inaugurat", r"anniversary", r"mock drill", r"opposition", r"minister", r"leaders? (?:warns?|says?)",
+               r"(?:last|a) year\b(?! ago today)", r"demand(?:s|ed)? (?:action|answers|justice)")
+
+
+def told(ev: Event) -> str:
+    """The story in its own words: what was read from it, and what the papers wrote over it since."""
+    heads = [x.get("title") or "" for x in (ev.sources or [])[-4:]]
+    return " ".join([(ev.recurrence or {}).get("recurring") or "", ev.subtype or "", ev.summary or "", *heads])
+
+
+def by_words(ev: Event, now: datetime) -> Reading:
+    """The word lists' answer, for a story that no model has read yet."""
+    text, cat = told(ev), ev.category
+    story = ev.summary or ""
+    if (ev.time_start or now) > now:
+        return Reading(state="ahead")
+    if _TALK.search(story) and not _SERIES.search(story):
+        return Reading(state="talk", visitor=False, do="nothing")
+    if cat == "scam":
+        if _MONEY.search(text):
+            return Reading(state="once", where="anywhere", visitor=False, do="nothing")
+        if _REMOTE.search(text):
+            return Reading(state="again", where="anywhere", do="know")
+        if _PRIVATE.search(text) or not _MET.search(text):
+            return Reading(state="once", visitor=False, do="nothing")
+        return Reading(state="once" if _CAUGHT.search(text) else "again", do="careful")
+    if _PRIVATE.search(text):
+        return Reading(state="once", visitor=False, do="nothing")
+    if cat in CRIME:
+        return Reading(state="again" if _SERIES.search(text) and not _CAUGHT.search(text) else "once")
+    if _OVER.search(text):
+        return Reading(state="once", do="know")
+    lasting = _STAYS.search(text) or _SERIES.search(text)
+    if cat in ("road_hazard", "nature") and not lasting and (_CRASH.search(text) or _HURT.search(text)):
+        return Reading(state="once", do="careful")
+    mild = cat in ("road_hazard", "crowd") or (cat == "nature" and not _FORBIDDEN.search(text))
+    return Reading(state="again" if _SERIES.search(text) else "on", do="careful" if mild else "avoid")
+
+
+def was_a_crash(ev: Event) -> bool:
+    """Vehicles on a road: gone with the wreck, while the water somebody fell into is still there."""
+    text = told(ev)
+    return ev.category == "road_hazard" and bool(_CRASH.search(text)) and not _HAS_WATER.search(text)
+
+
+# ----------------------------------------------------------------------------------------- the conclusion
+
+def reading_of(ev: Event) -> Optional[Reading]:
+    """What a model read in this event, the newest first; None when none has yet."""
+    for e in reversed(ev.evidence or []):
+        if e.get("kind") == "worth":
+            return Reading.model_validate({k: e[k] for k in Reading.model_fields if k in e})
+    return None
+
+
+def _told_for(outcome: str, start: datetime, span: timedelta, now: datetime) -> Worth:
+    return Worth(outcome, start + span) if now < start + span else NOTHING
+
+
+def decide(ev: Event, r: Reading, now: datetime, others: int = 0, wide: bool = False, newest: bool = True) -> Worth:
+    """From what the story says to what the app does with it. [wide]: it concerns the whole town at once. [newest]: of the
+    [others] and this one, this is the last."""
     start = ev.time_start or now
-    if by_authority or start > now:
+    last = max(start, ev.time_end or start)
+    again = others + 1 >= PATTERN and newest
+    if r.state == "talk" or not r.visitor or (r.do == "nothing" and not again):
+        return NOTHING
+    if r.where == "anywhere":
+        return _told_for("note", start, TOLD_FOR, now)
+    if ev.category in IN_WORDS and not wide:
+        return _told_for("note", last if r.state != "once" else start, TOLD_FOR, now)
+    if start > now:
         return Worth("zone")
-    told = f"{(ev.recurrence or {}).get('recurring') or ''} {ev.subtype or ''} {ev.summary or ''}"
+    mild = r.do in ("careful", "know")
     if ev.category in CRIME:
-        if others + 1 >= PATTERN or _SERIES.search(told):
-            return Worth("zone")
+        # One theft is no pattern, whoever says so: it takes the words of the story or three cases close together.
+        if again or (r.state == "again" and _SERIES.search(told(ev))):
+            return Worth("zone", last + KEPT[ev.category])
         fresh = start + (FRESH_GRAVE if ev.severity >= GRAVE else FRESH)
         if ev.category == "violent_crime" and now < fresh:
             return Worth("zone", fresh)
-        return Worth("past", start + TOLD_FOR) if now < start + TOLD_FOR else Worth("nothing")
-    if ev.category == "road_hazard" and _CRASH.search(told) and not _STAYS.search(told):
-        return Worth("zone", start + CLEARED) if now < start + CLEARED else Worth("nothing")
-    return Worth("zone")
+        return _told_for("past", start, TOLD_FOR, now)
+    if r.state == "once":
+        if was_a_crash(ev) and not _OVER.search(told(ev)):
+            held_up = start + (BLOCKED if _SHUT.search(told(ev)) else JAMMED)
+            return Worth("zone", held_up, mild) if now < held_up else _told_for("past", start, CLEARED, now)
+        if _OVER.search(told(ev)) and ev.category not in _ENDS:
+            return NOTHING                      # the road is open, the water is gone: as if nothing had been
+        return _told_for("past", start, TOLD.get(ev.category, timedelta(0)), now)
+    keep = KEPT.get(ev.category)
+    if keep and now >= last + keep:
+        return NOTHING
+    return Worth("zone", last + keep if keep else None, mild or ev.category == "scam")
 
 
-async def others_near(s: AsyncSession, ev: Event, now: datetime) -> int:
-    """How many different crimes of the same kind were reported close to [ev] in the last months, over or not."""
+def judge(ev: Event, now: datetime, by_authority: bool = False, others: int = 0, wide: bool = False, newest: bool = True) -> Worth:
+    """[by_authority]: an official alert, or the police say so. [others]: different crimes of this kind close by lately."""
+    if by_authority:
+        return Worth("zone")
+    return decide(ev, reading_of(ev) or by_words(ev, now), now, others, wide, newest)
+
+
+# Papers file a mugging now under theft, now under violence: both are one kind here.
+_ROBBED = _words(r"robb", r"snatch", r"loot", r"mugg", r"stole", r"steal", r"theft", r"thie", r"pickpocket", r"purse", r"wallet")
+_KINDS = {"street_crime": ("street_crime", "violent_crime"), "violent_crime": ("street_crime", "violent_crime")}
+
+
+def _crime_kind(ev: Event) -> str:
+    return "street_crime" if ev.category == "violent_crime" and _ROBBED.search(told(ev)) else ev.category
+
+
+def alike_near(ev: Event, near: list[Event], now: datetime) -> tuple[int, bool]:
+    """Of the crimes close by: how many are of the kind of [ev] and such that a visitor could meet them, and whether [ev] is the
+    newest of them. The newest carries the area of a pattern, so that three thefts at one market are not three areas."""
+    kind, start = _crime_kind(ev), ev.time_start or now
+    same = [e for e in near if _crime_kind(e) == kind and (r := reading_of(e) or by_words(e, now)).visitor and r.state != "talk"]
+    return len(same), all((e.time_start or now, e.id or 0) <= (start, ev.id or 0) for e in same)
+
+
+async def others_near(s: AsyncSession, ev: Event, now: datetime) -> tuple[int, bool]:
+    """alike_near() over the crimes reported within PATTERN_M of [ev] in the last three months, over or not."""
     if ev.category not in CRIME or ev.geom is None:
-        return 0
+        return 0, True
     place = to_shape(ev.geom)
     if shapes.area_m2(place) > PATTERN_M2:
-        return 0
-    return int((await s.execute(select(func.count(Event.id)).where(
-        Event.id != ev.id, Event.category == ev.category, Event.status != "refuted",
-        func.coalesce(Event.place_kind, "") != "city", Event.time_start > now - PATTERN_FOR,
-        func.ST_DWithin(func.Geography(Event.geom), func.Geography(func.ST_GeomFromText(place.wkt, 4326)), PATTERN_M))
-    )).scalar_one())
+        return 0, True
+    close = (Event.id != ev.id, Event.category.in_(_KINDS.get(ev.category, (ev.category,))), Event.status != "refuted",
+             func.coalesce(Event.place_kind, "") != "city", Event.time_start > now - PATTERN_FOR, Event.time_start <= now,
+             func.ST_DWithin(func.Geography(Event.geom), func.Geography(func.ST_GeomFromText(place.wkt, 4326)), PATTERN_M))
+    n = int((await s.execute(select(func.count(Event.id)).where(*close))).scalar_one())
+    if n + 1 < PATTERN:                          # the usual case: nothing to read
+        return n, True
+    return alike_near(ev, list((await s.execute(select(Event).where(*close).limit(60))).scalars().all()), now)

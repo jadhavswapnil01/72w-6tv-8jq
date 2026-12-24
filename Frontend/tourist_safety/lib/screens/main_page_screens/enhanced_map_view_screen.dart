@@ -241,6 +241,7 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
     TripApi.instance.changed.addListener(_onPlanChanged);
     NearOnMap.asked.addListener(_onNearAsked);
     WayOnMap.asked.addListener(_onWayAsked);
+    ZoneOnMap.asked.addListener(_onZoneAsked);
     MainShell.back = _back;
     AppFeedback.lift = _lift;
 
@@ -266,6 +267,7 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
     DatabaseService.profileChanges.removeListener(_onTripChanged);
     TripApi.instance.changed.removeListener(_onPlanChanged);
     NearOnMap.asked.removeListener(_onNearAsked);
+    ZoneOnMap.asked.removeListener(_onZoneAsked);
     WayOnMap.asked.removeListener(_onWayAsked);
     _tripReload?.cancel();
     _zoneChanges?.cancel();
@@ -331,6 +333,7 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
     // Asked before the map was built.
     _onNearAsked();
     _onWayAsked();
+    _onZoneAsked();
     _drawPins();
   }
 
@@ -1023,6 +1026,20 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
     // The tab is still sliding in: a camera move on a map that is not laid out yet is lost.
     Future<void>.delayed(const Duration(milliseconds: 450), () {
       if (mounted) unawaited(_showWay(way));
+    });
+  }
+
+  /// "Show on map" was pressed on an area's page.
+  void _onZoneAsked() {
+    final z = ZoneOnMap.asked.value;
+    if (z == null || !mounted || _isLoading) return;
+    ZoneOnMap.asked.value = null;
+    // After the tab has slid in and a new map has had its first look at the whole trip (see _initialize).
+    Future<void>.delayed(const Duration(milliseconds: 650), () {
+      if (!mounted) return;
+      _show(ViewMode.overview);
+      final b = z.bbox;
+      _fit(b.length == 4 && b.any((v) => v != 0) ? [LatLng(b[0], b[1]), LatLng(b[2], b[3])] : [z.center]);
     });
   }
 

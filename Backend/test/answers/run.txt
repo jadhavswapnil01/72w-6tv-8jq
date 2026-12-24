@@ -3,4 +3,5 @@
 # 79 with the first words after 14 s (longest 77), then 86 after 3.4 s (longest 20) with full models left alone. This run:
 # every plan and everything nearby, with places and times that nobody gave taken out: 96.
 # 3.3: words that were shown stay, so a sentence is checked before it appears. This run: 30 over all kinds.
---limit 30 --at-once 3 --show 10
+# 3.3.9: what a news story is worth, read by each model, against the word lists (test/worth_stories.json).
+--stories

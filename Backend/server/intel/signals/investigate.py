@@ -29,6 +29,7 @@ from ..cities import km
 from ..common import cache
 from ..llm import LLMError, generate, run_json
 from ..models import City, Event, RawItem, Signal, Zone
+from . import worth
 from .events import combine, reliability
 from .taxonomy import CATEGORIES
 
@@ -94,6 +95,9 @@ async def due(s: AsyncSession, now: datetime, limit: int = 3) -> list[Event]:
     ready = []
     for ev in rows:
         when = next_check(ev, now)
+        # Searches are few: they go to what may become an area or a notice, not to a crime that is over or a land deal.
+        if worth.judge(ev, now, wide=ev.place_kind == "city").outcome != "zone":
+            continue
         if when is not None and when <= now and (ev.severity >= 0.35 or ev.tourist_relevance >= 0.6):
             ready.append(ev)
     ready.sort(key=priority, reverse=True)
@@ -178,8 +182,8 @@ async def _web(ev: Event, city: Optional[City]) -> list[dict]:
         logger.info("investigate web failed: %s", exc)
         return []
     known = {x.get("url") for x in ev.sources or []}
-    return [{"type": "web", "text": f"{r.get('title', '')}. {r.get('snippet', '')}"[:400], "source": r.get("provider"),
-             "url": r.get("url"), "at": r.get("published"), "r": reliability("web", None, r.get("url"))}
+    return [{"type": "web", "text": f"{r.get('title', '')}. {r.get('snippet', '')}"[:400], "source": r.get("domain"),
+             "url": r.get("url"), "at": r.get("published"), "r": reliability("web", r.get("domain"), r.get("url"))}
             for r in res.get("results") or [] if r.get("url") not in known]
 
 

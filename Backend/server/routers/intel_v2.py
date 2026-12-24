@@ -62,7 +62,8 @@ async def zones_sync(bbox: str, since: int = Query(0, ge=0), kinds: str = Query(
     sb, wb, nb, eb = _bbox(bbox)
     now = datetime.now(timezone.utc)
     env = func.ST_MakeEnvelope(wb, sb, eb, nb, 4326)
-    unseen = ("town",) if "past" in kinds.split(",") else zone_mod.NOTICES      # never drawn, or not known to this app
+    known = set(kinds.split(",")) & {"past"}
+    unseen = tuple(k for k in zone_mod.NOTICES if k not in known)      # never drawn, or not known to this app
     q = select(Zone).where(Zone.seq > since, Zone.geom.op("&&")(env))
     if since == 0:
         q = q.where(Zone.deleted.is_(False), Zone.valid_until > now, Zone.kind.notin_(unseen))
@@ -92,6 +93,8 @@ async def zones_at(lat: float = Query(..., ge=-90, le=90), lng: float = Query(..
     found = await zone_mod.zones_at(s, lat, lng, now, radius_m)
     out = []
     for z, lvl, dist in found:
+        if z.kind == "note":
+            continue                             # it is about no place
         j = zone_mod.zone_json(z, at=now)
         j["distance_m"] = round(dist)
         j["inside"] = dist <= 0.5

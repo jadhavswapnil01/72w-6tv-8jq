@@ -27,7 +27,7 @@ from ..geo import shapes
 from ..geo.resolve import Resolved, city_area, resolve
 from ..models import City, Event, RawItem, Signal, Zone
 from . import events as ev_mod
-from . import extract, sources, zones
+from . import extract, reading, sources, zones
 from .taxonomy import CATEGORIES, LASTING, TOWNWIDE, looks_like_incident
 
 logger = logging.getLogger(__name__)
@@ -130,7 +130,8 @@ async def _place(loc, city: City, category: str, other_town: bool) -> Optional[R
     if other_town and loc.kind in ("city", "unknown"):
         return None                       # "in <another town>" with nothing more precise: not ours
     r = await resolve(loc, city, _boundary(city))
-    if r is None and category in TOWNWIDE and not other_town and loc.kind in ("city", "unknown", "district"):
+    # A scam by phone names no place at all: it is told to the whole town (worth.py), a tout without a place is dropped there.
+    if r is None and category in TOWNWIDE | {"scam"} and not other_town and loc.kind in ("city", "unknown", "district"):
         r = city_area(city, _boundary(city))
     return r
 
@@ -216,6 +217,7 @@ async def refresh_city(city_id: int) -> dict:
         new_ids = await store(s, _news_rows(city, fetched))
         stats = await extract_city(s, city, cities, limit=120 if first else MAX_ITEMS_PER_RUN)
         city.signals_refreshed_at = datetime.now(timezone.utc)
+        stats["read"] = await reading.read_new(s, city)
         z = await zones.rebuild_city(s, city)
         await s.commit()
     logger.info("signals %s: fetched %d new %d %s zones %s", city.name, len(fetched), len(new_ids), stats, z)
