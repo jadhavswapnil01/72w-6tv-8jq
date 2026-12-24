@@ -13,7 +13,7 @@
 | R3 Foundations (3.3) | 3.3.0 to 3.3.3 merged and live since 23 December 2026 (pull requests 24, 25, 26): flows, thumbs and what the owner asked for on the way. 3.3.4 (27) writes the whole answer first and its cards after it. The clock (28) and the server side of the developer section (29) are live since 24 December, its pages with 3.3.7 (30). 3.3.8 (31) brings the plan for a day, 3.3.9 (32) photos of sights, the numbered pins and the new judgement of areas |
 | R4 Saarthi understands (3.4) | Built and tested, pull request 34, live since 24 December. Behind the switch `understanding` (first only the developer), except the train ticket card, which everybody gets. Open: the two steps of 4.5 that need our own taught models on the phone |
 | R5 The new Trip page (3.5) | Done (5.1 to 5.6); the last part is in #37 |
-| R6 Map and live directions (3.6) | Under way: roads by zoom and day (6.1) done |
+| R6 Map and live directions (3.6) | Under way: roads by zoom and day (6.1) and the one place card (6.2) done |
 | R7 to R10 | Not started, but for the judgement of areas (7.1); each task is read again against the code before it begins |
 
 R2, task by task:
@@ -361,6 +361,21 @@ Each line: what was decided, why, and what it costs if it was wrong.
 - "Order without times is the shortest one" is left to Arrange and to the question "Is that your order?": the map draws the trip's order,
   else its numbers and lines would say something else than the Trip page.
 - Two ways on one road are drawn once, so nothing has to be shifted.
+
+**6.2 One place card**
+- One card (`place_card.dart`) for a tapped name, a held point, a search result, a place near here and a stop of the trip; a tapped place that is
+  a stop opens as that stop. The two old cards are gone.
+- What Google says (open, stars, price, phone, page) is asked for through our server and only shown: nothing of it is stored, neither on the
+  server nor on the phone. The guide on the phone answers first, also without internet.
+- Google's fields for this cost more than the others, so the server stops at 220 a day (7,000 a month are free in India). A place from "Find near
+  here" is not asked for again, its list said it already.
+- "Directions" on the card shows the way on our own map; there "Open in Google Maps" leads on, and Back returns to the card.
+- "Fits today" counts the way there, what is planned with a time, closing time and 9 pm as the end of the day; only on days of the trip.
+- Rooms open Booking.com's own search page with the place and the nights without a stay. The form of that address is not documented
+  officially; the hotel's own page stands beside it. Nothing about the traveller goes along.
+- Saved places live sealed with the account (`intel/saved.py`), work offline and are sent later. They are reached from the map's search and
+  from "See all" after saving; the switch among the other layers comes with 6.4.
+- No new test files (the owner's rule); the two pinned tests of the old cards now read the new one.
 
 ### The conversation (asked for on 24 December 2026)
 

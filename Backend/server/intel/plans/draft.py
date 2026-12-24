@@ -138,15 +138,19 @@ def open_that_day(p: Any, facts: Iterable, day: date, light: hours.Span) -> tupl
     return tuple(found), True
 
 
-def _stay(p: Any, facts: Iterable) -> int:
+def stay_known(p: Any, facts: Iterable) -> Optional[int]:
+    """Minutes people spend there, where the guide says so."""
     f = next((f for f in facts if f.topic == "duration" or f.key.startswith("duration")), None)
     v = f.value if f is not None else None
     if isinstance(v, dict):
         known = [float(v[k]) for k in ("min", "max", "value") if isinstance(v.get(k), (int, float))]
         v = sum(known) / len(known) if known else None
     minutes = int(v * 60) if isinstance(v, (int, float)) and 0 < v <= 12 else None
-    minutes = minutes or minutes_of(((p.details or {}).get("card") or {}).get("time_needed")) or minutes_of(f.text if f is not None else None)
-    return max(20, min(minutes or STAY.get(p.category, 60), 240))
+    return minutes or minutes_of(((p.details or {}).get("card") or {}).get("time_needed")) or minutes_of(f.text if f is not None else None)
+
+
+def _stay(p: Any, facts: Iterable) -> int:
+    return max(20, min(stay_known(p, facts) or STAY.get(p.category, 60), 240))
 
 
 def minutes_of(said: Optional[str]) -> Optional[int]:

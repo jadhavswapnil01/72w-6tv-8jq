@@ -56,6 +56,14 @@ class NearFacts extends StatelessWidget {
             AppColors.textSecondary,
             iconColor: AppColors.warning,
           ),
+        if (p.price case final c?)
+          _Fact(
+            Iconsax.wallet_3,
+            c == 0 ? 'Free' : '\u20b9' * c,
+            size,
+            AppColors.textSecondary,
+            says: const ['Free', 'Cheap', 'Mid-priced', 'Expensive', 'Very expensive'][c.clamp(0, 4)],
+          ),
       ],
     );
   }
@@ -69,13 +77,16 @@ class NearFacts extends StatelessWidget {
 }
 
 class _Fact extends StatelessWidget {
-  const _Fact(this.icon, this.text, this.size, this.color, {this.iconColor});
+  const _Fact(this.icon, this.text, this.size, this.color, {this.iconColor, this.says});
 
   final IconData icon;
   final String text;
   final double size;
   final Color color;
   final Color? iconColor;
+
+  /// For a screen reader, when [text] is only signs.
+  final String? says;
 
   @override
   Widget build(BuildContext context) => Row(
@@ -86,6 +97,7 @@ class _Fact extends StatelessWidget {
       Flexible(
         child: Text(
           text,
+          semanticsLabel: says,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(fontSize: size, height: 1.35, fontWeight: FontWeight.w500, color: color),

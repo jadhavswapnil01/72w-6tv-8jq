@@ -131,6 +131,7 @@ class Near:
     phone: Optional[str] = None
     rating: Optional[float] = None
     ratings: Optional[int] = None
+    price: Optional[int] = None            # 0 free, 1 cheap to 4 very expensive
     address: Optional[str] = None
     gid: Optional[str] = None              # Google's id
     place_id: Optional[int] = None         # ours: a card with the guide's facts
@@ -140,7 +141,7 @@ class Near:
     source: str = "google"                 # google | own
 
     def json(self) -> dict:
-        return {k: v for k, v in asdict(self).items() if v not in (None, False, "") or k == "open_now" and v is False}
+        return {k: v for k, v in asdict(self).items() if v not in (None, False, "") or k == "open_now" and v is False or k == "price" and v == 0}
 
 
 @dataclass
@@ -177,7 +178,7 @@ def open_text(p: Near, now: datetime) -> str:
     return f"closed, opens {clock(p.opens)}" if p.opens else "closed now"
 
 
-def _local(v: Optional[str]) -> Optional[str]:
+def local(v: Optional[str]) -> Optional[str]:
     """Google writes UTC; a traveller in India reads local time."""
     try:
         return datetime.fromisoformat(v.replace("Z", "+00:00")).astimezone(IST).replace(tzinfo=None).isoformat(timespec="minutes") if v else None
@@ -282,7 +283,7 @@ async def find(s: AsyncSession, lat: float, lng: float, what: str, *, limit: int
         if len(got) >= 5:
             break
     rows = [Near(p["name"], p["lat"], p["lng"], int(km(lat, lng, p["lat"], p["lng"]) * 1000), open_now=p["open_now"],
-                 opens=_local(p["opens"]), closes=_local(p["closes"]), phone=p["phone"], rating=p["rating"], ratings=p["ratings"],
+                 opens=local(p["opens"]), closes=local(p["closes"]), phone=p["phone"], rating=p["rating"], ratings=p["ratings"], price=p.get("price"),
                  address=p["address"], gid=p["gid"], category=key) for p in theirs or []]
     rows = join([p for p in rows if p.distance_m <= reach * 1.5], await _own(s, kind, key, words, lat, lng, reach))
 

@@ -91,6 +91,7 @@ from .routers import intel_v2  # zones v2, cities, events, authority reports
 from .routers import trip_v2  # trips v2: legs, stays, visits, import
 from .routers import plan_v2  # a planned day outside the chat
 from .routers import decisions_v2  # Saarthi asks before it changes the traveller's plan
+from .routers import place_v2  # one place on the map, and the saved ones
 from .routers import tour_v2  # Saarthi as a guide at museums and heritage places
 from .routers import checkin_v2  # check-in timer (Walk me home)
 from .routers import dev_v2  # the developer section; nothing there for anybody else
@@ -453,6 +454,7 @@ app.include_router(trip_v2.trips)  # /v2/trips: several, also those that are ove
 app.include_router(plan_v2.router)  # /v2/plan
 app.include_router(decisions_v2.router)  # /v2/decisions
 app.include_router(tour_v2.router)  # /v2/guide
+app.include_router(place_v2.router)  # /v2/place, /v2/saved
 app.include_router(checkin_v2.router)  # /v2/checkin
 app.include_router(dev_v2.me)  # /v2/me/flags
 app.include_router(me_v2.router)  # /v2/me: what Saarthi understands of their day

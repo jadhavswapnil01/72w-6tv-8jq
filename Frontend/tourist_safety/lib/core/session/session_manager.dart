@@ -147,6 +147,7 @@ class SessionManager {
       'trip_roads_v1',
       'trip_roads_v2',
       'trip_money_v1',
+      'saved_places_v1',
       'now_card_v1',
       'profile_cache_v1',
       'ride.live',

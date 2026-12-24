@@ -16,6 +16,8 @@ import '../../utils/app_colors.dart';
 import '../feedback/helpful_bar.dart';
 import '../feedback/thumbs.dart';
 import '../home/home_alerts.dart' show AlertLevel, HomeAlert, alertLevelOfRisk;
+import 'saved_list.dart';
+import 'saved_places.dart';
 import 'shown_route.dart';
 import 'zone_sheet.dart' show pastColor;
 
@@ -29,6 +31,9 @@ class MapSearchBar extends StatelessWidget {
     required this.suggestions,
     required this.onPick,
     required this.onCancel,
+    this.saved = const [],
+    this.onSaved,
+    this.onAllSaved,
   });
 
   final TextEditingController controller;
@@ -37,6 +42,11 @@ class MapSearchBar extends StatelessWidget {
   final List<PlaceSuggestion> suggestions;
   final ValueChanged<PlaceSuggestion> onPick;
   final VoidCallback onCancel;
+
+  /// Kept for later: offered before anything is typed.
+  final List<SavedPlace> saved;
+  final ValueChanged<SavedPlace>? onSaved;
+  final VoidCallback? onAllSaved;
 
   @override
   Widget build(BuildContext context) {
@@ -144,6 +154,28 @@ class MapSearchBar extends StatelessWidget {
             ],
           ),
         ),
+        if (controller.text.isEmpty && suggestions.isEmpty && saved.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.md),
+            child: card(
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.xs, AppSpacing.xs, 0),
+                    child: Row(
+                      children: [
+                        const Expanded(child: Text('Saved', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800))),
+                        TextButton(onPressed: onAllSaved, child: Text(saved.length > 3 ? 'See all ${saved.length}' : 'See all')),
+                      ],
+                    ),
+                  ),
+                  for (final p in saved.take(3)) SavedRow(place: p, note: p.city, onTap: () => onSaved?.call(p)),
+                  const SizedBox(height: AppSpacing.sm),
+                ],
+              ),
+            ),
+          ),
         if (controller.text.isEmpty && suggestions.isEmpty)
           Padding(
             padding: const EdgeInsets.only(top: AppSpacing.md),

@@ -115,9 +115,18 @@ class _KindTile extends StatelessWidget {
 
 /// A kind that is on the map now: its name opens the list, the cross takes it away; a spinner while it is looked for.
 class NearChip extends StatelessWidget {
-  const NearChip({super.key, required this.kind, required this.onClose, this.onTap, this.loading = false, this.count});
+  NearChip({super.key, required NearKind kind, required this.onClose, this.onTap, this.loading = false, this.count})
+    : icon = kind.icon,
+      color = kind.color,
+      label = kind.label;
 
-  final NearKind kind;
+  /// Anything else that was asked onto the map, such as the saved places.
+  const NearChip.of({super.key, required this.icon, required this.color, required this.label, required this.onClose, this.onTap, this.count})
+    : loading = false;
+
+  final IconData icon;
+  final Color color;
+  final String label;
   final VoidCallback onClose;
   final VoidCallback? onTap;
   final bool loading;
@@ -129,7 +138,7 @@ class NearChip extends StatelessWidget {
     return Material(
       color: scheme.surface,
       elevation: 2,
-      shape: StadiumBorder(side: BorderSide(color: kind.color.withValues(alpha: 0.5))),
+      shape: StadiumBorder(side: BorderSide(color: color.withValues(alpha: 0.5))),
       clipBehavior: Clip.antiAlias,
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -146,14 +155,14 @@ class NearChip extends StatelessWidget {
                       SizedBox(
                         width: 15,
                         height: 15,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: kind.color),
+                        child: CircularProgressIndicator(strokeWidth: 2, color: color),
                       )
                     else
-                      Icon(kind.icon, size: 16, color: kind.color),
+                      Icon(icon, size: 16, color: color),
                     const SizedBox(width: 6),
                     Flexible(
                       child: Text(
-                        count == null ? kind.label : '${kind.label}, $count',
+                        count == null ? label : '$label, $count',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),

@@ -830,10 +830,10 @@ under 9 trip, 9 to 13 town, over 13 street.
 **Interfaces:** `PlaceInfo(name, kind, photos, rating, openNow, price, phone, website, distanceM, travel, ours:
 GuideBits?, trip: TripItem?)`.
 
-- [ ] Tests: `a tapped Google name opens the card within one step`; `a trip stop shows its trip part first`; `photo shows its
+- [x] Tests: `a tapped Google name opens the card within one step`; `a trip stop shows its trip part first`; `photo shows its
   author`; `missing phone: no Call button`; `nothing of Google's text is stored`; buttons Directions, Add, Remind me here,
   Ask, Call, Save each do one thing.
-- [ ] Saved places form a list and can be shown on the map. For stays the card has rating, price level, Call, Website and
+- [x] Saved places form a list and can be shown on the map. For stays the card has rating, price level, Call, Website and
   a booking page opened with town and dates filled in. Commit.
 
 ### Task 6.3: My journey sheet

@@ -89,6 +89,7 @@ class NearPlace {
     this.phone,
     this.rating,
     this.ratings,
+    this.price,
     this.address,
     this.googleId,
     this.emergency = false,
@@ -115,6 +116,7 @@ class NearPlace {
       phone: text(j['phone']),
       rating: (j['rating'] as num?)?.toDouble(),
       ratings: (j['ratings'] as num?)?.round(),
+      price: (j['price'] as num?)?.toInt(),
       address: text(j['address']),
       googleId: text(j['gid']),
       emergency: j['emergency'] == true || j['emergency'] == 'yes',
@@ -145,6 +147,9 @@ class NearPlace {
   final String? phone;
   final double? rating;
   final int? ratings;
+
+  /// 0 free, 1 cheap to 4 very expensive.
+  final int? price;
   final String? address;
   final String? googleId;
   final bool emergency;
@@ -202,6 +207,7 @@ class NearPlace {
     phone: phone,
     rating: rating,
     ratings: ratings,
+    price: price,
     address: address,
     googleId: googleId,
     emergency: emergency,

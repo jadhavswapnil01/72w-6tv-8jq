@@ -39,17 +39,21 @@ import 'package:tourist_safety/features/map/map_camera.dart';
 import 'package:tourist_safety/features/map/map_days.dart';
 import 'package:tourist_safety/features/map/map_loading.dart';
 import 'package:tourist_safety/features/map/map_pieces.dart';
+import 'package:tourist_safety/features/map/map_spot.dart';
 import 'package:tourist_safety/features/map/map_warmup.dart';
 import 'package:tourist_safety/features/map/marker_icon_cache.dart';
 import 'package:tourist_safety/features/map/shown_route.dart';
-import 'package:tourist_safety/features/map/spot_card.dart';
-import 'package:tourist_safety/features/map/stop_card.dart';
+import 'package:tourist_safety/features/map/place_card.dart';
+import 'package:tourist_safety/features/map/place_info.dart';
+import 'package:tourist_safety/features/map/saved_list.dart';
+import 'package:tourist_safety/features/map/saved_places.dart';
 import 'package:tourist_safety/features/map/stop_markers.dart';
 import 'package:tourist_safety/features/map/stop_pins.dart';
 import 'package:tourist_safety/features/map/trip_lines.dart';
 import 'package:tourist_safety/features/map/trip_map_model.dart';
 import 'package:tourist_safety/features/map/trip_roads.dart';
 import 'package:tourist_safety/features/map/way_on_map.dart';
+import 'package:tourist_safety/features/map/way_row.dart';
 import 'package:tourist_safety/features/map/zone_sheet.dart';
 import 'package:tourist_safety/features/map/zones_v2.dart';
 import 'package:tourist_safety/features/near/near.dart';
@@ -64,6 +68,7 @@ import 'package:tourist_safety/features/trips/trip_next_up.dart';
 import 'package:tourist_safety/features/trips/trip_marks.dart';
 import 'package:tourist_safety/features/trips/trip_plan.dart';
 import 'package:tourist_safety/features/trips/trip_item_sheet.dart' show TripItemSheet;
+import 'package:tourist_safety/features/trips/trip_widgets.dart' show canMark;
 import 'package:tourist_safety/main_screen.dart';
 import 'package:tourist_safety/providers/sse_providers.dart';
 import 'package:tourist_safety/services/api_service.dart';
@@ -72,6 +77,7 @@ import 'package:tourist_safety/utils/app_colors.dart';
 import 'package:tourist_safety/utils/theme_manager.dart';
 import 'package:tourist_safety/utils/trip_dates.dart';
 import 'package:tourist_safety/widgets/app_feedback.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
 
 typedef _TripStop = ({LatLng at, int number, bool behind, Map<String, dynamic> stop});
@@ -140,6 +146,9 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
   ViewMode _viewMode = ViewMode.overview;
   String? _stopId;
   MapSpot? _spot;
+
+  /// What is known of it; comes a moment after the card.
+  PlaceInfo? _info;
   Map<String, dynamic>? _alert;
 
   /// The card was opened from the day list: closing it goes back there.
@@ -147,6 +156,13 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
 
   /// The card shows a way that was asked for ([WayOnMap]): closing it goes back to where that was.
   bool _forWay = false;
+
+  /// "Directions" was pressed on the open card: closing the way goes back to the card.
+  bool _cardWay = false;
+
+  /// The saved places stand on the map.
+  bool _savedShown = false;
+  Set<Marker> _savedMarks = {};
 
   /// Counts what was opened: an answer for something closed since is dropped.
   int _openGen = 0;
@@ -262,6 +278,8 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
     ZonesV2Store.instance.revision.addListener(_onZonesV2);
     unawaited(ZonesV2Store.instance.load());
     ShownRoute.current.addListener(_onShownRoute);
+    SavedPlaces.instance.all.addListener(_onSaved);
+    unawaited(SavedPlaces.instance.ready());
     DatabaseService.profileChanges.addListener(_onTripChanged);
     TripApi.instance.changed.addListener(_onPlanChanged);
     NearOnMap.asked.addListener(_onNearAsked);
@@ -289,6 +307,7 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
     _askedWhere.dispose();
     ZonesV2Store.instance.revision.removeListener(_onZonesV2);
     ShownRoute.current.removeListener(_onShownRoute);
+    SavedPlaces.instance.all.removeListener(_onSaved);
     DatabaseService.profileChanges.removeListener(_onTripChanged);
     TripApi.instance.changed.removeListener(_onPlanChanged);
     NearOnMap.asked.removeListener(_onNearAsked);
@@ -423,8 +442,11 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
       return true;
     }
     if (WayOnMap.goBack()) return true; // to the chat a way was chosen in
-    if (_near.isEmpty) return false;
-    setState(_near.clear);
+    if (_near.isEmpty && !_savedShown) return false;
+    setState(() {
+      _near.clear();
+      _savedShown = false;
+    });
     unawaited(_drawNear());
     return true;
   }
@@ -1066,10 +1088,12 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
       _viewMode = mode;
       _stopId = stop;
       _spot = spot;
+      _info = spot == null ? null : PlaceInfos.instance.known(spot);
       _spotMarker = null;
       _alert = alert;
       _fromJourney = fromJourney;
       _forWay = forWay;
+      _cardWay = false;
       _searchOpen = search;
       _isSearching = false;
       _searchSuggestions = [];
@@ -1086,6 +1110,11 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
   /// Closes the open card: back to the day list when it was opened there, or to the screen the way was asked on. The map
   /// stays where it was moved.
   void _closeCard() {
+    if (_cardWay) {
+      setState(() => _forWay = _cardWay = false);
+      if (_spot case final s?) _fitUnderCard([s.at]);
+      return;
+    }
     if (_fromJourney) return _openJourney();
     final asked = _forWay;
     _show(ViewMode.overview);
@@ -1104,9 +1133,14 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
   void _openStop(Map<String, dynamic> stop, {bool fromJourney = false}) {
     final at = _pointOf(stop);
     if (at == null) return;
-    _show(ViewMode.stop, stop: '${stop['id']}', fromJourney: fromJourney);
+    final it = _itemOf('${stop['id']}'), p = it?.spot;
+    final spot = p == null
+        ? MapSpot(at: at, name: '${stop['name'] ?? 'Stop'}', city: stop['city'] as String?)
+        : MapSpot.ofTrip(p, at, stay: it!.kind == ItemKind.stay);
+    _show(ViewMode.stop, stop: '${stop['id']}', spot: spot, fromJourney: fromJourney);
     _fitUnderCard([at], zoom: 15);
     unawaited(_loadWay(at));
+    unawaited(_loadInfo(spot));
   }
 
   /// The number each item has on the map.
@@ -1119,6 +1153,11 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
   Future<void> _openItem(TripItem it) async {
     final stop = _itinerary.where((d) => '${d['id']}' == it.id).firstOrNull;
     if (stop != null && it.kind != ItemKind.travel) return _openStop(stop, fromJourney: true);
+    await _itemCard(it);
+  }
+
+  /// Everything about an item of the trip: booking, notes, price.
+  Future<void> _itemCard(TripItem it) async {
     final looks = _trip?.forItem(it.id) ?? const <TripSuggestion>[];
     final act = await showQuickCard<String>(
       context,
@@ -1179,10 +1218,64 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
     bool forWay = false,
     String? mode,
   }) {
+    // A stop of the trip opens as that, with its part in the trip.
+    if (_stopOf(s) case final stop? when !forWay) return _openStop(stop);
     _show(ViewMode.spot, spot: s, forWay: forWay);
     if (_openPin == null) unawaited(_pin(s)); // a place of the day has its number
     _fitUnderCard([s.at, ...around], zoom: zoom);
     unawaited(_loadWay(s.at, asked: forWay, mode: mode));
+    unawaited(_loadInfo(s));
+  }
+
+  /// The stop of the trip that [s] is, when it has its number on the map.
+  Map<String, dynamic>? _stopOf(MapSpot s) {
+    if (_dayStops != null) return null;
+    final it = _onTrip(s);
+    return it == null || it.kind == ItemKind.travel ? null : _tripStops.where((d) => '${d.stop['id']}' == it.id).firstOrNull?.stop;
+  }
+
+  /// What the guide on the phone knows of the open place at once, and what the server and Google say a moment later.
+  Future<void> _loadInfo(MapSpot s) async {
+    if (s.person || s.name == null || (s.held && s.googleId == null && s.placeId == null)) return;
+    final gen = _openGen, had = _info != null;
+    void add(PlaceInfo? i) {
+      if (i == null || i.isEmpty || !mounted || gen != _openGen) return;
+      setState(() => _info = _info?.and(i) ?? i);
+      _keepInSight(s.at);
+    }
+
+    // The search that found it told the rest already: asking again would only cost.
+    final told = s.near != null && !const {NearKind.hotel, NearKind.sight}.contains(s.kind);
+    await Future.wait([
+      PlaceInfos.instance.onPhone(s).then(add),
+      if (!had && !told) PlaceInfos.instance.ask(s).then(add),
+    ]);
+  }
+
+  /// The card grew: its place comes out from under it.
+  void _keepInSight(LatLng at) {
+    final gen = _openGen, c = _mapController;
+    if (c == null) return;
+    // Once it has its new height.
+    Future<void>.delayed(AppMotion.medium, () async {
+      if (!mounted || gen != _openGen || _forWay) return;
+      try {
+        final p = await c.getScreenCoordinate(at);
+        if (!mounted || gen != _openGen) return;
+        final y = p.y / MediaQuery.devicePixelRatioOf(context);
+        if (y > _mapSize.height - _covered && y < _mapSize.height) _fit([at], zoom: _camZoom);
+      } catch (_) {}
+    });
+  }
+
+  /// "Directions" on the open card: the whole way, and the card makes room for it.
+  void _wayFromCard() {
+    final s = _spot;
+    if (s == null) return;
+    setState(() => _forWay = _cardWay = true);
+    final leg = _wayMode == 'WALK' ? _way.walk : _way.drive, here = _currentPosition;
+    if (leg == null || here == null) return unawaited(_loadWay(s.at, asked: true));
+    _fitUnderCard([here, s.at, ...leg.line]);
   }
 
   /// "Directions" was pressed somewhere in the app.
@@ -1312,7 +1405,9 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
     _openSpot(MapSpot(at: at, held: true), zoom: math.max(_camZoom, 14));
     final gen = _openGen;
     final found = await lookUpSpot(at);
-    if (mounted && gen == _openGen) setState(() => _spot = found);
+    if (!mounted || gen != _openGen) return;
+    setState(() => _spot = found);
+    unawaited(_loadInfo(found));
   }
 
   /// A place name printed on the map was tapped: the open card gives way to that place's card.
@@ -1320,6 +1415,11 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
 
   /// Reads a Google place and opens its card. [name] is what the search called it.
   Future<void> _openPlace(String placeId, {String? name, String? session}) async {
+    final own = _dayStops != null ? null : _trip?.plan.items.where((i) => i.kind != ItemKind.travel && i.place?.gplace == placeId).firstOrNull;
+    if (own != null) {
+      final stop = _tripStops.where((d) => '${d.stop['id']}' == own.id).firstOrNull;
+      if (stop != null) return _openStop(stop.stop);
+    }
     _show(ViewMode.spot, spot: MapSpot(at: _camTarget ?? _currentPosition ?? const LatLng(0, 0)));
     setState(() => _way = const StopWay(loading: true));
     final gen = _openGen;
@@ -1335,15 +1435,23 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
       _show(ViewMode.overview);
       return _say('Could not open that place. Check your connection and try again.', bad: true);
     }
-    _openSpot(
-      MapSpot(
-        at: LatLng(found.latitude, found.longitude),
-        name: called,
-        address: found.formattedAddress,
-        city: found.city,
-        googleId: placeId,
-      ),
+    final s = MapSpot(
+      at: LatLng(found.latitude, found.longitude),
+      name: called,
+      address: found.formattedAddress,
+      city: found.city,
+      googleId: placeId,
     );
+    if (_stopOf(s) case final stop?) return _openStop(stop);
+    // The card is open already: it takes the place in, nothing slides in twice.
+    setState(() {
+      _spot = s;
+      _info = PlaceInfos.instance.known(s);
+    });
+    unawaited(_pin(s));
+    _fitUnderCard([s.at]);
+    unawaited(_loadWay(s.at));
+    unawaited(_loadInfo(s));
   }
 
   /// The same place on the trip already: the same Google place, or the same name within 60 m.
@@ -1385,6 +1493,91 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
       place: ReminderPlace(s.name ?? 'Pinned place', s.at.latitude, s.at.longitude),
     );
     if (saved) _say('Reminder set');
+  }
+
+  // ----------------------------------------------------------------------------------------------- saved places
+
+  void _onSaved() {
+    if (!mounted) return;
+    setState(() {}); // the bookmark on the open card
+    if (_savedShown || _savedMarks.isNotEmpty) unawaited(_drawSaved());
+  }
+
+  Future<void> _drawSaved() async {
+    final dpr = MediaQuery.devicePixelRatioOf(context), all = _savedShown ? SavedPlaces.instance.all.value : const <SavedPlace>[];
+    final icon = all.isEmpty ? null : await MarkerIconCache.instance.disc(Icons.bookmark_rounded, AppColors.primary, dpr, d: 30);
+    if (!mounted) return;
+    setState(() {
+      if (all.isEmpty) _savedShown = false;
+      _savedMarks = {
+        for (final p in all)
+          Marker(
+            markerId: MarkerId('saved_${p.key}'),
+            position: LatLng(p.lat, p.lng),
+            icon: icon!,
+            anchor: const Offset(0.5, 0.5),
+            zIndexInt: 280,
+            consumeTapEvents: true,
+            onTap: () => _openSpot(p.spot, zoom: math.max(_camZoom, 14)),
+          ),
+      };
+    });
+  }
+
+  Future<void> _toggleSaved(MapSpot s) async {
+    unawaited(HapticFeedback.lightImpact());
+    final saved = SavedPlaces.instance, had = saved.all.value.where((p) => p.key == s.key).firstOrNull;
+    await (had == null ? saved.save(SavedPlace.of(s, kind: _info?.guide?.category)) : saved.drop(s.key));
+    if (!mounted) return;
+    AppFeedback.show(
+      context,
+      had == null ? 'Saved' : 'No longer saved',
+      kind: FeedbackKind.success,
+      haptic: false,
+      action: SnackBarAction(
+        label: had == null ? 'See all' : 'Undo',
+        onPressed: () => unawaited(had == null ? _listSaved() : saved.save(had)),
+      ),
+    );
+  }
+
+  /// The saved places as a list: one opens on the map, or all of them stand there.
+  Future<void> _listSaved() async {
+    final got = await showQuickCard<Object>(context, padded: false, builder: (_) => SavedList(here: _currentPosition));
+    if (!mounted || got == null) return;
+    if (got is SavedPlace) return _openSpot(got.spot);
+    _show(ViewMode.overview);
+    setState(() => _savedShown = true);
+    unawaited(_drawSaved());
+    _fit([for (final p in SavedPlaces.instance.all.value) LatLng(p.lat, p.lng)], zoom: 14);
+  }
+
+  // ----------------------------------------------------------------------------------------------- what the card says
+
+  /// From when to when a visit still goes into today, while the trip is on.
+  String? _fitsToday(MapSpot s) {
+    final items = _trip?.plan.items, now = DateTime.now(), minutes = _info?.minutes ?? (s.kind == NearKind.sight ? 60 : null);
+    if (items == null || minutes == null || _info?.shut != null) return null;
+    final ways = [?_way.walk?.seconds, ?_way.drive?.seconds];
+    final days = [for (final i in items) ...[?tripDay(i.start), ?tripDay(i.end)]]..sort();
+    if (ways.isEmpty || days.isEmpty || now.isBefore(days.first) || daysBetween(now, days.last) < 0) return null;
+    final way = (ways.reduce(math.min) / 60).ceil();
+    if (way > 90) return null;
+    final room = roomToday(items, now, minutes: minutes, wayMin: way, opens: _info?.opens ?? s.near?.opens, closes: _info?.closes ?? s.near?.closes);
+    return room == null ? null : '${clockText(wireTime(room.from))} to ${clockText(wireTime(room.to))}';
+  }
+
+  static final _stays = RegExp(r'hotel|lodg|resort|hostel|guest ?house|\binn\b|motel|homestay|bed (?:&|and) breakfast|cottage', caseSensitive: false);
+
+  /// The nights to look for a room in this place to stay; null for any other place.
+  ({DateTime from, DateTime to})? _nights(MapSpot s) =>
+      s.person || !(s.kind == NearKind.hotel || _info?.guide?.category == 'accommodation' || _stays.hasMatch(_info?.type ?? ''))
+      ? null
+      : nightsFor(_trip?.plan.items ?? const [], s.city, DateTime.now());
+
+  static String _nightsText(({DateTime from, DateTime to}) n) {
+    final a = n.from, b = n.to, to = dayText(b).split(' ').skip(1).join(' ');
+    return '${a.month == b.month ? a.day : dayText(a).split(' ').skip(1).join(' ')} to $to';
   }
 
   // ----------------------------------------------------------------------------------------------- search
@@ -1798,6 +1991,9 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
                     searching: _isSearching,
                     suggestions: _searchSuggestions,
                     onPick: _pickSuggestion,
+                    saved: SavedPlaces.instance.all.value,
+                    onSaved: (p) => _openSpot(p.spot),
+                    onAllSaved: _listSaved,
                     onCancel: _closeCard,
                   ),
                 ),
@@ -1878,6 +2074,7 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
       ..._pastMarks,
       if (_dayStops == null) ...[..._journeys, ..._otherDays],
       ..._pins.markers,
+      ..._savedMarks,
       ..._nearMarkers,
       ?_spotMarker,
       ..._shownRouteMarkers(),
@@ -1941,7 +2138,7 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
       children: [
         if (ShownRoute.current.value case final r?)
           gap(ShownRouteChip(route: r, onClose: () => ShownRoute.current.value = null)),
-        if (_near.isNotEmpty)
+        if (_near.isNotEmpty || _savedShown)
           gap(
             Wrap(
               spacing: AppSpacing.sm,
@@ -1954,6 +2151,18 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
                     count: found?.places.length,
                     onTap: () => unawaited(_listNear(kind)),
                     onClose: () => _dropNear(kind),
+                  ),
+                if (_savedShown)
+                  NearChip.of(
+                    icon: Icons.bookmark_rounded,
+                    color: AppColors.primary,
+                    label: 'Saved',
+                    count: SavedPlaces.instance.all.value.length,
+                    onTap: () => unawaited(_listSaved()),
+                    onClose: () {
+                      setState(() => _savedShown = false);
+                      unawaited(_drawSaved());
+                    },
                   ),
               ],
             ),
@@ -2101,6 +2310,27 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
     _ => dayText(d),
   };
 
+  /// What the card of stop number [i] says about the trip.
+  StopPart _partOf(int i) {
+    final stop = _itinerary[i], it = _itemOf(_stopId);
+    return StopPart(
+      number: i + 1,
+      when: _whenOf(stop),
+      phase: stop['date_range_start'] == null ? TripPhase.undated : tripPhaseOf(stop['date_range_start'], stop['date_range_end']),
+      item: it,
+      hint: it == null ? null : _trip?.forItem(it.id).firstOrNull,
+      score: (stop['safety_score'] as num?)?.round(),
+      scoreWord: stop['safety_category'] as String?,
+      aqi: (stop['current_aqi'] as num?)?.round(),
+      degrees: (stop['current_temperature'] as num?)?.toDouble(),
+      onMark: it != null && canMark(it, DateTime.now()) ? (m) => unawaited(TripMarks.instance.set(context, it, m)) : null,
+      onItem: it == null ? null : () => unawaited(_itemCard(it)),
+      onEdit: () => unawaited(_editItem(it)),
+      onRemove: () => unawaited(_removeStop(it)),
+      onRefresh: _refreshingScores ? null : _refreshSafetyScores,
+    );
+  }
+
   /// What is open, over the map. Each slides in from below and out again.
   Widget _cards() => AnimatedSwitcher(
     duration: AppMotion.medium,
@@ -2167,63 +2397,52 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
         final a = _alert;
         if (a == null) return const SizedBox.shrink();
         return card(ZoneAlertCard(geofence: a, distanceMeters: _distanceToZone(a), onClose: _closeCard));
-      case ViewMode.spot:
+      case ViewMode.spot || ViewMode.stop:
         final s = _spot;
         if (s == null) return const SizedBox.shrink();
-        final on = _onTrip(s);
+        final i = _viewMode == ViewMode.spot ? -1 : _itinerary.indexWhere((d) => '${d['id']}' == _stopId);
+        if (_viewMode == ViewMode.stop && i < 0) return const SizedBox.shrink();
+        final part = i < 0 ? null : _partOf(i), on = part == null ? _onTrip(s) : null;
         final stop = on == null ? null : _itinerary.where((d) => '${d['id']}' == on.id).firstOrNull;
         final zone = s.name == null ? null : zoneAt(s.at, ZonesV2Store.instance.zones);
         final risk = _riskOnWay(except: zone);
+        final nights = part == null ? _nights(s) : null, guide = _info?.guide, town = _info?.cityId;
         return card(
           TourSpot(
             Spots.mapCard,
-            child: SpotCard(
+            child: PlaceCard(
               spot: s,
+              info: _info,
+              trip: part,
               way: _way,
               mode: _wayMode,
               onMode: _pickWayMode,
               onClose: _closeCard,
+              onDirections: s.name == null ? null : _wayFromCard,
               adding: _adding,
               onAdd: () => unawaited(_addSpot(s)),
-              onRemind: () => unawaited(_remindAt(s)),
-              onAsk: () => AssistantScreen.ask(context, 'Tell me about ${[?s.name, ?s.city].join(', ')}'),
+              onRemind: s.name == null ? null : () => unawaited(_remindAt(s)),
+              onAsk: s.name == null ? null : () => AssistantScreen.ask(context, 'Tell me about ${[?s.name, ?s.city].join(', ')}'),
               onRename: () => unawaited(_renameSpot(s)),
+              saved: SavedPlaces.instance.has(s.key),
+              onSave: () => unawaited(_toggleSaved(s)),
               zone: zone,
               onZone: zone == null ? null : () => showZoneSheet(context, zone, at: _zoneTime),
               onTrip: on,
               onSeeStop: stop == null ? _openJourney : () => _openStop(stop),
               risk: risk,
               onRisk: risk == null ? null : () => showZoneSheet(context, risk),
+              fits: part == null && on == null ? _fitsToday(s) : null,
+              rooms: nights == null ? null : _nightsText(nights),
+              onRooms: nights == null
+                  ? null
+                  : () => unawaited(
+                      launchUrl(roomsPage([?s.name, ?s.city].join(', '), nights.from, nights.to), mode: LaunchMode.externalApplication),
+                    ),
+              onGuide: guide == null || town == null ? null : () => unawaited(context.push(Routes.guidePlace(town, guide.id))),
               forWay: _forWay,
-              back: _forWay && WayOnMap.canGoBack,
+              back: _cardWay || _fromJourney || (_forWay && WayOnMap.canGoBack),
             ),
-          ),
-        );
-      case ViewMode.stop:
-        final i = _itinerary.indexWhere((d) => '${d['id']}' == _stopId);
-        if (i < 0) return const SizedBox.shrink();
-        final stop = _itinerary[i], at = _pointOf(stop), place = _itemOf(_stopId)?.spot;
-        final risk = _riskOnWay();
-        return card(
-          StopCard(
-            index: i,
-            stop: stop,
-            photos: at == null
-                ? null
-                : (googleId: place?.gplace, name: place?.name ?? '${stop['name']}', lat: at.latitude, lng: at.longitude),
-            placeId: place?.placeId,
-            dates: _whenOf(stop),
-            way: _way,
-            mode: _wayMode,
-            onMode: _pickWayMode,
-            onClose: _closeCard,
-            back: _fromJourney,
-            onEdit: () => unawaited(_editItem(_itemOf(_stopId))),
-            onDelete: () => unawaited(_removeStop(_itemOf(_stopId))),
-            onRefreshScores: _refreshSafetyScores,
-            refreshing: _refreshingScores,
-            risk: risk,
-            onRisk: risk == null ? null : () => showZoneSheet(context, risk),
           ),
         );
     }

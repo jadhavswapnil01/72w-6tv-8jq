@@ -6,8 +6,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:tourist_safety/app/routes.dart';
 import 'package:tourist_safety/core/location/geo.dart';
 import 'package:tourist_safety/features/map/shown_route.dart';
-import 'package:tourist_safety/features/map/spot_card.dart';
-import 'package:tourist_safety/features/map/stop_card.dart';
+import 'package:tourist_safety/features/map/map_spot.dart';
+import 'package:tourist_safety/features/map/place_card.dart';
+import 'package:tourist_safety/features/map/way_row.dart';
 import 'package:tourist_safety/features/map/trip_roads.dart';
 import 'package:tourist_safety/features/map/way_on_map.dart';
 import 'package:tourist_safety/features/map/zones_v2.dart';
@@ -170,7 +171,7 @@ void main() {
     home: Scaffold(
       body: Align(
         alignment: Alignment.bottomCenter,
-        child: SpotCard(
+        child: PlaceCard(
           spot: spot ?? const MapSpot(at: LatLng(26.985, 75.851), name: 'Amber Fort', city: 'Jaipur'),
           way:
               way ??
@@ -206,7 +207,6 @@ void main() {
 
     await tester.pumpWidget(card(forWay: false, back: false));
     expect(find.widgetWithText(FilledButton, 'Add to trip'), findsOneWidget);
-    expect(find.text('Google Maps'), findsOneWidget);
     expect(find.byTooltip('Close'), findsOneWidget);
   });
 

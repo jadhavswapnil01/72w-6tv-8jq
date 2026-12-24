@@ -975,7 +975,7 @@ async def _saarthi_data(user: Tourist) -> Dict[str, Any]:
     """What the intelligence database holds about them: what Saarthi remembers, the chat, the thumbs they gave, what it asked them
     and which of their tickets and notes it read."""
     try:
-        from ..intel import db as intel_db
+        from ..intel import db as intel_db, saved
         from ..intel.common import kept
         from ..intel.me import keep
         from ..intel.models import ChatTurn, Feedback, UserMemory
@@ -998,6 +998,7 @@ async def _saarthi_data(user: Tourist) -> Dict[str, Any]:
                 "days": await keep.history(s, _uid(user), limit=5000),
                 "trips_over": [{"name": t.title, "items": [i.model_dump(mode="json", by_alias=True, exclude_none=True) for i in t.items]}
                                for t in await store.all_of(s, _uid(user))],
+                "saved_places": [{k: p.get(k) for k in ("name", "city", "lat", "lng")} for p in await saved.of(user.id)],
                 "trip_money": {trip: p.wire() for trip, p in (await money.of(s, _uid(user))).items()},
             }
     except Exception as e:

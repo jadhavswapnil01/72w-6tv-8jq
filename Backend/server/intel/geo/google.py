@@ -298,10 +298,11 @@ PLACES_URL = "https://places.googleapis.com/v1/places"
 MATRIX_URL = "https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix"
 # Calls a day this app allows itself, inside India's free monthly amounts: 35,000 plain searches of each kind, 7,000
 # with hours, phone and rating, 70,000 walking times.
-PER_DAY = {"near": 1100, "text": 1100, "near_full": 220, "text_full": 220, "walk": 2200}
+PER_DAY = {"near": 1100, "text": 1100, "near_full": 220, "text_full": 220, "walk": 2200, "place_full": 220}
 _PLAIN = ("id", "displayName", "location", "types", "primaryType", "businessStatus", "shortFormattedAddress")
 _FULL = ("currentOpeningHours.openNow", "currentOpeningHours.nextOpenTime", "currentOpeningHours.nextCloseTime",
-         "nationalPhoneNumber", "rating", "userRatingCount")
+         "nationalPhoneNumber", "rating", "userRatingCount", "priceLevel")
+_PRICES = {"PRICE_LEVEL_FREE": 0, "PRICE_LEVEL_INEXPENSIVE": 1, "PRICE_LEVEL_MODERATE": 2, "PRICE_LEVEL_EXPENSIVE": 3, "PRICE_LEVEL_VERY_EXPENSIVE": 4}
 
 
 async def _allowed(kind: str, by: int = 1) -> bool:
@@ -353,8 +354,38 @@ async def places_near(lat: float, lng: float, radius_m: float, *, types: tuple[s
                     "lng": at_["longitude"], "types": p.get("types") or [], "type": p.get("primaryType"),
                     "address": p.get("shortFormattedAddress"), "open_now": hours.get("openNow"),
                     "opens": hours.get("nextOpenTime"), "closes": hours.get("nextCloseTime"),
-                    "phone": p.get("nationalPhoneNumber"), "rating": p.get("rating"), "ratings": p.get("userRatingCount")})
+                    "phone": p.get("nationalPhoneNumber"), "rating": p.get("rating"), "ratings": p.get("userRatingCount"),
+                    "price": _PRICES.get(p.get("priceLevel"))})
     return [p for p in out if p["name"]]
+
+
+_ABOUT = ("primaryTypeDisplayName", "businessStatus", "currentOpeningHours.openNow", "currentOpeningHours.nextOpenTime",
+          "currentOpeningHours.nextCloseTime", "nationalPhoneNumber", "websiteUri", "priceLevel", "rating", "userRatingCount")
+
+
+async def place(gid: str, language: str = "en") -> Optional[dict]:
+    """What Google knows of one place right now: its type, opening, phone, page, price and stars. None without a key, past today's
+    share, or when it does not answer. To be shown with Google's name and not stored, like all its texts."""
+    key = server_key()
+    if not key or not await _allowed("place_full"):
+        return None
+    try:
+        resp = await client().get(f"{PLACES_URL}/{gid}", params={"languageCode": language, "regionCode": "IN"}, timeout=6,
+                                  headers={"X-Goog-Api-Key": key, "X-Goog-FieldMask": ",".join(_ABOUT)})
+        if resp.status_code != 200:
+            logger.warning("place: %s %s", resp.status_code, resp.text[:200])
+            return None
+        p = resp.json()
+    except Exception as exc:  # noqa: BLE001
+        logger.info("place failed: %s", type(exc).__name__)
+        return None
+    hours = p.get("currentOpeningHours") or {}
+    page = p.get("websiteUri")
+    return {"type": (p.get("primaryTypeDisplayName") or {}).get("text"), "open_now": hours.get("openNow"), "opens": hours.get("nextOpenTime"),
+            "closes": hours.get("nextCloseTime"), "phone": p.get("nationalPhoneNumber"),
+            "website": page if (page or "").startswith(("https://", "http://")) else None, "price": _PRICES.get(p.get("priceLevel")),
+            "rating": p.get("rating"), "ratings": p.get("userRatingCount"),
+            "shut": {"CLOSED_PERMANENTLY": "for good", "CLOSED_TEMPORARILY": "for now"}.get(p.get("businessStatus"))}
 
 
 async def walks(start: tuple[float, float], ends: list[tuple[float, float]]) -> list[Optional[tuple[int, int]]]:
