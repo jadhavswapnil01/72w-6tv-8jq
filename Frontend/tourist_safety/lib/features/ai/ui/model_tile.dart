@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart' show ModelFileType;
 import 'package:iconsax/iconsax.dart';
 
+import '../../../app/theme/app_theme.dart' show kAppFontFamily;
 import '../../../app/theme/tokens.dart';
 import '../../../utils/app_colors.dart';
 import '../engine/active_model.dart';
@@ -596,7 +597,7 @@ class _ActionButton extends StatelessWidget {
       visualDensity: VisualDensity.compact,
       minimumSize: const Size(0, 32),
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
-      textStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+      textStyle: const TextStyle(fontFamily: kAppFontFamily, fontSize: 12.5, fontWeight: FontWeight.w600),
       shape: const RoundedRectangleBorder(borderRadius: AppRadii.mdAll),
     );
     final child = Row(

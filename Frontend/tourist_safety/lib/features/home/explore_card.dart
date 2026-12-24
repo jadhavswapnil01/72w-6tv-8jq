@@ -141,8 +141,7 @@ const _interestCategories = <String, List<String>>{
   'nightlife': ['nightlife'],
 };
 
-String kmLabel(double km) =>
-    km < 1 ? '${(km * 1000 / 50).round() * 50} m' : '${km.toStringAsFixed(km < 10 ? 1 : 0)} km';
+String kmLabel(double km) => formatKm(km);
 
 /// Home's "Explore": ideas for this hour (they ask Saarthi) and a rail of places nearby from the
 /// offline city guide, the ones that suit the hour first. Ideas show everywhere; places only once
@@ -400,7 +399,7 @@ class _PlaceTile extends StatelessWidget {
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      PlacePicture(place.photos, meanwhile: CategoryBand(place.category)),
+                      PlacePicture(place.photos, free: place.picture, meanwhile: CategoryBand(place.category)),
                       if (now)
                         Positioned(
                           top: AppSpacing.sm,

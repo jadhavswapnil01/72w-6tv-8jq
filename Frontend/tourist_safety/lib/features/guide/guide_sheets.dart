@@ -80,6 +80,21 @@ class CategoryBand extends StatelessWidget {
   }
 }
 
+/// A place of the guide in a row: its picture, or the sign of its kind.
+class PlaceThumb extends StatelessWidget {
+  const PlaceThumb(this.place, {super.key, this.size = 44});
+
+  final PackPlace place;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => SightThumb(
+    place.picture,
+    size: size,
+    sign: IconDisc(placeIcon(place.category), size: size, iconSize: size * 0.48),
+  );
+}
+
 Future<void> callNumber(BuildContext context, String name, String dial) async {
   final yes = await AppDialog.confirm(
     context,
@@ -222,7 +237,7 @@ class _PlaceSheetState extends State<_PlaceSheet> {
       controller: widget.scroll,
       padding: const EdgeInsets.fromLTRB(AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.xl),
       children: [
-        PlaceGallery(p.photos, meanwhile: CategoryBand(p.category)),
+        PlaceGallery(p.photos, free: p.picture, meanwhile: CategoryBand(p.category)),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

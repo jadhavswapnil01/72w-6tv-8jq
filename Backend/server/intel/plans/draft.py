@@ -742,7 +742,8 @@ def _day_card(town: Town, m: Made, diet: str) -> dict:
     costs = [t for v in m.plan.visits if (t := m.about.get(v.stop.key, {}).get("ticket")) is not None]
     wx = {k: x for k, x in (m.weather or {}).items() if x is not None}
     more = [{"key": s.key, "name": s.name, "why": why, "lat": s.lat, "lng": s.lng,
-             **({"place_id": p.id, "category": p.category} if (p := m.about.get(s.key, {}).get("place")) is not None else {})}
+             **({"place_id": p.id, "category": p.category, **({"picture": x} if (x := pictures.shown(p)) else {})}
+                if (p := m.about.get(s.key, {}).get("place")) is not None else {})}
             for s, why in m.plan.left if why in ("time", "hours") and s.lat is not None][:6]
     out = {"date": m.day.isoformat(), "stops": stops, "tips": m.notes, "weather": wx, "replaces": m.replaces, "instead": m.instead, "more": more,
            "from": here,

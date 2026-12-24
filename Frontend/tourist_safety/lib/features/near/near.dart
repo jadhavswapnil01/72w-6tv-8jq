@@ -7,6 +7,8 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/net/connectivity_service.dart';
+import '../../core/places/free_picture.dart';
+import '../../core/places/place_photos.dart' show PhotoPlace;
 import '../../core/places/places_client.dart';
 import '../ai/assistant/assistant_tool_data.dart' show helpNear;
 import '../ai/assistant/chat_v2_api.dart';
@@ -90,6 +92,7 @@ class NearPlace {
     this.address,
     this.googleId,
     this.emergency = false,
+    this.picture,
   });
 
   /// One item of the server's `/v2/near` answer or of a `place_list` card.
@@ -115,6 +118,7 @@ class NearPlace {
       address: text(j['address']),
       googleId: text(j['gid']),
       emergency: j['emergency'] == true || j['emergency'] == 'yes',
+      picture: FreePicture.from(j['picture']),
     );
   }
 
@@ -144,6 +148,12 @@ class NearPlace {
   final String? address;
   final String? googleId;
   final bool emergency;
+
+  /// A sight of our guide has one.
+  final FreePicture? picture;
+
+  /// How Google's photos of it are found.
+  PhotoPlace get photos => (googleId: googleId, name: name, lat: lat, lng: lng);
 
   /// "180 m, 3 min walk", "About 450 m"; "11 km from you" beside the way from another place.
   String? get way {
@@ -195,6 +205,7 @@ class NearPlace {
     address: address,
     googleId: googleId,
     emergency: emergency,
+    picture: picture,
   );
 }
 

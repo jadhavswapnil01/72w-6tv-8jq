@@ -10,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/theme/tokens.dart';
 import '../../core/ui/glance.dart';
+import '../../core/ui/place_picture.dart';
 import '../../utils/app_colors.dart';
 import '../feedback/helpful_bar.dart';
 import '../feedback/thumbs.dart';
@@ -115,7 +116,7 @@ class NearRow extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.sm + 2, AppSpacing.xs, AppSpacing.sm + 2),
         child: Row(
           children: [
-            IconDisc(icon, color: color, size: 36),
+            SightThumb(p.picture, size: 40, large: p.photos, sign: IconDisc(icon, color: color, size: 40, iconSize: 20)),
             const SizedBox(width: AppSpacing.md),
             Expanded(
               child: Column(

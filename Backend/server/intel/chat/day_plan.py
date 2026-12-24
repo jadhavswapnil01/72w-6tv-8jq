@@ -465,15 +465,18 @@ def clean(card: Any) -> Optional[dict]:
     def listed(d: dict, field_: str, most: int) -> list[dict]:
         return [x for x in (d.get(field_) if isinstance(d.get(field_), list) else [])[:most] if isinstance(x, dict)]
 
+    def picture(d: dict) -> dict:
+        return {"picture": p} if (p := pictures.ours(d.get("picture"))) else {}
+
     def day(d: dict) -> dict:
         rows = []
         for r in [r for r in d.get("stops") or [] if isinstance(r, dict)][:24]:
             row = {**text(r, _ROW), **numbers(r, "lat", "lng", "travel_min", "km", "wait_min", "place_id", "usual", "stay"), **({"fixed": True} if r.get("fixed") is True else {}),
-                   **({"picture": p} if (p := pictures.ours(r.get("picture"))) else {})}
+                   **picture(r)}
             if row.get("name") and re.fullmatch(r"\d\d:\d\d", row.get("start", "")) and re.fullmatch(r"\d\d:\d\d", row.get("end", "")):
                 rows.append(row)
         lists = {"tips": [t for x in listed(d, "tips", 8) if (t := text(x, {"icon": 40, "text": 200})).get("text")],
-                 "more": [{**t, **numbers(x, "lat", "lng", "place_id")} for x in listed(d, "more", 8) if (t := text(x, {"key": 90, "name": 160, "category": 32})).get("name")],
+                 "more": [{**t, **numbers(x, "lat", "lng", "place_id"), **picture(x)} for x in listed(d, "more", 8) if (t := text(x, {"key": 90, "name": 160, "category": 32})).get("name")],
                  "instead": [t for x in listed(d, "instead", 6) if (t := text(x, {"item_id": 64, "name": 160})).get("item_id")],
                  "replaces": [x[:64] for x in (d.get("replaces") if isinstance(d.get("replaces"), list) else [])[:24] if isinstance(x, str)]}
         return {**text(d, _HEAD), "stops": rows, **{k: v for k, v in lists.items() if v}, **({"weather": {**text(w, {"icon": 40, "text": 60}), **numbers(w, "min_c", "max_c", "rain_pct")}}

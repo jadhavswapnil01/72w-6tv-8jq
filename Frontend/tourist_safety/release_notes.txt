@@ -1,8 +1,8 @@
 # Notes shown in the app's "Update available" for the release that changes this file.
 # One per line: title :: detail :: icon (icons: chat sos map bluetooth shield speed battery location
 # notification assistant group health offline update). At most eight lines are used.
-A day plan you can use :: Ask for one and get the whole day: map, times, ways and tickets. One tap puts it into your trip :: map
-Made for that day :: Opening hours, weather, your bookings and your train are in it from the start :: assistant
-Change it your way :: Drag places, stay longer, set out later or tap Best order: times and ways follow :: update
-Or just say it :: "Start at 11", "more time at the fort", "on Sunday instead": the plan changes, the rest stays :: chat
-Today goes on from where you are :: What is done stays done, and only the rest is planned anew :: location
+See it before you go :: Sights have their photo in the guide, the chat, your day plan and the guided tour :: map
+Photos without internet :: On Wi-Fi the best known sights of your next towns bring their photos along :: offline
+Choose by eye :: More places for your day stand there with their photo. Tap one to put it in :: assistant
+Cleaner guides :: No more offices or car hires among the sights, and no sight twice :: update
+Lighter :: Every photo is loaded only as large as it is shown :: speed

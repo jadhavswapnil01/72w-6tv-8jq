@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../app/routes.dart';
 import '../../../app/theme/tokens.dart';
 import '../../../core/ui/glance.dart';
+import '../../../core/ui/place_picture.dart';
 import '../../../core/ui/presentation.dart';
 import '../../../utils/app_colors.dart';
 import '../../../widgets/app_page.dart';
@@ -17,6 +18,7 @@ import '../../ai/assistant/voice_io.dart';
 import '../../map/way_on_map.dart';
 import '../../trips/trip_line.dart';
 import '../city_pack.dart';
+import '../guide_sheets.dart' show CategoryBand;
 import 'guide_ask_sheet.dart';
 import 'tour.dart';
 
@@ -417,27 +419,18 @@ class _Hero extends StatelessWidget {
       ?place.city,
       ?tour.era,
     ].join('  ·  ');
-    return Container(
+    final picture = place.picture;
+    final words = Padding(
       padding: const EdgeInsets.all(AppSpacing.lg),
-      decoration: BoxDecoration(
-        borderRadius: AppRadii.lgAll,
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            AppColors.primary.withValues(alpha: 0.16),
-            scheme.surfaceContainer,
-          ],
-        ),
-        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5)),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              IconDisc(cardIcon(tour.icon), size: 48),
-              const SizedBox(width: AppSpacing.md),
+              if (picture == null) ...[
+                IconDisc(cardIcon(tour.icon), size: 48),
+                const SizedBox(width: AppSpacing.md),
+              ],
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -513,6 +506,29 @@ class _Hero extends StatelessWidget {
           ),
         ],
       ),
+    );
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        borderRadius: AppRadii.lgAll,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            AppColors.primary.withValues(alpha: 0.16),
+            scheme.surfaceContainer,
+          ],
+        ),
+        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5)),
+      ),
+      child: picture == null
+          ? words
+          : Column(
+              children: [
+                SightBanner(place.photos, picture: picture, height: 184, meanwhile: CategoryBand(place.category)),
+                words,
+              ],
+            ),
     );
   }
 }

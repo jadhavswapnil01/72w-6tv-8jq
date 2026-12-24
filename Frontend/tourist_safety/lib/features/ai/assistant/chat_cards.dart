@@ -9,12 +9,16 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../app/routes.dart';
+import '../../../app/theme/app_theme.dart' show kAppFontFamily;
 import '../../../app/theme/tokens.dart';
+import '../../../core/places/free_picture.dart';
 import '../../../core/ui/fold.dart';
+import '../../../core/ui/place_picture.dart';
 import '../../../core/ui/presentation.dart' show InlineExpand;
 import '../../../utils/app_colors.dart';
 import '../../trips/trip_chat_card.dart';
 import '../../emergency/profile_change_card.dart';
+import '../../guide/guide_sheets.dart' show CategoryBand;
 import '../../map/map_style.dart';
 import '../../map/shown_route.dart';
 import '../../map/trip_roads.dart';
@@ -370,6 +374,29 @@ class _Shell extends StatelessWidget {
   );
 }
 
+/// The card of a sight: its picture, when we have one, over the whole width of the top.
+class _SightShell extends StatelessWidget {
+  const _SightShell({required this.sight, required this.category, required this.child});
+
+  final NearPlace sight;
+  final String? category;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => switch (sight.picture) {
+    null => _Shell(child: child),
+    final picture => _Shell(
+      padding: EdgeInsets.zero,
+      child: Column(
+        children: [
+          SightBanner(sight.photos, picture: picture, meanwhile: CategoryBand(category ?? '')),
+          Padding(padding: const EdgeInsets.all(AppSpacing.md), child: child),
+        ],
+      ),
+    ),
+  };
+}
+
 /// Saarthi's guided tour of a place: what it covers, then "Start the tour".
 class _TourCard extends StatelessWidget {
   const _TourCard({required this.card});
@@ -385,14 +412,19 @@ class _TourCard extends StatelessWidget {
       ?_s(card['time_needed']),
       ?_s(card['era']),
     ].join('  ·  ');
-    return _Shell(
+    final sight = NearPlace.fromJson(card);
+    return _SightShell(
+      sight: sight,
+      category: _s(card['category']),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              _IconTile(cardIcon(card['icon'])),
-              const SizedBox(width: AppSpacing.md),
+              if (sight.picture == null) ...[
+                _IconTile(cardIcon(card['icon'])),
+                const SizedBox(width: AppSpacing.md),
+              ],
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -676,14 +708,19 @@ class _PlaceCardState extends State<_PlaceCard> {
       if (_s(c['how_to_reach']) case final v?) _InfoRow(Iconsax.bus, 'Getting there', v),
     ];
     final more = (rows.length > 2 ? rows.length - 2 : 0) + tips.length + facts.length;
-    return _Shell(
+    final sight = NearPlace.fromJson(c);
+    return _SightShell(
+      sight: sight,
+      category: _s(c['category']),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              _IconTile(cardIcon(c['icon'])),
-              const SizedBox(width: AppSpacing.md),
+              if (sight.picture == null) ...[
+                _IconTile(cardIcon(c['icon'])),
+                const SizedBox(width: AppSpacing.md),
+              ],
               Expanded(
                 child: _Title(
                   name,
@@ -877,7 +914,7 @@ class _SmallButton extends StatelessWidget {
       visualDensity: VisualDensity.compact,
       minimumSize: const Size(0, 36),
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-      textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+      textStyle: const TextStyle(fontFamily: kAppFontFamily, fontSize: 13, fontWeight: FontWeight.w600),
       shape: const RoundedRectangleBorder(borderRadius: AppRadii.pillAll),
     ),
   );
@@ -967,6 +1004,11 @@ class _PlaceListState extends State<_PlaceList> {
                     ),
                   ),
                 ),
+              ),
+            if (items.take(shown).any((p) => p.picture != null))
+              const Padding(
+                padding: EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.xs, AppSpacing.md, AppSpacing.sm),
+                child: NearCredit(FreePicture.source),
               ),
           ],
         ),

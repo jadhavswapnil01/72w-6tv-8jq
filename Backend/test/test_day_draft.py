@@ -139,7 +139,9 @@ def test_a_wet_day_is_spent_under_a_roof():
 
 
 def test_what_the_phone_gets():
-    c = draft.card(town(), made())
+    seen = place(11, "Clock Tower", "heritage", 0.6, 0.2, popularity=0.05, picture={"id": "0123456789abcdef", "by": "Asha K", "licence": "CC0", "page": None, "ratio": 1.5})
+    c = draft.card(town([*PLACES, seen]), made(town_=town([*PLACES, seen])))
+    assert {x["name"]: x["picture"]["by"] for x in c["more"] if x.get("picture")} == {"Clock Tower": "Asha K"}
     fort = next(s for s in c["stops"] if s["name"] == "Old Fort")
     assert fort["place_id"] == 1 and fort["ticket"] == "₹25" and fort["closes"] == "17:30" and fort["key"] == "p1"
     assert fort["start"] < fort["end"] and len(fort["start"]) == 5

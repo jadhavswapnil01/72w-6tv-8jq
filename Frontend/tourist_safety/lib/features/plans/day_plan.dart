@@ -7,6 +7,8 @@ import 'dart:math' as math;
 
 import 'package:google_maps_flutter/google_maps_flutter.dart' show LatLng;
 
+import '../../core/places/free_picture.dart';
+import '../../core/places/place_photos.dart' show PhotoPlace;
 import '../ai/assistant/chat_v2_api.dart';
 import '../guide/city_pack.dart' show distanceKm;
 import '../trips/trip_plan.dart';
@@ -65,6 +67,9 @@ extension type const DayStep(Map<String, Object?> raw) {
   bool get isNew => raw['kind'] == null && !fixed;
 
   LatLng? get at => _point(raw['lat'], raw['lng']);
+
+  /// How Google's photos of it are found.
+  PhotoPlace get photos => (googleId: _text(raw['gplace']), name: name, lat: at?.latitude, lng: at?.longitude);
   int get start => minutesOf(raw['start']) ?? 9 * 60;
 
   /// After midnight the day goes on.
@@ -92,7 +97,7 @@ extension type const DayStep(Map<String, Object?> raw) {
   };
 
   String? get ticket => _text(raw['ticket']);
-  String? get image => _text(raw['image']);
+  FreePicture? get picture => FreePicture.from(raw['picture']);
   String? get note => _text(raw['note']);
   String? get warn => _text(raw['warn']);
   String? get category => _text(raw['category']);

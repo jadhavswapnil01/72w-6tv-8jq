@@ -10,7 +10,7 @@
 |---|---|
 | R1 Repairs (3.1.0) | Merged and live since 23 December 2026, pull request 22 |
 | R2 Answers you can trust (3.2.0) | Merged and live since 23 December 2026, pull request 23; our own taught models (2.14) follow without a deploy |
-| R3 Foundations (3.3) | 3.3.0 to 3.3.3 merged and live since 23 December 2026 (pull requests 24, 25, 26): flows, thumbs and what the owner asked for on the way. 3.3.4 (27) writes the whole answer first and its cards after it. The clock (28) and the server side of the developer section (29) are live since 24 December, its pages with 3.3.7 (30). 3.3.8 brings the plan for a day |
+| R3 Foundations (3.3) | 3.3.0 to 3.3.3 merged and live since 23 December 2026 (pull requests 24, 25, 26): flows, thumbs and what the owner asked for on the way. 3.3.4 (27) writes the whole answer first and its cards after it. The clock (28) and the server side of the developer section (29) are live since 24 December, its pages with 3.3.7 (30). 3.3.8 (31) brings the plan for a day, 3.3.9 the photos of sights |
 | R4 to R10 | Not started; each task is read again against the code before it begins |
 
 R2, task by task:
@@ -41,7 +41,8 @@ R3, task by task:
 | 3.3 Jobs with history and controls | Done on the server: a clock of our own in place of Celery's beat. The developer's page for it comes with 3.4 | the commit "A clock that remembers" |
 | 3.4 Developer section | Done: Settings > Developer shows answers with a timeline, what people said, jobs, models and errors, only to the accounts the server names | `b69002e`, `e160e87`, `4e7fb9e` |
 | 3.5 to 3.7 | Open: guides in the section, safer storage, switches | |
-| 3.8 A plan from the chat goes into the trip | Done: worked out by code before the answer is written, drawn as a card with a map, put into the trip with one tap, changed by hand or in words, also in the middle of the day. Free pictures of places follow | `56bf849`, `0fc0366`, `1ad1a3c`, `91bb7f7`, `d1db27b`, the commit "The day on a card" |
+| 3.8 A plan from the chat goes into the trip | Done: worked out by code before the answer is written, drawn as a card with a map, put into the trip with one tap, changed by hand or in words, also in the middle of the day | `56bf849`, `0fc0366`, `1ad1a3c`, `91bb7f7`, `d1db27b`, `f0d77b8` |
+| Found on the way: what a guide takes for a sight, and photos that cost nothing | Done: offices and car hires are out, no sight is there twice, and the known ones have a free photo with its author, in the guide, the chat, the day plan and the tour | `8d61b16`, `50349ae`, the commit "See it before you go" |
 | Reported: the safety card closed out of sight in the tour, "Map" with nothing happening | Done: what folds comes back into view, the tour makes room and says what is loading, the map is made ready ahead | `070f5ad` |
 | Quick also when Google is busy | A silent model gets a resting one beside it at once, nobody is waited for longer than 8 s, and the models stand in the order of how often they answer. To be measured after the next free allowance | `56d3250` |
 | Alerts from the worker | They never left the server: the worker had no key for pushes. Done | `b2f359a` |
@@ -203,7 +204,24 @@ Each line: what was decided, why, and what it costs if it was wrong.
 - The phone works a changed day out by itself, with the same rules and to the same minute as the server, and has the opening
   hours checked afterwards. The numbers on the small map are drawn by the app over Google's still picture.
 
+- A sight is what the travel guide lists to see or do, not its address part (consulates, car hire, hospitals), and what has a
+  name with letters in it. Two entries on the map with one name within 1.5 km are one sight, and so are two that are only spelt
+  differently within 400 m. A fort and the hill it stands on are one visit of a day.
+- Fame, the article and the photo hang on the number a sight has in Wikidata. Where the map gives none, it is found by name and
+  spot in one question for the whole town: the same name within 2 km (temples, which stand side by side under one name, within
+  500 m), and every word that differs brings the limit down. A missing photo is better than a wrong one. When Wikidata does
+  not answer, what was found before stays and the town is asked for again the next day.
+- Photos come from Wikimedia Commons, only with a licence that allows showing them, always with their author and licence. They
+  are kept on our server in two small sizes, 60 a town, fetched one a second; when Commons says "slow down", the round is over.
+  Black-and-white, tiny and very old ones are left out. A town's photos are looked at again after 90 days.
+- In the app the free photo comes first and Google's follow behind it, so a photo of Google's, which costs, is loaded only when
+  somebody swipes on. Rows and small cards never ask Google. On Wi-Fi the small photos of the 40 best known sights of a needed
+  guide are fetched ahead (about 1 MB) and stay for 120 days, so they are there without internet.
+
 ## Small things left for later
+
+- Photos no place uses any more stay on the server's disk until 3.6. More than one free photo of a sight, and photos on the
+  trip's own list, can follow.
 
 - "I will keep an eye on the weather" is not caught as a promise.
 - The offline assistant's own claims are not checked.
