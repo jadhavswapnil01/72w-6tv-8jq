@@ -25,6 +25,7 @@ import 'package:tourist_safety/core/ui/presentation.dart';
 import 'package:tourist_safety/core/ui/shared_avatar.dart';
 import 'package:tourist_safety/features/groups/ui/group_page_parts.dart' show GroupPanel, GroupSectionHeading;
 import 'package:tourist_safety/features/people/person_safety.dart';
+import 'package:tourist_safety/features/settings/about_card.dart';
 import 'package:tourist_safety/features/sos/sos_controller.dart';
 import 'package:tourist_safety/widgets/app_feedback.dart';
 import 'package:tourist_safety/models/user_model.dart';
@@ -364,12 +365,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           icon: Iconsax.info_circle,
           title: 'About Saarthi',
           subtitle: _version == null ? 'Version and licenses' : 'Version $_version',
-          onTap: () => showAboutDialog(
-            context: context,
-            applicationName: 'Saarthi',
-            applicationVersion: _version,
-            applicationLegalese: 'Your travel companion: explore, plan and get around like a local, with safety that works even offline.',
-          ),
+          onTap: () => showAbout(context, _version),
         ),
       ],
     );

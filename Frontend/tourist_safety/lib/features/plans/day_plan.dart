@@ -100,6 +100,9 @@ extension type const DayStep(Map<String, Object?> raw) {
   FreePicture? get picture => FreePicture.from(raw['picture']);
   String? get note => _text(raw['note']);
   String? get warn => _text(raw['warn']);
+
+  /// Why it is in the plan, where something they like is the reason.
+  String? get why => _text(raw['why']);
   String? get category => _text(raw['category']);
 
   /// How long they chose to be there, if they did.

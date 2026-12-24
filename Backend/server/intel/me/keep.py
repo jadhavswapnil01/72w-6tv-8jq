@@ -120,6 +120,12 @@ async def state(s: AsyncSession, uid: str, plan: Optional[Plan], now: datetime) 
     return derive(plan, seen, words, known=known, town=town, plan_town=planned)
 
 
+async def riding(s: AsyncSession, uid: str, now: datetime) -> bool:
+    """In a vehicle at this moment, by what the phone saw in the last half hour. False when nothing is known."""
+    seen, _ = await _seen(s, uid, now - timedelta(minutes=30), now)
+    return seen.fast
+
+
 async def replay(s: AsyncSession, uid: str, plan: Optional[Plan], day: datetime, now: datetime) -> list[State]:
     """The state as it was all through [day] (its midnight in India), every quarter of an hour, by the rules of today and with the plan of
     today: what the developer looks at after a real day. Only where something changed."""

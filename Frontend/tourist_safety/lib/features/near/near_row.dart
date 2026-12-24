@@ -64,6 +64,7 @@ class NearFacts extends StatelessWidget {
             AppColors.textSecondary,
             says: const ['Free', 'Cheap', 'Mid-priced', 'Expensive', 'Very expensive'][c.clamp(0, 4)],
           ),
+        if (p.why case final w?) _Fact(Iconsax.heart, w, size, AppColors.textPrimary, iconColor: AppColors.primary),
       ],
     );
   }
@@ -188,6 +189,7 @@ class NearFoot extends StatelessWidget {
         place: SmartPlace.near,
         subject: found.flow ?? '${kind.id}-${found.places.map((p) => p.name).join('.')}',
         flowId: found.flow,
+        about: kind.id,
         shown: found.flow != null
             ? null
             : () => {

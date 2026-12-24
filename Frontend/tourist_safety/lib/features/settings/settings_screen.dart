@@ -15,6 +15,8 @@ import '../../utils/app_colors.dart';
 import '../ai/ui/model_hub_logic.dart' show sizeLabel;
 import '../dev/dev_access.dart';
 import '../guardian/guardian_providers.dart';
+import '../me/tastes.dart';
+import 'about_card.dart';
 import 'settings_device.dart';
 import 'settings_page.dart';
 import 'tracking_presets.dart';
@@ -273,6 +275,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
               trailing: const Icon(Iconsax.arrow_right_3, size: 18),
               onTap: () => _open(Routes.saarthiSettings),
             ),
+            if (DevAccess.instance.has(TasteStore.flag))
+              ListTile(
+                leading: const SettingsIcon(Iconsax.heart),
+                title: const Text('What you like'),
+                subtitle: const Text('What Saarthi learned, and how to change it'),
+                trailing: const Icon(Iconsax.arrow_right_3, size: 18),
+                onTap: () => _open(Routes.settingsTaste),
+              ),
             ListTile(
               leading: const SettingsIcon(Iconsax.folder_2),
               title: const Text('Storage & data'),
@@ -331,14 +341,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                   _version == null ? 'Version, licenses' : 'Version $_version',
                 ),
               ),
-              onTap: () => showAboutDialog(
-                context: context,
-                applicationName: 'Saarthi',
-                applicationVersion: _version,
-                applicationLegalese:
-                    'Your travel companion: explore, plan and get around like a local, with safety that works even offline.\n\n'
-                    'Cell tower locations: OpenCelliD (CC BY-SA 4.0). Place names: GeoNames (CC BY 4.0).',
-              ),
+              onTap: () => showAbout(context, _version),
             ),
             ValueListenableBuilder(
               valueListenable: DevAccess.instance.shown,

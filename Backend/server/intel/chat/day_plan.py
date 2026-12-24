@@ -18,6 +18,8 @@ from sqlalchemy import select
 from ..cities import km, norm
 from ..geo import names, towns
 from ..kb import pictures
+from ..me.taste import Taste
+from ..me.taste import pace_of as learned_pace
 from ..models import City
 from ..plans import draft
 from ..plans.day import Stop
@@ -539,7 +541,7 @@ async def make(ctx, places: Optional[list] = None, city: Optional[str] = None, d
     over = [_key(x) for x in begun["stops"]] if begun else []
     if r.longer and r.longer not in [*keys, *over]:     # it stays in the day, whatever else has to go for it
         found += await draft.by_keys(ctx.s, [r.longer])
-    needs = needs_of(ctx.about_them, [message, ctx.in_english, *(ctx.health or [])])
+    needs = needs_of(ctx.about_them, [message, ctx.in_english, *(ctx.health or [])], ctx.taste)
     needs["pace"] = pace = pace if pace in draft.PACE else r.pace or needs["pace"]
     ask = draft.Ask(When(r.days, r.start, r.end, True), wishes=r.wishes, without=r.without + r.seen + r.elsewhere, before=r.before - {*keys, *over}, more=r.more, begun=begun,
                     wet=bool(_RAINS.search(message)), at=r.at, stays=r.stays, named_at=None if r.at else time_of_one(r.rest), **needs)
@@ -623,12 +625,12 @@ def into(last: Optional[dict], fields: dict) -> dict:
             **days[0], "title": last.get("title") or fields["title"], "notes": [t["text"] for t in days[0].get("tips", [])], "days": days}
 
 
-def needs_of(about: Optional[dict[str, str]], said: Iterable[str] = ()) -> dict:
-    """What a day has to respect, from what Saarthi remembers of them and what they [said]: fields of draft.Ask."""
+def needs_of(about: Optional[dict[str, str]], said: Iterable[str] = (), taste: Optional[Taste] = None) -> dict:
+    """What a day has to respect, from what Saarthi remembers of them, what they [said] and what they like: fields of draft.Ask."""
     about = about or {}
     gentle = bool(_GENTLE.search(" ".join([*said, *(about.get(k, "") for k in ("mobility", "travelling_with", "health_note"))])))
     return {"likes": about.get("interests", ""), "diet": about.get("diet", ""), "gentle": gentle,
-            "pace": pace_of(about.get("pace", "")) or ("easy" if gentle else None)}
+            "pace": pace_of(about.get("pace", "")) or ("easy" if gentle else learned_pace(taste) if taste else None), **({"taste": taste} if taste else {})}
 
 
 def _show(ctx, fields: dict) -> None:

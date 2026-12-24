@@ -10,6 +10,7 @@ import '../../utils/app_colors.dart';
 import '../guide/city_pack.dart';
 import '../guide/guide_sheets.dart' show CategoryBand, showPlaceSheet;
 import '../home/explore_card.dart' show DayPart, dayPartOf, goodNow, kmLabel, pickExplorePlaces;
+import '../me/tastes.dart';
 import '../onboarding/travel_style.dart';
 import 'day_line.dart';
 import 'trip_plan.dart';
@@ -64,7 +65,7 @@ class _TripAroundState extends State<TripAround> {
     if (pack != null && lat != null && lng != null) {
       final ids = {for (final i in widget.items) ?i.place?.placeId}, names = {for (final i in widget.items) i.label.toLowerCase()};
       bool fresh((PackPlace, double) p) => !ids.contains(p.$1.id) && !names.contains(p.$1.name.toLowerCase());
-      final around = pickExplorePlaces(pack, lat, lng, part, limit: 12, maxKm: 12, interests: TravelStyle.interests).where(fresh).take(4).toList();
+      final around = pickExplorePlaces(pack, lat, lng, part, limit: 12, maxKm: 12, interests: TravelStyle.interests, tastes: TasteStore.instance.now.value).where(fresh).take(4).toList();
       // What must be seen there, whatever the hour.
       final seen = {for (final p in around) p.$1.id};
       final must = pickExplorePlaces(pack, lat, lng, DayPart.midday, limit: 30, maxKm: 40)

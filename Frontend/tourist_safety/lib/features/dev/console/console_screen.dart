@@ -8,6 +8,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../../app/routes.dart';
 import '../../me/me_store.dart';
 import 'dev_widgets.dart';
+import 'kinds_page.dart';
+import 'risk_page.dart';
 import 'understanding_page.dart';
 
 class ConsoleScreen extends StatelessWidget {
@@ -106,6 +108,18 @@ class ConsoleScreen extends StatelessWidget {
                 if (guides.number('offered') case final n?) '$n offered to travellers' else 'How far each town is, and all that is in it',
               ].join('\n'),
               onTap: () => context.push(Routes.devGuides),
+            ),
+            DevRow(
+              icon: Iconsax.danger,
+              title: 'Risk',
+              subtitle: 'What became of each news story, and why',
+              onTap: () => Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => const RiskPage())),
+            ),
+            DevRow(
+              icon: Iconsax.people,
+              title: 'Kinds of travellers',
+              subtitle: 'Found in what people like, used after your yes',
+              onTap: () => Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => const KindsPage())),
             ),
             if (MeStore.instance.on)
               DevRow(

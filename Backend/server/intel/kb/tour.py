@@ -5,7 +5,8 @@ story told the way a guide would say it), etiquette and a few "did you know" lin
 sources (the knowledge base's facts about the place as F<id>, Wikipedia's article as W<n>, web pages found by a
 search about the place's history and what to see as S<n>) and must name the ones each stop uses, so a stop with
 nothing behind it is dropped. Kept on the place for 30 days, shipped in the
-city pack so it works offline (museum basements rarely have signal).
+city pack so it works offline (museum basements rarely have signal). A stop the map knows has its position, so that its
+story begins there by itself.
 """
 from __future__ import annotations
 
@@ -25,7 +26,7 @@ from ..llm import LLMError, run_json
 from ..models import City, Fact, Place
 from ..web import wiki
 from ..web.search import web_search
-from . import pictures
+from . import pictures, spots
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +50,7 @@ class Stop(BaseModel):
     look_for: Optional[str] = Field(None, description="one concrete thing to notice here, under 90 characters")
     story: str = Field("", description="60 to 140 words, spoken by a guide standing there")
     sources: list[str] = Field(default_factory=list, description="labels of the sources used, like F12 or W3")
+    at: Optional[str] = Field(None, description="the M label of the thing on the map this stop is about, else null")
 
 
 class TourOut(BaseModel):
@@ -75,6 +77,8 @@ be the building, the main collections and the key objects the sources name.
 - story: what a good guide says there, vivid and accurate, in short spoken sentences; no lists, no Markdown.
 - look_for: one concrete detail to notice (a carving, a view, an inscription), only if a source mentions it.
 - sources: the labels each stop uses.
+- at: M<n> are things the map shows here. Give the label only when the stop is about that very thing, else null; \
+order the stops as one would walk past them. They are no source: never write about one from its name alone.
 - etiquette: only what applies (remove shoes, cover shoulders, photography rules, silence) and what sources or \
 the kind of place make certain.
 - icon: one of {icons}.
@@ -199,6 +203,8 @@ async def build(s: AsyncSession, p: Place, force: bool = False) -> Optional[dict
     lines = [f"Place: {p.name}. Category: {p.category}. City: {city.name if city else 'unknown'}."]
     if p.summary:
         lines.append(f"Summary: {p.summary[:400]}")
+    seen = await spots.around(p)
+    lines += [f"M{i + 1}: {x['name']}" + (f" ({x['what']})" if x["what"] else "") for i, x in enumerate(seen or [])]
     lines += [f"F{f.id}: {f.text}" for f in facts]
     lines += [f"W{i + 1}: {t}" for i, t in enumerate(paras)]
     lines += [f"S{i + 1} ({w['title']}): {w['text']}" for i, w in enumerate(pages)]
@@ -212,7 +218,7 @@ async def build(s: AsyncSession, p: Place, force: bool = False) -> Optional[dict
         return None
     out = res.data
     kind = out.kind if out.kind in KIND_ICON or out.kind == "other" else "other"
-    stops = []
+    stops, on_map = [], {f"M{i + 1}": x for i, x in enumerate(seen or [])}
     for st in out.stops[:8]:
         used = [x for x in st.sources if x in valid]
         if not st.title.strip() or not (st.story.strip() or st.points) or not used:
@@ -220,7 +226,8 @@ async def build(s: AsyncSession, p: Place, force: bool = False) -> Optional[dict
         stops.append({"title": st.title.strip()[:60], "icon": st.icon if st.icon in ICONS else KIND_ICON.get(kind, "info"),
                       "points": [x.strip()[:120] for x in st.points if x.strip()][:3],
                       "look_for": (st.look_for or "").strip()[:140] or None,
-                      "story": st.story.strip()[:1200], "sources": used})
+                      "story": st.story.strip()[:1200], "sources": used,
+                      **({k: here[k] for k in ("lat", "lng")} if (here := on_map.pop((st.at or "").strip(), None)) else {})})
     if len(stops) < 2:
         return None
     sources = []
@@ -239,6 +246,8 @@ async def build(s: AsyncSession, p: Place, force: bool = False) -> Optional[dict
             "stops": stops, "etiquette": [x.strip()[:100] for x in out.etiquette if x.strip()][:4],
             "did_you_know": [x.strip()[:160] for x in out.did_you_know if x.strip()][:3], "sources": sources,
             "fact_ids": [f.id for f in facts], "model": res.model}
+    if seen is not None:
+        tour = spots.place_stops(tour, list(on_map.values()), p.name)
     p.details = {**(p.details or {}), "tour": tour}
     await s.commit()
     return tour
@@ -251,8 +260,11 @@ async def warm(s: AsyncSession, city: City, limit: int = 3) -> dict:
                                    .order_by(Place.popularity.desc()).limit(12))).scalars().all())
     stats = {"written": 0, "fresh": 0, "thin": 0}
     for p in places:
-        if current(p):
+        if t := current(p):
             stats["fresh"] += 1
+            if not t.get("placed") and (seen := await spots.around(p)) is not None:       # written before stops had a position
+                p.details = {**(p.details or {}), "tour": spots.place_stops(t, seen, p.name)}
+                await s.commit()
             continue
         if stats["written"] + stats["thin"] >= limit:
             break

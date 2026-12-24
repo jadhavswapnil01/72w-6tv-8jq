@@ -865,9 +865,12 @@ done, metresLeft, left, rough}`; `LiveWay.instance {start, end, resume, again, a
 
 ### Task 6.6: Cell towers from country files
 
-- [ ] Job `cells.country` downloads the daily files for India (codes 404, 405), loads changed rows, stops all area
-  requests. Tests: `columns named as in the download`; `towers not seen for 18 months go`; `credit line on the About page`.
-  Commit.
+**Files:** `Backend/server/cells/country.py` (`rows`, `build`, `load`, `find(keys)`, `within(tile)`, `tick`), `packs.py`,
+`routers/cells.py`; `lib/features/settings/about_card.dart` (`showAbout(context, version)`).
+
+- [x] Job `cells` reads the files for India (codes 404, 405, 406) once a week; the area requests are gone. When the country files do
+  not come, the file of the whole world is read and only India kept. Towers not seen for 18 months go. Commit.
+- [x] Whose open data the app is made with, each with its licence and a link: About Saarthi, in Settings and Profile.
 
 ---
 
@@ -894,25 +897,25 @@ zone|town_note|trip_note|nothing, why`; `def decide(story, now) -> Worth`; `LIMI
 ### Task 7.2: Same event with a model, patterns
 
 - [ ] The news judge (2.14) reads every headline first; only what it is unsure about goes to a Google model.
-- [ ] `same_event.py`: near pairs (0.4 to 0.7) go to task `same_event`; different events of one kind join as
+- [x] `same_event.py`: near pairs (0.4 to 0.7) go to task `same_event`; different events of one kind join as
   `Pattern(count, first, last)`; text "3 thefts reported here since October". Tests: wire copies count once; certainty no
   longer rises with unrelated stories. Commit.
 
 ### Task 7.3: For whom, and the new card
 
-- [ ] `Zone.who`; `score` in `alerts.py` uses it with the state and the profile; `zone_sheet.dart`: what, when, where, what
+- [x] `Zone.who`; `score` in `alerts.py` uses it with the state and the profile; `zone_sheet.dart`: what, when, where, what
   to do, papers with dates. Tests: `a night-only risk is quiet at noon`; `not on my route and not in my town: no
   notification`; `the card names real publishers`. Commit.
 
 ### Task 7.4: Judge everything once more
 
-- [ ] Job `zones.rejudge` (once), developer page Risk with the failed test of each story, sample of 50 to mark useful or
+- [x] Job `zones.rejudge` (once), developer page Risk with the failed test of each story, sample of 50 to mark useful or
   not. One shared speed limit for the news source, 15-minute files instead of a request per town. Tests: `limiter spaces
   requests 5 s apart across workers`. Commit.
 
 ### Task 7.5: Guides that fill up
 
-- [ ] Levels 1 to 3 (design 14), sources: state tourism pages, Wikipedia for all sights, videos with
+- [x] Levels 1 to 3 (design 14), sources: state tourism pages, Wikipedia for all sights, videos with
   `YOUTUBE_API_KEY`, emergency hospitals checked with Google; the list shows the progress of guides being written. Only
   towns in use get work (`cities.in_use`, done in 2.11). Tests: `level 1 within one builder step`; `a scan centre is not a
   hospital`; `ready needs 8 of 12 sections and 40 places`; `a town added to a trip gets work in the next step`. Commit.
@@ -923,7 +926,7 @@ zone|town_note|trip_note|nothing, why`; `def decide(story, now) -> Worth`; `LIMI
 `test/features/guide/tour_follow_test.dart`.
 **Interfaces:** `TourStep next(TourPlan p, LocationFix f, Set<int> heard)` with the distance to the next stop.
 
-- [ ] Tests: `a story starts within 25 m of its stop, once`; `Up next, 55 m counts down`; `back and forward 15 s, speed,
+- [x] Tests: `a story starts within 25 m of its stop, once`; `Up next, 55 m counts down`; `back and forward 15 s, speed,
   pause at a call`; `works with the guide on the phone and no internet`; `at home it can be listened to in order`. Before
   the start: length, distance, "Bring headphones". Commit.
 
@@ -938,33 +941,35 @@ zone|town_note|trip_note|nothing, why`; `def decide(story, now) -> Worth`; `LIMI
 float, at) -> Belief`; `def fit(item, taste, ctx) -> Fit(score, reason)`; `def type_share(n_signals) -> float` (0.30 at 0,
 0.05 from 20).
 
-- [ ] Tests: `boy and girl start equal in taste and differ only in safety, stay, evening, transport`; `after 20 own signals
+(The owner decided on 22 December that girl and boy start differently in taste as well, in small steps; checked by hand instead of with tests, as the owner asked.)
+
+- [x] Checked: `girl and boy start in small steps that fade`; `after 20 own signals
   the type counts 5 percent`; `half after 120 days`; `vegetarian is a rule: no signal changes it`; `one in eight is new`;
   `under 18 nothing is stored`. Commit.
 
 ### Task 8.2: Signals in
 
-- [ ] One function `signal(uid, kind, subject, weight)` called from trip edits, visits, skips, thumbs (only "Not my kind"),
+- [x] One function `signal(uid, kind, subject, weight)` called from trip edits, visits, skips, thumbs (only "Not my kind"),
   opened details, questions asked, dismissed suggestions. Tests: `"Wrong place" does not lower the taste`; `the same tap
   counts once an hour`. Commit.
 
 ### Task 8.3: Used everywhere
 
-- [ ] Closeness between a place and what someone liked comes from the meaning numbers the guides already have.
-- [ ] Order and "fits you" reasons in Explore, near me, place card, best plans; pace and start time in replanning; length
+- [x] Closeness between a place and what someone liked comes from the meaning numbers the guides already have.
+- [x] Order and "fits you" reasons in Explore, near me, place card, best plans; pace and start time in replanning; length
   and tone in answers; number and time of questions; alert threshold; template order. Tests: one per place with two
   invented people giving two orders. Commit.
 
 ### Task 8.4: "What Saarthi thinks you like"
 
-- [ ] `lib/features/me/taste_page.dart`: chips with reason, slider, cross; editable sentence; pause; delete all; the plain
-  question before learning starts. Tests: `delete all empties server and phone`; `an edited sentence moves the values`; `no
+- [x] `lib/features/me/taste_page.dart`: chips with reason, slider, cross; editable sentence; pause; delete all (no
+  question before learning starts: the owner's decision 4). Tests: `delete all empties server and phone`; `an edited sentence moves the values`; `no
   line says it is because of gender`. Commit.
 
 ### Task 8.5: Finding more types
 
-- [ ] Monthly job once 200 people have 20 signals: groups similar people, proposes a type with its typical likes in the
-  developer section; used only after the owner approves it. Test: `groups under 15 people are not proposed`. Commit.
+- [x] Weekly job once 200 people have 20 signals: groups similar people, proposes a type with its typical likes in the
+  developer section; used only after the owner approves it. Checked with invented people: `groups under 15 people are not proposed`. Commit.
 
 ---
 

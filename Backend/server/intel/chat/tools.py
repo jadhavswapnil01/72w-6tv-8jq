@@ -21,9 +21,11 @@ from ..cities import in_use, km, norm
 from ..geo import names
 from ..geo.names import same_place as _same_place
 from ..kb import build as kb_build
-from ..kb import guide
+from ..kb import guide, serves
 from ..kb.guide import SERVICE
+from ..me import likes
 from ..me.state import State
+from ..me.taste import Taste
 from ..models import City, Event, Fact, Place
 from ..signals import zones as zone_mod
 from ..signals.taxonomy import CATEGORIES
@@ -65,6 +67,7 @@ SCREENS = {
     "permissions": "location, notification and Bluetooth permissions",
     "privacy": "what is shared and with whom",
     "saarthi_settings": "what Saarthi remembers and what the chat may use",
+    "tastes": "what Saarthi thinks they like, each with its reason, to change or delete",
     "offline_models": "the offline assistant that works without internet",
     "storage": "space used by guides, maps and models",
     "profile": "the traveller's profile",
@@ -112,6 +115,7 @@ class Ctx:
     draws_plan: bool = False                           # this app draws a plan with its own map and puts it into the trip
     in_english: str = ""                               # what they asked for, in English, from the first look
     about_them: dict[str, str] = field(default_factory=dict)       # what Saarthi remembers, by kind (memory.KEYS)
+    taste: Optional[Taste] = None          # what they like, from what they did (me/likes.py)
     wants: set[str] = field(default_factory=set)       # the reminder this message asks for (claims.wants)
     me: Optional[State] = None                         # where they are and what they are doing (intel/me), once known
     did: set[str] = field(default_factory=set)         # what was really done in this turn
@@ -436,6 +440,8 @@ async def t_place_info(ctx: Ctx, name: str, city: Optional[str] = None) -> dict:
     if not p:
         return {"found": False, "note": f"{name} is not in the guide. Try search_guide or web_search."}
     facts = await _facts(ctx, place_id=p.id, limit=15)
+    if ctx.account_id and named_by_them(ctx, p.name):
+        likes.behind(likes.heard(ctx.account_id, [("asked", serves.of(p), p.name, p.id)]))
     ctx.add_block(blocks.place_card(p, facts[:6]))
     _cite(ctx, facts[:4])
     card = (p.details or {}).get("card") or {}
@@ -528,7 +534,7 @@ async def t_nearby(ctx: Ctx, kind: str, radius_km: Optional[float] = None, close
         if closest or (key and not near.KINDS[key].good):      # it is about the closest one, and only the town is known
             return {"error": f"{mid.missed} was not found on the map. Ask which place they mean."} if mid.missed else _where_are_they(ctx)
     reach = int(radius_km * 1000) if radius_km else near.reach_of(mid.town and await find_city(ctx, mid.name))
-    got = await near.find(ctx.s, mid.lat, mid.lng, kind, limit=8, closest=closest, far_m=reach, whole=mid.town)
+    got = await near.find(ctx.s, mid.lat, mid.lng, kind, limit=8, closest=closest, far_m=reach, whole=mid.town, taste=ctx.taste)
     if not got.places:
         where = mid.name or whereabouts.here_name(ctx, ctx.now.date())
         await t_app_action(ctx, "open_map", "Look in Google Maps", place=f"{got.label} near {where or 'me'}")
@@ -595,7 +601,8 @@ async def t_safety_check(ctx: Ctx, place: Optional[str] = None, city: Optional[s
         cat = CATEGORIES.get(z.category)
         zones_out.append({"id": z.id, "level": lvl, "title": z.title, "distance_m": int(d), "whole_town": z.kind == "town",
                           "when": zone_mod.when_text(cat) if cat else None,
-                          "reasons": (z.reasons or [])[:2], "advice": z.advice, "icon": cat.icon if cat else "warning"})
+                          "reasons": (z.reasons or [])[:2], "advice": z.advice, "icon": cat.icon if cat else "warning",
+                          **({"concerns_most": z.who} if z.who else {})})
         here = d <= 50
         eff = lvl if here else ("caution" if LEVELS.index(lvl) >= 2 else lvl)
         if LEVELS.index(eff) > LEVELS.index(top):

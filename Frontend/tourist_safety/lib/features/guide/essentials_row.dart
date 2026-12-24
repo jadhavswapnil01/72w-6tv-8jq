@@ -37,7 +37,7 @@ class EssentialsRow extends StatelessWidget {
           Text('Essentials', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
           const SizedBox(height: AppSpacing.sm),
           SizedBox(
-            height: 104,
+            height: 54 + MediaQuery.textScalerOf(context).scale(50),
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               clipBehavior: Clip.none,

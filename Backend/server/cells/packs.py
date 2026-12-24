@@ -80,15 +80,16 @@ def _text(s: str) -> bytes:
 
 
 def build_pack(tile: str, cells: list[dict], localities: list[dict], tac_centroids: list[dict], version: int = 1) -> bytes:
-    """Cells (and TAC centroids, ordinary cells keyed `tac:<radio>:<mcc>:<mnc>:<tac>`) and localities inside `tile`."""
-    inside_cells = [c for c in [*cells, *tac_centroids] if geohash(c["lat"], c["lon"], len(tile)) == tile]
+    """Cells inside `tile`, its localities, and its TAC centroids (ordinary cells keyed `tac:<radio>:<mcc>:<mnc>:<tac>`,
+    also when their middle lies next door). A cell comes with its `key` or already with its `key64`."""
+    inside_cells = [c for c in cells if geohash(c["lat"], c["lon"], len(tile)) == tile] + list(tac_centroids)
     inside_loc = [l for l in localities if geohash(l["lat"], l["lon"], len(tile)) == tile]
     out = bytearray(MAGIC)
     out += tile.encode("ascii")
     out += struct.pack(">III", version, len(inside_cells), len(inside_loc))
     for c in inside_cells:
         radius = min(65535, max(0, int(round(c["accuracy_m"] / 10))))
-        out += struct.pack(">QiiH", key64(c["key"]), _micro(c["lat"]), _micro(c["lon"]), radius)
+        out += struct.pack(">QiiH", c["key64"] if "key64" in c else key64(c["key"]), _micro(c["lat"]), _micro(c["lon"]), radius)
     for l in inside_loc:
         out += struct.pack(">iiI", _micro(l["lat"]), _micro(l["lon"]), max(0, int(l.get("population") or 0)))
         out += _text(l["name"]) + _text(l.get("district") or "")

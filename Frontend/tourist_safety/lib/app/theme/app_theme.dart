@@ -237,6 +237,8 @@ ThemeData buildTheme(Brightness brightness) {
       contentTextStyle: text.bodyMedium!.copyWith(
         color: dark ? textPrimary : Colors.white,
       ),
+      // The bar is dark in both looks: "Undo" in the light teal can be read on it.
+      actionTextColor: AppColors.darkPrimary,
       shape: const RoundedRectangleBorder(borderRadius: AppRadii.mdAll),
       insetPadding: const EdgeInsets.fromLTRB(
         AppBars.horizontalMargin,

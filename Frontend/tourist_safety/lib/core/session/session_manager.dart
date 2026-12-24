@@ -27,6 +27,7 @@ import '../../features/chat/ui/chat_screen.dart';
 import '../../features/chat/ui/chat_sections.dart';
 import '../../features/groups/group_repository.dart';
 import '../../features/mesh/mesh_keys_sync.dart';
+import '../../features/onboarding/travel_style.dart';
 import '../../features/people/group_photos.dart';
 import '../../features/people/person_photos.dart';
 import '../../main_screen.dart';
@@ -152,8 +153,10 @@ class SessionManager {
       'now_card_v1',
       'profile_cache_v1',
       'ride.live',
+      'travel_style.picks',
+      'travel_style.synced',
     };
-    const prefixes = ['ai_last_city', 'assistant.', 'chat', 'sos', 'mesh', 'groups', 'people', 'person_photos', 'group_photos', 'user.', 'profile.'];
+    const prefixes = ['ai_last_city', 'assistant.', 'chat', 'sos', 'mesh', 'groups', 'people', 'person_photos', 'group_photos', 'tour_seen_', 'user.', 'profile.'];
     for (final key in prefs.getKeys().toList()) {
       if (exact.contains(key) || prefixes.any(key.startsWith)) await prefs.remove(key);
     }
@@ -164,6 +167,7 @@ class SessionManager {
     ChatSections.unread.value = 0;
     ChatSections.show(ChatSection.messages);
     ChatScreen.forgetDrafts();
+    TravelStyle.picks.value = const {};
     MainShell.currentTab.value = ShellTabs.home;
     MainShell.isNavBarVisible.value = true;
     final cache = PaintingBinding.instance.imageCache;

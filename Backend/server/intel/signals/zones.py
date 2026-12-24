@@ -20,6 +20,7 @@ import hashlib
 import json
 import logging
 import math
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 from zoneinfo import ZoneInfo
@@ -31,7 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..geo import shapes
 from ..models import City, Event, Signal, Zone
 from . import events as ev_mod
-from . import worth
+from . import whom, worth
 from .taxonomy import CATEGORIES, LASTING, TOWNWIDE, Category
 
 logger = logging.getLogger(__name__)
@@ -97,8 +98,9 @@ def cap_level(lvl: Optional[str], checking: bool, may_be_danger: bool) -> Option
 
 
 def schedule(ev: Event, cat: Category, now: datetime, checking: bool, lasting: bool = True, may_be_danger: bool = True,
-             stop: Optional[datetime] = None) -> tuple[list[dict], float, Optional[datetime]]:
-    """([{from, to, level}], best score in the span, when the zone stops mattering). [stop]: over by then for sure."""
+             stop: Optional[datetime] = None, dark: bool = False) -> tuple[list[dict], float, Optional[datetime]]:
+    """([{from, to, level}], best score in the span, when the zone stops mattering). [stop]: over by then for sure. [dark]: by day
+    it is a place like any other."""
     base = peak_score(ev, cat)
     planned = bool((ev.recurrence or {}).get("planned"))
     t0 = anchor(now)
@@ -106,7 +108,8 @@ def schedule(ev: Event, cat: Category, now: datetime, checking: bool, lasting: b
     t = t0
     while t < t0 + SPAN:
         sc = base * intensity(ev, t + STEP / 2, planned) * hour_weight(cat, t + STEP / 2, lasting)
-        lvl = cap_level(level_for(sc, cat), checking, may_be_danger) if stop is None or t < stop else None
+        sleeps = dark and not whom.is_dark(t + STEP / 2)
+        lvl = cap_level(level_for(sc, cat), checking, may_be_danger) if (stop is None or t < stop) and not sleeps else None
         best = max(best, sc)
         steps.append((t, lvl))
         t += STEP
@@ -134,14 +137,14 @@ def hour_cap(cat: Category) -> float:
 
 
 def hourly_pattern(ev: Event, cat: Category, checking: bool, lasting: bool = True,
-                   may_be_danger: bool = True) -> Optional[dict]:
+                   may_be_danger: bool = True, dark: bool = False) -> Optional[dict]:
     """Level per hour of day for lasting risks after the 48-hour schedule (phones apply it until valid_until)."""
     if not lasting or cat.key not in LASTING:
         return None
     base = peak_score(ev, cat)
     levels = []
     for h in range(24):
-        lvl = level_for(base * max(0.35, min(1.8, cat.hours[h])), cat)
+        lvl = level_for(base * max(0.35, min(1.8, cat.hours[h])), cat) if not dark or h >= whom.DARK_FROM or h < whom.DARK_TO else None
         levels.append(cap_level(lvl, checking, may_be_danger))
     return {"tz": "Asia/Kolkata", "hourly": levels, "decay_half_life_h": ev.half_life_h,
             "ends_at": ev.time_end.isoformat() if ev.time_end else None}
@@ -227,7 +230,7 @@ def days_ago(t: Optional[datetime], now: datetime) -> str:
     return "today" if days <= 0 else "yesterday" if days == 1 else f"{days} days ago"
 
 
-def _reasons(ev: Event, cat: Category, kind: str = "explicit", others: int = 0) -> list[str]:
+def _reasons(ev: Event, cat: Category, kind: str = "explicit", pattern: Optional[worth.Pattern] = None, dark: bool = False) -> list[str]:
     reasons = []
     if any(x.get("r", 0) >= 0.95 for x in ev.sources or []):
         reasons.append("Official alert")
@@ -235,8 +238,8 @@ def _reasons(ev: Event, cat: Category, kind: str = "explicit", others: int = 0) 
     if kind in TOLD:
         first = _happened(ev) if kind == "past" else f"In the news on {_day(ev.time_start or datetime.now(IST))}"
         return [first, *([f"Reported by {' and '.join(papers[:2])}"] if papers else [])]
-    if others + 1 >= worth.PATTERN:
-        reasons.append(f"{others + 1} different cases here in three months")
+    if pattern is not None and pattern.shown:
+        reasons.append(pattern.in_words(datetime.now(timezone.utc)))
     if len(papers) > 2:
         reasons.append(f"Reported by {papers[0]}, {papers[1]} and {len(papers) - 2} more")
     elif len(papers) == 2:
@@ -245,7 +248,7 @@ def _reasons(ev: Event, cat: Category, kind: str = "explicit", others: int = 0) 
         reasons.append(f"Only {papers[0]} so far; being checked" if ev.status == "checking" else f"Reported by {papers[0]}")
     if (day := _date_line(ev)) is not None:
         reasons.append(day)
-    when = when_text(cat) if cat.key in LASTING else None
+    when = "after dark" if dark else when_text(cat) if cat.key in LASTING else None
     if when:
         reasons.append(f"Most relevant {when}")
     return reasons
@@ -293,6 +296,41 @@ async def _advice(s: AsyncSession, event_ids: list[int]) -> dict[int, str]:
     return out
 
 
+@dataclass(frozen=True)
+class Judged:
+    """What the rules make of one event. Only an outcome of worth.py that is not [lost] is shown to anybody."""
+    value: worth.Worth
+    cases: worth.Pattern
+    cat: Optional[Category]
+    official: bool                              # somebody whose word is final
+    feed: bool                                  # an alert with its own window
+    authority: bool
+    checking: bool
+    wide: bool                                  # known only by its town
+    lost: bool                                  # nothing can be drawn
+
+    @property
+    def by_authority(self) -> bool:
+        return self.official or self.feed or self.authority
+
+
+async def judged(s: AsyncSession, ev: Event, now: datetime) -> Judged:
+    cat = CATEGORIES.get(ev.category)
+    official = any(x.get("r", 0) >= 0.95 for x in ev.sources or [])
+    feed = any(x.get("kind") == "official" for x in ev.sources or [])
+    authority = any(x.get("kind") == "authority" for x in ev.sources or [])
+    wide = ev.geom is not None and not feed and not authority and town_only(ev)
+    value, cases = worth.Worth("nothing"), worth.Pattern()
+    if cat is not None and ev.geom is not None and ev.status != "refuted":
+        if not (official or feed or authority):
+            cases = await worth.others_near(s, ev, now)
+        value = worth.judge(ev, now, official or feed or authority, cases.others, wide, cases.newest)
+    # Known only by its town: there is no area to draw, but what has no place anyway is told.
+    lost = value.outcome != "note" and (cat is None or ev.geom is None or ev.status == "refuted" or
+                                        (wide and (cat.key not in TOWNWIDE or ev.status == "checking")))
+    return Judged(value, cases, cat, official, feed, authority, ev.status == "checking" and ev.confidence < 0.5 and not official, wide, lost)
+
+
 async def build_for_events(s: AsyncSession, events: list[Event], now: Optional[datetime] = None) -> dict:
     """Creates, updates or retires the zone of each event. Caller commits."""
     now = now or datetime.now(timezone.utc)
@@ -303,23 +341,10 @@ async def build_for_events(s: AsyncSession, events: list[Event], now: Optional[d
         select(Zone).where(Zone.event_id.in_([e.id for e in events]), Zone.deleted.is_(False)))).scalars().all()}
     advice = await _advice(s, [e.id for e in events])
     for ev in events:
-        cat = CATEGORIES.get(ev.category)
-        z = existing.get(ev.id)
-        official = any(x.get("r", 0) >= 0.95 for x in ev.sources or [])
-        feed = any(x.get("kind") == "official" for x in ev.sources or [])   # an alert with its own window
-        authority = any(x.get("kind") == "authority" for x in ev.sources or [])
-        checking = ev.status == "checking" and ev.confidence < 0.5 and not official
-        wide = ev.geom is not None and not feed and not authority and town_only(ev)
-        by_authority = official or feed or authority
-        value, others, newest = worth.NOTHING, 0, True
-        if cat is not None and ev.geom is not None and ev.status != "refuted":
-            if not by_authority:
-                others, newest = await worth.others_near(s, ev, now)
-            value = worth.judge(ev, now, by_authority, others, wide, newest)
-        # Known only by its town: there is no area to draw, but what has no place anyway is told.
-        lost = value.outcome != "note" and (cat is None or ev.geom is None or ev.status == "refuted" or
-                                            (wide and (cat.key not in TOWNWIDE or ev.status == "checking")))
-        if lost or value.outcome == "nothing":
+        j = await judged(s, ev, now)
+        z, value, cases, cat = existing.get(ev.id), j.value, j.cases, j.cat
+        official, feed, authority, checking, wide, by_authority = j.official, j.feed, j.authority, j.checking, j.wide, j.by_authority
+        if j.lost or value.outcome == "nothing":
             if value.outcome == "nothing" and ev.status in ("checking", "confirmed") and \
                     (ev.last_signal_at or ev.time_start or now) < now - SETTLED:
                 ev.status = "over"               # nobody tells it on, and nothing came of it
@@ -330,12 +355,15 @@ async def build_for_events(s: AsyncSession, events: list[Event], now: Optional[d
         in_words = value.outcome in TOLD
         # "Stay away" needs an event that is dangerous in itself, or an official word for it; a crime needs that word.
         may_be_danger = official or (ev.severity >= 0.6 and cat.key not in worth.CRIME)
+        said = None if by_authority else worth.reading_of(ev)
+        who = said.who if said else []
+        dark = not in_words and whom.only_after_dark(who, cat.key)
         sched, best, until, pattern = [], 0.0, value.until or now, None
         if value.outcome == "zone":
             sched, best, until = schedule(ev, cat, now, checking or value.mild, lasting=not feed, may_be_danger=may_be_danger,
-                                          stop=value.until)
+                                          stop=value.until, dark=dark)
             if value.until is None or value.until > now + HORIZON:
-                pattern = hourly_pattern(ev, cat, checking or value.mild, lasting=not feed, may_be_danger=may_be_danger)
+                pattern = hourly_pattern(ev, cat, checking or value.mild, lasting=not feed, may_be_danger=may_be_danger, dark=dark)
         future = [x for x in sched if datetime.fromisoformat(x["to"]) > now]
         if not in_words and not future and not (pattern and until and until > now + HORIZON):
             if until is not None and until <= now:
@@ -358,11 +386,13 @@ async def build_for_events(s: AsyncSession, events: list[Event], now: Optional[d
             "score": round(best, 3), "confidence": round(ev.confidence, 3), "schedule": sched,
             "recurrence": pattern, "valid_from": ev.time_start,
             "valid_until": max([t for t in (until, last_to) if t] or [now + HORIZON]),
-            "reasons": _reasons(ev, cat, kind, others),
+            "reasons": _reasons(ev, cat, kind, cases, dark),
             "sources": [{**{k: x.get(k) for k in ("url", "title", "published_at", "kind")},
                          "outlet": ev_mod.paper_name(x.get("outlet"), x.get("url"))}
                         for x in (ev.sources or [])][-6:],
         }
+        if who:                                  # only then: an area that says nothing new must not look new to the phones
+            payload["who"] = who
         fp = _fingerprint({**payload, "geom": poly.wkt[:20000]})
         if z is None:
             z = Zone(city_id=ev.city_id, event_id=ev.id, geom=from_shape(poly, srid=4326), seq=await next_seq(s),
@@ -370,7 +400,7 @@ async def build_for_events(s: AsyncSession, events: list[Event], now: Optional[d
             s.add(z)
             stats["created"] += 1
         elif z.fingerprint != fp:
-            for k, v in payload.items():
+            for k, v in {"who": None, **payload}.items():
                 setattr(z, k, v)
             z.geom = from_shape(poly, srid=4326)
             z.version += 1
@@ -422,7 +452,7 @@ def zone_json(z: Zone, detail: bool = False, at: Optional[datetime] = None) -> d
         "rings": shapes.rings(g), "schedule": z.schedule or [], "pattern": z.recurrence,
         "valid_from": z.valid_from.isoformat() if z.valid_from else None,
         "valid_until": z.valid_until.isoformat() if z.valid_until else None,
-        "confidence": z.confidence, "score": z.score, "reasons": z.reasons or [],
+        "confidence": z.confidence, "score": z.score, "reasons": z.reasons or [], "who": z.who or [],
         "sources": (z.sources or [])[-3:], "city_id": z.city_id,
         "updated_at": z.updated_at.isoformat() if z.updated_at else None,
     }

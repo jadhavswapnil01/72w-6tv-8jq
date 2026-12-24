@@ -1,6 +1,7 @@
 """Signals about the same thing become one event; independent sources raise its confidence (plan section 7.4).
 
-What "the same thing" is, same_event.py decides from the words, the place and the time of the stories.
+What "the same thing" is, same_event.py decides from the words, the place and the time of the stories; where they leave it open,
+close_calls.py asks a model.
 confidence = 1 - prod over distinct outlets (1 - reliability(outlet) * specificity(signal))
 Wire copies count once (same outlet, or the same headline in several places).
 """
@@ -42,6 +43,7 @@ _MAJOR = tuple(sorted((re.sub(r"[^a-z0-9]", "", m) for m in MAJOR_OUTLETS), key=
 OFFICIAL_HINTS = ("gov.in", "nic.in", "police", "sachet", "ndma", "imd", "usgs", "weather_api")
 COMPATIBLE = [{"protest", "traffic", "unrest", "transport", "crowd"}, {"flood", "traffic", "weather"},
               {"landslide", "road_hazard", "traffic", "weather"}, {"street_crime", "violent_crime"}]
+SAME = "same"                  # the note on an event that a model put another story into
 QUIET = timedelta(days=2)      # a story that is told again after so long is news again
 JOIN_RULE = 2                  # raise it when the rule for joining changes: every town's events are sorted again once
 
@@ -128,7 +130,7 @@ def combine(sources: list[dict]) -> float:
     return round(1.0 - p, 3)
 
 
-def _town(city: Optional[City]) -> str:
+def town_names(city: Optional[City]) -> str:
     return " ".join(x for x in [city.name, *(city.aliases or [])] if x) if city else ""
 
 
@@ -181,7 +183,7 @@ def _start(sig: Signal, geom: Optional[BaseGeometry], entry: dict, title: str, n
     return ev
 
 
-def _join(ev: Event, sig: Signal, geom: Optional[BaseGeometry], entry: dict, now: datetime) -> None:
+def join(ev: Event, sig: Signal, geom: Optional[BaseGeometry], entry: dict, now: datetime) -> None:
     start, end = sig.time_start, sig.time_end
     if ev.status == "over" and (end > now or now - (ev.last_signal_at or now) > QUIET):
         ev.status = "checking"                   # told on: whether it is over is judged again
@@ -217,24 +219,32 @@ def _join(ev: Event, sig: Signal, geom: Optional[BaseGeometry], entry: dict, now
         ev.status = "confirmed"
 
 
-def _best(events: list[Event], me: Story, town: str) -> Optional[Event]:
+def retold(sig: Signal, raw: Optional[RawItem]) -> tuple[Optional[BaseGeometry], str, dict]:
+    """A story that was stored before, as it is needed to put it to an event: its place, its headline, its source."""
+    title = raw.title if raw is not None and raw.title else sig.summary or ""
+    return to_shape(sig.geom) if sig.geom is not None else None, title, _entry(sig, {
+        "source": raw.source, "outlet": raw.outlet, "url": raw.url, "kind": "news",
+        "published_at": raw.published_at.isoformat() if raw.published_at else None} if raw is not None else {}, title)
+
+
+def _best(events: list[Event], me: Story, town: str, at: float = JOIN_AT) -> Optional[Event]:
     scored = [(alike(story_of_event(ev, town), me), i) for i, ev in enumerate(events)]
     top = max(scored, key=lambda x: (x[0], -x[1]), default=(0.0, 0))
-    return events[top[1]] if top[0] >= JOIN_AT else None
+    return events[top[1]] if top[0] >= at else None
 
 
-async def attach(s: AsyncSession, sig: Signal, geom: Optional[BaseGeometry], source: dict, title: str) -> Event:
-    """Adds a signal to its event (creating one when no event tells the same story). Caller commits."""
-    town = _town(await s.get(City, sig.city_id)) if sig.city_id else ""
+async def attach(s: AsyncSession, sig: Signal, geom: Optional[BaseGeometry], source: dict, title: str, at: float = JOIN_AT) -> Event:
+    """Adds a signal to its event (creating one when no event tells the same story, [at] least so surely). Caller commits."""
+    town = town_names(await s.get(City, sig.city_id)) if sig.city_id else ""
     near = await candidates(s, sig.city_id, sig.category, sig.time_start, sig.time_end, geom)
-    ev = _best(near, story_of_signal(sig, geom, title, town), town)
+    ev = _best(near, story_of_signal(sig, geom, title, town), town, at)
     entry, now = _entry(sig, source, title), datetime.now(timezone.utc)
     if ev is None:
         ev = _start(sig, geom, entry, title, now)
         s.add(ev)
         await s.flush()
     else:
-        _join(ev, sig, geom, entry, now)
+        join(ev, sig, geom, entry, now)
     sig.event_id = ev.id
     return ev
 
@@ -250,26 +260,24 @@ async def regroup(s: AsyncSession, city: City, now: Optional[datetime] = None) -
     The first story keeps the event, the others get their own. Returns how many were made. Caller commits."""
     if (city.meta or {}).get("events_rule") == JOIN_RULE:
         return 0
-    now, town, made = now or datetime.now(timezone.utc), _town(city), 0
+    now, town, made = now or datetime.now(timezone.utc), town_names(city), 0
     rows = (await s.execute(select(Event).where(
         Event.city_id == city.id, Event.n_signals > 1, Event.status.in_(["checking", "confirmed"]),
         Event.time_end > now - timedelta(days=200)))).scalars().all()
     for ev in rows:
         told = (await s.execute(select(Signal, RawItem).join(RawItem, RawItem.id == Signal.raw_item_id, isouter=True)
                                 .where(Signal.event_id == ev.id).order_by(Signal.created_at, Signal.id))).all()
-        if len(told) < 2 or any(raw is None or raw.source == "authority" for _, raw in told):
+        if len(told) < 2 or any(raw is None or raw.source == "authority" for _, raw in told) or \
+                any(e.get("kind") == SAME for e in ev.evidence or []):
             continue
         groups: list[tuple[Event, list[Signal]]] = []
         for sig, raw in told:
-            geom = to_shape(sig.geom) if sig.geom is not None else None
-            title = raw.title or sig.summary or ""
-            entry = _entry(sig, {"source": raw.source, "outlet": raw.outlet, "url": raw.url, "kind": "news",
-                                 "published_at": raw.published_at.isoformat() if raw.published_at else None}, title)
+            geom, title, entry = retold(sig, raw)
             home = _best([g for g, _ in groups], story_of_signal(sig, geom, title, town), town)
             if home is None:
                 groups.append((_start(sig, geom, entry, title, sig.created_at or now), [sig]))
             else:
-                _join(home, sig, geom, entry, sig.created_at or now)
+                join(home, sig, geom, entry, sig.created_at or now)
                 next(sigs for g, sigs in groups if g is home).append(sig)
         if len(groups) < 2:
             continue

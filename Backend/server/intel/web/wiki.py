@@ -63,6 +63,28 @@ async def extract(title: str, site: str = "wikipedia", intro_only: bool = True, 
             "licence": "CC BY-SA 4.0"}
 
 
+async def intros(titles: list[str]) -> dict[str, dict]:
+    """The beginning of many Wikipedia articles, twenty to a question: {title as asked: {title, text, url}}. One that is missing has
+    no article, or there was no answer."""
+    out: dict[str, dict] = {}
+    for i in range(0, len(titles), 20):
+        batch = titles[i:i + 20]
+        if i:
+            await asyncio.sleep(0.3)
+        data = await _api("wikipedia", {"action": "query", "prop": "extracts|info", "titles": "|".join(batch), "redirects": 1, "exintro": 1,
+                                        "explaintext": 1, "exlimit": "max", "inprop": "url"}, 14 * 24 * 3600)
+        q = (data or {}).get("query") or {}
+        to = {x["from"]: x["to"] for x in [*(q.get("normalized") or []), *(q.get("redirects") or [])]}
+        pages = {p["title"]: p for p in q.get("pages") or [] if p.get("extract")}
+        for t in batch:
+            name = t
+            for _ in range(3):
+                name = to.get(name, name)
+            if p := pages.get(name):
+                out[t] = {"title": name, "text": p["extract"], "url": p.get("fullurl") or PAGE_URL["wikipedia"] + name.replace(" ", "_")}
+    return out
+
+
 async def page_wikitext(title: str, site: str = "wikivoyage") -> Optional[str]:
     """Raw wikitext (Wikivoyage listings such as {{see|name=...|lat=...}} live there)."""
     data = await _api(site, {"action": "parse", "page": title, "prop": "wikitext", "redirects": 1}, 7 * 24 * 3600)

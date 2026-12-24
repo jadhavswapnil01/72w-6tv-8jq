@@ -25,7 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..cities import km, note
 from ..models import City, Fact, GuideSection, KbSource, Place
-from . import essentials, pictures
+from . import essentials, pictures, serves, walks
 from .guide import SERVICE
 
 logger = logging.getLogger(__name__)
@@ -34,8 +34,8 @@ LEGACY_DIR = "storage/knowledge_bases"
 SERVICE_KINDS = ("hospital", "clinic", "police", "pharmacy", "atm", "toilets", "fuel", "information", "transport")
 ATTRIBUTION = {
     "osm": "Map data from OpenStreetMap contributors (ODbL)",
-    "wikivoyage": "Facts drawn from Wikivoyage (CC BY-SA 4.0)",
-    "wikipedia": "Facts drawn from Wikipedia (CC BY-SA 4.0)",
+    "wikivoyage": "Facts and first words from Wikivoyage (CC BY-SA 4.0)",
+    "wikipedia": "Facts and first words from Wikipedia (CC BY-SA 4.0)",
     "youtube": "Tips from public YouTube videos, linked at the moment they appear",
     "youtube_comment": "Updates from viewers' comments on those videos",
 }
@@ -68,7 +68,9 @@ def place_entry(p: Place, tour: bool = True) -> dict:
     d = p.details or {}
     return {"id": p.id, "name": p.name, "aliases": p.aliases, "category": p.category, "lat": p.lat, "lng": p.lng, "popularity": p.popularity,
             "summary": p.summary, "card": d.get("card"), "google_place_id": p.google_place_id, "osm_id": p.osm_id,
-            "hours_osm": d.get("opening_hours"), "picture": pictures.shown(p),
+            "for": list(serves.of(p)), "hours_osm": d.get("opening_hours"), "picture": pictures.shown(p), "official": d.get("official"), "box": d.get("box"),
+            # Whose words the summary is, as long as nothing was written from facts.
+            "from": {k: v for k, v in d["first"].items() if k != "text"} if d.get("first") and not d.get("card") else None,
             "tour": {k: v for k, v in d["tour"].items() if k not in ("fact_ids", "model")} if tour and d.get("tour") else None}
 
 
@@ -82,18 +84,22 @@ async def pack_data(s: AsyncSession, city: City) -> dict:
     sources = list((await s.execute(select(KbSource).where(KbSource.city_id == city.id))).scalars().all())
     sights = [p for p in places if p.category not in SERVICE_KINDS]
     services = [p for p in places if p.category in SERVICE_KINDS]
+    first_from = (city.meta or {}).get("kb_first_from") or {}
     return {
         "format": 1,
         "city": {"id": city.id, "name": city.name, "state": city.state, "lat": city.lat, "lng": city.lng,
-                 "bbox": city.bbox, "aliases": city.aliases, "languages": city.languages},
+                 "bbox": city.bbox, "aliases": city.aliases, "languages": city.languages, "official": (city.meta or {}).get("kb_official")},
         "arrival": (city.meta or {}).get("kb_arrival"),
         "essentials": essentials.assemble(city, (city.meta or {}).get("kb_essentials")),
         "sections": [{"slug": g.slug, "title": g.title, "icon": g.icon, "points": g.points or [], "body": g.body,
-                      "fact_ids": g.fact_ids, "version": g.version} for g in sections],
+                      "fact_ids": g.fact_ids, "version": g.version, "from": None if g.fact_ids else first_from.get(g.slug)} for g in sections],
         "places": [place_entry(p) for p in sorted(sights, key=lambda p: -p.popularity)],
+        "walks": walks.find(sights),
         "services": [{"id": p.id, "name": p.name, "category": p.category, "lat": p.lat, "lng": p.lng,
                       "phone": (p.details or {}).get("phone"), "hours": (p.details or {}).get("opening_hours"),
-                      "emergency": (p.details or {}).get("emergency")} for p in services if p.lat is not None],
+                      "emergency": (p.details or {}).get("emergency"),
+                      **({k: (p.details or {}).get(k) for k in ("checked", "urgent")} if p.category == "hospital" else {})}
+                     for p in services if p.lat is not None],
         "facts": [{"id": f.id, "place_id": f.place_id, "topic": f.topic, "key": f.key, "text": f.text,
                    "value": f.value, "seen": _iso(f.observed_at), "confidence": f.confidence,
                    "sources": f.n_sources, "status": f.status,

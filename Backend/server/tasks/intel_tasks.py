@@ -61,6 +61,29 @@ async def poll_official():
     return await pipeline.ingest_official()
 
 
+@job("kinds", "Kinds of travellers", "People with like tastes become a kind, which is used only after a yes", every=7 * 86400, timeout_s=600,
+     task="intel.me.kinds", off="No new kinds are proposed.")
+async def kinds_of_travellers():
+    from server.intel.me import kinds
+    return await kinds.look()
+
+
+@job("rejudge", "Judged once more", "After a change of the rules a model reads what is still shown of every town", every=30 * 60, timeout_s=1500,
+     task="intel.zones.rejudge", off="Towns on hold keep the areas they have until those run out.")
+async def rejudge_zones():
+    """Once per town whenever worth.RULE is raised."""
+    from server.intel.signals import pipeline
+    return await pipeline.rejudge()
+
+
+@job("archive", "News archive", "What Indian towns are named in, from a file every quarter of an hour", every=15 * 60, timeout_s=800,
+     task="intel.news.archive", off="Towns ask the archive one by one, and soon it refuses.")
+async def news_archive():
+    """GDELT's newest files, once for all towns."""
+    from server.intel.web import archive
+    return await archive.tick()
+
+
 @job("news", "City news", "Headlines of towns in use become reports and areas", every=30 * 60, timeout_s=2900, task="intel.signals.news")
 async def poll_news():
     """Every active city: headlines, extraction, places, events, zones."""
@@ -86,6 +109,14 @@ async def rebuild_zones():
 
 
 # ------------------------------------------------------------------------------------ knowledge base (phase 2)
+
+@job("new_guides", "New towns", "What open data says of a town somebody just added: sights, help, the way there", every=3 * 60, timeout_s=1200,
+     task="intel.kb.begin", off="A new town waits for its turn among the other guides.")
+async def kb_begin():
+    """Level 1 of the guides, without any model."""
+    from server.intel.kb import build
+    return await build.begin()
+
 
 @job("guides", "City guides", "One step on the guide that is needed most", every=10 * 60, timeout_s=2300, task="intel.kb.tick")
 async def kb_tick():
@@ -124,12 +155,12 @@ def investigate_one(event_id: int):
     return _run(go())
 
 
-@job("cells", "Cell towers", "Towers around towns in use, so that phones find themselves without GPS", every=30 * 60, timeout_s=2000,
-     task="intel.cells.seed")
-async def cells_seed():
-    """Cell towers from OpenCelliD around pilot and trip cities, so phones can place themselves by cell there."""
-    from server.cells import seed
-    return await seed.tick()
+@job("cells", "Cell towers", "The towers of India, new once a week, so that phones find themselves without GPS", at="01:43", timeout_s=2000,
+     task="intel.cells.country", off="Phones keep the towers they have; new ones are not learned.")
+async def cells_country():
+    """Cell towers from OpenCelliD's country files, so phones can place themselves by cell everywhere in India."""
+    from server.cells import country
+    return await country.tick()
 
 
 @job("brief", "Morning brief", "One message between 7:15 and 9:30 for whoever has something to know today", every=15 * 60, timeout_s=840,

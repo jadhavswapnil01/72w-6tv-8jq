@@ -8,7 +8,7 @@ from sqlalchemy import delete, select
 
 from server.intel import db
 from server.intel.models import City, Event, RawItem, Signal, Zone
-from server.intel.signals import events, zones
+from server.intel.signals import close_calls, events, zones
 from server.intel.signals.same_event import JOIN_AT, Story, alike
 
 NOW = datetime.now(timezone.utc).replace(microsecond=0)
@@ -53,7 +53,7 @@ def _signal(raw, city, text, category, hours, place, kind="point", confidence=0.
 
 
 @pytest.mark.asyncio
-async def test_zones_from_news_are_one_event_at_one_place():
+async def test_zones_from_news_are_one_event_at_one_place(monkeypatch):
     async with db.session() as s:
         city = City(key=f"test:same-{NOW.timestamp():.0f}", name="Testpur", lat=11.41, lng=76.95, meta={})
         s.add(city)
@@ -107,7 +107,7 @@ async def test_zones_from_news_are_one_event_at_one_place():
             await s.flush()
             made = {z.event_id: z for z in (await s.execute(select(Zone).where(Zone.city_id == city.id))).scalars()}
             assert [made[e.id].kind == "past" for e in (phone, chain, bag)] == [True, False, True]
-            assert "3 different cases here in three months" in made[chain.id].reasons
+            assert "3 thefts reported here in 2 days" in made[chain.id].reasons
 
             # An event that an older rule had put together is taken apart once.
             chain_sig.event_id, phone.n_signals = phone.id, 3
@@ -121,6 +121,16 @@ async def test_zones_from_news_are_one_event_at_one_place():
                 Event.city_id == city.id, Event.category == "street_crime"))).scalars()}
             assert left == {"Tourist's phone snatched near clock tower": 2, "Gold chain pulled from pilgrim at clock tower": 1,
                             "Rucksack stolen from a cafe table beside the clock tower": 1}
+
+            # The next chapter in other words: a model sees whose it is, and nothing of the second event is left.
+            async def says(asked, town=""):
+                return {0: (next(n for n, x in enumerate(asked[0][1], 1) if "phone" in x.texts[0]), "the same phone", "a-model")}
+            monkeypatch.setattr(close_calls, "ask", says)
+            found, found_sig = await tell("Handset recovered within a day, two youths held", "street_crime", 1, outlet="NDTV")
+            gone = found.id
+            assert gone != phone.id and await close_calls.settle(s, [found]) == 1
+            assert (await s.execute(select(Event).where(Event.id == gone))).first() is None
+            assert (found_sig.event_id, phone.n_sources, phone.evidence[-1]["kind"]) == (phone.id, 3, "same")
         finally:
             await s.rollback()
             await s.execute(delete(City).where(City.key.like("test:same-%")))

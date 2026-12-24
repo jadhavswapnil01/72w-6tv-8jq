@@ -101,3 +101,13 @@ def test_words_say_the_kind_or_are_searched_as_they_are():
 def test_distances_read_like_a_person_says_them():
     assert [near.distance_text(*x) for x in [(184, 3), (999, 14), (1420, 18), (13250, None)]] == \
         ["180 m, 3 min walk", "1 km, 14 min walk", "1.4 km, 18 min walk", "13 km"]
+
+
+def test_who_needs_a_hospital_is_not_sent_to_a_scan_centre_a_chemist_or_a_vet():
+    from server.intel.kb import medical
+    for name in ("Aarthi Scans & Labs", "Metropolis Path Lab", "Milan Medical", "Red Cross Blood Bank", "Veterinary Hospital"):
+        assert medical.kind(name) is None, name
+    for name in ("Government Headquarters Hospital", "KMC Hospital and Scan Centre", "Dantewada District Hospital", "Ruby Hall Clinic"):
+        assert medical.kind(name) == "hospital", name
+    for name in ("Dr Agarwal's Eye Hospital", "Clove Dental"):
+        assert medical.kind(name) == "clinic", name

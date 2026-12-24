@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_tts/flutter_tts.dart';
@@ -102,28 +103,79 @@ class VoiceIo {
     return null;
   }
 
-  Future<void> speak(String text, {AssistantLanguage? language}) async {
-    if (text.trim().isEmpty) return;
+  Completer<bool>? _recording;
+  Future<void> _records = Future.value();
+
+  /// The phone's voice reports the end of what it reads and of what it records in one place.
+  void _ended(bool well) {
+    final r = _recording;
+    if (r == null || r.isCompleted) {
+      speaking.value = false;
+    } else {
+      r.complete(well);
+    }
+  }
+
+  Future<void> _voice(AssistantLanguage language) async {
     if (!_ttsReady) {
       _tts
-        ..setCompletionHandler(() => speaking.value = false)
-        ..setCancelHandler(() => speaking.value = false)
-        ..setErrorHandler((_) => speaking.value = false);
+        ..setCompletionHandler(() => _ended(true))
+        ..setCancelHandler(() => _ended(false))
+        ..setErrorHandler((_) => _ended(false));
       await _tts.setSpeechRate(0.46);
       _ttsReady = true;
     }
-    final lang = language ?? AssistantLanguage.detect(text);
-    final locale = lang.speechLocale ?? 'en-IN';
+    final locale = language.speechLocale ?? 'en-IN';
     try {
       final available = await _tts.isLanguageAvailable(locale);
       if (available == true || available == 1) await _tts.setLanguage(locale);
     } catch (_) {}
+  }
+
+  Future<void> speak(String text, {AssistantLanguage? language}) async {
+    if (text.trim().isEmpty) return;
+    await _voice(language ?? AssistantLanguage.detect(text));
     speaking.value = true;
     await _tts.speak(text);
   }
 
+  /// Reads [text] into the sound file [path] instead of aloud, one after the other. False when this phone's voice cannot, or when
+  /// something was read aloud meanwhile: that goes first.
+  Future<bool> record(String text, String path, {AssistantLanguage language = AssistantLanguage.english}) {
+    final r = _records.then((_) => _record(text, path, language));
+    _records = r.then((_) {});
+    return r;
+  }
+
+  Future<bool> _record(String text, String path, AssistantLanguage language) async {
+    if (speaking.value || text.trim().isEmpty) return false;
+    final part = File('$path.part');
+    try {
+      await part.parent.create(recursive: true);
+      await _voice(language);
+      final end = _recording = Completer<bool>();
+      await _tts.synthesizeToFile(text, part.path, true);
+      final well = await end.future.timeout(
+        const Duration(seconds: 25),
+        onTimeout: () async {
+          await _tts.stop();
+          return false;
+        },
+      );
+      if (!well || !part.existsSync() || part.lengthSync() < 2000) return false;
+      await part.rename(path);
+      return true;
+    } catch (e) {
+      debugPrint('[voice] not recorded: $e');
+      return false;
+    } finally {
+      _recording = null;
+      if (part.existsSync()) part.deleteSync();
+    }
+  }
+
   Future<void> stopSpeaking() async {
-    if (!_ttsReady) return;
+    if (!_ttsReady || _recording != null && !speaking.value) return;
     await _tts.stop();
     speaking.value = false;
   }

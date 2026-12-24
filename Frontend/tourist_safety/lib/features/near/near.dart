@@ -145,6 +145,7 @@ class NearPlace {
     this.googleId,
     this.emergency = false,
     this.picture,
+    this.why,
   });
 
   /// One item of the server's `/v2/near` answer or of a `place_list` card.
@@ -172,10 +173,14 @@ class NearPlace {
       googleId: text(j['gid']),
       emergency: j['emergency'] == true || j['emergency'] == 'yes',
       picture: FreePicture.from(j['picture']),
+      why: text(j['why']),
     );
   }
 
   final String name;
+
+  /// Why it stands high for them: "You like street food".
+  final String? why;
   final double lat;
   final double lng;
 

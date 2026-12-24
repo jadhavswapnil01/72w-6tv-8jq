@@ -439,7 +439,7 @@ wins. Thumbs down cases join the set.
 - If only approximate location is allowed, the app explains it and asks for exact. (Android 17's own location button
   exists, but its library is still a first test version.)
 - Cell tower data: the server uses 8 to 10 times OpenCelliD's standard daily allowance (1,000 credits) because it asks
-  area by area. Whole-country files (rebuilt daily) replace that.
+  area by area. Whole-country files replace that, read once a week into a small file beside the databases.
 
 ---
 
@@ -537,6 +537,14 @@ requests in a day.
 
 - **Never empty.** Level 1 in minutes for any town: sights, help nearby, getting around, essentials from open data.
   Level 2 with facts, tips and scams. Level 3 with videos and audio stops. The list shows level and progress.
+  Level 1 needs no model: two sentences for each sight from Wikipedia or Wikivoyage, the chapters of the travel guide as
+  first sections, stations and help from the map, each with its source and licence beside it. What is written from facts
+  takes its place section by section. When the map service is down, the sights of Wikidata and Wikivoyage come first.
+- **Official pages are linked, never copied.** The ministry's site forbids copies and adaptations without its written
+  consent (incredibleindia.gov.in/en/terms-of-use); its page of a town or sight is one tap away.
+- **A hospital is a hospital.** Scan centres, laboratories, blood banks, chemists and vets are none; eye, dental and
+  ayurveda houses are clinics. The nearest 25 of a town are looked up at Google (place ids only), and one with an
+  emergency ward comes before one that only the map knows.
 - **Only towns in use get work** (decided by the owner on 23 December 2026). A town is in use while it is on somebody's
   itinerary and that stop is not over, or while a traveller is there. Only then its guide is written, filled and
   refreshed, and its news, zones, history and phone towers are read. Every other town is on hold: what is known stays and
@@ -550,6 +558,10 @@ requests in a day.
   same format. Every failure has a sentence and a button.
 - **One list of guides** in both places: on this phone, your trip, near you, others; one being written has no button.
   Another town gets a guide by being added to a trip.
+- **Walks with stories.** Sights that lie close together become a walk, found from the guide itself. Before the start: time, distance,
+  "Bring headphones", and a risk area that holds now at one of the stops. Each story begins by itself when its stop is reached, once, with the
+  phone in the pocket and without internet; then "Up next" with the distance. Back and forward 15 seconds, speed, and it waits during a
+  call. At home the same stories are told in order. The tour of one sight works the same way where the map knows its stops.
 - **Better content**: no "CT scan centre" as hospital; emergency hospitals checked; at least 40 places and 8 of 12
   sections before "ready". Videos need the YouTube key.
 
@@ -597,8 +609,8 @@ there are about 200 people.
 
 What research supports: I found no sound study showing that men and women in India like different *sights*. What is
 well supported is that safety and comfort of the stay weigh more for women (1,214 women in 14 Indian cities,
-2024: nearly 90 % put safety first when choosing where to go, 59 % report harassment). So the two starting profiles differ in safety, stay, evening and transport advice, and are equal in
-taste; differences in taste are then learned from your own users, not assumed. Also: a wrong guess about a person is
+2024: nearly 90 % put safety first when choosing where to go, 59 % report harassment). So safety, stay, evening and transport differ clearly. The owner decided on 22 December that
+taste starts differently as well: those steps are the smallest, and a few own signs outweigh them. Also: a wrong guess about a person is
 annoying, so the type counts at most 30 % at the start and fades to 5 % after about 20 own signals, and Saarthi never
 says "because you are a girl".
 

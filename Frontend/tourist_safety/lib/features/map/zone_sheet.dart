@@ -8,6 +8,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/routes.dart';
 import '../../app/theme/tokens.dart';
+import '../../core/location/geo.dart' show distanceM;
+import '../../core/location/location_service.dart';
 import '../../utils/app_colors.dart';
 import '../../core/ui/glance.dart';
 import '../../core/ui/presentation.dart';
@@ -15,6 +17,7 @@ import '../ai/assistant/chat_cards.dart' show cardIcon;
 import '../feedback/helpful_bar.dart';
 import '../feedback/thumbs.dart';
 import '../guide/guide_sheets.dart' show callNumber;
+import '../near/near.dart' show metresText;
 import 'zones_v2.dart';
 
 /// The colour of a zone level (null: not in force at that time).
@@ -42,24 +45,63 @@ String _day(DateTime t) {
   final now = DateTime.now();
   final days = DateTime(now.year, now.month, now.day).difference(DateTime(t.year, t.month, t.day)).inDays;
   return switch (days) {
-    <= 0 => 'Today',
+    < -1 => DateFormat('EEE d MMM').format(t),
+    -1 => 'Tomorrow',
+    0 => 'Today',
     1 => 'Yesterday',
-    _ => '$days days ago',
+    < 7 => '$days days ago',
+    _ => DateFormat('d MMM').format(t),
   };
+}
+
+/// Where it lies, seen from the traveller. Null when it has no place, or theirs is not known.
+String? _where(ZoneV2 z) {
+  if (z.note) return null;
+  if (z.wholeTown) return 'The whole town';
+  final fix = LocationService.instance.lastFix.value;
+  if (fix == null) return null;
+  if (z.contains(fix.lat, fix.lon)) return z.past ? 'Where you are' : 'You are in it';
+  final m = distanceM(fix.lat, fix.lon, z.center.latitude, z.center.longitude) - z.radius;
+  return m < 50 ? 'Right beside you' : '${metresText(m)} from you';
+}
+
+/// Whom it concerns most, as an icon and a word each. "Most relevant after dark" among the [reasons] belongs here too.
+List<(IconData, String)> _whom(ZoneV2 z) {
+  final when = z.reasons.map((r) => RegExp('^Most relevant (.+)').firstMatch(r)?.group(1)).nonNulls.firstOrNull;
+  return [
+    if (when != null)
+      (
+        when.contains('dark') || when.contains('evening') ? Iconsax.moon : Iconsax.clock,
+        '${when[0].toUpperCase()}${when.substring(1)}',
+      )
+    else if (z.who.contains('night'))
+      (Iconsax.moon, 'After dark'),
+    for (final w in z.who)
+      if (const {
+            'women': (Iconsax.woman, 'Women'),
+            'foreigners': (Iconsax.global, 'Visitors from abroad'),
+            'children': (Icons.child_care_rounded, 'Children'),
+            'alone': (Iconsax.user, 'People alone'),
+            'two-wheelers': (Icons.two_wheeler_rounded, 'Two-wheelers'),
+            'drivers': (Iconsax.car, 'Drivers'),
+            'walkers': (Icons.directions_walk_rounded, 'People on foot'),
+            'swimmers': (Icons.pool_rounded, 'Swimmers'),
+          }[w]
+          case final known?)
+        known,
+  ];
 }
 
 String _time(BuildContext context, DateTime t) {
   final now = DateTime.now();
   final hm = MaterialLocalizations.of(
     context,
-  ).formatTimeOfDay(TimeOfDay.fromDateTime(t));
-  final today = DateTime(now.year, now.month, now.day);
-  final day = DateTime(t.year, t.month, t.day);
-  final diff = day.difference(today).inDays;
+  ).formatTimeOfDay(TimeOfDay.fromDateTime(t)).replaceFirst(RegExp(r':00(?= [AP]M)'), '');
+  final diff = DateTime(t.year, t.month, t.day).difference(DateTime(now.year, now.month, now.day)).inDays;
   return switch (diff) {
     0 => hm,
-    1 => 'tomorrow $hm',
-    _ => '$hm on ${t.day}/${t.month}',
+    1 => 'Tomorrow, $hm',
+    _ => DateFormat('d MMM').format(t),                // the hour says nothing about something days away
   };
 }
 
@@ -158,18 +200,34 @@ class _ZoneDetailsState extends State<ZoneDetails> {
       if (next != null)
         Glance(
           Iconsax.clock,
-          next.$2 == null ? 'Ends' : 'Changes',
-          next.$2 == null ? _time(context, next.$1) : '${next.$2!.label} at ${_time(context, next.$1)}',
+          next.$2 == null ? 'Until' : _time(context, next.$1),
+          next.$2 == null ? _time(context, next.$1) : next.$2!.label,
           color: AppColors.textSecondary,
         )
       else if (z.validUntil case final until? when level != null)
         Glance(Iconsax.clock, 'Until', _time(context, until.toLocal()), color: AppColors.textSecondary),
+      if (_where(z) case final where?) Glance(Iconsax.location, 'Where', where, color: AppColors.textSecondary),
+      if (z.validFrom case final from? when !z.goodToKnow && !z.history)
+        Glance(
+          Iconsax.calendar_1,
+          from.isAfter(now) ? 'Begins' : 'Since',
+          _day(from),
+          color: AppColors.textSecondary,
+        ),
     ];
-    // Their day stands in the tile already.
+    // The day, the hours, whom it concerns and the papers have their own places on this card.
     final reasons = [
       for (final r in z.reasons)
-        if (!z.goodToKnow || !RegExp('^(Happened once|In the news)').hasMatch(r)) r,
+        if (!RegExp(r'^(Happened once|In the news|Most relevant|(Since )?(Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d)').hasMatch(r) &&
+            (sources.isEmpty || !r.startsWith('Reported by')))
+          r,
     ];
+    final whom = _whom(z);
+    // "Theft and snatching: Clock Tower market" is a kind and a place, and each has its own line here.
+    final cut = z.title.indexOf(': ');
+    final (sort, name) = cut < 0
+        ? (z.categoryLabel, z.title)
+        : (z.title.substring(0, cut), '${z.title[cut + 2].toUpperCase()}${z.title.substring(cut + 3)}');
     return ConstrainedBox(
       constraints: BoxConstraints(
         maxHeight: widget.padding != null
@@ -196,7 +254,7 @@ class _ZoneDetailsState extends State<ZoneDetails> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        z.title,
+                        name,
                         style: TextStyle(
                           fontSize: 17,
                           fontWeight: FontWeight.w700,
@@ -208,7 +266,7 @@ class _ZoneDetailsState extends State<ZoneDetails> {
                           Flexible(
                             child: Text(
                               [
-                                z.categoryLabel,
+                                if (sort != name) sort,
                                 z.goodToKnow
                                     ? 'good to know'
                                     : z.checking
@@ -288,7 +346,7 @@ class _ZoneDetailsState extends State<ZoneDetails> {
                 ),
               ),
             if (z.summary case final summary?) ...[
-              const SizedBox(height: AppSpacing.md),
+              const _Heading('What happened'),
               InlineExpand(
                 text: summary,
                 collapsedLines: 2,
@@ -299,12 +357,8 @@ class _ZoneDetailsState extends State<ZoneDetails> {
                 ),
               ),
             ],
-            if (z.timed) ...[
-              const _Heading('Through the day'),
-              _DayStrip(zone: z, day: at),
-            ],
             if (reasons.isNotEmpty) ...[
-              if (z.goodToKnow) const SizedBox(height: AppSpacing.md) else const _Heading('Why'),
+              if (z.goodToKnow || z.summary != null) const SizedBox(height: AppSpacing.md) else const _Heading('Why'),
               for (final r in reasons.take(3)) PointLine(icon: _reasonIcon(r), text: r),
               if (reasons.length > 3)
                 DetailsLink(
@@ -314,9 +368,22 @@ class _ZoneDetailsState extends State<ZoneDetails> {
                   ]),
                 ),
             ],
+            if (whom.isNotEmpty) ...[
+              const _Heading('Matters most'),
+              Wrap(
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.sm,
+                children: [for (final (icon, word) in whom) _Whom(icon, word)],
+              ),
+            ],
+            if (z.timed) ...[
+              const _Heading('Through the day'),
+              _DayStrip(zone: z, day: at),
+            ],
             if ((event?['check'] as Map?)?.cast<String, Object?>()
                 case final check?)
               _CheckCard(check: check, checking: z.checking),
+            if (sources.isNotEmpty) _Papers(sources),
             if (widget.padding != null && !z.note) ...[
               const SizedBox(height: AppSpacing.sm),
               SizedBox(
@@ -338,14 +405,6 @@ class _ZoneDetailsState extends State<ZoneDetails> {
                   z.updatedAt == null ? 'Kept up to date' : 'Updated ${_ago(z.updatedAt!)}',
                   style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
                 ),
-                if (sources.isNotEmpty)
-                  DetailsLink(
-                    label: sources.length == 1 ? '1 source' : '${sources.length} sources',
-                    icon: Iconsax.link_2,
-                    onTap: () => _showAll(context, 'How Saarthi knows', [
-                      for (final src in sources.take(12)) _SourceRow(src),
-                    ]),
-                  ),
               ],
             ),
             const SizedBox(height: AppSpacing.sm),
@@ -386,6 +445,7 @@ IconData _reasonIcon(String r) {
   final t = r.toLowerCase();
   if (RegExp(r'^(since )?(mon|tue|wed|thu|fri|sat|sun) \d').hasMatch(t)) return Iconsax.calendar_1;
   if (RegExp(r'^(reported by|only) ').hasMatch(t)) return Iconsax.document_text;
+  if (RegExp(r'^\d+ .+ reported here ').hasMatch(t)) return Iconsax.repeat;
   if (RegExp(r'traffic|slower|road|jam|blocked').hasMatch(t)) return Iconsax.car;
   if (RegExp(r'police|official|government|collector|authority|alert from').hasMatch(t)) {
     return Iconsax.shield_security;
@@ -412,16 +472,75 @@ void _showAll(BuildContext context, String title, List<Widget> children) => unaw
   ),
 );
 
-/// Who said it and when: "The Hindu · 21 Dec". The site's name when the publisher is not known.
-@visibleForTesting
-String sourceLine(Map<String, Object?> source) {
-  final host = Uri.tryParse('${source['url'] ?? ''}')?.host.replaceFirst('www.', '') ?? '';
+/// Whom an area concerns, or when.
+class _Whom extends StatelessWidget {
+  const _Whom(this.icon, this.word);
+
+  final IconData icon;
+  final String word;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: 7),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainer,
+        borderRadius: AppRadii.pillAll,
+        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 15, color: AppColors.primary),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              word,
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+DateTime? _printed(Map<String, Object?> source) => DateTime.tryParse('${source['published_at'] ?? ''}')?.toLocal();
+
+/// The publisher's name; the site's when that is not known.
+String _outlet(Map<String, Object?> source) {
   final outlet = '${source['outlet'] ?? ''}'.trim();
-  final at = DateTime.tryParse('${source['published_at'] ?? ''}')?.toLocal();
-  return [
-    if (outlet.isNotEmpty) outlet else if (host.isNotEmpty && host != 'news.google.com') host,
-    if (at != null) DateFormat('d MMM').format(at),
-  ].join('  ·  ');
+  if (outlet.isNotEmpty) return outlet;
+  final host = Uri.tryParse('${source['url'] ?? ''}')?.host.replaceFirst('www.', '') ?? '';
+  return host.isEmpty || host == 'news.google.com' ? 'News report' : host;
+}
+
+/// Who says so: the papers by name and day, the newest first.
+class _Papers extends StatelessWidget {
+  const _Papers(this.sources);
+
+  final List<Map<String, Object?>> sources;
+
+  static const _shown = 2;
+
+  @override
+  Widget build(BuildContext context) {
+    final all = [...sources]
+      ..sort((a, b) => (_printed(b) ?? DateTime(2000)).compareTo(_printed(a) ?? DateTime(2000)));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const _Heading('Who says so'),
+        for (final s in all.take(_shown)) _SourceRow(s),
+        if (all.length > _shown)
+          DetailsLink(
+            label: '${all.length - _shown} more',
+            onTap: () => _showAll(context, 'Who says so', [for (final s in all.take(12)) _SourceRow(s)]),
+          ),
+      ],
+    );
+  }
 }
 
 class _SourceRow extends StatelessWidget {
@@ -433,7 +552,9 @@ class _SourceRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final uri = Uri.tryParse('${source['url'] ?? ''}');
     final open = uri != null && uri.hasScheme;
-    final by = sourceLine(source);
+    final at = _printed(source);
+    final said = '${source['title'] ?? source['name'] ?? ''}'.trim();
+    final official = source['kind'] == 'official' || source['kind'] == 'authority';
     return InkWell(
       borderRadius: AppRadii.smAll,
       onTap: open ? () => unawaited(launchUrl(uri, mode: LaunchMode.externalApplication)) : null,
@@ -441,23 +562,43 @@ class _SourceRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
         child: Row(
           children: [
-            IconDisc(open ? Iconsax.link_2 : Iconsax.document_text, size: 28, iconSize: 15),
+            IconDisc(official ? Iconsax.shield_security : Iconsax.document_text, size: 32, iconSize: 16),
             const SizedBox(width: AppSpacing.md),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    '${source['title'] ?? source['name'] ?? source['kind'] ?? 'Source'}',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 13.5, color: AppColors.textPrimary),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          _outlet(source),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+                        ),
+                      ),
+                      if (at != null)
+                        Text(
+                          DateFormat('d MMM').format(at),
+                          style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                        ),
+                    ],
                   ),
-                  if (by.isNotEmpty)
-                    Text(by, style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                  if (said.isNotEmpty)
+                    Text(
+                      said,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 13, height: 1.35, color: AppColors.textSecondary),
+                    ),
                 ],
               ),
             ),
+            if (open) ...[
+              const SizedBox(width: AppSpacing.sm),
+              Icon(Iconsax.arrow_right_3, size: 14, color: AppColors.textSecondary),
+            ],
           ],
         ),
       ),
@@ -494,6 +635,7 @@ class _DayStrip extends StatelessWidget {
   Widget build(BuildContext context) {
     final start = DateTime(day.year, day.month, day.day);
     final mark = (day.hour * 2 + (day.minute >= 30 ? 1 : 0));
+    final used = {for (var i = 0; i < 48; i++) zone.levelAt(start.add(Duration(minutes: 30 * i + 15)))};
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -544,7 +686,7 @@ class _DayStrip extends StatelessWidget {
           spacing: AppSpacing.md,
           runSpacing: 4,
           children: [
-            for (final l in ZoneLevel.values)
+            for (final l in ZoneLevel.values.where(used.contains))
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [

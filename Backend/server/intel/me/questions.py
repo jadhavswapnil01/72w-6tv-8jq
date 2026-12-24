@@ -121,8 +121,8 @@ def choose(st: State, plan: Optional[Plan], before: list[Asked]) -> Optional[Cho
     return None
 
 
-def may_interrupt(st: State, c: Optional[Choice], before: list[Asked]) -> bool:
-    """Whether it is worth a notification now. On Home it stands in any case."""
+def may_interrupt(st: State, c: Optional[Choice], before: list[Asked], welcome: float = 0.0) -> bool:
+    """Whether it is worth a notification now. On Home it stands in any case. [welcome]: how much they like questions, -1 to 1."""
     now = st.at
     if c is None or c.standing or now.time() >= QUIET_FROM or now.time() < QUIET_TO:
         return False
@@ -137,7 +137,7 @@ def may_interrupt(st: State, c: Optional[Choice], before: list[Asked]) -> bool:
     here = st.place.since if st.place else None
     stopped = st.phase == "arriving" or here is not None and timedelta(minutes=2) <= now - here <= timedelta(minutes=20)
     cost = DISTURBS + (AGAIN_SOON if since < SOON else 0) + (AT_A_BREAK if stopped else BUSY if st.phase == "place" else 0)
-    return CATALOGUE[c.kind].worth > cost
+    return CATALOGUE[c.kind].worth > cost * (1 - 0.4 * welcome)
 
 
 # ----------------------------------------------------------------------------------------------- in words

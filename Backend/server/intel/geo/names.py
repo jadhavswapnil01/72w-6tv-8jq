@@ -158,8 +158,21 @@ _KIND = {w: kind for kind, words in {
     "station": "station junction terminus stand depot stop railway bus airport", "road": "road street marg chowk", "jail": "jail prison",
     "school": "school college university institute academy", "hospital": "hospital clinic", "hotel": "hotel resort restaurant cafe hostel",
     "bridge": "bridge", "dam": "dam", "statue": "statue putla memorial", "office": "office centre center", "stadium": "stadium",
-    "library": "library", "theatre": "theatre theater auditorium"}.items() for w in words.split()}
+    "library": "library", "theatre": "theatre theater auditorium", "cemetery": "cemetery graveyard crematorium"}.items() for w in words.split()}
+# What only bears the name of a sight: Tiger Hill cemetery is not Tiger Hill.
+_NAMESAKES = frozenset("cemetery road school hospital hotel station office jail library".split())
 _OFTEN_LEFT_OUT = frozenset("temple fort palace hill cave fall ghat".split())
+
+
+def kind_of(name: str) -> Optional[str]:
+    """What a sight is by the last telling word of its name: "Lamb's Rock" says nothing, "Catherine Falls" a fall."""
+    return next((_KIND[w] for w in reversed(_words(name)) if w in _KIND), None)
+
+
+def namesakes(a: str, b: str) -> bool:
+    """Whether one of the two is a road, a school or a hotel that is only called after the other."""
+    x, y = ({_KIND[w] for w in _words(n) if w in _KIND} for n in (a, b))
+    return bool((x ^ y) & _NAMESAKES)
 
 
 def same_sight(a: str, b: str, km: float, town_words: Iterable[str] = ()) -> bool:

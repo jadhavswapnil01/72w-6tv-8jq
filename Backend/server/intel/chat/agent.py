@@ -26,8 +26,10 @@ from ..llm import LLMError
 from ..kb import prefetch
 from ..llm.run import generate, image_part, quota_hit, run_text
 from ..me import keep as me_keep
+from ..me import likes
 from ..me import observe as me_observe
 from ..me import talk as me_talk
+from ..me import taste as taste_mod
 from ..me import words as me_words
 from ..me.state import State
 from ..models import ChatTurn
@@ -708,10 +710,12 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
         return
 
     mem = await memory.items(s, user_id)
+    ctx.taste = await likes.of(s, ctx.account_id) if ctx.account_id else None
+    own = bool(ctx.taste and (taste_mod.words(ctx.taste) or taste_mod.manner(ctx.taste)))       # an answer for them is not one for everybody
     # The same general question asked before in this city: answer at once (see answers.py for the guards).
     general = not (client_history or [r for r in rows if r not in again] or sure or want or images or ctx.guide or ctx.health)
     city_id = ctx.city.id if whereabouts.town_is_current(ctx) else None
-    if general and not mem and not again:
+    if general and not mem and not own and not again:
         try:
             hit = await answers.lookup(s, city_id, code, message)
         except Exception as exc:  # noqa: BLE001 - the cache never stops a chat
@@ -837,7 +841,7 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
     nexts = nexts or suggestions(ctx, emergency, talk)
     yield {"suggestions": nexts}
 
-    if (general and not mem and not earlier and not (plan and plan.items) and not ctx.trip and model and answers.askable(message)
+    if (general and not mem and not own and not earlier and not (plan and plan.items) and not ctx.trip and model and answers.askable(message)
             and answers.storable(ctx.used, ctx.lat is not None, ctx.blocks)):
         try:
             await answers.store(s, city_id, code, message, answer.strip(), shown, nexts, ctx.used)

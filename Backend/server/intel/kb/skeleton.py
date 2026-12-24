@@ -27,10 +27,10 @@ from ..cities import enrich, km, note
 from ..common import cache
 from ..common.http import client
 from ..geo import google, osm
-from ..geo.names import plain, same_sight, similar, spelt_alike, telling
+from ..geo.names import kind_of, namesakes, plain, same_sight, similar, spelt_alike, telling
 from ..models import City, Fact, KbSource, Place
 from ..web import wiki
-from . import wikitext
+from . import medical, wikitext
 
 logger = logging.getLogger(__name__)
 
@@ -120,24 +120,39 @@ async def known_places(lat: float, lng: float, bbox: Optional[list[float]] = Non
     return None if found is None else sum(int((x.get("tags") or {}).get("total") or 0) for x in found)
 
 
+def where(el: dict) -> tuple[Optional[float], Optional[float], Optional[list[float]]]:
+    """The middle of something on the map, and its box (south, west, north, east) when it is more than a point."""
+    if el.get("lat") is not None:
+        return el["lat"], el["lon"], None
+    b = el.get("bounds")
+    if not b:
+        return None, None, None
+    box = [round(float(b[k]), 5) for k in ("minlat", "minlon", "maxlat", "maxlon")]
+    large = max(box[2] - box[0], box[3] - box[1]) > 0.0004                    # some 40 m
+    return (b["minlat"] + b["maxlat"]) / 2, (b["minlon"] + b["maxlon"]) / 2, box if large else None
+
+
 async def osm_places(city: City) -> list[dict]:
     box = work_box(city.lat, city.lng, city.bbox)
     out: list[dict] = []
     for filters, kind in ((SIGHT_FILTERS, "sight"), (SERVICE_FILTERS, "service")):
-        q = "[out:json][timeout:60];(" + "".join(f"{f}{box};" for f in filters) + ");out center tags;"
+        q = "[out:json][timeout:60];(" + "".join(f"{f}{box};" for f in filters) + ");out bb tags;"
         found = await osm.overpass_or_none(q, ttl=7 * 86400)
         if found is None:
             raise SourceDown("the map service did not answer")
         for el in found:
             tags = el.get("tags") or {}
-            lat = el.get("lat") or (el.get("center") or {}).get("lat")
-            lng = el.get("lon") or (el.get("center") or {}).get("lon")
+            lat, lng, size = where(el)
             if lat is None:
                 continue
             name = tags.get("name:en") or tags.get("name") or ""
             cat = category_of(tags)
             if kind == "sight" and not re.search(r"[^\W\d_]", name):
                 continue                       # no name, or only the number of a cave
+            if cat in ("hospital", "clinic"):
+                cat = medical.kind(name, tags, cat)
+                if cat is None:
+                    continue                   # a scan centre, a blood bank, a vet
             if kind == "service" and not name:
                 name = {"atm": "ATM", "toilets": "Public toilet", "pharmacy": "Pharmacy", "fuel": "Fuel station",
                         "police": "Police", "hospital": "Hospital", "clinic": "Clinic"}.get(cat, cat.title())
@@ -147,9 +162,9 @@ async def osm_places(city: City) -> list[dict]:
                 "name": name[:255], "aliases": alt[:6], "category": cat, "lat": float(lat), "lng": float(lng),
                 "osm_id": f"{el['type'][0].upper()}{el['id']}", "wikidata": tags.get("wikidata"),
                 "wikipedia": tags.get("wikipedia"), "service": kind == "service",
-                "details": {k: tags[k] for k in ("opening_hours", "fee", "charge", "wheelchair", "phone",
+                "details": {**({"box": size} if size else {}), **{k: tags[k] for k in ("opening_hours", "fee", "charge", "wheelchair", "phone",
                                                   "website", "ele", "emergency", "operator", "denomination",
-                                                  "religion", "wikimedia_commons") if tags.get(k)},
+                                                  "religion", "wikimedia_commons") if tags.get(k)}},
                 "score": _score_tags(tags),
             })
     return out
@@ -167,6 +182,8 @@ def dedupe(places: list[dict]) -> list[dict]:
             keep.append(p)
         else:
             twin.setdefault("twins", []).append(p["osm_id"])
+            if p["details"].get("box"):
+                twin["details"].setdefault("box", p["details"]["box"])          # the pin of a lake, and the lake
             also = [p["name"]] if p["name"].lower() != twin["name"].lower() else []
             twin["aliases"] = list(dict.fromkeys(twin["aliases"] + also + p["aliases"]))[:8]
             twin["wikidata"] = twin.get("wikidata") or p.get("wikidata")
@@ -254,7 +271,7 @@ def merge_wikivoyage(places: list[dict], listings: list[dict], city: City) -> li
                 close = True               # no coordinates on one side: the name alone must match
             else:
                 close = km(p["lat"], p["lng"], li["lat"], li["long"]) < (1.5 if plain(p["name"]) == plain(li["name"]) else 0.6)
-            if close and (similar(p["name"], li["name"], city_words) or spelt_alike(p["name"], li["name"])):
+            if close and not namesakes(p["name"], li["name"]) and (similar(p["name"], li["name"], city_words) or spelt_alike(p["name"], li["name"])):
                 match = p
                 break
         wv = {k: li[k] for k in ("directions", "hours", "price", "content", "address", "phone", "url", "lastedit", "image")
@@ -330,6 +347,25 @@ def own_articles(places: list[dict], known: dict[str, dict]) -> None:
             p["wikipedia"] = f"en:{e['title']}"
 
 
+# What a sight's own name says it is, for the days the map does not answer.
+_BY_NAME = {"temple": "religious", "church": "religious", "mosque": "religious", "dargah": "religious", "synagogue": "religious",
+            "gurdwara": "religious", "ghat": "religious", "fort": "heritage", "palace": "heritage", "hill": "viewpoint", "cave": "nature",
+            "fall": "nature", "lake": "nature", "beach": "nature", "park": "park", "museum": "museum", "market": "market"}
+
+
+def by_name(things: dict[str, dict], places: list[dict]) -> list[dict]:
+    """Sights Wikidata knows around a town of which the map says nothing today: only those whose name tells what they are."""
+    have = {p.get("wikidata") for p in places}
+    out = []
+    for q, t in things.items():
+        what = _BY_NAME.get(kind_of(t["names"][0]) or "")
+        if what and q not in have:
+            out.append({"name": t["names"][0][:255], "aliases": t["names"][1:6], "category": what, "lat": t["lat"], "lng": t["lng"],
+                        "osm_id": None, "wikidata": q, "wikipedia": None, "service": False, "details": {"no_map": True},
+                        "score": min(0.5, 0.15 + math.log1p(t.get("links") or 0) / 10)})
+    return out
+
+
 def gone(rows: list[Place], now: set[str], *, wikivoyage: bool) -> list[Place]:
     """Places of earlier rounds that no source names any more: closed, the twin of another, or never a sight. A map that suddenly
     knows far fewer places did not answer in full, and then they stay. [now]: the keys of this round."""
@@ -338,8 +374,9 @@ def gone(rows: list[Place], now: set[str], *, wikivoyage: bool) -> list[Place]:
     lost = [r for r in mapped if r.osm_id not in now]
     if len(lost) > 0.4 * len(mapped):
         lost = []
+    lost += [r for r in here if not r.osm_id and (r.details or {}).get("no_map") and f"name:{plain(r.name)}" not in now]
     if wikivoyage:
-        lost += [r for r in here if not r.osm_id and "wikivoyage" in (r.details or {}) and f"name:{plain(r.name)}" not in now]
+        lost += [r for r in here if not r.osm_id and "no_map" not in (r.details or {}) and "wikivoyage" in (r.details or {}) and f"name:{plain(r.name)}" not in now]
     return lost
 
 
@@ -397,7 +434,8 @@ async def _source(s: AsyncSession, city_id: int, kind: str, ref: str, **kw) -> i
 
 
 async def build(city_id: int) -> dict:
-    """Creates or refreshes the city's places and text sources. Idempotent."""
+    """Creates or refreshes the city's places and text sources. Idempotent. When the map does not answer, a town nobody knows a place
+    of gets what the travel guide and Wikidata know; the map is asked again a few hours later. Any other town waits for the map."""
     async with db.session() as s:
         city = await s.get(City, city_id)
         if city is None:
@@ -407,7 +445,13 @@ async def build(city_id: int) -> dict:
         await enrich(city_id)
     async with db.session() as s:
         city = await s.get(City, city_id)
-        places = await osm_places(city)
+        mapped = True
+        try:
+            places = await osm_places(city)
+        except SourceDown:
+            if (await s.execute(select(Place.id).where(Place.city_id == city.id, Place.status == "active").limit(1))).first():
+                raise
+            places, mapped = [], False
         wv_text = await wiki.page_wikitext(city.wikivoyage_title) if city.wikivoyage_title else None
         listings = list(wikitext.listings(wv_text)) if wv_text else []
         places = dedupe(places)
@@ -431,8 +475,15 @@ async def build(city_id: int) -> dict:
                 before = existing.get(p.get("osm_id") or f"name:{plain(p['name'])}")
                 p["wikidata"] = p.get("wikidata") or (before.wikidata_qid if before else None)
         places = adopt(places, things or {}, city_words)
+        if not mapped:
+            places += by_name(things or {}, places)
+            if not places:
+                raise SourceDown("neither the map nor Wikidata answered")
         sights = sorted([p for p in places if not p["service"]], key=lambda p: -p["score"])
         own_articles(sights, await wiki.entities([p["wikidata"] for p in sights if p.get("wikidata")][:200]))
+        for p in sights:
+            if wiki.english(p.get("wikipedia")):
+                p["details"]["wikipedia"] = p["wikipedia"]
         with_wiki = [p for p in sights if wiki.english(p.get("wikipedia"))][:80]
         few = asyncio.Semaphore(4)
 
@@ -442,7 +493,6 @@ async def build(city_id: int) -> dict:
         views = await asyncio.gather(*(read(p) for p in with_wiki))
         for p, v in zip(with_wiki, views):
             p["details"]["wikipedia_views"] = v
-            p["details"]["wikipedia"] = p["wikipedia"]
             p["score"] += min(0.5, math.log1p(v) / math.log(2_000_000) * 0.5)
         for p in sights:
             if p["category"] in ("transport", "accommodation"):
@@ -505,7 +555,8 @@ async def build(city_id: int) -> dict:
                 {"place_id": heir.id} if heir else {"status": "outdated"}))
         if city.kb_status == "none":
             city.kb_status = "skeleton"
-        await note(s, city, kb_skeleton_at=datetime.now(timezone.utc).isoformat(), kb_half=things is None)
+        await note(s, city, kb_skeleton_at=datetime.now(timezone.utc).isoformat(), kb_half=things is None or not mapped,
+                   kb_no_map=not mapped)
         await s.commit()
     out = {"city": city.name, "places": len(places), "sights": len(sights), "listings": len(listings),
            "created": created, "updated": updated, "gone": len(dropped)}

@@ -119,6 +119,37 @@ Future<void> _openCite(BuildContext context, PackCite c) async {
   if (!ok && context.mounted) AppFeedback.error(context, 'Could not open the source.');
 }
 
+/// Opens [url] in the browser of the phone.
+Future<void> openPage(BuildContext context, String url) async {
+  final uri = Uri.tryParse(url);
+  final ok = uri != null && uri.hasScheme && await launchUrl(uri, mode: LaunchMode.externalApplication);
+  if (!ok && context.mounted) AppFeedback.error(context, 'Could not open the page.');
+}
+
+/// Whose words stand above it, a tap from the page they were taken from. [short]: beside other buttons.
+class SourceLink extends StatelessWidget {
+  const SourceLink(this.from, {super.key, this.short = false});
+
+  final GuideSource from;
+  final bool short;
+
+  @override
+  Widget build(BuildContext context) => TextButton.icon(
+    style: TextButton.styleFrom(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+      visualDensity: VisualDensity.compact,
+      foregroundColor: AppColors.textSecondary,
+    ),
+    onPressed: () => unawaited(openPage(context, from.url)),
+    icon: const Icon(Iconsax.document_text, size: 15),
+    label: Text(
+      short ? from.label : ['From ${from.label}', ?from.licence].join(', '),
+      maxLines: short ? 1 : 2,
+      overflow: TextOverflow.ellipsis,
+    ),
+  );
+}
+
 /// A place's card: what it is, tickets and timings, tips and warnings, what the sources say, and
 /// the way there.
 Future<void> showPlaceSheet(
@@ -331,6 +362,18 @@ class _PlaceSheetState extends State<_PlaceSheet> {
             text: about,
             style: TextStyle(fontSize: 14, height: 1.5, color: AppColors.textPrimary),
           ),
+          if (p.from != null || p.official != null)
+            Wrap(
+              children: [
+                if (p.from case final from?) SourceLink(from),
+                if (p.official case final page?)
+                  DetailsLink(
+                    label: 'Official page',
+                    icon: Iconsax.global,
+                    onTap: () => unawaited(openPage(context, page)),
+                  ),
+              ],
+            ),
         ],
         if (reach != null) ...[
           const SizedBox(height: AppSpacing.md),

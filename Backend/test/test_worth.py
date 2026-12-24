@@ -5,9 +5,10 @@ from pathlib import Path
 
 import pytest
 
+from server.intel import alerts
 from server.intel.llm.run import wire_schema
 from server.intel.models import Event, Signal, Zone
-from server.intel.signals import events, extract, reading, worth, zones
+from server.intel.signals import events, extract, reading, whom, worth, zones
 from server.intel.signals.taxonomy import CATEGORIES
 
 NOW = datetime(2026, 12, 23, 14, 0, tzinfo=timezone.utc)
@@ -85,7 +86,7 @@ def test_a_closed_story_that_is_told_on_is_judged_again():
         ev.status, ev.last_signal_at, ev.n_signals = "over", NOW - timedelta(days=quiet_days), 1
         sig = Signal(category="traffic", summary="The market road stays closed", time_start=NOW - timedelta(hours=5), severity=0.5, confidence=0.6,
                      time_end=NOW + timedelta(hours=ends_in), tourist_relevance=0.5)
-        events._join(ev, sig, None, {"r": 0.6, "s": 0.6, "url": "https://paper.test/a", "outlet": "Paper"}, NOW)
+        events.join(ev, sig, None, {"r": 0.6, "s": 0.6, "url": "https://paper.test/a", "outlet": "Paper"}, NOW)
         return ev.status
     assert told_on(quiet_days=0.2, ends_in=40) == "checking"      # it goes on after all
     assert told_on(quiet_days=3, ends_in=-2) == "checking"        # nobody had spoken of it for days
@@ -180,9 +181,10 @@ def test_robberies_count_together_and_only_what_a_visitor_can_meet():
     snatched = _event("street_crime", 50, "A gold chain was pulled from a pilgrim at the market")
     stolen = _event("street_crime", 20, "A purse was stolen at the market")
     stabbed, home = _event("violent_crime", 10, "A man was stabbed at the market"), _event("street_crime", 5, "Burglars broke into a flat")
-    assert worth.alike_near(mugged, [snatched, stolen, stabbed, home], NOW) == (2, False)      # the theft is newer and carries the area
-    assert worth.alike_near(stolen, [snatched, mugged, stabbed, home], NOW) == (2, True)
-    assert worth.alike_near(stabbed, [snatched, mugged, stolen, home], NOW) == (0, True)
+    near = lambda ev, *others: (lambda p: (p.others, p.newest))(worth.alike_near(ev, list(others), NOW))  # noqa: E731
+    assert near(mugged, snatched, stolen, stabbed, home) == (2, False)      # the theft is newer and carries the area
+    assert near(stolen, snatched, mugged, stabbed, home) == (2, True)
+    assert near(stabbed, snatched, mugged, stolen, home) == (0, True)
 
 
 def test_what_is_over_still_teaches_when_the_place_stays_as_it_is():
@@ -204,3 +206,18 @@ def test_a_scam_by_phone_is_told_under_its_own_name():
     assert zones._title(ev, CATEGORIES["scam"], "note") == "Scams: digital arrest"
     assert zones._title(ev, CATEGORIES["scam"], "explicit") == "Scams: Testpur East"
     assert "1930" in zones._advice_for(ev, CATEGORIES["scam"], "note", None)
+
+
+def test_a_night_only_risk_is_quiet_at_noon_and_told_to_everybody_after_dark():
+    noon = datetime(2026, 12, 23, 6, 30, tzinfo=timezone.utc)
+    ev = _event("harassment", 40, "Men follow women from the bus stand to the lane every night")
+    ev.evidence = [reading.entry(ev, worth.Reading(state="again", do="careful", who=["women", "night"]), "a-model", noon)]
+    dark = whom.only_after_dark(["women", "night"], ev.category)
+    steps, _, until = zones.schedule(ev, CATEGORIES[ev.category], noon, False, may_be_danger=False, dark=dark)
+    z = Zone(id=1, kind="explicit", level="avoid", schedule=steps, valid_until=until, center_lat=18.5, center_lng=73.8, radius_m=150, confidence=0.8)
+    told = lambda at: alerts.score(z, {"lat": 18.5, "lng": 73.8, "pos_at": at.isoformat()}, at)  # noqa: E731
+    assert told(noon) is None
+    after_dark = told(noon + timedelta(hours=9))["relevance"]
+    # Whoever it does not concern still finds it in the app; it only does not ring.
+    assert after_dark * whom.factor(["women", "night"], {"women": False}) >= alerts.INBOX_AT
+    assert whom.factor(["women", "night"], {}) == whom.factor(["two-wheelers"], {"women": False}) == 1.0

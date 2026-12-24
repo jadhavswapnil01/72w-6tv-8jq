@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/places/free_picture.dart';
 import '../../../core/places/place_photos.dart' show PhotoPlace;
+import '../../../core/session/session_manager.dart';
 import '../../ai/assistant/chat_v2_api.dart';
 import '../city_pack.dart';
 
@@ -78,6 +79,8 @@ class TourStop {
     required this.points,
     required this.story,
     this.lookFor,
+    this.lat,
+    this.lng,
   });
 
   factory TourStop.fromJson(Map<String, Object?> j) => TourStop(
@@ -89,6 +92,8 @@ class TourStop {
     ],
     story: '${j['story'] ?? ''}'.trim(),
     lookFor: _text(j['look_for']),
+    lat: (j['lat'] as num?)?.toDouble(),
+    lng: (j['lng'] as num?)?.toDouble(),
   );
 
   final String title;
@@ -96,6 +101,9 @@ class TourStop {
   final List<String> points;
   final String story;
   final String? lookFor;
+
+  /// Where it stands, when the map knows it by name.
+  final double? lat, lng;
 
   /// What the audio guide says at this stop.
   String spoken(int n) => [
@@ -208,15 +216,20 @@ class TourMissing extends TourState {
 /// Fetches tours, keeps each one on the phone (museum basements rarely have signal), and
 /// remembers which stops the traveller has seen.
 class Tours {
-  Tours._();
+  Tours._() {
+    SessionManager.instance.onWipe('stories heard', () {
+      for (final h in _heard.values) {
+        h.value = const {};
+      }
+    });
+  }
 
   static final instance = Tours._();
 
   static const _poll = Duration(seconds: 4);
   static const _patience = 45; // polls: three minutes
 
-  Future<File> _file(int placeId) async =>
-      File('${(await getApplicationSupportDirectory()).path}/tours/$placeId.json');
+  Future<File> _file(int placeId) async => File('${(await getApplicationSupportDirectory()).path}/tours/$placeId.json');
 
   Future<Map<String, Object?>?> _saved(int placeId) async {
     try {
@@ -318,27 +331,43 @@ class Tours {
     ];
   }
 
-  static String _seenKey(int placeId) => 'tour_seen_$placeId';
+  static const _seen = 'tour_seen_';
+  final _heard = <String, ValueNotifier<Set<int>>>{};
 
-  Future<Set<int>> seen(int placeId) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      return {for (final s in prefs.getStringList(_seenKey(placeId)) ?? const <String>[]) ?int.tryParse(s)};
-    } catch (_) {
-      return {};
-    }
-  }
+  /// The stops of a tour or a walk that were heard or seen ([TourPlan.key]), kept on the phone.
+  ValueNotifier<Set<int>> heard(String key) => _heard.putIfAbsent(key, () {
+    final out = ValueNotifier<Set<int>>(const {});
+    unawaited(() async {
+      try {
+        final kept = (await SharedPreferences.getInstance()).getStringList('$_seen$key');
+        if (kept != null && kept.isNotEmpty) out.value = {...out.value, for (final s in kept) ?int.tryParse(s)};
+      } catch (_) {}
+    }());
+    return out;
+  });
 
-  Future<void> setSeen(int placeId, Set<int> stops) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setStringList(_seenKey(placeId), [for (final s in stops) '$s']);
-    } catch (_) {}
+  void setHeard(String key, Set<int> stops) {
+    heard(key).value = stops;
+    unawaited(() async {
+      try {
+        await (await SharedPreferences.getInstance()).setStringList('$_seen$key', [for (final s in stops) '$s']);
+      } catch (_) {}
+    }());
   }
 }
 
 /// Places Saarthi guides at (server kb/tour.py TOUR_KINDS).
 const tourKinds = {
-  'museum', 'heritage', 'religious', 'sight', 'viewpoint', 'nature', 'park', 'zoo', 'activity', 'trek',
-  'monument', 'garden',
+  'museum',
+  'heritage',
+  'religious',
+  'sight',
+  'viewpoint',
+  'nature',
+  'park',
+  'zoo',
+  'activity',
+  'trek',
+  'monument',
+  'garden',
 };

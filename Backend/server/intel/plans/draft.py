@@ -20,6 +20,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..cities import km, norm
 from ..geo import names
 from ..kb import guide, pictures
+from ..me import likes
+from ..me.taste import hours_of
 from ..models import City, Fact, Place, Zone
 from ..now import OUTDOOR, _bad_zone, _zones_near
 from ..trips.advice import EARLY_MIN
@@ -80,6 +82,7 @@ class Ask:
     on_time: bool = False                               # the next step stays the next one: they are on their way since [when.start]
     fit: bool = False                                   # the day runs late: what no longer fits is left out, the least important first
     own: set[str] = field(default_factory=set)          # what they put there themselves, by key: it goes last
+    taste: Any = None                                   # me/taste.py Taste: what they like, from what they did
 
 
 @dataclass
@@ -92,6 +95,7 @@ class Town:
     weather: dict[str, dict] = field(default_factory=dict)
     fits: dict[int, float] = field(default_factory=dict)        # how well a place fits the wishes, 0 to 1
     liked: dict[int, float] = field(default_factory=dict)       # and what they like in general
+    suits: dict[int, Any] = field(default_factory=dict)         # me/taste.py Fit: how well it suits them, and why
     named: set[int] = field(default_factory=set)
     others: list[Stop] = field(default_factory=list)            # places that only Google knows
 
@@ -314,9 +318,11 @@ def _value(p: Any, town: Town, ask: Ask, wished: set[str], wet: bool, climb: boo
     v = 0.3 + 0.7 * min(1.0, p.popularity or 0) + (0.1 * (p.rating - 4) if p.rating else 0)
     if HIDDEN.search(ask.wishes):
         v = 0.95 - 0.5 * min(1.0, p.popularity or 0)
+    elif ask.taste and ask.taste.theirs("hidden"):       # quiet places come closer to the famous ones, or fall further behind
+        v -= 0.4 * ask.taste["hidden"] * min(1.0, p.popularity or 0)
     if wished or town.fits:
         v = 0.75 * v + 0.6 * max(town.fits.get(p.id, 0.0), 0.9 if p.category in wished else 0.0)
-    v += 0.25 * town.liked.get(p.id, 0.0)
+    v += 0.25 * town.liked.get(p.id, 0.0) + (0.35 * town.suits[p.id].score if p.id in town.suits else 0)
     if f"p{p.id}" in ask.before:
         v += 0.4
     if wet:
@@ -337,13 +343,14 @@ def _ends(rows: Iterable[dict]) -> int:
 def _window(ask: Ask, trip: _Trip, day: date, now: datetime, over: int) -> tuple[int, int]:
     """From when to when the day is planned. [over]: when what has begun of it ends."""
     start, end = ask.when.start, ask.when.end
+    begins, ends = hours_of(ask.taste) if ask.taste else (None, None)
     if start is None:
-        start = 9 * 60 + 30 if ask.pace == "easy" else WHOLE[0]
+        start = begins or (9 * 60 + 30 if ask.pace == "easy" else WHOLE[0])
     if day == now.date():
         start = max(start, over, 0 if ask.on_time and ask.order else _soon(now))
     start = max(start, trip.start or 0)
     if end is None:                                      # who begins in the afternoon goes on into the evening
-        end = max(WHOLE[1], min(22 * 60, start + 240)) if start >= 16 * 60 else WHOLE[1]
+        end = max(WHOLE[1], min(22 * 60, start + 240)) if start >= 16 * 60 else ends or WHOLE[1]
     return start, min(end, trip.end or 24 * 60)
 
 
@@ -428,7 +435,7 @@ def _one_day(town: Town, ask: Ask, day: date, now: datetime, here: Optional[Poin
             continue
         if p.id not in town.named and any(names.same_place(w, p.name, *towns) for w in ask.without):
             continue
-        if p.id not in town.named and km(p.lat, p.lng, city.lat, city.lng) > AROUND_KM:
+        if p.id not in town.named and (km(p.lat, p.lng, city.lat, city.lng) > AROUND_KM or p.id in town.suits and town.suits[p.id].never):
             continue
         if town.zones and (z := _bad_zone(p.lat, p.lng, town.zones, morning)) is not None:
             if p.id in town.named:
@@ -577,7 +584,8 @@ async def read_town(s: AsyncSession, city: City, ask: Ask, *, said: str = "", na
     if more:
         places += list((await s.execute(seen.where(Place.id.in_(more), Place.category.notin_((*guide.SERVICE, "accommodation"))))).scalars())
     places += [p for p in named if p.id not in {x.id for x in places}]
-    town = Town(city, places, fits=fits, liked=liked, named={p.id for p in named} | named_in(said, places, *towns))
+    town = Town(city, places, fits=fits, liked=liked, named={p.id for p in named} | named_in(said, places, *towns),
+                suits={} if ask.only is not None else await likes.fits(s, ask.taste, places))
     topics = ("hours", "tickets", "duration", "best_time") + (("accessibility", "tips", "warnings") if ask.gentle else ())
     for f in (await s.execute(select(Fact).where(Fact.place_id.in_([p.id for p in places]), Fact.status.in_(("active", "conflicting")),
                                                  Fact.topic.in_(topics))
@@ -736,6 +744,8 @@ def _row(town: Town, m: Made, i: int, v: Visit, diet: str) -> dict:
         if ticket is not None:
             row["ticket"] = f"₹{ticket}" if ticket else "Free"
         row["note"] = " · ".join(x for x in (f"Open until {row['closes']}" if "closes" in row else None, row.get("ticket")) if x)
+        if it is None and p.id in town.suits:
+            row["why"] = town.suits[p.id].reason
     elif it is None and s.lat is not None:
         row.update(icon="place", gplace=s.key[2:] if s.key.startswith("g:") else None)
     return {k: x for k, x in row.items() if x not in (None, "")}

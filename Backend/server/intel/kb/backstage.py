@@ -120,7 +120,7 @@ async def _sections(s: AsyncSession, c: City) -> list[dict]:
         g, facts = there.get(slug), len(pools[slug])
         out.append({"slug": slug, "title": title, "icon": icon, "facts": facts, "version": g.version if g else 0,
                     "updated_at": _iso(g.updated_at) if g else None,
-                    "state": ("written" if len(g.body or "") > WRITTEN else "short") if g else "waits" if facts >= guide.ENOUGH else "few"})
+                    "state": "first" if g and not g.fact_ids else ("written" if len(g.body or "") > WRITTEN else "short") if g else "waits" if facts >= guide.ENOUGH else "few"})
     return out
 
 

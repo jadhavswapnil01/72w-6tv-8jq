@@ -166,6 +166,7 @@ class Zone(IntelBase):
     valid_from = Column(DateTime(timezone=True))
     valid_until = Column(DateTime(timezone=True))
     reasons = Column(JSONB, nullable=False, default=list)    # ["3 reports of chain snatching after 9 pm", ...]
+    who = Column(JSONB)                                       # whom it concerns most: ["women", "night"] (signals/worth.py WHO)
     sources = Column(JSONB, nullable=False, default=list)
     h3_cells = Column(ARRAY(String))                          # diffuse zones: the cells they were built from
     fingerprint = Column(String(40))                          # hash of what phones see; unchanged = no new seq
@@ -547,6 +548,29 @@ class MePause(IntelBase):
     since = Column(DateTime(timezone=True), nullable=False)
 
 
+class TasteRow(IntelBase):
+    """What somebody did that says what they like, and what they set themselves (intel/me/likes.py)."""
+    __tablename__ = "tastes"
+
+    user_id = Column(String(64), primary_key=True)                   # the same hash as in chat rows
+    at = Column(DateTime(timezone=True), nullable=False)
+    paused = Column(Boolean, nullable=False, default=False)          # what is known counts, nothing new is learned
+    own = Column(Integer, nullable=False, default=0)                 # how many signs of their own there are
+    body = Column(LargeBinary, nullable=False)                       # encrypted
+
+
+class PersonaKind(IntelBase):
+    """A kind of traveller found in what many people like (intel/me/kinds.py): numbers of a group, of nobody in it."""
+    __tablename__ = "persona_kinds"
+
+    id = Column(Integer, primary_key=True)
+    at = Column(DateTime(timezone=True), nullable=False)
+    name = Column(String(120), nullable=False)
+    state = Column(String(10), nullable=False, default="proposed")   # proposed | used | refused; only "used" is
+    people = Column(Integer, nullable=False)
+    start = Column(JSONB, nullable=False)                            # {taste: where somebody of this kind begins}
+
+
 class Trip(IntelBase):
     """A trip that is over (intel/trips/store.py). What is on and what is to come stays in the traveller's own profile."""
     __tablename__ = "trips"
@@ -592,9 +616,13 @@ class MeQuestion(IntelBase):
 # Statements create_all cannot express; all idempotent.
 POST_CREATE_SQL = [
     "CREATE INDEX IF NOT EXISTS ix_kb_chunks_embedding ON kb_chunks USING hnsw (embedding vector_cosine_ops)",
+    "CREATE INDEX IF NOT EXISTS ix_kb_chunks_place ON kb_chunks (place_id) WHERE kind = 'place'",
     "CREATE INDEX IF NOT EXISTS ix_chat_cache_embedding ON chat_cache USING hnsw (embedding vector_cosine_ops)",
     "CREATE INDEX IF NOT EXISTS ix_places_name_trgm ON places USING gin (lower(name) gin_trgm_ops)",
     "CREATE INDEX IF NOT EXISTS ix_cities_name_trgm ON cities USING gin (lower(name) gin_trgm_ops)",
     "CREATE INDEX IF NOT EXISTS ix_facts_key ON facts (city_id, place_id, key)",
     "ALTER TABLE guide_sections ADD COLUMN IF NOT EXISTS points JSONB",
+    # Asked first: the bare statement would wait for every reader of the areas at each start.
+    "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'zones' "
+    "AND column_name = 'who') THEN ALTER TABLE zones ADD COLUMN who JSONB; END IF; END $$",
 ]

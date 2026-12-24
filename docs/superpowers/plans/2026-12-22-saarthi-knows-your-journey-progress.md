@@ -12,9 +12,11 @@
 | R2 Answers you can trust (3.2.0) | Merged and live since 23 December 2026, pull request 23; our own taught models (2.14) follow without a deploy |
 | R3 Foundations (3.3) | 3.3.0 to 3.3.3 merged and live since 23 December 2026 (pull requests 24, 25, 26): flows, thumbs and what the owner asked for on the way. 3.3.4 (27) writes the whole answer first and its cards after it. The clock (28) and the server side of the developer section (29) are live since 24 December, its pages with 3.3.7 (30). 3.3.8 (31) brings the plan for a day, 3.3.9 (32) photos of sights, the numbered pins and the new judgement of areas |
 | R4 Saarthi understands (3.4) | Built and tested, pull request 34, live since 24 December. Behind the switch `understanding` (first only the developer), except the train ticket card, which everybody gets. Open: the two steps of 4.5 that need our own taught models on the phone |
-| R5 The new Trip page (3.5) | Done (5.1 to 5.6); the last part is in #37 |
-| R6 Map and live directions (3.6) | Under way: roads by zoom and day (6.1) the one place card (6.2), the journey sheet (6.3) what the map shows (6.4) and the way you are on (6.5) done |
-| R7 to R10 | Not started, but for the judgement of areas (7.1); each task is read again against the code before it begins |
+| R5 The new Trip page (3.5) | Done (5.1 to 5.6), merged with pull requests 35 to 37 on 24 December |
+| R6 Map and live directions (3.6) | Done: roads by zoom and day (6.1), the one place card (6.2), the journey sheet (6.3), what the map shows (6.4) and the way you are on (6.5) merged with pull request 37; cell towers from country files (6.6) follow with 3.6.0 (pull request 38) |
+| R7 Risk zones and guides (3.7) | 7.1 live since 3.3.9; the same happening or another (7.2), for whom and the new card (7.3), judged once more and the page Risk (7.4), guides that fill up (7.5), walks that talk by themselves (7.6) are in pull request 38. Open: the first step of 7.2, which needs a taught model of our own |
+| R8 Taste (3.8) | The numbers (8.1), what teaches them (8.2), where they are used (8.3), the page (8.4) and the search for more types (8.5) are done, in pull request 38 |
+| R9 and R10 | Not started; each task is read again against the code before it begins |
 
 R2, task by task:
 
@@ -406,6 +408,101 @@ Each line: what was decided, why, and what it costs if it was wrong.
   are told they left it.
 - By car the time counts the traffic, 1,100 requests a day (35,000 a month are free in India), after that without.
 
+**6.6 Cell towers from country files**
+- Not in MySQL, as planned, but in a file of their own (`storage/cells/india.db`), built aside and put in place at once: hundreds of thousands
+  of rows would be written anew each week and be in every nightly backup. What is gone from the files is gone here, without deleting.
+- Once a week instead of daily: phones keep a tile for 30 days. A file with less than half of the towers known before is refused.
+- A position rounded to two decimals never claims to be better than 800 m. A tracking area has one middle for the whole country; before, each
+  tile had its own and the last one read won. Towers five travellers' measurements placed go before the files.
+- Tried against a stand-in with 500,000 towers: 6 s, 47 MB; a tile of a big town 440 kB. A refused, cut or tiny file leaves the old one, and no
+  message holds the key. The real answer for India's files is only seen on the server.
+
+### R7
+
+**7.2 The same happening or another**
+- The question goes to Google's small models, not to one of our own: neither the meaning model nor a small reranker on the laptop told close
+  pairs apart better than the words. Measured on 120 invented pairs, 24 of them written after the question: words 67 right and 11 joined
+  wrongly, 3.5 Flash-Lite 111 and 5, 3.1 Flash-Lite 104 and 4. Gemma did not answer.
+- Asked from 0.15 to 0.88 instead of 0.4 to 0.7: two reports of one accident often share hardly a word, two thefts at one temple nearly all.
+- "Our news judge reads every headline first" stays open until we have taught one (as 2.14).
+- Three accidents at one bend in 90 days make it a place to be careful for 60 days; one crash does not.
+
+**7.3 For whom, and the new card**
+- Whom a story concerns only makes an alert louder or quieter (1.25 or 0.5). The area stays on the map and in the inbox for everybody, and
+  no text ever says who somebody is. The profile is opened when an alert is about to go out, and kept nowhere.
+- What matters only after dark is no area by day and is told when it begins. Before, one that was found at noon was never told.
+- Somebody riding past gets no push for what lies beside the way at that moment; it waits in the inbox.
+
+**7.4 Judged once more**
+- Areas were drawn anew by the rules of the day all along, also in towns on hold. What was missing there: a model that reads the stories.
+  Each town is read once whenever `worth.RULE` is raised.
+- Developer > Risk works with the same function that draws the map (`zones.judged`), so it cannot say something else than the app shows. The
+  marks are kept with the story. It showed at once that "near the school gate" was read as a private matter by the word lists; mended.
+- GDELT's files come every 15 minutes, English and all other languages, about 11 MB together, and are read in half a second. Kept is what names
+  an Indian town, for four days, in a file of its own. Until two days are together (and for the first look at a new town) the old question is
+  asked, in a queue that keeps 5.2 s between two askers on all workers and rests for a minute after a refusal.
+- No test was added for the queue (the owner's rule); tried by hand: nine at once came 0.4 s apart, and one after a refusal waited.
+
+**7.5 Guides that fill up**
+
+- `kb/first.py` writes level 1 without a model, `kb/medical.py` decides what a hospital is, `kb/official.py` finds the page of
+  the ministry. The job `new_guides` looks every three minutes for a town in use that has nothing yet. Tried with the real
+  sources: Ooty 26 s (26 sights told, 6 topics), Coonoor 69 s, Karjat 92 s, Hampi without the map service 12 s (39 sights,
+  20 told, 7 topics, 16 official pages). Nearly all of the time is the map service.
+- Ruling: official tourism pages are only linked. Incredible India's terms and Tamil Nadu's forbid copies and adaptations;
+  other states' sites were not read one by one. If one gives its consent, its texts can be read like Wikivoyage's.
+- Ruling: prices and phone numbers are left out of first texts, because those pages rarely say of when they are.
+- Ruling: when the map service is down on all mirrors, a new town starts from Wikidata and Wikivoyage and asks the map
+  again a few hours later. A town that already has places waits instead.
+- Ruling: "ready" is 8 sections and 40 places, but a small town whose map was read whole is ready with what there is.
+- Not tried yet: the look-up of hospitals with the real Google key (it is on the server only).
+
+**7.6 Walks that talk by themselves**
+- `kb/walks.py` finds up to three walks of three to eight sights in a guide, the shortest way past them (exact, no model): Ooty 7 sights in
+  4 km and 3 in 750 m, Hampi 3 in 800 m. `kb/spots.py` asks the map what stands inside a sight and gives the stops of its tour their place:
+  at Shaniwar Wada all five gates it names were found under the names a guide uses ("Delhi Gate" is "Delhi Darwaja").
+- On the phone: `tour_follow.dart` decides when a story begins, `guide_voice.dart` lets the phone's own voice read it into a sound file first,
+  so that it can be wound back, made faster and waits during a call, `guide_walk.dart` keeps the walk going in the pocket.
+- Ruling: a park, a fort or a lake is reached at its edge, not at the pin in its middle; a sight without a known size a little earlier than
+  25 m. A position that may be 50 m off begins nothing.
+- Ruling: a story is never cut off by the next stop. Paused, nothing begins by itself. After 25 minutes without a step it rests.
+- Ruling: away from the walk "Listen in order" is the first button; a tour whose stops the map does not know is told in order, as before.
+- Ruling: the distance spoken ("about 400 metres to the south") is our own straight line between two positions. Google's times are not
+  spoken, as its terms ask.
+- Ruling: no committed tests, as the owner asked. The five cases of the plan were walked through in a temporary test with real sights of Ooty.
+- Not tried yet: the sound files, a call and the pocket on a real phone.
+
+### R8
+
+**8.5 More kinds of travellers** (`intel/me/kinds.py`)
+
+- Any crowd can be split into groups, so a kind is only what stands out more than everything found when the same likes are dealt out to the same
+  people at random. Tried on invented people: three real groups among 300 and among 750 are found, two among 3,200 as well; in 300 and 900
+  people without groups, and with one group of 12, nothing.
+- It looks every week instead of every month; what was used or refused is not proposed again. Developer > "Kinds of travellers" says how many
+  people there are so far.
+- After a yes, somebody with 3 to 19 signs that point the same way starts from the kind, by the same shrinking share as from girl or boy. It is
+  never given as a reason.
+
+**8.1 to 8.4 Taste**
+
+- 40 tastes and habits from -1 to 1 (`intel/me/taste.py`), read anew each time from what somebody did (`intel/me/likes.py`), so a sign loses half
+  its weight in 120 days without a job. One encrypted row for each account; it goes with the account and is in the copy of one's data.
+- Girl and boy start differently in taste as well, as the owner decided. I found no study that says which sights men and women in India like, so
+  these steps are the smallest (at most 0.09 of 1). They count 30 % at first, 5 % from 20 own signs, and are never given as a reason.
+- What a place is for: a small model says it once for each sight while the guide is written, with words as the second choice. On 245 sights marked
+  by hand: words are right in 92 % of what they say and find 55 % of what is there, 3.5 Flash-Lite 75 and 75, 3.1 Flash-Lite 83 and 74. On the sights
+  marked after the words were fixed: 93 and 46, 82 and 72, 78 and 74. 3.1 is asked first.
+- Order for 1,500 invented people after 2, 4 and 8 liked places (1 is perfect, 0.5 is chance): tastes alone 0.68, 0.74, 0.76; likeness by meaning
+  alone 0.69, 0.75, 0.79; both 0.72, 0.78, 0.81. Both are used.
+- Diet and "nothing to climb" are rules; no tap changes them. "Wrong place" on a thumb says nothing about taste, "Not my kind" does.
+- The phone keeps a copy and orders Explore and "Around" with the same sum, so that works without internet. A sign-out clears it.
+- No question before learning starts (the owner's decision 4). The page says what is learned, pauses and deletes it. Under 18 nothing is learned.
+- By the owner's rule on tests these were tried by hand: scripts against a real Postgres, drawings of the page in both looks, empty, offline and
+  with large text.
+- Found on the way: every message with a button ("Undo") stayed until it was swiped away. It goes after six seconds now, and stays with a screen
+  reader.
+
 ### The conversation (asked for on 24 December 2026)
 
 - "Ok" after "let's figure out dinner" did nothing: the word was always small talk, so nothing could be looked up, and nothing knew what
@@ -434,7 +531,6 @@ Each line: what was decided, why, and what it costs if it was wrong.
 - "I will keep an eye on the weather" is not caught as a promise.
 - The offline assistant's own claims are not checked.
 - One crash told in two very different ways can stay two events until R7.
-- Travel-style picks not yet sent stay on a shared phone after sign-out until R8.
 - "@saarthi" in groups still uses the old router.
 - For R7: Google News can carry a wrong article date; many headlines do not concern travellers.
 - For 5.1: a plan under way goes by the clock; now that visits are known, what they really saw should count.

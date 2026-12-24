@@ -49,7 +49,9 @@ TASKS: dict[str, TaskSpec] = {
                             timeout_s=90, version="2", notes="ten news events in, what each one is out (signals/reading.py)"),
     "official_alert": TaskSpec(SMALL + LITE[:1], max_tokens=1200, cache_ttl=3 * 86400, safety_off=True),
     "resolve_place": TaskSpec(SMALL, max_tokens=500, cache_ttl=30 * 86400),
-    "same_event": TaskSpec(SMALL, max_tokens=400, cache_ttl=86400),
+    # Measured on 24 December 2026 on 120 pairs (test/same_stories.json): 3.5 has 111 right and joins 5 wrongly, 3.1 104 and 4, the
+    # words of the stories alone 67 and 11; Gemma did not answer once.
+    "same_event": TaskSpec(LITE[:2], max_tokens=1500, temperature=0.0, cache_ttl=7 * 86400, safety_off=True, timeout_s=60, version="3", notes="eight new stories in, the earlier one each belongs to (signals/close_calls.py)"),
     "zone_copy": TaskSpec(SMALL, max_tokens=700, cache_ttl=86400, safety_off=True),
     "verdict": TaskSpec(FLASH + LITE, max_tokens=1500, thinking="high", priority="batch", daily_limit=12,
                         safety_off=True, timeout_s=90),
@@ -77,6 +79,11 @@ TASKS: dict[str, TaskSpec] = {
                          version="3"),
     "kb_place_card": TaskSpec(SMALL + LITE[:1], max_tokens=900, temperature=0.3, cache_ttl=7 * 86400,
                               version="2"),
+    # What somebody wrote about themselves on "What Saarthi thinks you like" (me/likes.py).
+    "taste_said": TaskSpec(LITE[:2] + SMALL, max_tokens=700, temperature=0.0, timeout_s=8, priority="interactive"),
+    # What people go to a sight for (kb/serves.py), forty sights to a question.
+    # On 245 sights marked by hand 3.1 is right in 83 % of what it says and finds 74 %, 3.5 in 75 % and 75 %, words alone 92 % and 55 %.
+    "kb_serves": TaskSpec([LITE[1], LITE[0]] + SMALL, max_tokens=3500, temperature=0.0, cache_ttl=30 * 86400, timeout_s=90),
     "kb_essentials": TaskSpec(SMALL + LITE[:1], max_tokens=2200, temperature=0.3, cache_ttl=7 * 86400,
                               timeout_s=90),
     "kb_arrival": TaskSpec(SMALL + LITE[:1], max_tokens=1600, temperature=0.3, cache_ttl=7 * 86400,

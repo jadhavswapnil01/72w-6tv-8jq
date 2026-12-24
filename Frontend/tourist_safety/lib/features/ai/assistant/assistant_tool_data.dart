@@ -172,15 +172,8 @@ List<HelpPlace> helpNear(
       out.add((s: s, km: km, city: p.name));
     }
   }
-  double rank(HelpPlace h) {
-    var r = h.km ?? 0;
-    if (kind == 'hospital') {
-      if (h.s.category == 'clinic') r += 1.5; // a clinic is the second choice
-      if (h.s.emergency == 'yes') r -= 0.8;
-    }
-    if (h.s.open24h) r -= 0.3;
-    return r;
-  }
+  // A clinic is the second choice for somebody who asks for a hospital.
+  double rank(HelpPlace h) => h.s.order(h.km) + (kind == 'hospital' && h.s.category == 'clinic' ? 1.5 : 0);
 
   out.sort((a, b) => rank(a).compareTo(rank(b)));
   return out.take(n).toList();

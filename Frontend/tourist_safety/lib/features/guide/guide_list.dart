@@ -11,6 +11,7 @@ import '../../app/routes.dart';
 import '../../app/theme/tokens.dart';
 import '../../core/net/restore_hub.dart';
 import '../../core/ui/glance.dart';
+import '../../core/ui/motion.dart';
 import '../../utils/app_colors.dart';
 import '../ai/rag/city_guides.dart';
 import '../ai/rag/city_guides_service.dart';
@@ -52,6 +53,8 @@ class GuideListing {
     this.here = false,
     this.onTrip = false,
     this.km,
+    this.level,
+    this.doing,
   });
 
   final int cityId;
@@ -78,12 +81,34 @@ class GuideListing {
   /// How far its centre is, when both positions are known.
   final double? km;
 
+  /// 1 the basics from open data, 2 the whole guide, 3 with walks to listen to; null when the server did not say.
+  final int? level;
+
+  /// What is being done on it this minute, in the server's word for it.
+  final String? doing;
+
   bool get onPhone => have != null;
   bool get newer => have != null && version > have!;
   bool get canGet => fill != GuideFill.writing && (!onPhone || newer);
 }
 
 const _nearKm = 150.0;
+
+/// What the server is doing on a guide, as somebody waiting for it would say it.
+const _doing = {
+  'places': 'finding the sights',
+  'first': 'finding the way there and help nearby',
+  'texts': 'reading about it',
+  'search': 'looking for videos',
+  'videos': 'watching videos of it',
+  'sections': 'writing the topics',
+  'cards': 'writing about each sight',
+  'arrival': 'preparing your arrival',
+  'essentials': 'gathering the essentials',
+  'tours': 'preparing the walks',
+  'pictures': 'finding pictures',
+  'publish': 'almost there',
+};
 
 /// The same towns in the same order wherever guides are listed: on this phone (where the traveller is first), those of the
 /// trip, those near, then the others. [server] are the rows of `/v2/kb/guides`; without them only the phone's are shown.
@@ -123,6 +148,8 @@ List<(GuideGroup, List<GuideListing>)> arrangeGuides({
       here: isHere,
       onTrip: reason == 'next' || reason == 'trip',
       km: km,
+      level: (r?['level'] as num?)?.toInt(),
+      doing: r?['doing'] as String?,
     );
     groups[item.onPhone
             ? GuideGroup.phone
@@ -184,6 +211,7 @@ class GuideListState extends State<GuideList> with OnNetworkRestored<GuideList> 
   String? _trouble;
   final _busy = <int>{};
   final _failed = <int, String>{};
+  Timer? _look;
 
   @override
   void initState() {
@@ -202,6 +230,7 @@ class GuideListState extends State<GuideList> with OnNetworkRestored<GuideList> 
   @override
   void dispose() {
     _guides.packsChanged.removeListener(_readPhone);
+    _look?.cancel();
     super.dispose();
   }
 
@@ -245,6 +274,24 @@ class GuideListState extends State<GuideList> with OnNetworkRestored<GuideList> 
       _server = rows ?? _server;
       _trouble = trouble;
     });
+    _look?.cancel();
+    if (_own && _server.any((r) => r['doing'] != null || r['status'] == 'writing')) {
+      _look = Timer(const Duration(seconds: 25), _lookAgain);
+    }
+  }
+
+  /// While a guide is being written the list follows it, as long as somebody is looking.
+  void _lookAgain() {
+    if (!mounted) return;
+    final seen =
+        (ModalRoute.of(context)?.isCurrent ?? true) &&
+        TickerMode.valuesOf(context).enabled &&
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+    if (seen) {
+      unawaited(refresh());
+    } else {
+      _look = Timer(const Duration(seconds: 25), _lookAgain);
+    }
   }
 
   /// One button brings both: the guide to read, and its passages for answers without internet.
@@ -362,14 +409,20 @@ class _GuideRow extends StatelessWidget {
   String get _line {
     if (failed case final why?) return why;
     if (busy) return 'Coming to your phone';
-    if (g.fill == GuideFill.writing && !g.onPhone) return 'Being written, comes by itself';
+    if (g.fill == GuideFill.writing && !g.onPhone) return 'First pages in a few minutes, they come by themselves';
     return [
       if (g.newer) 'Newer version',
       if (g.sections > 0) '${g.sections} of ${g.of} topics',
       if (g.places > 0) '${g.places} places',
       if (!g.onPhone && (g.bytes ?? 0) > 0) sizeLabel(g.bytes!),
-    ].join('  ·  ');
+    ].map((x) => x.replaceAll(' ', '\u00A0')).join('  ·  '); // a line breaks between them, never within one
   }
+
+  /// Being worked on this minute: what comes next is already on its way.
+  String? get _now => switch (_doing[g.doing]) {
+    final what? => '${g.level == null || g.level == 0 ? 'Being written' : 'Growing'}: $what',
+    _ => null,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -408,6 +461,8 @@ class _GuideRow extends StatelessWidget {
                             const _Tag('You are here')
                           else if (g.onTrip && g.onPhone)
                             const _Tag('On your trip'),
+                          if (g.level == 1) const _Tag('First pages', quiet: true),
+                          if (g.level == 3) const _Tag('With walks', icon: Iconsax.headphone, quiet: true),
                         ],
                       ),
                       const SizedBox(height: 2),
@@ -419,6 +474,32 @@ class _GuideRow extends StatelessWidget {
                           color: failed == null ? AppColors.textSecondary : AppColors.error,
                         ),
                       ),
+                      if (_now case final now? when failed == null && !busy)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 3),
+                          child: Row(
+                            children: [
+                              Icon(Iconsax.edit_2, size: 13, color: AppColors.primary),
+                              const SizedBox(width: AppSpacing.xs + 1),
+                              Expanded(
+                                child: SwapFade(
+                                  alignment: Alignment.centerLeft,
+                                  child: Text(
+                                    now,
+                                    key: ValueKey(now),
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.primaryDark,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -490,16 +571,30 @@ class _Fill extends StatelessWidget {
 }
 
 class _Tag extends StatelessWidget {
-  const _Tag(this.text);
+  const _Tag(this.text, {this.icon, this.quiet = false});
 
   final String text;
+  final IconData? icon;
+  final bool quiet;
 
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm, vertical: 2),
-    decoration: BoxDecoration(color: AppColors.primary.withValues(alpha: 0.12), borderRadius: AppRadii.pillAll),
-    child: Text(text, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.primaryDark)),
-  );
+  Widget build(BuildContext context) {
+    final color = quiet ? AppColors.textSecondary : AppColors.primaryDark;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm, vertical: 2),
+      decoration: BoxDecoration(
+        color: (quiet ? AppColors.textSecondary : AppColors.primary).withValues(alpha: 0.12),
+        borderRadius: AppRadii.pillAll,
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[Icon(icon, size: 11, color: color), const SizedBox(width: 3)],
+          Text(text, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: color)),
+        ],
+      ),
+    );
+  }
 }
 
 /// The list of all towns did not come: what is on the phone still works.

@@ -26,6 +26,7 @@ logger = logging.getLogger(__name__)
 GOOGLE_RSS_ON = os.getenv("NEWS_GOOGLE_RSS", "1") != "0"
 GDELT_URL = "https://api.gdeltproject.org/api/v2/doc/doc"
 GDELT_GAP_SECONDS = 5.2
+GDELT_KEY, GDELT_WAIT_MS, GDELT_REST_MS = "intel:gdelt:next", 25_000, 60_000
 
 # Google News editions for the languages travellers and local papers use. hl / gl / ceid as Google expects.
 EDITIONS = {
@@ -89,17 +90,34 @@ async def google_news(query: str, language: str = "en", days: int = 7, limit: in
     return await cache.cached(cache.key("gnews", query, language, days, limit), 15 * 60, fetch)
 
 
-async def _gdelt_slot() -> None:
-    """Waits for this server's turn at GDELT (one call every ~5 s across API and workers)."""
-    deadline = time.monotonic() + 30
-    while time.monotonic() < deadline:
-        try:
-            if await cache.redis().set("intel:gdelt:slot", "1", nx=True, px=int(GDELT_GAP_SECONDS * 1000)):
-                return
-        except Exception:  # noqa: BLE001 - no Redis: just pace this process
-            await asyncio.sleep(GDELT_GAP_SECONDS)
-            return
-        await asyncio.sleep(0.7)
+# Everybody takes the next free moment and waits for it; when that is too far away, they go without.
+_TAKE = """
+local now, gap, most = tonumber(ARGV[1]), tonumber(ARGV[2]), tonumber(ARGV[3])
+local at = math.max(now, tonumber(redis.call('GET', KEYS[1]) or '0'))
+if at - now > most then return -1 end
+redis.call('SET', KEYS[1], string.format('%.0f', at + gap), 'PX', most + 3 * gap)
+return at - now
+"""
+
+
+async def _gdelt_slot() -> bool:
+    """Waits for this server's turn at GDELT (one call every ~5 s across API and workers). False: too many are waiting."""
+    try:
+        wait = int(await cache.redis().eval(_TAKE, 1, GDELT_KEY, int(time.time() * 1000), int(GDELT_GAP_SECONDS * 1000), GDELT_WAIT_MS))
+    except Exception:  # noqa: BLE001 - no Redis: just pace this process
+        wait = int(GDELT_GAP_SECONDS * 1000)
+    if wait < 0:
+        return False
+    await asyncio.sleep(wait / 1000)
+    return True
+
+
+async def _gdelt_rest() -> None:
+    """It said no: nobody asks for a minute."""
+    try:
+        await cache.redis().set(GDELT_KEY, int(time.time() * 1000) + GDELT_REST_MS, px=GDELT_REST_MS)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def _gdelt_time(raw: str) -> Optional[datetime]:
@@ -124,7 +142,8 @@ async def gdelt(query: str, timespan: str = "3d", limit: int = 50, india_only: b
               "timespan": timespan, "sort": "datedesc"}
 
     async def fetch() -> list[dict]:
-        await _gdelt_slot()
+        if not await _gdelt_slot():
+            return []
         try:
             resp = await client().get(GDELT_URL, params=params, timeout=25)
         except Exception as exc:  # noqa: BLE001
@@ -132,6 +151,8 @@ async def gdelt(query: str, timespan: str = "3d", limit: int = 50, india_only: b
             return []
         if resp.status_code != 200 or not resp.text.strip().startswith("{"):
             logger.info("gdelt %s -> %s %s", query, resp.status_code, resp.text[:120])
+            if resp.status_code == 429:
+                await _gdelt_rest()
             return []
         try:
             data = resp.json()

@@ -18,6 +18,7 @@ import 'guide_raw_page.dart' show FactRow;
 /// What a step does, stage by stage, and what the stage is called once it is over.
 const _stages = {
   'places': ('Finding places', 'Places'),
+  'first': ('Gathering the first words', 'First words'),
   'texts': ('Reading texts', 'Texts read'),
   'search': ('Looking for videos', 'Search for videos'),
   'videos': ('Watching videos', 'Videos watched'),
@@ -36,6 +37,7 @@ const _why = {
   'on a trip': 'On a trip',
   'a traveller is there': 'Somebody is there',
   'asked': 'You asked for it',
+  'a new town': 'New on a trip',
 };
 const _open = {'asked', 'running'};
 const _gains = {'facts': 'facts', 'places': 'places', 'sections': 'sections', 'cards': 'place cards', 'videos': 'videos'};
@@ -440,6 +442,7 @@ String _written(Json s) {
   return switch (s['state']) {
     'written' => 'Version ${s['version']}, ${ago(s.time('updated_at'))}, from ${_one(facts, 'facts')}',
     'short' => 'Too short to show, $known',
+    'first' => 'First words from an open source, $known',
     'waits' => 'Not written yet, $known',
     _ => 'Not written: ${facts == 0 ? known : 'only ${_one(facts, 'facts')}'}',
   };

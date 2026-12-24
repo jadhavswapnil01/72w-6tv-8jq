@@ -20,7 +20,7 @@ from ..common import cache
 from ..common.http import client
 from ..geo import google, shapes
 from ..models import City
-from ..web import news
+from ..web import archive, news
 
 logger = logging.getLogger(__name__)
 
@@ -73,8 +73,14 @@ async def city_news(city: City, days: int = 2) -> list[dict]:
         if local_names:
             q = " OR ".join(f'"{n}"' for n in local_names[:3])
             tasks.append(news.google_news(q, lang, days, 40))
-    gdelt_q = " OR ".join(f'"{n}"' if " " in n else n for n in names)
-    tasks.append(news.gdelt(f"({gdelt_q})" if len(names) > 1 else gdelt_q, timespan=f"{days}d", limit=75))
+    async def world() -> list[dict]:
+        if (kept := await archive.about(city.lat, city.lng, names, days)) is not None:
+            return kept
+        # The first look at a town goes further back than the files that are kept.
+        q = " OR ".join(f'"{n}"' if " " in n else n for n in names)
+        return await news.gdelt(f"({q})" if len(names) > 1 else q, timespan=f"{days}d", limit=75)
+
+    tasks.append(world())
     out: list[dict] = []
     for res in await asyncio.gather(*tasks, return_exceptions=True):
         if not isinstance(res, list):
