@@ -155,12 +155,12 @@ def investigate_one(event_id: int):
     return _run(go())
 
 
-@job("cells", "Cell towers", "The towers of India, new once a week, so that phones find themselves without GPS", at="01:43", timeout_s=2000,
-     task="intel.cells.country", off="Phones keep the towers they have; new ones are not learned.")
-async def cells_country():
-    """Cell towers from OpenCelliD's country files, so phones can place themselves by cell everywhere in India."""
-    from server.cells import country
-    return await country.tick()
+@job("cells", "Cell towers", "Towers around towns in use, so that phones find themselves without GPS", every=30 * 60, timeout_s=2000,
+     task="intel.cells.seed", off="Phones keep the towers they have; new ones are learned only when a phone asks.")
+async def cells_seed():
+    """Cell towers from OpenCelliD around pilot and trip cities, so phones can place themselves by cell there."""
+    from server.cells import seed
+    return await seed.tick()
 
 
 @job("brief", "Morning brief", "One message between 7:15 and 9:30 for whoever has something to know today", every=15 * 60, timeout_s=840,

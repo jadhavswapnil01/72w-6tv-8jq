@@ -15,12 +15,12 @@ import os
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..async_db import get_async_db
-from ..cells import country
-from ..cells.packs import build_pack, key64, tile_bounds
+from ..cells import seed
+from ..cells.packs import build_pack, tile_bounds
 from ..db import CellContribution, CellTower, Locality, Tourist
 from .auth import get_current_user
 
@@ -74,16 +74,11 @@ async def cells_lookup(
     rows = (
         await db.execute(select(CellTower).where(CellTower.key.in_(body.cells)))
     ).scalars().all()
-    found = {c["key"]: c for c in await asyncio.to_thread(country.find, body.cells)}
-    for r in rows:
-        if r.key not in found or _well_measured(r):
-            found[r.key] = {"key": r.key, "lat": r.lat, "lon": r.lon, "accuracy_m": r.accuracy_m, "samples": r.samples}
-    return {"cells": list(found.values())}
-
-
-def _well_measured(tower: CellTower) -> bool:
-    """Travellers placed it themselves, often enough to know it better than the country's files."""
-    return tower.source == "crowd" and tower.samples >= 5
+    found = {r.key: {"key": r.key, "lat": r.lat, "lon": r.lon, "accuracy_m": r.accuracy_m, "samples": r.samples} for r in rows}
+    if not found:                                # one known tower is enough to place a phone
+        for c in await seed.ask(list(dict.fromkeys(body.cells))):
+            found[c["key"]] = {k: c[k] for k in ("key", "lat", "lon", "accuracy_m", "samples")}
+    return {"cells": list(found.values()), "credit": seed.CREDIT}
 
 
 @router.post("/contribute", status_code=204)
@@ -150,6 +145,7 @@ async def cells_contribute(
 
 PACK_DIR = Path(__file__).resolve().parent.parent.parent / "data" / "packs"
 PACK_MAX_AGE_S = 30 * 86400
+PACK_NEW_S = 20 * 3600                          # a town's towers come in over days: a pack grows with them, once a day
 _TILE_CHARS = set("0123456789bcdefghjkmnpqrstuvwxyz")
 
 
@@ -178,14 +174,16 @@ def _tac_centroids(cells: list[dict]) -> list[dict]:
 async def _pack_file(tile: str, db: AsyncSession) -> Path:
     PACK_DIR.mkdir(parents=True, exist_ok=True)
     path = PACK_DIR / f"{tile}.bin"
-    if path.exists() and (made := path.stat().st_mtime) > time.time() - PACK_MAX_AGE_S and made > country.since():
-        return path
     lat_lo, lat_hi, lon_lo, lon_hi = tile_bounds(tile)
-    towers = (
-        await db.execute(
-            select(CellTower).where(CellTower.lat >= lat_lo, CellTower.lat < lat_hi, CellTower.lon >= lon_lo, CellTower.lon < lon_hi)
-        )
-    ).scalars().all()
+    inside = (CellTower.lat >= lat_lo, CellTower.lat < lat_hi, CellTower.lon >= lon_lo, CellTower.lon < lon_hi)
+    if path.exists():
+        made, now = path.stat().st_mtime, time.time()
+        if now - made < PACK_NEW_S:
+            return path
+        newest = (await db.execute(select(func.max(CellTower.updated_at)).where(*inside))).scalar() or 0
+        if newest < made * 1000 and now - made < PACK_MAX_AGE_S:
+            return path
+    towers = (await db.execute(select(CellTower).where(*inside))).scalars().all()
     places = (
         await db.execute(
             select(Locality).where(Locality.lat >= lat_lo, Locality.lat < lat_hi, Locality.lon >= lon_lo, Locality.lon < lon_hi)
@@ -197,17 +195,10 @@ async def _pack_file(tile: str, db: AsyncSession) -> Path:
     ]
 
     def write() -> None:
-        known, areas = country.within(tile)
-        cells = {c["key64"]: c for c in known}
-        own = [{"key": t.key, "key64": key64(t.key), "lat": t.lat, "lon": t.lon, "accuracy_m": t.accuracy_m}
-               for t in towers if _well_measured(t) or key64(t.key) not in cells]
-        cells.update((c["key64"], c) for c in own)
-        middles = {c["key64"]: c for c in areas}
-        for c in _tac_centroids(own):
-            middles.setdefault(key64(c["key"]), c)
+        cells = [{"key": t.key, "lat": t.lat, "lon": t.lon, "accuracy_m": t.accuracy_m} for t in towers]
         version = int(time.time() // 86400)  # a new day, a new version: phones re-fetch at most daily
         tmp = path.with_suffix(f".{uuid.uuid4().hex[:8]}.part")
-        tmp.write_bytes(build_pack(tile, list(cells.values()), localities, list(middles.values()), version=version))
+        tmp.write_bytes(build_pack(tile, cells, localities, _tac_centroids(cells), version=version))
         tmp.replace(path)
 
     await asyncio.to_thread(write)           # thousands of towers: everybody else would wait
@@ -226,7 +217,7 @@ async def cell_packs(
         path = await _pack_file(tile, db)
         out.append({"tile": tile, "version": int(path.stat().st_mtime // 86400), "bytes": path.stat().st_size,
                     "url": f"/cells/packs/{tile}.bin"})
-    return {"packs": out}
+    return {"packs": out, "credit": seed.CREDIT}
 
 
 @router.get("/packs/{tile}.bin")

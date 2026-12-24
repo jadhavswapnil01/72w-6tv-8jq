@@ -8,7 +8,7 @@ name: settings
 #                               one key's free quota for a model is used up, the next key serves (any may be left out)
 #      SAARTHI_SERPER_SEARCH_KEY, SAARTHI_TAVILY_SEARCH_KEY, SAARTHI_EXA_SEARCH_KEY, SAARTHI_YOU_SEARCH_KEY,
 #      SAARTHI_YEP_SEARCH_KEY   web search keys, each on its own (sent under the same name; any may be left out)
-#      OPENCELLID_TOKEN         the free OpenCelliD API key: the server fetches India's cell towers once a week
+#      OPENCELLID_TOKEN         the free OpenCelliD API key: the server fetches the cell towers around the towns in use
 #      GOOGLE_MAPS_SERVER_KEY   the server's Google Maps key (Directions, Places, Geocoding for routes and place cards)
 #      YOUTUBE_API_KEY          YouTube Data API key: videos for the city guides (may be the same key as the Maps one)
 #      RAILRADAR_KEY            railradar.in key: train running status and ticket status

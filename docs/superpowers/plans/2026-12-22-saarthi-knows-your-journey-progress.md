@@ -13,10 +13,11 @@
 | R3 Foundations (3.3) | 3.3.0 to 3.3.3 merged and live since 23 December 2026 (pull requests 24, 25, 26): flows, thumbs and what the owner asked for on the way. 3.3.4 (27) writes the whole answer first and its cards after it. The clock (28) and the server side of the developer section (29) are live since 24 December, its pages with 3.3.7 (30). 3.3.8 (31) brings the plan for a day, 3.3.9 (32) photos of sights, the numbered pins and the new judgement of areas |
 | R4 Saarthi understands (3.4) | Built and tested, pull request 34, live since 24 December. Behind the switch `understanding` (first only the developer), except the train ticket card, which everybody gets. Open: the two steps of 4.5 that need our own taught models on the phone |
 | R5 The new Trip page (3.5) | Done (5.1 to 5.6), merged with pull requests 35 to 37 on 24 December |
-| R6 Map and live directions (3.6) | Done: roads by zoom and day (6.1), the one place card (6.2), the journey sheet (6.3), what the map shows (6.4) and the way you are on (6.5) merged with pull request 37; cell towers from country files (6.6) follow with 3.6.0 (pull request 38) |
-| R7 Risk zones and guides (3.7) | 7.1 live since 3.3.9; the same happening or another (7.2), for whom and the new card (7.3), judged once more and the page Risk (7.4), guides that fill up (7.5), walks that talk by themselves (7.6) are in pull request 38. Open: the first step of 7.2, which needs a taught model of our own |
-| R8 Taste (3.8) | The numbers (8.1), what teaches them (8.2), where they are used (8.3), the page (8.4) and the search for more types (8.5) are done, in pull request 38 |
-| R9 and R10 | Not started; each task is read again against the code before it begins |
+| R6 Map and live directions (3.6) | Done: roads by zoom and day (6.1), the one place card (6.2), the journey sheet (6.3), what the map shows (6.4) and the way you are on (6.5) merged with pull request 37; cell towers (6.6) in 3.6.0 came from country files, which hold none of India: back to town by town with 3.7.0 |
+| R7 Risk zones and guides (3.7) | 7.1 live since 3.3.9; the same happening or another (7.2), for whom and the new card (7.3), judged once more and the page Risk (7.4), guides that fill up (7.5), walks that talk by themselves (7.6) are live since 25 December (pull request 38). Open: the first step of 7.2, which needs a taught model of our own |
+| R8 Taste (3.8) | The numbers (8.1), what teaches them (8.2), where they are used (8.3), the page (8.4) and the search for more types (8.5) are live since 25 December (pull request 38) |
+| R9 Best trip plans (3.9) | In work, branch `saarthi-3.7` |
+| R10 | Not started; each task is read again against the code before it begins |
 
 R2, task by task:
 
@@ -407,6 +408,15 @@ Each line: what was decided, why, and what it costs if it was wrong.
   (middle 78 m after the turn), 300 of 300 took another way that was offered and were followed there. Sitting 50 m beside it for ten minutes: 3 of 100
   are told they left it.
 - By car the time counts the traffic, 1,100 requests a day (35,000 a month are free in India), after that without.
+
+**6.6 Cell towers: taken back on 25 December**
+
+- The first run on the server showed it: OpenCelliD's daily files hold no tower of India. There is no file for 404 or 405, the one of the whole
+  world has none in it, and a copy of June 2024 (source.coop) has none either. Their API has them, rounded to about a kilometre.
+- So the loading town by town is back (`cells/seed.py`, 900 of the 1,000 free requests a day). New: a tower a phone asks about and nobody
+  knows is looked up at once (at most four while it waits, 250 a day), one that is not there is not asked about again for two weeks, and a
+  phone's pack for an area is made anew once a day while towers come in, not once a month.
+- What follows here was built for the files and is gone with them.
 
 **6.6 Cell towers from country files**
 - Not in MySQL, as planned, but in a file of their own (`storage/cells/india.db`), built aside and put in place at once: hundreds of thousands

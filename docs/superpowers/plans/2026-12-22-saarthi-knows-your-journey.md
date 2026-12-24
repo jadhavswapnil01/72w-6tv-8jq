@@ -865,6 +865,8 @@ done, metresLeft, left, rough}`; `LiveWay.instance {start, end, resume, again, a
 
 ### Task 6.6: Cell towers from country files
 
+> 25 December: the files hold no tower of India. The area requests are back; see the progress file.
+
 **Files:** `Backend/server/cells/country.py` (`rows`, `build`, `load`, `find(keys)`, `within(tile)`, `tick`), `packs.py`,
 `routers/cells.py`; `lib/features/settings/about_card.dart` (`showAbout(context, version)`).
 
