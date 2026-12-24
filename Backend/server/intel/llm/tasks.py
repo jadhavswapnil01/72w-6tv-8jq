@@ -42,7 +42,7 @@ class TaskSpec:
 TASKS: dict[str, TaskSpec] = {
     # ---- signals and zones -------------------------------------------------------------------------------
     "extract_signals": TaskSpec(SMALL + LITE[:2], max_tokens=6000, cache_ttl=7 * 86400, escalate_below=None,
-                                safety_off=True, timeout_s=90, version="3",
+                                safety_off=True, timeout_s=90, version="4",
                                 notes="batched: 8-15 news items in, signals out"),
     "event_worth": TaskSpec(SMALL + LITE[:2], max_tokens=4000, temperature=0.0, cache_ttl=7 * 86400, safety_off=True,
                             timeout_s=90, version="2", notes="ten news events in, what each one is out (signals/reading.py)"),

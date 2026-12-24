@@ -7,7 +7,7 @@ import pytest
 
 from server.intel.llm.run import wire_schema
 from server.intel.models import Event, Signal, Zone
-from server.intel.signals import events, reading, worth, zones
+from server.intel.signals import events, extract, reading, worth, zones
 from server.intel.signals.taxonomy import CATEGORIES
 
 NOW = datetime(2026, 12, 23, 14, 0, tzinfo=timezone.utc)
@@ -96,6 +96,21 @@ def test_what_a_model_leaves_out_is_no_answer():
         reading.Answers.model_validate({"stories": [{"id": 1}, {"id": 2, "state": "going_on"}]})      # the next model is asked
     wire = wire_schema(reading.Answers)["properties"]["stories"]["items"]
     assert set(wire["required"]) == set(reading.Said.model_fields) and list(wire["properties"])[:2] == ["id", "what"]
+
+
+def test_news_the_model_gave_no_whole_answer_to_is_not_unimportant():
+    """It once counted as "concerns nobody", and was never asked about again."""
+    flood = {"category": "flood", "summary": "Water on the station road", "severity": 0.6}
+    got = extract.ExtractionBatch.model_validate({"items": [
+        {"id": 1}, {"id": 2, "relevant": False, "events": []}, {"id": 3, "events": [flood, {"category": "flood"}]}, "nonsense",
+        {"id": 4, "relevant": True, "events": [{**flood, "severity": "high"}]}]})
+    assert [(x.id, x.relevant, len(x.events)) for x in got.items] == [(2, False, 0), (3, True, 1)]
+    with pytest.raises(ValueError):
+        extract.ExtractionBatch.model_validate({"items": [{"id": 1}, {"id": 2}]})                  # the next model is asked
+    item = wire_schema(extract.ExtractionBatch)["properties"]["items"]["items"]
+    event = item["properties"]["events"]["items"]
+    assert set(item["required"]) == {"id", "relevant", "events"}
+    assert {"severity", "tourist_relevance", "still_relevant", "confidence", "location", "time"} <= set(event["required"])
 
 
 def test_every_example_the_model_is_shown_is_a_whole_answer_and_in_no_test():

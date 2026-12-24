@@ -17,11 +17,12 @@ from pathlib import Path
 from typing import Literal, Optional
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, ValidationError, field_validator
+from pydantic import BaseModel, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..llm import LLMError, run_json
+from ..llm.run import whole
 from ..llm.tasks import TASKS
 from ..models import City, Event
 from . import worth
@@ -107,16 +108,8 @@ class Answers(BaseModel):
     @field_validator("stories", mode="before")
     @classmethod
     def _whole(cls, v):
-        """An answer that lacks something is left out: its story is asked about again, the others count."""
-        whole = []
-        for x in v if isinstance(v, list) else []:
-            try:
-                whole.append(Said.model_validate({"what": "", "who": [], **x} if isinstance(x, dict) else x))
-            except ValidationError:
-                continue
-        if v and not whole:
-            raise ValueError("no story with a whole answer")
-        return whole
+        """An answer that lacks something is left out: its story is asked about again."""
+        return whole(Said, [{"what": "", "who": [], **x} if isinstance(x, dict) else x for x in v] if isinstance(v, list) else v)
 
 
 def _heads(ev: Event) -> list[str]:

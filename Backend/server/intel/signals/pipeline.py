@@ -160,7 +160,7 @@ async def extract_city(s: AsyncSession, city: City, cities: list[City], limit: i
             if res is None:
                 tries = int((it.meta or {}).get("tries", 0)) + 1
                 it.meta = {**(it.meta or {}), "tries": tries}
-                if tries >= 3 or results:
+                if tries >= 3:                       # until then the next run asks again
                     it.status = "failed"
                     stats["failed"] += 1
                 continue
