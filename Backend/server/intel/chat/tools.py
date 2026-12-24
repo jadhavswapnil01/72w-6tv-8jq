@@ -30,7 +30,7 @@ from ..signals.taxonomy import CATEGORIES
 from ..trips.plan import Plan
 from ..web.search import web_search
 from .. import near, trace
-from . import blocks, live, memory, whereabouts
+from . import blocks, live, memory, thread, whereabouts
 from . import day_plan as plans_of_a_day
 
 logger = logging.getLogger(__name__)
@@ -108,6 +108,7 @@ class Ctx:
     around: str = ""                                   # the landmark and the town the first look read in the message
     about: str = ""
     last_day: Optional[dict] = None                    # the newest day plan of this chat, as it stands on their screen (day_plan.py)
+    shown: list[dict] = field(default_factory=list)    # the cards of the last answers, the newest first (thread.cards)
     draws_plan: bool = False                           # this app draws a plan with its own map and puts it into the trip
     in_english: str = ""                               # what they asked for, in English, from the first look
     about_them: dict[str, str] = field(default_factory=dict)       # what Saarthi remembers, by kind (memory.KEYS)
@@ -199,10 +200,11 @@ DECLARATIONS = [
                       mode={**STR, "enum": ["walk", "drive", "two_wheeler"]},
                       when={**STR, "description": "HH:MM today if not now (for a walk back later)"}, city=STR)},
     {"name": "remember", "description": "Keep a lasting preference the traveller stated about themselves, so later "
-     "answers fit (diet, pace, budget, interests, mobility, language, travelling_with, avoid).",
-     "parameters": _s("", key_={**STR, "enum": list(memory.KEYS)}, value_=STR)},
+     "answers fit (diet, pace, budget, interests, mobility, language, travelling_with, avoid). It is added to what is known.",
+     "parameters": _s("", key_={**STR, "enum": list(memory.KEYS)}, value_={**STR, "description": "a few words, in English"},
+                      instead={"type": "boolean", "description": "true when it corrects what was known before"})},
     {"name": "forget", "description": "Delete something remembered about the traveller (key, or 'all').",
-     "parameters": _s("", key_=STR)},
+     "parameters": _s("", key_=STR, what={**STR, "description": "only this one thing of that kind, e.g. forts"})},
     {"name": "trip_read", "description": "The traveller's trip plan: each travel leg with how they travel (train, "
      "bus, flight, own car or bike, cab...), stays and visits, with item ids, dates and times, and what needs sorting "
      "out (nights without a stay, clashes, tight connections, places closed that day). Read it before answering "
@@ -718,11 +720,11 @@ async def t_fare_check(ctx: Ctx, mode: str, to: str, origin: Optional[str] = Non
     if mode not in fares.MODES:
         return {"error": "mode must be auto, taxi or bike_taxi"}
     c = await find_city(ctx, city)
-    dest = await _plan_point(ctx, to) or await _spot(ctx, to, c)
+    dest = await _plan_point(ctx, to) or _shown_point(ctx, to) or await _spot(ctx, to, c)
     if not dest:
         return {"error": f"Could not find {to}. Ask for a better-known landmark near it."}
     if origin and origin.strip():
-        start = await _plan_point(ctx, origin) or await _spot(ctx, origin, c)
+        start = await _plan_point(ctx, origin) or _shown_point(ctx, origin) or await _spot(ctx, origin, c)
         if not start:
             return {"error": f"Could not find {origin}."}
     elif ctx.lat is not None:
@@ -782,6 +784,20 @@ async def t_price_check(ctx: Ctx, items: list[dict], kind: str = "menu", venue: 
                     "item that is most over; if all look fair, say so warmly. Ranges are estimates, not official."}
 
 
+def _shown_place(ctx: Ctx, name: str) -> Optional[dict]:
+    """The place on one of the last cards that goes by this name."""
+    here = [ctx.city.name, *(ctx.city.aliases or [])] if ctx.city else []
+    known = [p for p in thread.places(ctx.shown) if p.get("lat") is not None]
+    return next((p for p in known if norm(p["name"]) == norm(name)), None) or next(
+        (p for p in known if re.search(r"[A-Za-z]{2}", name) and _same_place(name, p["name"], *here)), None)
+
+
+def _shown_point(ctx: Ctx, name: str) -> Optional[tuple[float, float, str]]:
+    """Where it is: the very one they saw, not another of that name on the other side of the town."""
+    p = _shown_place(ctx, name)
+    return (p["lat"], p["lng"], p["name"]) if p else None
+
+
 async def t_safe_route(ctx: Ctx, to: str, origin: Optional[str] = None, mode: str = "walk",
                        when: Optional[str] = None, city: Optional[str] = None) -> dict:
     from .. import routing
@@ -789,11 +805,11 @@ async def t_safe_route(ctx: Ctx, to: str, origin: Optional[str] = None, mode: st
     if mode not in routing.GOOGLE_MODE:
         mode = "walk"
     c = await find_city(ctx, city)
-    dest = await _plan_point(ctx, to) or await _spot(ctx, to, c)
+    dest = await _plan_point(ctx, to) or _shown_point(ctx, to) or await _spot(ctx, to, c)
     if not dest:
         return {"error": f"Could not find {to}. Ask for a better-known landmark near it."}
     if origin and origin.strip():
-        start = await _plan_point(ctx, origin) or await _spot(ctx, origin, c)
+        start = await _plan_point(ctx, origin) or _shown_point(ctx, origin) or await _spot(ctx, origin, c)
         if not start:
             return {"error": f"Could not find {origin}."}
     elif ctx.lat is not None:
@@ -817,15 +833,15 @@ async def t_safe_route(ctx: Ctx, to: str, origin: Optional[str] = None, mode: st
             "note": "The card shows each way on a map with a Go button. Say in one line which way to take and why."}
 
 
-async def t_remember(ctx: Ctx, key: str, value: str) -> dict:
-    saved = await memory.put(ctx.s, ctx.user_id, key, value)
+async def t_remember(ctx: Ctx, key: str, value: str, instead: bool = False) -> dict:
+    saved = await memory.put(ctx.s, ctx.user_id, key, value, instead=bool(instead))
     if saved:
         ctx.did.add("remembered")
     return {"saved": bool(saved), "note": "They can see and delete it in Saarthi settings."}
 
 
-async def t_forget(ctx: Ctx, key: str) -> dict:
-    n = await memory.forget(ctx.s, ctx.user_id, None if key.strip().lower() == "all" else key)
+async def t_forget(ctx: Ctx, key: str, what: str = "") -> dict:
+    n = await memory.forget(ctx.s, ctx.user_id, None if key.strip().lower() == "all" else key, what or "")
     return {"deleted": n}
 
 
@@ -974,7 +990,7 @@ async def _named_point(ctx: Ctx, place: Optional[str], city: Optional[str]) -> O
     known = await _town_names(ctx)
     if (n := names.plain(place)) in known:
         return known[n].lat, known[n].lng, known[n].name, True
-    mine = await _plan_point(ctx, place)
+    mine = await _plan_point(ctx, place) or _shown_point(ctx, place)
     if mine:
         return *mine, False
     inside = max((n for n in known if len(n) >= 4 and n in norm(place)), key=len, default=None)      # "Coimbatore railway station"
@@ -1001,9 +1017,12 @@ async def t_trip_read(ctx: Ctx) -> dict:
             "to_sort_out": [f"{x['title']} ({x['line']})" for x in found[:8]]}
 
 
-def _trip_spot(name: Optional[str], city: Optional[str]):
+def _trip_spot(name: Optional[str], city: Optional[str], ctx: Optional[Ctx] = None):
     from ..trips.plan import Spot
     name = (name or "").strip()
+    if ctx is not None and name and (p := _shown_place(ctx, name)):
+        return Spot(name=p["name"][:160], city=(city or (ctx.city.name if ctx.city else None)), lat=p["lat"], lng=p["lng"], place_id=p.get("place_id"),
+                    gplace=p.get("gid"), address=(p.get("address") or "")[:240] or None, category=(p.get("category") or "")[:40] or None)
     return Spot(name=name[:160], city=(city or None)) if name else None
 
 
@@ -1043,7 +1062,7 @@ async def t_trip_change(ctx: Ctx, summary: str, changes: Optional[list] = None, 
             for k, v in fields.items():
                 setattr(it, k, plan_mod.norm_when(v) if k in ("start", "end") else v)
             if c.get("place") and it.kind != "travel":
-                it.place = _trip_spot(c["place"], c.get("city") or (it.place.city if it.place else None))
+                it.place = _trip_spot(c["place"], c.get("city") or (it.place.city if it.place else None), ctx)
             if c.get("from") and it.kind == "travel":
                 it.origin = _trip_spot(c["from"], None)
             if c.get("to") and it.kind == "travel":
@@ -1055,7 +1074,7 @@ async def t_trip_change(ctx: Ctx, summary: str, changes: Optional[list] = None, 
                 it = Item(kind=kind, source="saarthi", **fields,
                           origin=_trip_spot(c.get("from"), None) if kind == "travel" else None,
                           to=_trip_spot(c.get("to"), c.get("city")) if kind == "travel" else None,
-                          place=_trip_spot(c.get("place"), c.get("city")) if kind != "travel" else None)
+                          place=_trip_spot(c.get("place"), c.get("city"), ctx) if kind != "travel" else None)
             except Exception as exc:  # noqa: BLE001
                 errors.append(f"could not add: {exc}"[:120])
                 continue

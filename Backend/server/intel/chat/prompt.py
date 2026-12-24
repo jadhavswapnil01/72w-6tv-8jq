@@ -11,7 +11,7 @@ from ..rail import rules as rail_rules
 from ..rail import ticket
 from ..trips import plan as plan_mod
 from ..trips.plan import MODES, Item, Moment, Plan, at, day_of, has_time
-from . import day_plan, memory, whereabouts
+from . import day_plan, memory, thread, whereabouts
 from .route import Look
 
 LANGUAGES = {"en": "English", "hi": "Hindi", "ta": "Tamil", "kn": "Kannada", "te": "Telugu", "ml": "Malayalam",
@@ -41,6 +41,8 @@ ALWAYS
 - No filler: no praise, no "let me know", no repeating yourself, no safety advice they did not ask for unless a real risk
   is close.
 - At most one question back, only when its answer would change yours. Otherwise answer and name what you assumed.
+- What was said before in this chat holds: do not ask again what they told you, and go on from what they chose. When they only agree,
+  do what you had offered.
 - Bold for names and times, short lists where they help. No headings, tables or emojis.
 {close}Reply in {language}."""
 
@@ -85,9 +87,11 @@ ABOUT = {
     "trouble": "Calm and in order: what to do in the next minutes, then what can still be saved (money, booking, the next train), "
                "then who to call or tell. app_action open_screen help has the steps for a lost passport, phone or wallet, a scam, "
                "an injury or an accident.",
-    "chat": "A warm, short reply as a friend would give. Thanks or a goodbye get one line and no proposal. Else you may mention "
-            "in a few words what is next in their plan; name no place that is not in the facts above, and nothing that does not "
-            "fit the hour. No list, no advice, no safety notes.",
+    "chat": "A warm, short reply as a friend would give. Thanks or a goodbye get one line and no proposal; an 'ok' that answers no "
+            "offer gets a few words. Never say that something happens next which you do not do in this answer (\"let's find dinner\"): if one "
+            "thing would really help them in the next hours, offer it as one short question that a yes answers (\"Shall I find dinner "
+            "near you?\"). Else you may mention in a few words what is next in their plan; name no place that is not in the facts "
+            "above, and nothing that does not fit the hour. No list, no advice, no safety notes.",
     "other": "Outside what you do: say so kindly in one sentence, then one thing about their trip you can help with.",
 }
 # For apps that draw the plan themselves (day_plan.py): the text hands it over.
@@ -225,6 +229,8 @@ def facts(ctx, look: Look, *, mem: Optional[list[dict]] = None, city_hint: Optio
         out.append("Health to keep in mind: " + ", ".join(ctx.health[:5]) + ".")
     if ctx.last_day and not look.talk and look.intent not in ("app", "other"):
         out.append(day_plan.on_screen(ctx.last_day, plan))
+    if ctx.shown and not look.talk and (seen := thread.on_screen(ctx.shown, ctx.now)):
+        out.append(seen)
     out += _guide_lines(ctx) + _phone_lines(ctx, look)
     if earlier:
         out.append(earlier)

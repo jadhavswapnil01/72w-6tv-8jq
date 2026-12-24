@@ -16,7 +16,7 @@ from typing import Any, Literal, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from server.db import Authority, AuthorityRole, Tourist
@@ -576,6 +576,19 @@ async def chat_history(conversation_id: str, user: Tourist = Depends(get_current
     return {"conversation_id": conversation_id,
             "turns": [{"role": r.role, "text": r.text, "blocks": r.blocks, "at": r.created_at.isoformat()
                        if r.created_at else None} for r in rows]}
+
+
+@router.delete("/chat/{conversation_id}")
+async def chat_forget(conversation_id: str, user: Tourist = Depends(get_current_user), s: AsyncSession = Depends(intel_db.get_session)):
+    """They deleted this chat on their phone: its messages and its summary go here too, so that no later chat comes back to it."""
+    _ready()
+    from ..intel.common import cache
+    from ..intel.models import ChatTurn
+    gone = (await s.execute(delete(ChatTurn).where(ChatTurn.conversation_id == conversation_id, ChatTurn.user_id == _uid(user)))).rowcount
+    await s.commit()
+    if gone:
+        await cache.set_json(f"chat:gist:{conversation_id}", {}, 60)
+    return {"deleted": gone or 0}
 
 
 class BlockEvent(BaseModel):

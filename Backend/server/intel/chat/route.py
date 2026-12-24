@@ -23,6 +23,7 @@ from ..llm import quota
 from ..llm.run import run_json
 from ..llm.tasks import FLASH, TASKS
 from ..small import heads, reader
+from .thread import Reply
 
 logger = logging.getLogger(__name__)
 
@@ -81,6 +82,8 @@ class Form(BaseModel):
                         "one; empty when it should be close to them")
     hard: bool = Field(False, description="true when several facts must be weighed, or a wrong answer would cost them money, "
                        "a train or their safety")
+    means: str = Field("", description="only when the message makes no sense without what was said before (ok, yes, the second one, and "
+                       "tomorrow?): what they ask for, as one full request in English with the names it stands for; else empty")
 
 
 class Look(Form):
@@ -96,7 +99,17 @@ ASK = """A traveller in India writes to Saarthi, their travel companion. Fill in
 need? Do not answer them.
 
 {moment}
-{before}Their message: {message}"""
+{before}Their message: {message}{answers}"""
+# A yes, a no or a word to a question asks for something only together with what it answers.
+ANSWERS = {
+    "yes": """
+It says yes to what Saarthi offered last: "{offer}"
+Fill in the form for what Saarthi has to do now because of that yes, as if they had asked for it in full, and put that into means. If nothing \
+is to be done or found, it is chat.""",
+    "answer": """
+It answers what Saarthi asked last: "{offer}"
+Fill in the form for what they want now that this is known, and put that into means.""",
+}
 
 
 def small_talk(message: str) -> bool:
@@ -284,27 +297,49 @@ async def own_look(message: str, before: Optional[list[tuple[str, str]]] = None)
     return out if sure else None
 
 
-async def look(message: str, *, moment: str = "", before: Optional[list[tuple[str, str]]] = None) -> Look:
-    """[moment]: now, where they are and what is on or next, as lines. [before]: the last (who, text) pairs."""
-    sure = rules(message)
+# "Is he still following you?" "Yes."
+_DANGER_ASKED = re.compile(r"\b(?:following|chasing|threatening|attacking|hurting|stalking) (?:you|both of you)\b[^.!]*\?|"
+                           r"\bare you (?:hurt|injured|bleeding|in danger|being followed|trapped)\b|\bis (?:this|it) an emergency\b", re.I)
+
+
+def _ends(text: str, head: int = 120, tail: int = 220) -> str:
+    """The beginning and the end of what was said: what an answer offers or asks stands at its end."""
+    text = " ".join(text.split())
+    return text if len(text) <= head + tail else f"{text[:head]} … {text[-tail:]}"
+
+
+async def look(message: str, *, moment: str = "", before: Optional[list[tuple[str, str]]] = None, reply: Optional[Reply] = None) -> Look:
+    """[moment]: now, where they are and what is on or next, as lines. [before]: the last (who, text) pairs. [reply]: the message only
+    answers what Saarthi offered or asked: it is read together with that."""
+    if reply is not None and reply.kind == "no":
+        return Look(intent="chat", depth="line", talk=True, lane="quick")
+    sure = rules(message) if reply is None else None
     if sure is not None:
         return sure
+    if reply is not None and _DANGER_ASKED.search(reply.offer):
+        return Look(**URGENT)
     own, clear = await _own(message, before)
+    if reply is not None and not (clear and own.emergency):
+        own, clear = None, False
     if clear and own.emergency:
         return own
     if clear:
         own = said_length(message, own)
         own.lane = lane_of(own)
         return own
-    lines = "".join(f"{'They' if who == 'user' else 'Saarthi'} said before: {' '.join(t.split())[:220]}\n"
-                    for who, t in (before or [])[-3:])
+    lines = "".join(f"{'They' if who == 'user' else 'Saarthi'} said before: {_ends(t)}\n" for who, t in (before or [])[-4:])
+    answers = ANSWERS[reply.kind].format(offer=reply.offer) if reply else ""
     try:
-        res = await run_json("chat_look", ASK.format(moment=moment.strip(), before=lines, message=message.strip()[:900]),
+        res = await run_json("chat_look", ASK.format(moment=moment.strip(), before=lines, message=message.strip()[:900], answers=answers),
                              Form, use_cache=False, deadline_s=8)
         out = Look(**res.data.model_dump())
     except LLMError as exc:
         logger.info("chat: no first look (%s)", str(exc)[:160])
-        out = Look(known=False) if own is None else own.model_copy(update={"known": False, "own": False})
+        if reply is not None:                            # what was offered, read as if they had asked for it
+            own, clear = await _own(reply.offer, before)
+        out = Look(known=False) if own is None else own.model_copy(update={"known": clear and reply is not None, "own": False})
+    if reply is not None and EMERGENCY.search(out.means):
+        return Look(**URGENT)
     out = said_length(message, out)
     out.lane = lane_of(out)
     return out

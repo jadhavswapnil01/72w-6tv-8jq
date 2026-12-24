@@ -82,7 +82,7 @@ async def test_an_answer_waits_for_the_position_and_the_message_is_read_once(mon
 
     async def put(k, v, ttl):
         kept[k] = v
-    for of, name, fake in [(agent, "_rows", nothing), (agent, "history", nothing), (agent, "_earlier", nothing), (agent, "_save", nothing),
+    for of, name, fake in [(agent, "_rows", nothing), (agent, "_earlier", nothing), (agent, "_save", nothing),
                            (agent.memory, "items", nothing), (tools, "my_plan", no_plan), (agent.route, "danger", nothing),
                            (agent.route, "look", look), (agent.route, "models_for", nothing), (agent, "think", think),
                            (agent.cache, "get_json", get), (agent.cache, "set_json", put)]:
