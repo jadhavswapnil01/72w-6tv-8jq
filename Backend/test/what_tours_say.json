@@ -82,7 +82,7 @@
     "site": "boulder.example",
     "title": "Boulder Trails | Hampi by jeep, on foot and by coracle",
     "lines": ["Boulder Trails, Hampi", "Sunrise walk on Matanga Hill with a local guide", "5.15 am to 8.30 am. Matanga Hill, Virupaksha Temple. Rs 600 per person, at least 2 people. Tea included.", "Anegundi jeep safari, full day", "Anegundi Fort, Anjaneya Hill, Sanapur Lake", "Rs 4,500 per jeep, up to 6 people. Lunch at a village home Rs 300 per person extra.", "Prices valid till March 2027", "WhatsApp only: +91 98000 00041"],
-    "phone": "+919800000041",
+    "phone": null,
     "whatsapp": "+919800000041",
     "offers": [{"how": "walk", "prices": [[600, "person"]], "stops": ["Matanga Hill", "Virupaksha Temple"], "days": 0.5}, {"how": "jeep", "prices": [[4500, "car"]], "stops": ["Anegundi Fort", "Anjaneya Hill", "Sanapur Lake"], "days": 1}]
   },

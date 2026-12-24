@@ -182,6 +182,9 @@ def _short(items: Iterable[str]) -> list[str]:
     return list(dict.fromkeys(x[:1].upper() + x[1:] for x in out if 2 < len(x) <= 60))[:6]
 
 
+_ZOO = re.compile(r"\bzoo", re.I)
+
+
 def place_called(said: str, places: list, towns: Iterable[str]) -> Optional[int]:
     """The place of our map that an offer means by a name: "Botanical Garden", "Dodabetta peak"."""
     towns = list(towns)
@@ -189,6 +192,9 @@ def place_called(said: str, places: list, towns: Iterable[str]) -> Optional[int]
     boats = bool(_BOATS.search(said))
     said = _BOATS.sub("lake", said)
     want, best = norm(said), (0.0, None)
+    if want == "zoo":                                   # said on every other tariff board, and a town has one
+        zoos = [p.id for p in places if _ZOO.search(p.name)]
+        return zoos[0] if len(zoos) == 1 else None
     if len(want) < 4 or want in {norm(t) for t in towns}:
         return None
     mine = names.telling(said, drop)
@@ -212,7 +218,7 @@ def _stops(said: list[str], places: list, towns: list[str]) -> list[Seen]:
     out: list[Seen] = []
     for x in said:
         x = re.sub(r"\s+", " ", x).strip(" .,-•*")
-        if not 3 < len(x) <= 80 or norm(x) in {norm(t) for t in towns}:
+        if not 2 < len(x) <= 80 or norm(x) in {norm(t) for t in towns}:
             continue
         i = place_called(x, places, towns)
         if not any(s.place_id == i if i is not None else norm(s.name) == norm(x) for s in out):
