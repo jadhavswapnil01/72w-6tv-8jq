@@ -113,7 +113,7 @@ the fact ids you used."""
 async def write_sections(s: AsyncSession, city: City, force: bool = False) -> dict:
     facts = list((await s.execute(select(Fact).where(Fact.city_id == city.id, Fact.status.in_(
         ["active", "conflicting"])).order_by(Fact.confidence.desc()))).scalars().all())
-    places = list((await s.execute(select(Place).where(Place.city_id == city.id))).scalars().all())
+    places = list((await s.execute(select(Place).where(Place.city_id == city.id, Place.status == "active"))).scalars().all())
     names = {p.id: p.name for p in places}
     top = {p.id for p in sorted([p for p in places if p.category not in SERVICE], key=lambda p: -p.popularity)[:15]}
     existing = {g.slug: g for g in (await s.execute(select(GuideSection).where(
@@ -175,7 +175,8 @@ async def write_sections(s: AsyncSession, city: City, force: bool = False) -> di
 
 
 async def write_cards(s: AsyncSession, city: City, limit: int = 40, force: bool = False) -> dict:
-    places = list((await s.execute(select(Place).where(Place.city_id == city.id, Place.category.notin_(SERVICE))
+    places = list((await s.execute(select(Place).where(Place.city_id == city.id, Place.status == "active",
+                                                       Place.category.notin_(SERVICE))
                                    .order_by(Place.popularity.desc()).limit(limit))).scalars().all())
     stats = {"written": 0, "kept": 0, "thin": 0}
     for p in places:
@@ -253,7 +254,8 @@ async def index(s: AsyncSession, city: City) -> int:
             s.add(KbChunk(city_id=city.id, kind="guide", ref=f"{g.slug}#{i}", title=g.title, text=para.strip(),
                           fact_ids=g.fact_ids or []))
             n += 1
-    for p in (await s.execute(select(Place).where(Place.city_id == city.id, Place.summary.isnot(None)))).scalars():
+    for p in (await s.execute(select(Place).where(Place.city_id == city.id, Place.status == "active",
+                                                    Place.summary.isnot(None)))).scalars():
         s.add(KbChunk(city_id=city.id, place_id=p.id, kind="place", ref=f"place:{p.id}", title=p.name,
                       text=card_text(p), fact_ids=(p.details or {}).get("card_fact_ids") or []))
         n += 1

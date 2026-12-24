@@ -157,7 +157,7 @@ def score(v: dict, city: City, coverage: dict[str, int], place_names: dict[str, 
 
 
 async def discover(s: AsyncSession, city: City, max_queries: int = 12) -> dict:
-    places = list((await s.execute(select(Place).where(Place.city_id == city.id, Place.category.notin_(
+    places = list((await s.execute(select(Place).where(Place.city_id == city.id, Place.status == "active", Place.category.notin_(
         ["atm", "toilets", "fuel", "pharmacy", "clinic", "hospital", "police", "information", "transport"]))
         .order_by(Place.popularity.desc()).limit(60))).scalars().all())
     coverage = dict((await s.execute(select(Fact.place_id, func.count()).where(
@@ -209,7 +209,7 @@ async def analyse(s: AsyncSession, city: City, video: KbVideo) -> dict:
     """One video into facts (Gemini watches the public URL)."""
     if not await _budget("seconds", int(video.duration_s or 0), VIDEO_SECONDS_PER_DAY):
         return {"skipped": "daily video budget used"}
-    places = list((await s.execute(select(Place).where(Place.city_id == city.id))).scalars().all())
+    places = list((await s.execute(select(Place).where(Place.city_id == city.id, Place.status == "active"))).scalars().all())
     index = facts_mod.PlaceIndex(places, city)
     names = [p.name for p in sorted(places, key=lambda p: -p.popularity) if p.category not in (
         "atm", "toilets", "fuel", "pharmacy", "clinic")]

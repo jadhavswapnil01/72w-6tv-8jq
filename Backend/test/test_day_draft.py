@@ -77,6 +77,8 @@ def test_the_rainy_one_of_two_days_gets_the_places_under_a_roof():
 
 
 def test_the_same_place_from_two_sources_is_one_stop():
+    assert len(draft._once([place(21, "Ramshej Fort", "heritage", 1.0), place(22, "Ramshej", "viewpoint", 1.1), place(23, "Lingmala Falls", "sight", 4),
+                            place(24, "Lingmala Waterfalls", "nature", 4.6), place(25, "राम मंदिर", "religious", 7), place(26, "गणपती मंदिर", "religious", 7.2)], {})) == 4
     twice = [*PLACES, place(11, "Old  fort", "sight", 1.2, popularity=0.9)]
     assert sum(n.lower().split() == ["old", "fort"] for n in names(made(town_=town(twice))[0])) == 1
 

@@ -284,12 +284,14 @@ def _of_day(hhmm: str) -> int:
     return int(hhmm[:2]) * 60 + int(hhmm[3:5])
 
 
-def _once(places: list, facts: dict[int, list]) -> list:
-    """Each place once: the map and the guide sometimes have it twice under one name."""
+def _once(places: list, facts: dict[int, list], towns: Iterable[str] = ()) -> list:
+    """Each place once: the map and the guide sometimes have it twice under one name, and a fort is also the hill it stands on."""
     keep: list = []
+    drop = {w for t in towns for w in re.findall(r"[a-z]{3,}", t.lower())}
     for p in sorted(places, key=lambda p: (-len(facts.get(p.id, ())), -(p.popularity or 0))):
-        n = norm(p.name)
-        if not any((d := km(p.lat, p.lng, k.lat, k.lng)) < 1.5 and (n == norm(k.name) or (d < 0.3 and names.similar(p.name, k.name)))
+        n = names.plain(p.name)
+        if not any((d := km(p.lat, p.lng, k.lat, k.lng)) < 1.5 and (n == names.plain(k.name) or (d < 0.3 and names.similar(p.name, k.name))
+                                                                   or names.same_sight(p.name, k.name, d, drop))
                    for k in keep if abs(p.lat - k.lat) < 0.015):
             keep.append(p)
     return keep
@@ -353,7 +355,7 @@ def _one_day(town: Town, ask: Ask, day: date, now: datetime, here: Optional[Poin
     most, longer = PACE.get(ask.pace or "normal", PACE["normal"])
     morning = datetime.combine(day, datetime.min.time(), tzinfo=IST).replace(hour=9)
     towns = [city.name, *(city.aliases or [])]
-    places = _once(town.places, town.facts)
+    places = _once(town.places, town.facts, towns)
 
     def stop_of(p: Any, **more) -> Stop:
         facts = town.facts.get(p.id, [])

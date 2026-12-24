@@ -138,6 +138,59 @@ def similar(a: str, b: str, town_words: Iterable[str] = ()) -> bool:
     return bool(ta and tb) and len(ta & tb) / len(ta | tb) >= 0.6
 
 
+def spelt_alike(a: str, b: str) -> bool:
+    """One name written in two ways, the same word for word by its sound: Dashashwamedh Ghat and Dasaswamedh Ghat."""
+    if plain(a) == plain(b):
+        return bool(plain(a))
+    x, y = ([w[:-1] if w.endswith("s") and len(w) > 4 else w for w in _words(n) if w not in _GENERIC] for n in (a, b))
+    return (len(x) == len(y) and bool({*x} - ANY_PLACE) and bool({*y} - ANY_PLACE)
+            and all(_sound(p) == _sound(q) or _alike(p, q, 0.88) for p, q in zip(x, y)))
+
+
+# What a sight is, whatever word its name uses for it.
+_KIND = {w: kind for kind, words in {
+    "temple": "temple temples mandir mandira kovil koil devasthan devasthanam", "church": "church cathedral basilica chapel",
+    "mosque": "mosque masjid", "dargah": "dargah tomb maqbara mausoleum", "synagogue": "synagogue", "gurdwara": "gurdwara gurudwara",
+    "fort": "fort forts fortress gad garh gadh qila kila killa", "palace": "palace mahal wada haveli",
+    "hill": "hill hills peak parvat dongar tekdi betta mount mountain point viewpoint view", "cave": "cave caves leni lena",
+    "fall": "fall falls waterfall waterfalls", "lake": "lake talav talao sarovar sagar reservoir", "ghat": "ghat ghats", "beach": "beach",
+    "park": "park garden gardens bagh baug udyan sanctuary zoo", "museum": "museum gallery", "market": "market bazaar bazar mandai mall",
+    "station": "station junction terminus stand depot stop railway bus airport", "road": "road street marg chowk", "jail": "jail prison",
+    "school": "school college university institute academy", "hospital": "hospital clinic", "hotel": "hotel resort restaurant cafe hostel",
+    "bridge": "bridge", "dam": "dam", "statue": "statue putla memorial", "office": "office centre center", "stadium": "stadium",
+    "library": "library", "theatre": "theatre theater auditorium"}.items() for w in words.split()}
+_OFTEN_LEFT_OUT = frozenset("temple fort palace hill cave fall ghat".split())
+
+
+def same_sight(a: str, b: str, km: float, town_words: Iterable[str] = ()) -> bool:
+    """Whether two names this far from each other mean one sight. Strict, for a link and a picture hang on it: Kamalgad is Kamalgad
+    Fort, but the jail of Fort Kochi is not Fort Kochi, and two temples of Hanuman are two."""
+    drop = _GENERIC | set(town_words)
+    x, y = ([w for w in _words(n) if w not in drop] for n in (a, b))
+    own, more = ([w for w in ws if w not in _KIND] for ws in (x, y))
+    kinds, others = ({_KIND[w] for w in ws if w in _KIND} for ws in (x, y))
+    if not own or not more:
+        return False
+    extra, found = 0, len(own)
+    if _sound("".join(x)) != _sound("".join(y)):
+        apart = kinds ^ others
+        if (kinds and others and not kinds & others) or apart - _OFTEN_LEFT_OUT:
+            return False
+        short, long = sorted((own, more), key=len)
+        rest = list(long)
+        for w in short:
+            hit = next((r for r in rest if _sound(r) == _sound(w) or _alike(r, w, 0.88)), None)
+            if hit is None:
+                rest = [] if _sound("".join(short)) == _sound("".join(long)) else None
+                break
+            rest.remove(hit)
+        if rest is None:
+            return False
+        extra, found = len(rest) + len(apart), len(short)
+    holy = (kinds | others) & {"temple", "church", "mosque", "dargah", "gurdwara"}
+    return extra <= min(2, found) and km <= ((0.5 if holy else 2.0), 0.4, 0.15)[extra]
+
+
 def same_place(said: str, found: str, *towns: Optional[str]) -> bool:
     """Whether the place found is the one they named: every word that names it is there, not just "station"."""
     drop = LOOSE | {w for t in towns if t for w in _words(t)}

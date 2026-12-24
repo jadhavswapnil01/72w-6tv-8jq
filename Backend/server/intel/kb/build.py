@@ -40,7 +40,8 @@ from .topics import GUIDE_SECTIONS
 logger = logging.getLogger(__name__)
 
 SKELETON_DAYS = 30
-RULES = 2                             # raised when towns must be read again; 2: facts about the town belong to the town
+# Raised when towns must be read again. 2: facts about the town belong to the town; 3: addresses are no sights, no place twice.
+RULES = 3
 DISCOVER_DAYS = 14
 VIDEOS_PER_STEP = int(os.getenv("KB_VIDEOS_PER_STEP", "6"))
 STEP_SECONDS = int(os.getenv("KB_STEP_SECONDS", "1200"))
@@ -120,7 +121,7 @@ async def wanted_ids() -> dict[int, float]:
 def stages_due(city: City, queued_videos: int = 0) -> list[str]:
     m = city.meta or {}
     due = []
-    if _older(m.get("kb_skeleton_at"), SKELETON_DAYS) or int(m.get("kb_rules") or 1) < RULES:
+    if _older(m.get("kb_skeleton_at"), 1 if m.get("kb_half") else SKELETON_DAYS) or int(m.get("kb_rules") or 1) < RULES:
         due.append("skeleton")
     sk, tf = _ts(m.get("kb_skeleton_at")), _ts(m.get("kb_text_facts_at"))
     if "skeleton" in due or tf is None or (sk and tf < sk):
