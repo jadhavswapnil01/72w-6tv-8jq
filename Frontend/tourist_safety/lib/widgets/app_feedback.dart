@@ -79,7 +79,9 @@ abstract final class AppFeedback {
             ],
           ),
           action: action,
-          duration: duration ?? Duration(seconds: kind == FeedbackKind.error ? 4 : 2),
+          // A button gets time to be reached, then the message goes; by itself it would stay until swiped away. A screen reader keeps it.
+          persist: action != null && MediaQuery.accessibleNavigationOf(messenger.context),
+          duration: duration ?? Duration(seconds: action != null ? 6 : kind == FeedbackKind.error ? 4 : 2),
         ),
       );
   }

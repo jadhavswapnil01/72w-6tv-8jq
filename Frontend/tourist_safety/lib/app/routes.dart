@@ -54,6 +54,8 @@ abstract final class Routes {
   static String devGuideSection(String town, String slug) => '${devGuide(town)}/sections/${_seg(slug)}';
   static String devGuideRaw(String town, String what) => '${devGuide(town)}/raw/${_seg(what)}';
 
+  /// "What Saarthi thinks you like".
+  static const settingsTaste = '/settings/taste';
   static const settingsSafety = '/settings/safety';
   static const settingsPermissions = '/settings/permissions';
   static const settingsPrivacy = '/settings/privacy';
@@ -147,7 +149,7 @@ abstract final class Routes {
       r'^/(home|map|groups|chat|assistant|sos|models|settings|profile|medical|welcome|login|register|join|scan|share-location|update|trip|checkin|ride|help|reminders)$',
     ),
     RegExp(
-      r'^/settings/(storage|safety|permissions|privacy|emergency-profile)$',
+      r'^/settings/(storage|safety|permissions|privacy|emergency-profile|taste)$',
     ),
     RegExp(r'^/groups/[^/]+$'),
     RegExp(r'^/groups/[^/]+/live/[^/]+$'),

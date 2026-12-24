@@ -14,6 +14,7 @@ import '../ai/assistant/assistant_screen.dart';
 import '../ai/rag/city_guides_service.dart';
 import '../guide/city_pack.dart';
 import '../guide/guide_sheets.dart' show CategoryBand, showPlaceSheet;
+import '../me/tastes.dart';
 import '../onboarding/travel_style.dart';
 
 /// The part of the day, which decides what is worth suggesting.
@@ -114,6 +115,7 @@ List<(PackPlace, double)> pickExplorePlaces(
   int limit = 8,
   double maxKm = 30,
   Set<String> interests = const {},
+  Tastes? tastes,
 }) {
   final liked = {for (final i in interests) ...?_interestCategories[i]};
   final scored = <(PackPlace, double, double)>[];
@@ -122,8 +124,9 @@ List<(PackPlace, double)> pickExplorePlaces(
     if (a == null || o == null || !_visitable.contains(p.category)) continue;
     final km = distanceKm(lat, lng, a, o);
     if (km > maxKm) continue;
-    // What they said they enjoy ("Make Saarthi yours") comes a little closer.
-    scored.add((p, km, km + _fit(p.category, part) - (liked.contains(p.category) ? 1.5 : 0)));
+    // What they like comes a little closer: as learned, else as they said it ("Make Saarthi yours").
+    final suits = tastes != null && tastes.on ? 3 * suitsThem(tastes, p.serves, p.category).score : (liked.contains(p.category) ? 1.5 : 0);
+    scored.add((p, km, km + _fit(p.category, part) - suits));
   }
   scored.sort((x, y) => x.$3.compareTo(y.$3));
   return [for (final s in scored.take(limit)) (s.$1, s.$2)];
@@ -185,6 +188,7 @@ class _ExploreCardState extends State<ExploreCard> {
     super.initState();
     ExploreCard.reload.addListener(_turn);
     _packs.addListener(_load);
+    TasteStore.instance.now.addListener(_load);
     _life = AppLifecycleListener(onResume: _load);
     _load();
   }
@@ -193,6 +197,7 @@ class _ExploreCardState extends State<ExploreCard> {
   void dispose() {
     ExploreCard.reload.removeListener(_turn);
     _packs.removeListener(_load);
+    TasteStore.instance.now.removeListener(_load);
     _life.dispose();
     super.dispose();
   }
@@ -219,6 +224,7 @@ class _ExploreCardState extends State<ExploreCard> {
               found.$3,
               part,
               interests: TravelStyle.interests,
+              tastes: TasteStore.instance.now.value,
             );
     });
   }
@@ -292,6 +298,7 @@ class _ExploreCardState extends State<ExploreCard> {
                             place: place,
                             km: km,
                             now: goodNow(place.category, _part),
+                            why: suitsThem(TasteStore.instance.now.value, place.serves, place.category).why,
                             // The best fit leads, larger than the rest: a rail of equals reads flat.
                             featured: i == 0 && _places.length > 2,
                             onOpen: () => showPlaceSheet(context, pack: pack, place: place, km: km),
@@ -363,9 +370,13 @@ class _PlaceTile extends StatelessWidget {
     required this.now,
     required this.onOpen,
     this.featured = false,
+    this.why,
   });
 
   final bool featured;
+
+  /// "You like viewpoints", when that is why it stands here.
+  final String? why;
 
   final PackPlace place;
   final double km;
@@ -377,7 +388,7 @@ class _PlaceTile extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return Semantics(
       button: true,
-      label: '${place.name}, ${place.categoryLabel}, ${kmLabel(km)} away${now ? ', good now' : ''}',
+      label: '${place.name}, ${place.categoryLabel}, ${kmLabel(km)} away${now ? ', good now' : ''}${why == null ? '' : ', $why'}',
       excludeSemantics: true,
       child: SizedBox(
         width: featured ? 236 : 166,
@@ -424,11 +435,29 @@ class _PlaceTile extends StatelessWidget {
                       children: [
                         Text(
                           place.name,
-                          maxLines: 2,
+                          maxLines: why == null ? 2 : 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, height: 1.2),
                         ),
                         const Spacer(),
+                        if (why case final w?)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 2),
+                            child: Row(
+                              children: [
+                                Icon(Iconsax.heart, size: 12, color: AppColors.primary),
+                                const SizedBox(width: 3),
+                                Flexible(
+                                  child: Text(
+                                    w,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         Row(
                           children: [
                             Icon(Iconsax.location, size: 12, color: AppColors.textSecondary),

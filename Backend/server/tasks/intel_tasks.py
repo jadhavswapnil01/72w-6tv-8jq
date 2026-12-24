@@ -61,6 +61,13 @@ async def poll_official():
     return await pipeline.ingest_official()
 
 
+@job("kinds", "Kinds of travellers", "People with like tastes become a kind, which is used only after a yes", every=7 * 86400, timeout_s=600,
+     task="intel.me.kinds", off="No new kinds are proposed.")
+async def kinds_of_travellers():
+    from server.intel.me import kinds
+    return await kinds.look()
+
+
 @job("rejudge", "Judged once more", "After a change of the rules a model reads what is still shown of every town", every=30 * 60, timeout_s=1500,
      task="intel.zones.rejudge", off="Towns on hold keep the areas they have until those run out.")
 async def rejudge_zones():

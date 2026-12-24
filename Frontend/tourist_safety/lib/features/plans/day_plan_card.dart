@@ -652,6 +652,7 @@ class StepRow extends StatelessWidget {
                               if (s.closing case final t?) _Fact(Iconsax.clock, 'Closes ${clockOf(t)}'),
                             ],
                           ),
+                        if (s.why case final w? when s.isNew) _Fact(Iconsax.heart, w),
                         if (s.warn case final w?) _Fact(Iconsax.warning_2, w, color: AppColors.warningText, strong: true),
                       ],
                     ),

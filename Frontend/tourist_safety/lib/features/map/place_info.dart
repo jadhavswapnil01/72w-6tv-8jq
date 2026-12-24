@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import '../../core/places/places_client.dart';
 import '../ai/assistant/chat_v2_api.dart';
 import '../guide/city_pack.dart';
+import '../me/tastes.dart';
 import '../trips/trip_next_up.dart';
 import '../trips/trip_plan.dart';
 import 'map_spot.dart';
@@ -31,6 +32,7 @@ class PlaceInfo {
     this.cityId,
     this.minutes,
     this.photoIdea,
+    this.likes,
   });
 
   /// The answer of `/v2/place`.
@@ -56,6 +58,7 @@ class PlaceInfo {
       cityId: ((ours?['city'] as Map?)?['id'] as num?)?.toInt(),
       minutes: (ours?['minutes'] as num?)?.toInt(),
       photoIdea: ours?['photo'] as String?,
+      likes: ours?['fits'] as String?,
     );
   }
 
@@ -84,6 +87,9 @@ class PlaceInfo {
   final int? minutes;
   final String? photoIdea;
 
+  /// "You like viewpoints", when it suits them.
+  final String? likes;
+
   bool get isEmpty => !fromGoogle && guide == null;
 
   /// [later] says it anew; what it does not know stays.
@@ -105,6 +111,7 @@ class PlaceInfo {
           cityId: cityId ?? later.cityId,
           minutes: minutes ?? later.minutes,
           photoIdea: photoIdea ?? later.photoIdea,
+          likes: later.likes ?? likes,
         );
 }
 
@@ -148,6 +155,7 @@ class PlaceInfos {
               cityId: pack.id,
               minutes: minutesOf(p.field('time_needed')),
               photoIdea: said.where((f) => f.topic == 'photography').firstOrNull?.text,
+              likes: suitsThem(TasteStore.instance.now.value, p.serves, p.category).why,
             );
           }
         }

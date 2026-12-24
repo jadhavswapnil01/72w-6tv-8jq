@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme/tokens.dart';
 import '../../../utils/app_colors.dart';
+import '../../me/tastes.dart';
 import 'chat_v2_api.dart';
 
 /// Opens "What Saarthi knows about you": the preferences Saarthi keeps on the server so answers
@@ -110,7 +111,9 @@ class _MemorySheetState extends State<_MemorySheet> {
         ],
       ),
     );
-    if (yes == true) await _run(() => _api.forget());
+    if (yes != true) return;
+    await _run(() => _api.forget());
+    unawaited(TasteStore.instance.load().catchError((Object _) {})); // what it learned went with it
   }
 
   Future<void> _add() async {

@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../app/routes.dart';
 import '../../me/me_store.dart';
 import 'dev_widgets.dart';
+import 'kinds_page.dart';
 import 'risk_page.dart';
 import 'understanding_page.dart';
 
@@ -113,6 +114,12 @@ class ConsoleScreen extends StatelessWidget {
               title: 'Risk',
               subtitle: 'What became of each news story, and why',
               onTap: () => Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => const RiskPage())),
+            ),
+            DevRow(
+              icon: Iconsax.people,
+              title: 'Kinds of travellers',
+              subtitle: 'Found in what people like, used after your yes',
+              onTap: () => Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => const KindsPage())),
             ),
             if (MeStore.instance.on)
               DevRow(

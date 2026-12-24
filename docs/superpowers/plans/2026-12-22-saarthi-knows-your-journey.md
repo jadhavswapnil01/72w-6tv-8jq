@@ -941,33 +941,35 @@ zone|town_note|trip_note|nothing, why`; `def decide(story, now) -> Worth`; `LIMI
 float, at) -> Belief`; `def fit(item, taste, ctx) -> Fit(score, reason)`; `def type_share(n_signals) -> float` (0.30 at 0,
 0.05 from 20).
 
-- [ ] Tests: `boy and girl start equal in taste and differ only in safety, stay, evening, transport`; `after 20 own signals
+(The owner decided on 22 December that girl and boy start differently in taste as well, in small steps; checked by hand instead of with tests, as the owner asked.)
+
+- [x] Checked: `girl and boy start in small steps that fade`; `after 20 own signals
   the type counts 5 percent`; `half after 120 days`; `vegetarian is a rule: no signal changes it`; `one in eight is new`;
   `under 18 nothing is stored`. Commit.
 
 ### Task 8.2: Signals in
 
-- [ ] One function `signal(uid, kind, subject, weight)` called from trip edits, visits, skips, thumbs (only "Not my kind"),
+- [x] One function `signal(uid, kind, subject, weight)` called from trip edits, visits, skips, thumbs (only "Not my kind"),
   opened details, questions asked, dismissed suggestions. Tests: `"Wrong place" does not lower the taste`; `the same tap
   counts once an hour`. Commit.
 
 ### Task 8.3: Used everywhere
 
-- [ ] Closeness between a place and what someone liked comes from the meaning numbers the guides already have.
-- [ ] Order and "fits you" reasons in Explore, near me, place card, best plans; pace and start time in replanning; length
+- [x] Closeness between a place and what someone liked comes from the meaning numbers the guides already have.
+- [x] Order and "fits you" reasons in Explore, near me, place card, best plans; pace and start time in replanning; length
   and tone in answers; number and time of questions; alert threshold; template order. Tests: one per place with two
   invented people giving two orders. Commit.
 
 ### Task 8.4: "What Saarthi thinks you like"
 
-- [ ] `lib/features/me/taste_page.dart`: chips with reason, slider, cross; editable sentence; pause; delete all; the plain
-  question before learning starts. Tests: `delete all empties server and phone`; `an edited sentence moves the values`; `no
+- [x] `lib/features/me/taste_page.dart`: chips with reason, slider, cross; editable sentence; pause; delete all (no
+  question before learning starts: the owner's decision 4). Tests: `delete all empties server and phone`; `an edited sentence moves the values`; `no
   line says it is because of gender`. Commit.
 
 ### Task 8.5: Finding more types
 
-- [ ] Monthly job once 200 people have 20 signals: groups similar people, proposes a type with its typical likes in the
-  developer section; used only after the owner approves it. Test: `groups under 15 people are not proposed`. Commit.
+- [x] Weekly job once 200 people have 20 signals: groups similar people, proposes a type with its typical likes in the
+  developer section; used only after the owner approves it. Checked with invented people: `groups under 15 people are not proposed`. Commit.
 
 ---
 

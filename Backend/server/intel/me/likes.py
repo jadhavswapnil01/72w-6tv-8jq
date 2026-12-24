@@ -22,7 +22,7 @@ from ..common import cache
 from ..common.seal import ME, seal_json, unseal_json
 from ..models import KbChunk, MePause, Place, TasteRow, UserMemory
 from ..trips.plan import Item, Plan
-from . import taste as T
+from . import kinds, taste as T
 
 logger = logging.getLogger(__name__)
 MOST = 400                                      # signs that are kept; the oldest go
@@ -240,7 +240,10 @@ async def of(s: AsyncSession, account: str, now: Optional[datetime] = None) -> T
             told = {k: v for k, v in (await s.execute(select(UserMemory.key, UserMemory.value).where(UserMemory.user_id == uid))).all()}
         who, d = await _profile(account), _open(row)
         now = now or datetime.now(timezone.utc)
-        return T.read([*T.told(told, now), *_signs(d)], _set(d), [T.TYPES[who["type"]]] if who["type"] in T.TYPES else [], now, T.rules_of(told))
+        signs, first = [*T.told(told, now), *_signs(d)], [T.TYPES[who["type"]]] if who["type"] in T.TYPES else []
+        if kind := await kinds.like(s, T.read(signs, _set(d), [], now)):
+            first.append(kind)
+        return T.read(signs, _set(d), first, now, T.rules_of(told))
     except Exception as exc:  # noqa: BLE001 - without it everything is as for anybody
         logger.warning("taste: could not be read: %s", type(exc).__name__)
         return T.Taste()

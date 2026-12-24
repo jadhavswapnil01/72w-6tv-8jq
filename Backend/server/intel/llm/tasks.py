@@ -82,7 +82,8 @@ TASKS: dict[str, TaskSpec] = {
     # What somebody wrote about themselves on "What Saarthi thinks you like" (me/likes.py).
     "taste_said": TaskSpec(LITE[:2] + SMALL, max_tokens=700, temperature=0.0, timeout_s=8, priority="interactive"),
     # What people go to a sight for (kb/serves.py), forty sights to a question.
-    "kb_serves": TaskSpec(LITE[:2] + SMALL, max_tokens=3500, temperature=0.0, cache_ttl=30 * 86400, timeout_s=90),
+    # On 245 sights marked by hand 3.1 is right in 83 % of what it says and finds 74 %, 3.5 in 75 % and 75 %, words alone 92 % and 55 %.
+    "kb_serves": TaskSpec([LITE[1], LITE[0]] + SMALL, max_tokens=3500, temperature=0.0, cache_ttl=30 * 86400, timeout_s=90),
     "kb_essentials": TaskSpec(SMALL + LITE[:1], max_tokens=2200, temperature=0.3, cache_ttl=7 * 86400,
                               timeout_s=90),
     "kb_arrival": TaskSpec(SMALL + LITE[:1], max_tokens=1600, temperature=0.3, cache_ttl=7 * 86400,

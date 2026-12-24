@@ -52,6 +52,7 @@ import '../screens/profile/edit_profile_screen.dart';
 import '../screens/profile/profile_screen.dart';
 import '../features/privacy/emergency_profile_edit_screen.dart';
 import '../features/privacy/privacy_center_screen.dart';
+import '../features/me/taste_page.dart';
 import '../features/settings/safety_settings_screen.dart';
 import '../features/settings/settings_screen.dart';
 import '../features/settings/storage_settings_screen.dart';
@@ -456,6 +457,7 @@ GoRouter buildRouter(AuthState auth) {
         Routes.settings,
         (state) => const SettingsScreen(),
         routes: [
+          GoRoute(path: 'taste', builder: (context, state) => const TastePage()),
           GoRoute(
             path: 'safety',
             builder: (context, state) => const SafetySettingsScreen(),

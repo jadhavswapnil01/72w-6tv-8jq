@@ -6,3 +6,4 @@ Open data, named :: About Saarthi shows whose maps, guides and pictures it is ma
 Risk areas, clearer :: Each one says what happened, how far away it is, when and for whom it matters, and which paper said so :: shield
 A guide within minutes :: A town you add to your trip gets its first pages at once: sights, the way there and hospitals nearby. The list shows how it grows :: offline
 Walks with stories :: Open a city guide, start a walk and put the phone in your pocket: each story begins when you reach its stop, also without internet :: location
+What you like :: Saarthi learns your taste from what you add, visit and rate. Settings shows it with reasons, to change, pause or delete :: assistant

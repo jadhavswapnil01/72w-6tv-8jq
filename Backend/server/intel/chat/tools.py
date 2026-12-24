@@ -67,6 +67,7 @@ SCREENS = {
     "permissions": "location, notification and Bluetooth permissions",
     "privacy": "what is shared and with whom",
     "saarthi_settings": "what Saarthi remembers and what the chat may use",
+    "tastes": "what Saarthi thinks they like, each with its reason, to change or delete",
     "offline_models": "the offline assistant that works without internet",
     "storage": "space used by guides, maps and models",
     "profile": "the traveller's profile",

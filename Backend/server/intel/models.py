@@ -559,6 +559,18 @@ class TasteRow(IntelBase):
     body = Column(LargeBinary, nullable=False)                       # encrypted
 
 
+class PersonaKind(IntelBase):
+    """A kind of traveller found in what many people like (intel/me/kinds.py): numbers of a group, of nobody in it."""
+    __tablename__ = "persona_kinds"
+
+    id = Column(Integer, primary_key=True)
+    at = Column(DateTime(timezone=True), nullable=False)
+    name = Column(String(120), nullable=False)
+    state = Column(String(10), nullable=False, default="proposed")   # proposed | used | refused; only "used" is
+    people = Column(Integer, nullable=False)
+    start = Column(JSONB, nullable=False)                            # {taste: where somebody of this kind begins}
+
+
 class Trip(IntelBase):
     """A trip that is over (intel/trips/store.py). What is on and what is to come stays in the traveller's own profile."""
     __tablename__ = "trips"

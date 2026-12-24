@@ -58,6 +58,7 @@ Future<String?> screenRoute(String? screen, {String? city}) async {
     'permissions' => Routes.settingsPermissions,
     'privacy' => Routes.settingsPrivacy,
     'saarthi_settings' => Routes.saarthiSettings,
+    'tastes' => Routes.settingsTaste,
     'offline_models' => Routes.models,
     'storage' => Routes.settingsStorage,
     'profile' => Routes.profile,

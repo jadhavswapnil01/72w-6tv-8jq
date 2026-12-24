@@ -7,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../../app/routes.dart';
 import '../../../app/theme/tokens.dart';
 import '../../../utils/app_colors.dart';
+import '../../dev/dev_access.dart';
+import '../../me/tastes.dart';
 import 'assistant_models.dart';
 import 'assistant_prefs.dart';
 import 'assistant_privacy.dart';
@@ -200,6 +202,17 @@ class SaarthiSettingsBody extends StatelessWidget {
                 ),
                 trailing: const Icon(Iconsax.arrow_right_3, size: 18),
                 onTap: () => showSaarthiMemory(context),
+              ),
+              DevSwitch(
+                TasteStore.flag,
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Iconsax.heart),
+                  title: const Text('What you like'),
+                  subtitle: const Text('What Saarthi learned, and how to change it'),
+                  trailing: const Icon(Iconsax.arrow_right_3, size: 18),
+                  onTap: () => context.push(Routes.settingsTaste),
+                ),
               ),
               const _SettingsHeading('What Saarthi may share'),
               Text(

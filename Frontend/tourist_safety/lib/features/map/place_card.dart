@@ -377,9 +377,13 @@ class _PlaceCardState extends State<PlaceCard> {
           child: DetailsLink(label: 'All about it in the guide', icon: Iconsax.book_1, onTap: w.onGuide!),
         ),
     ];
-    if (tiles.isEmpty && w.fits == null && rest.isEmpty) return const [];
+    if (tiles.isEmpty && w.fits == null && info?.likes == null && rest.isEmpty) return const [];
     return [
       gap,
+      if (info?.likes case final l?) ...[
+        _Line(Iconsax.heart, l),
+        if (tiles.isNotEmpty || rest.isNotEmpty || w.fits != null) const SizedBox(height: AppSpacing.sm),
+      ],
       if (w.fits case final f?) ...[
         _Line(Iconsax.tick_circle, 'Fits today, $f', color: AppColors.successText),
         if (tiles.isNotEmpty || rest.isNotEmpty) const SizedBox(height: AppSpacing.sm),

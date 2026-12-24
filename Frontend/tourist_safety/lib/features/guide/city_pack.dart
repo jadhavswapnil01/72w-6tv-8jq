@@ -414,6 +414,7 @@ class PackPlace {
     this.from,
     this.official,
     this.box,
+    this.serves = const [],
   });
 
   factory PackPlace.fromJson(Map<String, Object?> j) => PackPlace(
@@ -430,6 +431,7 @@ class PackPlace {
     picture: FreePicture.from(j['picture']),
     from: GuideSource.from(j['from']),
     official: j['official'] as String?,
+    serves: [for (final v in j['for'] as List? ?? const []) '$v'],
     box: switch (j['box']) {
       final List b when b.length == 4 && b.every((v) => v is num) => [for (final v in b) (v as num).toDouble()],
       _ => null,
@@ -462,6 +464,9 @@ class PackPlace {
 
   /// South, west, north, east of a sight larger than a house.
   final List<double>? box;
+
+  /// What people go there for, the main thing first (ids of the tastes in features/me/tastes.dart).
+  final List<String> serves;
 
   String? get about {
     final s = card['summary'] ?? summary;

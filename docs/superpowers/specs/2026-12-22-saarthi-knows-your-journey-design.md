@@ -609,8 +609,8 @@ there are about 200 people.
 
 What research supports: I found no sound study showing that men and women in India like different *sights*. What is
 well supported is that safety and comfort of the stay weigh more for women (1,214 women in 14 Indian cities,
-2024: nearly 90 % put safety first when choosing where to go, 59 % report harassment). So the two starting profiles differ in safety, stay, evening and transport advice, and are equal in
-taste; differences in taste are then learned from your own users, not assumed. Also: a wrong guess about a person is
+2024: nearly 90 % put safety first when choosing where to go, 59 % report harassment). So safety, stay, evening and transport differ clearly. The owner decided on 22 December that
+taste starts differently as well: those steps are the smallest, and a few own signs outweigh them. Also: a wrong guess about a person is
 annoying, so the type counts at most 30 % at the start and fades to 5 % after about 20 own signals, and Saarthi never
 says "because you are a girl".
 

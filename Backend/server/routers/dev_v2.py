@@ -18,6 +18,7 @@ from ..dev_access import allowed, require_dev
 from ..intel import clock, db as intel_db, review, trace
 from ..intel.kb import backstage
 from ..intel.kb.topics import GUIDE_SECTIONS
+from ..intel.me import kinds
 from ..intel.models import City
 from ..intel.signals import ledger
 from .auth import get_current_user
@@ -294,6 +295,24 @@ async def risk_sample(s: AsyncSession = Depends(intel_db.get_session)):
 async def mark_story(event_id: int, body: MarkIn, s: AsyncSession = Depends(intel_db.get_session)):
     if not await ledger.mark(s, event_id, body.right):
         raise HTTPException(404, "This story is not here any more")
+    return {"ok": True}
+
+
+class KindIn(BaseModel):
+    state: kinds.State
+    name: Optional[str] = Field(default=None, max_length=120)
+
+
+@router.get("/kinds")
+async def kinds_found(s: AsyncSession = Depends(intel_db.get_session)):
+    """Kinds of travellers that were found, and which of them are used."""
+    return await kinds.shown(s)
+
+
+@router.post("/kinds/{kind_id}")
+async def answer_kind(kind_id: int, body: KindIn, s: AsyncSession = Depends(intel_db.get_session)):
+    if not await kinds.answer(s, kind_id, body.state, body.name):
+        raise HTTPException(404, "This kind is not there any more")
     return {"ok": True}
 
 

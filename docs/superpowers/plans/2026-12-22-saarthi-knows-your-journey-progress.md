@@ -15,7 +15,8 @@
 | R5 The new Trip page (3.5) | Done (5.1 to 5.6), merged with pull requests 35 to 37 on 24 December |
 | R6 Map and live directions (3.6) | Done: roads by zoom and day (6.1), the one place card (6.2), the journey sheet (6.3), what the map shows (6.4) and the way you are on (6.5) merged with pull request 37; cell towers from country files (6.6) follow with 3.6.0 (pull request 38) |
 | R7 Risk zones and guides (3.7) | 7.1 live since 3.3.9; the same happening or another (7.2), for whom and the new card (7.3), judged once more and the page Risk (7.4), guides that fill up (7.5), walks that talk by themselves (7.6) are in pull request 38. Open: the first step of 7.2, which needs a taught model of our own |
-| R8 to R10 | Not started; each task is read again against the code before it begins |
+| R8 Taste (3.8) | The numbers (8.1), what teaches them (8.2), where they are used (8.3), the page (8.4) and the search for more types (8.5) are done, in pull request 38 |
+| R9 and R10 | Not started; each task is read again against the code before it begins |
 
 R2, task by task:
 
@@ -471,6 +472,37 @@ Each line: what was decided, why, and what it costs if it was wrong.
 - Ruling: no committed tests, as the owner asked. The five cases of the plan were walked through in a temporary test with real sights of Ooty.
 - Not tried yet: the sound files, a call and the pocket on a real phone.
 
+### R8
+
+**8.5 More kinds of travellers** (`intel/me/kinds.py`)
+
+- Any crowd can be split into groups, so a kind is only what stands out more than everything found when the same likes are dealt out to the same
+  people at random. Tried on invented people: three real groups among 300 and among 750 are found, two among 3,200 as well; in 300 and 900
+  people without groups, and with one group of 12, nothing.
+- It looks every week instead of every month; what was used or refused is not proposed again. Developer > "Kinds of travellers" says how many
+  people there are so far.
+- After a yes, somebody with 3 to 19 signs that point the same way starts from the kind, by the same shrinking share as from girl or boy. It is
+  never given as a reason.
+
+**8.1 to 8.4 Taste**
+
+- 40 tastes and habits from -1 to 1 (`intel/me/taste.py`), read anew each time from what somebody did (`intel/me/likes.py`), so a sign loses half
+  its weight in 120 days without a job. One encrypted row for each account; it goes with the account and is in the copy of one's data.
+- Girl and boy start differently in taste as well, as the owner decided. I found no study that says which sights men and women in India like, so
+  these steps are the smallest (at most 0.09 of 1). They count 30 % at first, 5 % from 20 own signs, and are never given as a reason.
+- What a place is for: a small model says it once for each sight while the guide is written, with words as the second choice. On 245 sights marked
+  by hand: words are right in 92 % of what they say and find 55 % of what is there, 3.5 Flash-Lite 75 and 75, 3.1 Flash-Lite 83 and 74. On the sights
+  marked after the words were fixed: 93 and 46, 82 and 72, 78 and 74. 3.1 is asked first.
+- Order for 1,500 invented people after 2, 4 and 8 liked places (1 is perfect, 0.5 is chance): tastes alone 0.68, 0.74, 0.76; likeness by meaning
+  alone 0.69, 0.75, 0.79; both 0.72, 0.78, 0.81. Both are used.
+- Diet and "nothing to climb" are rules; no tap changes them. "Wrong place" on a thumb says nothing about taste, "Not my kind" does.
+- The phone keeps a copy and orders Explore and "Around" with the same sum, so that works without internet. A sign-out clears it.
+- No question before learning starts (the owner's decision 4). The page says what is learned, pauses and deletes it. Under 18 nothing is learned.
+- By the owner's rule on tests these were tried by hand: scripts against a real Postgres, drawings of the page in both looks, empty, offline and
+  with large text.
+- Found on the way: every message with a button ("Undo") stayed until it was swiped away. It goes after six seconds now, and stays with a screen
+  reader.
+
 ### The conversation (asked for on 24 December 2026)
 
 - "Ok" after "let's figure out dinner" did nothing: the word was always small talk, so nothing could be looked up, and nothing knew what
@@ -499,7 +531,6 @@ Each line: what was decided, why, and what it costs if it was wrong.
 - "I will keep an eye on the weather" is not caught as a promise.
 - The offline assistant's own claims are not checked.
 - One crash told in two very different ways can stay two events until R7.
-- Travel-style picks not yet sent stay on a shared phone after sign-out until R8.
 - "@saarthi" in groups still uses the old router.
 - For R7: Google News can carry a wrong article date; many headlines do not concern travellers.
 - For 5.1: a plan under way goes by the clock; now that visits are known, what they really saw should count.
