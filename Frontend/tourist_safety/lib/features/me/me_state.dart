@@ -6,6 +6,8 @@
 // Every time is the clock on the wall in India, kept as a UTC DateTime (see timeline.dart).
 import 'package:flutter/foundation.dart';
 
+import 'me_question.dart';
+
 /// What the state is about: before the trip, on the way to a station, waiting there, on a journey, just arrived, somewhere in the town,
 /// at a place, resting for the night, the trip over, at home; none without a plan and a position, unsure when nobody knows.
 enum MePhase {
@@ -204,6 +206,7 @@ class MeState {
     this.today = const [],
     this.because = const [],
     this.ask = const [],
+    this.question,
     this.own = false,
   });
 
@@ -225,6 +228,7 @@ class MeState {
       today: _list(j['today'], MeDid.of),
       because: _list(j['because'], Why.of),
       ask: _list(j['ask'], MeAsk.of),
+      question: one('question', MeQuestion.of),
     );
   }
 
@@ -242,6 +246,9 @@ class MeState {
   final List<MeDid> today;
   final List<Why> because;
   final List<MeAsk> ask;
+
+  /// The one that is asked now, chosen by the server.
+  final MeQuestion? question;
 
   /// The phone worked it out itself, without the server.
   final bool own;
@@ -262,5 +269,6 @@ class MeState {
     'today': [for (final d in today) d.toJson()],
     'because': [for (final w in because) w.toJson()],
     'ask': [for (final a in ask) a.toJson()],
+    'question': ?question?.toJson(),
   };
 }

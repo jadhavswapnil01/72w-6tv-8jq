@@ -10,13 +10,18 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../app/router.dart' show rootNavigatorKey;
 import '../../core/location/location_service.dart';
 import '../../core/net/connectivity_service.dart';
+import '../../core/notifications/app_notifications.dart';
 import '../ai/assistant/chat_v2_api.dart';
+import '../decisions/decisions.dart';
 import '../dev/dev_access.dart';
 import '../guide/city_pack.dart';
 import '../trips/trip_api.dart';
 import 'derive.dart';
+import 'me_question.dart';
+import 'me_question_notes.dart';
 import 'me_state.dart';
 import 'naming.dart';
 import 'timeline.dart';
@@ -67,6 +72,10 @@ class MeStore with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     DevAccess.instance.on.addListener(_onSwitch);
     LocationService.instance.lastFix.addListener(_onFix);
+    Decisions.instance.items.addListener(() => unawaited(refresh(now: true))); // also told when a notification was answered
+    final taps = AppNotifications.instance.dispatcher;
+    taps.onAction(QuestionNotes.openStay, () => _open('add_stay'));
+    taps.onAction(QuestionNotes.openChat, () => _open('chat'));
     TripApi.instance.changed.addListener(() => unawaited(refresh(now: true)));
     _onSwitch();
   }
@@ -96,6 +105,14 @@ class MeStore with WidgetsBindingObserver {
   }
 
   void _onFix() => unawaited(refresh());
+
+  /// A button of the notification that needs the app.
+  void _open(String what) {
+    final context = rootNavigatorKey.currentContext;
+    if (context == null) return;
+    final ask = state.value?.question?.answers.where((a) => a.open == what).firstOrNull?.ask;
+    unawaited(openForAnswer(context, what, ask));
+  }
 
   /// The phone notes something only for accounts that have it and did not pause it.
   Future<void> _note() async {
@@ -144,8 +161,9 @@ class MeStore with WidgetsBindingObserver {
 
   void _take(Object? j) {
     if (j is! Map || !on) return;
-    final s = MeState.fromJson(j.cast<String, Object?>());
+    final s = MeState.fromJson(j.cast<String, Object?>()), before = state.value?.question;
     state.value = s;
+    if (before != null && before.kind != s.question?.kind) unawaited(QuestionNotes.cancel(before.kind));
     unawaited(SharedPreferences.getInstance().then((p) => p.setString(_key, jsonEncode(s.toJson()))));
   }
 
@@ -230,6 +248,42 @@ class MeStore with WidgetsBindingObserver {
     final own = await _own();
     await _running;
     if (on && own != null) state.value = own;
+  }
+
+  /// An answer to the open question, or null to put it away. What it changed on the plan, if anything. Throws a text to show.
+  Future<String?> answer(MeQuestion q, String? word) async {
+    final at = DateTime.fromMillisecondsSinceEpoch(DateTime.now().millisecondsSinceEpoch, isUtc: true);
+    unawaited(QuestionNotes.cancel(q.kind));
+    final words = word != null && MeQuestion.said.contains(q.kind);
+    if (!ConnectivityService.instance.current.serverUsable) {
+      if (words) await said(word, item: q.item);
+      if (word != null && !words) throw 'No internet: answer when you are online';
+      return null;
+    }
+    if (words) {
+      final data = {'what': word, 'item': ?q.item};
+      await _native<void>('note', jsonEncode({'kind': 'answer', 'at': at.millisecondsSinceEpoch, 'source': 'you', 'data': data}));
+    }
+    return _asked('/v2/me/question', {'kind': q.kind, 'item': ?q.item, 'answer': ?word, 'at': at.toIso8601String()});
+  }
+
+  /// Takes back what the last answer changed on the plan.
+  Future<void> undo(MeQuestion q) => _asked('/v2/me/question/undo', {'kind': q.kind, 'item': ?q.item});
+
+  Future<String?> _asked(String path, Map<String, Object?> body) async {
+    try {
+      final j = await ChatV2Api.instance.send('POST', path, body: body) as Map, did = j['did'] as Map?;
+      await _running; // an older state must not come after this one
+      _at = DateTime.now();
+      _take(j['state']);
+      if (did != null) {
+        await TripApi.instance.get();
+        TripApi.instance.changed.value++;
+      }
+      return did == null ? null : '${did['text']}';
+    } on ChatV2Exception catch (e) {
+      throw e.message;
+    }
   }
 
   // ---- older days ---------------------------------------------------------------------------------------------------

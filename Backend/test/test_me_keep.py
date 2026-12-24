@@ -13,7 +13,7 @@ from server.intel import db, trace
 from server.intel.common import seal
 from server.intel.geo import towns
 from server.intel.me import keep, observe
-from server.intel.models import Claim, MePause, Observation
+from server.intel.models import Claim, MePause, MeQuestion, Observation
 from server.intel.trips.plan import Plan
 
 ASHA, RAVI = trace.who("test-me-asha"), trace.who("test-me-ravi")
@@ -39,7 +39,7 @@ async def s(monkeypatch):
         seal._cipher.cache_clear()
 
     async def clear(s):
-        for m in (Observation, Claim, MePause):
+        for m in (Observation, Claim, MePause, MeQuestion):
             await s.execute(delete(m).where(m.user_id.in_((ASHA, RAVI))))
         await s.commit()
     async with db.session() as s:
@@ -189,3 +189,70 @@ async def test_the_chat_goes_by_it_and_hears_what_they_say(s, monkeypatch):
     st = await agent._me(s, ctx(), plan, "We missed the bus. What now?")
     assert (st.leg.item, st.leg.state) == ("b", "missed")
     assert (await agent._me(s, ctx(), plan, "hello")).leg.state == "missed"                # it is remembered
+
+
+@pytest.mark.asyncio
+async def test_a_question_goes_out_once_and_its_answer_changes_the_plan(s, monkeypatch):
+    from types import SimpleNamespace
+
+    import httpx
+    from fastapi import FastAPI
+
+    from server import switches
+    from server.intel import alerts, decide
+    from server.intel.me import asked, questions
+    from server.routers import me_v2
+    from server.routers.auth import get_current_user
+
+    noon = keep.utc(keep.wall(NOW).replace(hour=14, minute=5, second=0)) - timedelta(days=1)      # yesterday, five past two
+    held = {"plan": Plan(items=[{"id": "g", "kind": "visit", "place": {"name": "Botanical garden", "lat": GARDEN[0], "lng": GARDEN[1]},
+                                 "start": f"{keep.wall(noon):%Y-%m-%d}"}])}
+    sent = []
+
+    async def push(account, title, body, data, tag):
+        sent.append((title, data["kind"]))
+    monkeypatch.setattr(alerts, "_fcm_token", lambda account: "token")
+    monkeypatch.setattr(decide, "_push", push)
+    quiet, danger = (lambda: _is(False)), (lambda: _is(True))
+    await keep.add(s, ASHA, observe.read([{"kind": "position", "at": (noon - timedelta(minutes=10 * k)).isoformat(), "source": "gps", "data": {
+        "lat": GARDEN[0], "lng": GARDEN[1], "acc": 20}} for k in range(8)], NOW), NOW)
+    st = await keep.state(s, ASHA, held["plan"], noon)
+    assert await asked.perhaps_send(s, ASHA, "asha", st, held["plan"], danger) is None and not sent         # never during an SOS
+    for _ in range(2):
+        await asked.perhaps_send(s, ASHA, "asha", st, held["plan"], quiet)
+    assert sent == [("Where are you staying tonight?", "stay")]
+    assert (await asked.open_(s, ASHA, st, held["plan"])).kind == "stay" and await asked.open_(s, RAVI, st, None) is not None
+
+    app, user = FastAPI(), SimpleNamespace(id="test-me-asha", mobile_hash=None)
+    app.include_router(me_v2.router)
+    app.dependency_overrides[get_current_user] = lambda: user
+
+    async def plan(_):
+        return held["plan"], {}, b"", b""
+
+    async def change(_, do):
+        new = do(held["plan"].model_copy(deep=True))
+        held["plan"] = new or held["plan"]
+        return new
+    monkeypatch.setattr(me_v2, "load", plan)
+    monkeypatch.setattr(me_v2, "change_for", change)
+    monkeypatch.setattr(switches, "_chosen", {})
+    monkeypatch.setenv("DEV_ACCOUNTS", user.id)
+    held["plan"].items[0].status = "waitlist"
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://test") as c:
+        assert "question" in (await c.get("/v2/me/state")).json()
+        ask = {"kind": "ticket", "item": "g"}
+        got = (await c.post("/v2/me/question", json=ask | {"answer": "confirmed"})).json()
+        assert got["did"] == {"text": "Ticket confirmed", "undo": True} and held["plan"].items[0].status == "confirmed"
+        assert (await c.post("/v2/me/question/undo", json=ask)).status_code == 200 and held["plan"].items[0].status == "waitlist"
+        assert (await c.post("/v2/me/question/undo", json=ask)).status_code == 409                          # only once
+        assert (await c.post("/v2/me/question", json={"kind": "went", "item": "g", "answer": "done"})).json()["did"] is None
+        assert (await c.post("/v2/me/question", json={"kind": "stay", "answer": "sing"})).status_code == 422
+        assert (await c.post("/v2/me/question", json={"kind": "stay"})).json()["did"] is None                # put away
+        rows = {(r.kind, r.state) for r in await asked.before(s, ASHA, keep.wall(NOW))}
+        assert {("stay", "passed"), ("ticket", "asked"), ("went", "answered")} <= rows
+        assert questions.CATALOGUE.keys() == questions.ANSWERS.keys()
+
+
+async def _is(yes):
+    return yes

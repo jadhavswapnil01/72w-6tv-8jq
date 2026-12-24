@@ -3,4 +3,5 @@
 # notification assistant group health offline update). At most eight lines are used.
 Saarthi understands your day :: Being tried by the developer first: where you are, what comes next and when to leave :: location
 You can put it right :: See how Saarthi knows, say what is right, and pause or delete your days :: shield
+One question at the right moment :: Where you sleep, whether you arrived: one tap in the notification, on Home or in the trip :: notification
 Say it in the chat :: "We missed the train" and Saarthi goes on from there :: chat

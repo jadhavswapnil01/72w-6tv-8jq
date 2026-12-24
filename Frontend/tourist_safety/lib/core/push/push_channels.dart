@@ -49,7 +49,7 @@ abstract final class PushChannels {
         'live_share' || 'checkin_due' || 'checkin_missed' || 'checkin_safe' || 'ride_shared' || 'sos_desk' =>
           alerts,
         'chat' => chat,
-        'decision' || 'decision_done' => trip,
+        'decision' || 'decision_done' || 'question' => trip,
         'job_done' => assistant,
         _ => general,
       };

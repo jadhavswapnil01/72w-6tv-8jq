@@ -14,6 +14,7 @@ import '../../core/ui/presentation.dart';
 import '../../utils/app_colors.dart';
 import '../ai/assistant/chat_cards.dart' show cardIcon;
 import '../map/way_on_map.dart';
+import '../me/me_question.dart';
 import 'day_groups.dart';
 import 'trip_api.dart';
 import 'trip_editor.dart';
@@ -457,6 +458,7 @@ class _TripScreenState extends State<TripScreen> {
             padding: const EdgeInsets.only(bottom: AppSpacing.sm),
             child: PointLine(icon: Iconsax.cloud_cross, text: 'Offline: as it was ${whenText(wireTime(v.keptAt!))}'),
           ),
+        if (widget.tab) const OpenQuestion(padding: EdgeInsets.only(bottom: AppSpacing.md)),
         if (widget.tab) TourSpot(Spots.today, child: TripNowSection(plan: v.plan, today: today)) else ...today,
         if (days.underWay) ...[
           if (days.coming.isNotEmpty || warnLater.isNotEmpty) const _PartTitle('Coming up'),

@@ -112,23 +112,3 @@ class MeWords {
   final String kicker, title;
   final String? line;
 }
-
-/// A question of Saarthi's and what can be tapped: the word it stands for, and its label.
-@immutable
-class MeQuestion {
-  const MeQuestion(this.ask, this.text, this.answers);
-
-  final MeAsk ask;
-  final String text;
-  final List<(String, String)> answers;
-
-  /// [name] is the thing on the plan it is about. Null: this version cannot ask it.
-  static MeQuestion? of(MeAsk a, String? name) => switch (a.kind) {
-    'arrived' => MeQuestion(a, 'Have you arrived?', const [('arrived', 'Yes'), ('aboard', 'Still on the way'), ('missed', 'I did not take it')]),
-    'aboard' => MeQuestion(a, name == null ? 'Are you on your way?' : 'Are you on $name?', const [('aboard', 'Yes'), ('missed', 'No')]),
-    'ticket' => MeQuestion(a, name == null ? 'Did your ticket confirm?' : 'Did your ticket for $name confirm?', const [('aboard', 'Yes, I am on it'), ('missed', 'No')]),
-    'went' when name != null => MeQuestion(a, 'Did you go to $name?', const [('done', 'Yes'), ('skipped', 'Skipped it'), ('later', 'Later today')]),
-    'over' => MeQuestion(a, 'Is your trip over?', const [('over', 'Yes'), ('going', 'Still travelling')]),
-    _ => null,
-  };
-}

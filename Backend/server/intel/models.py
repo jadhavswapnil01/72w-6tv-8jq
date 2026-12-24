@@ -547,6 +547,24 @@ class MePause(IntelBase):
     since = Column(DateTime(timezone=True), nullable=False)
 
 
+class MeQuestion(IntelBase):
+    """A question that was asked in a notification, answered or put away (intel/me/questions.py), once per thing and day."""
+    __tablename__ = "me_questions"
+    __table_args__ = (UniqueConstraint("user_id", "kind", "item", "day"),)
+
+    id = Column(BigInteger, primary_key=True)
+    user_id = Column(String(64), nullable=False)
+    kind = Column(String(12), nullable=False)
+    item = Column(String(64), nullable=False, default="")            # its id on the plan
+    day = Column(Date, nullable=False)                               # in India
+    state = Column(String(10), nullable=False)                       # asked | answered | passed
+    at = Column(DateTime(timezone=True), nullable=False)
+    pushed = Column(Boolean, nullable=False, default=False)
+    answer = Column(String(16))
+    times = Column(SmallInteger, nullable=False, default=1)
+    body = Column(LargeBinary)                                       # encrypted: how to undo what the answer changed
+
+
 # Statements create_all cannot express; all idempotent.
 POST_CREATE_SQL = [
     "CREATE INDEX IF NOT EXISTS ix_kb_chunks_embedding ON kb_chunks USING hnsw (embedding vector_cosine_ops)",

@@ -8,22 +8,25 @@ from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from server.db import Tourist
+from server.async_db import AsyncSessionLocal
+from server.db import Alert, AlertStatus, AlertType, Tourist
 from server.routers.auth import get_current_user
 
 from .. import switches
 from ..intel import db as intel_db
 from ..intel.common import cache
-from ..intel.me import keep, observe
+from ..intel.me import asked, keep, observe, questions
 from .intel_v2 import _uid
-from .trip_v2 import load
+from .trip_v2 import change_for, load
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/v2/me", tags=["Understanding"])
 MOST = 200                                      # observations in one call
 SETTLE_S = 3600                                 # older days are written down once an hour
+ASK_S = 240                                     # whether to ask something is looked at this often at most
 
 
 class ObserveIn(BaseModel):
@@ -50,9 +53,37 @@ async def theirs(user: Tourist = Depends(get_current_user)) -> Tourist:
     return user
 
 
+class AnswerIn(BaseModel):
+    kind: str = Field(max_length=12)
+    item: Optional[str] = Field(None, max_length=64)
+    answer: Optional[str] = Field(None, max_length=16, description="one of its answers; without it the question is put away")
+    at: Optional[datetime] = Field(None, description="as in /said")
+
+
 async def _state(s: AsyncSession, user: Tourist, now: datetime) -> dict:
+    """The state, and the one question that is open ("question", null for none)."""
     plan, *_ = await load(user)
-    return (await keep.state(s, _uid(user), plan, now)).wire()
+    st = await keep.state(s, _uid(user), plan, now)
+    q = await asked.open_(s, _uid(user), st, plan)
+    return st.wire() | {"question": q.model_dump(exclude_none=True) if q else None}
+
+
+async def _in_danger(user: Tourist) -> bool:
+    async with AsyncSessionLocal() as db:
+        return (await db.execute(select(Alert.id).where(Alert.tourist_id == user.id, Alert.alert_type == AlertType.SOS, Alert.status.in_(
+            (AlertStatus.ACTIVE, AlertStatus.AWAITING_RESPONSE))).limit(1))).first() is not None
+
+
+async def _perhaps_ask(s: AsyncSession, user: Tourist, now: datetime) -> None:
+    try:
+        plan, *_ = await load(user)
+        await asked.perhaps_send(s, _uid(user), user.id, await keep.state(s, _uid(user), plan, now), plan, lambda: _in_danger(user))
+    except Exception as exc:  # noqa: BLE001 - what the phone sent is kept, whatever happens here
+        logger.warning("me: could not ask: %r", exc)
+
+
+def _tapped(at: Optional[datetime], now: datetime) -> datetime:
+    return now if at is None or at.tzinfo is None else min(now, at + observe.clock_off(at, now))
 
 
 @router.post("/observe")
@@ -68,6 +99,8 @@ async def observe_(body: ObserveIn, user: Tourist = Depends(get_current_user), s
         if (first := await keep.newest(s, uid, now - timedelta(seconds=2 * SETTLE_S))) is not None:
             plan, *_ = await load(user)
             await keep.settle(s, uid, plan, first, now)
+    if n and not body.state and await cache.incr_window(f"intel:me:ask:{uid}", ASK_S) == 1:         # the app is not open: perhaps a notification
+        await _perhaps_ask(s, user, now)
     return {"kept": n, "go_on": True, **({"state": await _state(s, user, now)} if body.state else {})}
 
 
@@ -81,10 +114,38 @@ async def state(user: Tourist = Depends(theirs), s: AsyncSession = Depends(intel
 async def said(body: SaidIn, user: Tourist = Depends(theirs), s: AsyncSession = Depends(intel_db.get_session)):
     """What they tapped counts before what the phone thinks. The state after it."""
     now = datetime.now(timezone.utc)
-    at = now if body.at is None or body.at.tzinfo is None else min(now, body.at + observe.clock_off(body.at, now))
-    items = observe.read([{"kind": "answer", "at": at, "source": "you", "data": body.model_dump(exclude_none=True, exclude={"at"})}], now)
+    items = observe.read([{"kind": "answer", "at": _tapped(body.at, now), "source": "you", "data": body.model_dump(exclude_none=True, exclude={"at"})}], now)
     await keep.add(s, _uid(user), items, now)
     return await _state(s, user, now)
+
+
+@router.post("/question")
+async def answer(body: AnswerIn, user: Tourist = Depends(theirs), s: AsyncSession = Depends(intel_db.get_session)):
+    """An answer to the open question, from any screen or the notification. {"state", "did": {"text", "undo"} when the plan changed}."""
+    if body.kind not in questions.ANSWERS or body.answer is not None and body.answer not in questions.ANSWERS[body.kind]:
+        raise HTTPException(status_code=422, detail="This cannot be the answer")
+    uid, now, did, back = _uid(user), datetime.now(timezone.utc), None, None
+    if body.answer in questions.SAID.get(body.kind, ()):
+        data = {"what": body.answer, **({"item": body.item} if body.item else {})}
+        await keep.add(s, uid, observe.read([{"kind": "answer", "at": _tapped(body.at, now), "source": "you", "data": data}], now), now)
+    elif body.answer:
+        plan, *_ = await load(user)
+        if (c := questions.change(body.kind, body.item, body.answer, await keep.state(s, uid, plan, now))) is not None:
+            if await change_for(user.id, c.do) is None:
+                raise HTTPException(status_code=409, detail="Your plan changed meanwhile, so nothing was done")
+            did, back = {"text": c.text, "undo": True}, c.back
+    await asked.answered(s, uid, body.kind, body.item, body.answer, keep.wall(now), back)
+    return {"state": await _state(s, user, now), "did": did}
+
+
+@router.post("/question/undo")
+async def undo(body: AnswerIn, user: Tourist = Depends(theirs), s: AsyncSession = Depends(intel_db.get_session)):
+    """Takes back what the last answer to it changed on the plan."""
+    now = datetime.now(timezone.utc)
+    back = await asked.take_back(s, _uid(user), body.kind, body.item, keep.wall(now))
+    if back is None or await change_for(user.id, questions.undo(back)) is None:
+        raise HTTPException(status_code=409, detail="That can no longer be undone")
+    return {"state": await _state(s, user, now), "did": {"text": "As it was before", "undo": False}}
 
 
 @router.get("/history")

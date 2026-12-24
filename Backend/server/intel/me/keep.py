@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .. import db
 from ..common.seal import ME, seal_json, unseal_json
 from ..geo import towns
-from ..models import Claim, MePause, Observation, Place
+from ..models import Claim, MePause, MeQuestion, Observation, Place
 from ..trips import plan as plans
 from ..trips.plan import Plan
 from . import naming
@@ -29,6 +29,7 @@ from .timeline import AGAIN, NEAR_M, Move, Part, Stay, metres, read
 logger = logging.getLogger(__name__)
 IST = ZoneInfo("Asia/Kolkata")
 WINDOW = timedelta(hours=36)                    # what the state looks at
+KEEP_ASKED = timedelta(days=60)                 # questions and their answers
 RAW = timedelta(days=29)                        # positions older than that may be gone already
 AROUND_M = 1200.0                               # so far from a stay places are looked for
 SERVICE = ("atm", "toilets", "fuel", "information", "pharmacy")
@@ -185,6 +186,7 @@ async def forget(s: AsyncSession, uid: str, claim: Optional[int] = None) -> int:
         n = 0
         for m in (Observation, Claim):
             n += (await s.execute(delete(m).where(m.user_id == uid))).rowcount
+        await s.execute(delete(MeQuestion).where(MeQuestion.user_id == uid))
     else:
         c = (await s.execute(select(Claim).where(Claim.user_id == uid, Claim.id == claim))).scalar_one_or_none()
         if c is None:
@@ -199,6 +201,8 @@ async def forget(s: AsyncSession, uid: str, claim: Optional[int] = None) -> int:
 async def clean() -> int:
     """What was kept for its time goes."""
     async with db.session() as s:
-        n = (await s.execute(delete(Observation).where(Observation.expires_at <= datetime.now(timezone.utc)))).rowcount
+        now = datetime.now(timezone.utc)
+        n = (await s.execute(delete(Observation).where(Observation.expires_at <= now))).rowcount
+        await s.execute(delete(MeQuestion).where(MeQuestion.at <= now - KEEP_ASKED))
         await s.commit()
     return n

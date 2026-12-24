@@ -3,7 +3,6 @@
 // Where the traveller is and what comes next, in one card. A tap says how Saarthi knows, and lets them put it right.
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -16,6 +15,7 @@ import '../map/way_on_map.dart';
 import '../trips/trip_api.dart';
 import '../trips/trip_plan.dart';
 import 'how_sheet.dart';
+import 'me_question.dart';
 import 'me_state.dart';
 import 'me_store.dart';
 import 'me_words.dart';
@@ -58,7 +58,6 @@ class MeView extends StatefulWidget {
 
 class _MeViewState extends State<MeView> {
   late TripPlan? _plan = widget.plan;
-  String? _answering;
 
   @override
   void initState() {
@@ -81,14 +80,6 @@ class _MeViewState extends State<MeView> {
 
   TripItem? _item(String? id) => _plan?.items.where((i) => i.id == id).firstOrNull;
 
-  Future<void> _answer(MeQuestion q, String word) async {
-    if (_answering != null) return;
-    unawaited(HapticFeedback.selectionClick());
-    setState(() => _answering = word);
-    await MeStore.instance.said(word, item: q.ask.item);
-    if (mounted) setState(() => _answering = null);
-  }
-
   void _way(MeNext next) {
     final it = _item(next.item);
     final to = it?.kind == ItemKind.travel ? it?.from : it?.place;
@@ -100,10 +91,7 @@ class _MeViewState extends State<MeView> {
     final scheme = Theme.of(context).colorScheme;
     final s = widget.state, w = widget.words, next = s.next;
     final part = s.phase == MePhase.journey && s.leg?.state == 'on' ? s.leg?.part : null;
-    final question = s.ask.map((a) {
-      final it = _item(a.item);
-      return a.item != null && it == null ? null : MeQuestion.of(a, it == null ? null : (it.kind == ItemKind.travel ? it.label : it.place?.name));
-    }).nonNulls.firstOrNull;
+    final question = MeQuestion.openIn(s, _plan);
     final showNext = next != null && !const {MePhase.before, MePhase.over}.contains(s.phase) && next.item != s.leg?.item;
     return PressScale(
       child: Material(
@@ -134,7 +122,7 @@ class _MeViewState extends State<MeView> {
                 ],
                 if (question != null) ...[
                   const SizedBox(height: AppSpacing.md),
-                  _Question(question: question, answering: _answering, onAnswer: (word) => _answer(question, word)),
+                  QuestionBox(key: ValueKey(question.key), question: question, bare: true),
                 ],
               ],
             ),
@@ -278,44 +266,4 @@ class _Next extends StatelessWidget {
       ],
     );
   }
-}
-
-class _Question extends StatelessWidget {
-  const _Question({required this.question, required this.answering, required this.onAnswer});
-
-  final MeQuestion question;
-  final String? answering;
-  final ValueChanged<String> onAnswer;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    width: double.infinity,
-    padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.md, AppSpacing.md, AppSpacing.xs),
-    decoration: BoxDecoration(color: AppColors.primary.withValues(alpha: 0.08), borderRadius: AppRadii.mdAll),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          question.text,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(fontSize: 14, height: 1.3, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
-        ),
-        const SizedBox(height: AppSpacing.sm),
-        Wrap(
-          spacing: AppSpacing.sm,
-          runSpacing: AppSpacing.xs,
-          children: [
-            for (final (word, label) in question.answers)
-              ChoiceChip(
-                label: Text(label),
-                selected: answering == word,
-                showCheckmark: false,
-                onSelected: answering == null ? (_) => onAnswer(word) : (_) {},
-              ),
-          ],
-        ),
-      ],
-    ),
-  );
 }
