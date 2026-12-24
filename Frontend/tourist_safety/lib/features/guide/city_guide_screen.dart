@@ -9,6 +9,7 @@ import 'package:skeletonizer/skeletonizer.dart';
 import '../../app/routes.dart';
 import '../../app/theme/tokens.dart';
 import '../../core/ui/glance.dart';
+import '../../core/ui/motion.dart';
 import '../../core/ui/place_picture.dart';
 import '../../core/ui/presentation.dart';
 import '../../utils/app_colors.dart';
@@ -17,10 +18,13 @@ import '../ai/assistant/chat_cards.dart' show cardIcon;
 import '../feedback/helpful_bar.dart';
 import '../feedback/thumbs.dart';
 import '../map/way_on_map.dart';
+import '../near/near.dart' show metresText;
 import 'city_pack.dart';
 import 'essentials_row.dart';
 import 'guide_list.dart';
 import 'guide_sheets.dart';
+import 'tour/tour_follow.dart';
+import 'tour/tour_parts.dart' show longText;
 
 /// The traveller's last known position (no new fix is asked for).
 Future<(double, double)?> _lastPosition() async {
@@ -88,15 +92,18 @@ class _CityGuideScreenState extends State<CityGuideScreen> {
   final _sectionKeys = <String, GlobalKey>{};
   final _helpKey = GlobalKey();
   final _placesKey = GlobalKey();
+  final _walksKey = GlobalKey();
   (double, double)? _here;
   String _query = '';
 
   @override
   void initState() {
     super.initState();
-    unawaited(_lastPosition().then((p) {
-      if (mounted && p != null) setState(() => _here = p);
-    }));
+    unawaited(
+      _lastPosition().then((p) {
+        if (mounted && p != null) setState(() => _here = p);
+      }),
+    );
     if (widget.placeId case final id?) unawaited(_openPlace(id));
   }
 
@@ -137,13 +144,15 @@ class _CityGuideScreenState extends State<CityGuideScreen> {
   void _jumpTo(GlobalKey key) {
     final c = key.currentContext;
     if (c == null) return;
-    unawaited(Scrollable.ensureVisible(
-      c,
-      duration: AppMotion.long,
-      curve: AppMotion.standard,
-      alignmentPolicy: ScrollPositionAlignmentPolicy.explicit,
-      alignment: 0.08,
-    ));
+    unawaited(
+      Scrollable.ensureVisible(
+        c,
+        duration: AppMotion.long,
+        curve: AppMotion.standard,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.explicit,
+        alignment: 0.08,
+      ),
+    );
   }
 
   void _openSection(String slug) {
@@ -175,9 +184,7 @@ class _CityGuideScreenState extends State<CityGuideScreen> {
             if (pack == null) {
               return ListView(
                 padding: inset,
-                children: [
-                  _Missing(onBack: () => context.go(Routes.cityGuides)),
-                ],
+                children: [_Missing(onBack: () => context.go(Routes.cityGuides))],
               );
             }
             return _body(context, pack, inset);
@@ -198,23 +205,16 @@ class _CityGuideScreenState extends State<CityGuideScreen> {
         children: [
           _Header(pack: pack),
           const SizedBox(height: AppSpacing.md),
-          _SearchField(
-            controller: _search,
-            onChanged: (v) => setState(() => _query = v),
-          ),
+          _SearchField(controller: _search, onChanged: (v) => setState(() => _query = v)),
           const SizedBox(height: AppSpacing.md),
           if (query.length >= 2)
-            _SearchResults(
-              pack: pack,
-              query: query,
-              origin: origin,
-              onSection: _openSection,
-            )
+            _SearchResults(pack: pack, query: query, origin: origin, onSection: _openSection)
           else ...[
             _JumpChips(
               items: [
                 if (pack.services.isNotEmpty) ('Help nearby', Iconsax.hospital, _helpKey),
                 if (pack.places.isNotEmpty) ('Places', Iconsax.map_1, _placesKey),
+                if (pack.walks.isNotEmpty) ('Walks', Icons.directions_walk_rounded, _walksKey),
                 for (final s in pack.sections)
                   (s.title, cardIcon(s.icon), _sectionKeys.putIfAbsent(s.slug, GlobalKey.new)),
               ],
@@ -231,6 +231,11 @@ class _CityGuideScreenState extends State<CityGuideScreen> {
               KeyedSubtree(
                 key: _placesKey,
                 child: _Places(pack: pack, origin: origin),
+              ),
+            if (pack.walks.isNotEmpty)
+              KeyedSubtree(
+                key: _walksKey,
+                child: _Walks(pack: pack),
               ),
             for (final s in pack.sections)
               KeyedSubtree(
@@ -269,16 +274,10 @@ class _Header extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                pack.name,
-                style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800, height: 1.15),
-              ),
+              Text(pack.name, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800, height: 1.15)),
               const SizedBox(height: 2),
               Text(
-                [
-                  ?pack.state,
-                  if (pack.generatedAt case final g?) 'updated ${_ago(g)}',
-                ].join('  ·  '),
+                [?pack.state, if (pack.generatedAt case final g?) 'updated ${_ago(g)}'].join('  ·  '),
                 style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
               ),
             ],
@@ -369,10 +368,7 @@ class _Heading extends StatelessWidget {
     padding: const EdgeInsets.only(bottom: AppSpacing.sm),
     child: Row(
       children: [
-        if (icon != null) ...[
-          Icon(icon, size: 18, color: AppColors.primary),
-          const SizedBox(width: AppSpacing.sm),
-        ],
+        if (icon != null) ...[Icon(icon, size: 18, color: AppColors.primary), const SizedBox(width: AppSpacing.sm)],
         Expanded(
           child: Text(text, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
         ),
@@ -413,10 +409,16 @@ class _HelpNearbyState extends State<HelpNearby> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final have = {for (final s in widget.pack.services) s.category};
-    final kinds = [for (final k in _helpKinds) if (have.contains(k.$1)) k];
+    final kinds = [
+      for (final k in _helpKinds)
+        if (have.contains(k.$1)) k,
+    ];
     final kind = _kind != null && have.contains(_kind) ? _kind! : kinds.first.$1;
     final o = widget.origin;
-    final list = [for (final s in widget.pack.services) if (s.category == kind) s];
+    final list = [
+      for (final s in widget.pack.services)
+        if (s.category == kind) s,
+    ];
     double? km(PackService s) => o == null ? null : distanceKm(o.lat, o.lng, s.lat, s.lng);
     list.sort((a, b) => a.order(km(a)).compareTo(b.order(km(b))));
     final shown = list.take(4).toList();
@@ -476,8 +478,7 @@ class _HelpNearbyState extends State<HelpNearby> {
               child: Column(
                 children: [
                   for (final (i, s) in shown.indexed) ...[
-                    if (i > 0)
-                      Divider(height: 1, indent: 56, color: scheme.outlineVariant.withValues(alpha: 0.4)),
+                    if (i > 0) Divider(height: 1, indent: 56, color: scheme.outlineVariant.withValues(alpha: 0.4)),
                     _ServiceRow(service: s, km: km(s), fromCentre: o?.centre ?? false),
                   ],
                 ],
@@ -521,10 +522,7 @@ class _ServiceRow extends StatelessWidget {
           Container(
             width: 32,
             height: 32,
-            decoration: BoxDecoration(
-              color: AppColors.primary.withValues(alpha: 0.1),
-              borderRadius: AppRadii.smAll,
-            ),
+            decoration: BoxDecoration(color: AppColors.primary.withValues(alpha: 0.1), borderRadius: AppRadii.smAll),
             child: Icon(placeIcon(s.category), size: 18, color: AppColors.primary),
           ),
           const SizedBox(width: AppSpacing.md),
@@ -582,7 +580,10 @@ class _Places extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final top = [for (final p in pack.places) if (p.about != null) p].take(12).toList();
+    final top = [
+      for (final p in pack.places)
+        if (p.about != null) p,
+    ].take(12).toList();
     final shown = top.isEmpty ? pack.places.take(12).toList() : top;
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.xl),
@@ -611,17 +612,120 @@ class _Places extends StatelessWidget {
                 return _PlaceTile(
                   place: p,
                   km: _km(p),
-                  onTap: () => showPlaceSheet(
-                    context,
-                    pack: pack,
-                    place: p,
-                    km: _km(p),
-                    fromCentre: origin?.centre ?? false,
-                  ),
+                  onTap: () =>
+                      showPlaceSheet(context, pack: pack, place: p, km: _km(p), fromCentre: origin?.centre ?? false),
                 );
               },
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Walks past sights that lie close together, with a story at each.
+class _Walks extends StatelessWidget {
+  const _Walks({required this.pack});
+
+  final CityPack pack;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final walks = [
+      for (final w in pack.walks)
+        if (TourPlan.ofWalk(pack, w) case final p?) (walk: w, plan: p),
+    ];
+    if (walks.isEmpty) return const SizedBox.shrink();
+    final places = {for (final p in pack.places) p.id: p};
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.xl),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const _Heading('Walks with stories', icon: Icons.directions_walk_rounded),
+          for (final (i, w) in walks.indexed)
+            Padding(
+              padding: EdgeInsets.only(top: i == 0 ? 0 : AppSpacing.sm + 2),
+              child: PressScale(
+                child: Material(
+                  color: scheme.surfaceContainer,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: AppRadii.lgAll,
+                    side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.5)),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => context.push(Routes.walk(pack.id, w.walk.id), extra: pack),
+                    child: Padding(
+                      padding: const EdgeInsets.all(AppSpacing.md),
+                      child: Row(
+                        children: [
+                          _WalkPictures([for (final s in w.plan.stops) places[s.id]!]),
+                          const SizedBox(width: AppSpacing.md),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  w.plan.title,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 15, height: 1.25, fontWeight: FontWeight.w700),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  [
+                                    '${w.plan.stops.length} stops',
+                                    metresText(w.walk.metres),
+                                    'from ${longText(w.walk.minutes + w.plan.minutes)}',
+                                  ].join('  ·  '),
+                                  style: TextStyle(fontSize: 12.5, height: 1.35, color: AppColors.textSecondary),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Icon(Iconsax.arrow_right_3, size: 18, color: AppColors.textSecondary),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Two of its sights, one laid over the other.
+class _WalkPictures extends StatelessWidget {
+  const _WalkPictures(this.places);
+
+  final List<PackPlace> places;
+
+  @override
+  Widget build(BuildContext context) {
+    final two = [...places.where((p) => p.picture != null), ...places.where((p) => p.picture == null)].take(2).toList();
+    Widget one(PackPlace p) => DecoratedBox(
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surfaceContainer,
+        borderRadius: AppRadii.mdAll,
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(2),
+        child: SightThumb(p.picture, size: 46, sign: IconDisc(placeIcon(p.category), size: 46, iconSize: 21)),
+      ),
+    );
+    return SizedBox(
+      width: 72,
+      height: 66,
+      child: Stack(
+        children: [
+          Positioned(right: 0, bottom: 0, child: one(two.last)),
+          Positioned(left: 0, top: 0, child: one(two.first)),
         ],
       ),
     );
@@ -677,7 +781,12 @@ class _PlaceTile extends StatelessWidget {
                         [if (km case final k?) formatKm(k), p.categoryLabel].join('  ·  '),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 11.5, height: 1.35, color: AppColors.primary, fontWeight: FontWeight.w600),
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          height: 1.35,
+                          color: AppColors.primary,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                       const SizedBox(height: AppSpacing.xs),
                       Expanded(
@@ -700,23 +809,19 @@ class _PlaceTile extends StatelessWidget {
   }
 }
 
-Future<void> _showAllPlaces(
-  BuildContext context,
-  CityPack pack,
-  double? Function(PackPlace) km,
-  bool fromCentre,
-) => showModalBottomSheet<void>(
-  context: context,
-  showDragHandle: true,
-  isScrollControlled: true,
-  builder: (_) => DraggableScrollableSheet(
-    expand: false,
-    initialChildSize: 0.8,
-    minChildSize: 0.4,
-    maxChildSize: 0.95,
-    builder: (context, scroll) => _AllPlaces(pack: pack, km: km, fromCentre: fromCentre, scroll: scroll),
-  ),
-);
+Future<void> _showAllPlaces(BuildContext context, CityPack pack, double? Function(PackPlace) km, bool fromCentre) =>
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.8,
+        minChildSize: 0.4,
+        maxChildSize: 0.95,
+        builder: (context, scroll) => _AllPlaces(pack: pack, km: km, fromCentre: fromCentre, scroll: scroll),
+      ),
+    );
 
 class _AllPlaces extends StatefulWidget {
   const _AllPlaces({required this.pack, required this.km, required this.fromCentre, required this.scroll});
@@ -803,20 +908,10 @@ class _AllPlacesState extends State<_AllPlaces> {
             contentPadding: EdgeInsets.zero,
             leading: PlaceThumb(p),
             title: Text(p.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-            subtitle: Text(
-              [
-                p.categoryLabel,
-                if (widget.km(p) case final k?) formatKm(k),
-              ].join('  ·  '),
-            ),
+            subtitle: Text([p.categoryLabel, if (widget.km(p) case final k?) formatKm(k)].join('  ·  ')),
             trailing: Icon(Iconsax.arrow_right_3, size: 16, color: AppColors.textSecondary),
-            onTap: () => showPlaceSheet(
-              context,
-              pack: widget.pack,
-              place: p,
-              km: widget.km(p),
-              fromCentre: widget.fromCentre,
-            ),
+            onTap: () =>
+                showPlaceSheet(context, pack: widget.pack, place: p, km: widget.km(p), fromCentre: widget.fromCentre),
           ),
       ],
     );
@@ -846,10 +941,7 @@ class _SectionCard extends StatelessWidget {
                 IconDisc(cardIcon(section.icon), color: accent, size: 36),
                 const SizedBox(width: AppSpacing.md),
                 Expanded(
-                  child: Text(
-                    section.title,
-                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-                  ),
+                  child: Text(section.title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
                 ),
               ],
             ),
@@ -893,9 +985,7 @@ class _SectionCard extends StatelessWidget {
         color: scheme.surfaceContainer,
         borderRadius: AppRadii.lgAll,
         border: Border.all(
-          color: safety
-              ? AppColors.warning.withValues(alpha: 0.35)
-              : scheme.outlineVariant.withValues(alpha: 0.5),
+          color: safety ? AppColors.warning.withValues(alpha: 0.35) : scheme.outlineVariant.withValues(alpha: 0.5),
         ),
       ),
       child: Padding(
@@ -933,10 +1023,13 @@ class _SectionCard extends StatelessWidget {
               ),
             Row(
               children: [
-                if (more || points.isEmpty)
-                  DetailsLink(label: 'Read more', onTap: () => _readMore(context, accent)),
-                const Spacer(),
-                if (s.from case final from?) SourceLink(from, short: true),
+                if (more || points.isEmpty) DetailsLink(label: 'Read more', onTap: () => _readMore(context, accent)),
+                Expanded(
+                  child: Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: s.from == null ? null : SourceLink(s.from!, short: true),
+                  ),
+                ),
                 if (facts.isNotEmpty)
                   TextButton.icon(
                     style: TextButton.styleFrom(
@@ -1006,12 +1099,7 @@ class _Credits extends StatelessWidget {
 // ------------------------------------------------------------------------------------ search
 
 class _SearchResults extends StatelessWidget {
-  const _SearchResults({
-    required this.pack,
-    required this.query,
-    required this.origin,
-    required this.onSection,
-  });
+  const _SearchResults({required this.pack, required this.query, required this.origin, required this.onSection});
 
   final CityPack pack;
   final String query;
@@ -1042,8 +1130,7 @@ class _SearchResults extends StatelessWidget {
               score(p.about ?? '') +
               score([...p.list('tips'), ...p.list('highlights')].join(' ')),
         ),
-    ].where((e) => e.$2 >= words.length).toList()
-      ..sort((a, b) => b.$2.compareTo(a.$2));
+    ].where((e) => e.$2 >= words.length).toList()..sort((a, b) => b.$2.compareTo(a.$2));
     final paragraphs = [
       for (final s in pack.sections)
         for (final p in s.paragraphs)
@@ -1054,6 +1141,7 @@ class _SearchResults extends StatelessWidget {
       if (o == null || lat == null || lng == null) return null;
       return distanceKm(o.lat, o.lng, lat, lng);
     }
+
     final services = [
       for (final s in pack.services)
         if (score(s.name, weight: 2) + score(placeCategoryLabel(s.category), weight: 2) >= words.length) s,
@@ -1092,11 +1180,7 @@ class _SearchResults extends StatelessWidget {
               contentPadding: EdgeInsets.zero,
               leading: PlaceThumb(p),
               title: Text(p.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-              subtitle: Text(
-                p.about ?? p.categoryLabel,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
+              subtitle: Text(p.about ?? p.categoryLabel, maxLines: 2, overflow: TextOverflow.ellipsis),
               onTap: () => showPlaceSheet(
                 context,
                 pack: pack,
@@ -1141,7 +1225,10 @@ class _GuideSkeleton extends StatelessWidget {
       const Text('City name', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
       const Text('State  ·  updated today'),
       const SizedBox(height: AppSpacing.lg),
-      Container(height: 46, decoration: const BoxDecoration(borderRadius: AppRadii.pillAll, color: Colors.white)),
+      Container(
+        height: 46,
+        decoration: const BoxDecoration(borderRadius: AppRadii.pillAll, color: Colors.white),
+      ),
       const SizedBox(height: AppSpacing.lg),
       for (var i = 0; i < 3; i++)
         const Padding(
@@ -1149,9 +1236,7 @@ class _GuideSkeleton extends StatelessWidget {
           child: Card(
             child: Padding(
               padding: EdgeInsets.all(AppSpacing.lg),
-              child: Text(
-                'A guide section with a few lines of text that describe the city for travellers.',
-              ),
+              child: Text('A guide section with a few lines of text that describe the city for travellers.'),
             ),
           ),
         ),
@@ -1171,10 +1256,7 @@ class _Missing extends StatelessWidget {
       children: [
         Icon(Iconsax.book_1, size: 40, color: AppColors.textSecondary),
         const SizedBox(height: AppSpacing.md),
-        const Text(
-          'This guide is not on the phone',
-          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
-        ),
+        const Text('This guide is not on the phone', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
         const SizedBox(height: AppSpacing.sm),
         Text(
           'It may have been removed to free space. Open the list to get it again.',
@@ -1203,7 +1285,10 @@ class _Pill extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (icon != null) ...[Icon(icon, size: 12, color: color), const SizedBox(width: 4)],
-        Text(text, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: color)),
+        Text(
+          text,
+          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: color),
+        ),
       ],
     ),
   );

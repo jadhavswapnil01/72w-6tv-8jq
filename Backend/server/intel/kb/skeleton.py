@@ -120,18 +120,29 @@ async def known_places(lat: float, lng: float, bbox: Optional[list[float]] = Non
     return None if found is None else sum(int((x.get("tags") or {}).get("total") or 0) for x in found)
 
 
+def where(el: dict) -> tuple[Optional[float], Optional[float], Optional[list[float]]]:
+    """The middle of something on the map, and its box (south, west, north, east) when it is more than a point."""
+    if el.get("lat") is not None:
+        return el["lat"], el["lon"], None
+    b = el.get("bounds")
+    if not b:
+        return None, None, None
+    box = [round(float(b[k]), 5) for k in ("minlat", "minlon", "maxlat", "maxlon")]
+    large = max(box[2] - box[0], box[3] - box[1]) > 0.0004                    # some 40 m
+    return (b["minlat"] + b["maxlat"]) / 2, (b["minlon"] + b["maxlon"]) / 2, box if large else None
+
+
 async def osm_places(city: City) -> list[dict]:
     box = work_box(city.lat, city.lng, city.bbox)
     out: list[dict] = []
     for filters, kind in ((SIGHT_FILTERS, "sight"), (SERVICE_FILTERS, "service")):
-        q = "[out:json][timeout:60];(" + "".join(f"{f}{box};" for f in filters) + ");out center tags;"
+        q = "[out:json][timeout:60];(" + "".join(f"{f}{box};" for f in filters) + ");out bb tags;"
         found = await osm.overpass_or_none(q, ttl=7 * 86400)
         if found is None:
             raise SourceDown("the map service did not answer")
         for el in found:
             tags = el.get("tags") or {}
-            lat = el.get("lat") or (el.get("center") or {}).get("lat")
-            lng = el.get("lon") or (el.get("center") or {}).get("lon")
+            lat, lng, size = where(el)
             if lat is None:
                 continue
             name = tags.get("name:en") or tags.get("name") or ""
@@ -151,9 +162,9 @@ async def osm_places(city: City) -> list[dict]:
                 "name": name[:255], "aliases": alt[:6], "category": cat, "lat": float(lat), "lng": float(lng),
                 "osm_id": f"{el['type'][0].upper()}{el['id']}", "wikidata": tags.get("wikidata"),
                 "wikipedia": tags.get("wikipedia"), "service": kind == "service",
-                "details": {k: tags[k] for k in ("opening_hours", "fee", "charge", "wheelchair", "phone",
+                "details": {**({"box": size} if size else {}), **{k: tags[k] for k in ("opening_hours", "fee", "charge", "wheelchair", "phone",
                                                   "website", "ele", "emergency", "operator", "denomination",
-                                                  "religion", "wikimedia_commons") if tags.get(k)},
+                                                  "religion", "wikimedia_commons") if tags.get(k)}},
                 "score": _score_tags(tags),
             })
     return out
@@ -171,6 +182,8 @@ def dedupe(places: list[dict]) -> list[dict]:
             keep.append(p)
         else:
             twin.setdefault("twins", []).append(p["osm_id"])
+            if p["details"].get("box"):
+                twin["details"].setdefault("box", p["details"]["box"])          # the pin of a lake, and the lake
             also = [p["name"]] if p["name"].lower() != twin["name"].lower() else []
             twin["aliases"] = list(dict.fromkeys(twin["aliases"] + also + p["aliases"]))[:8]
             twin["wikidata"] = twin.get("wikidata") or p.get("wikidata")

@@ -25,6 +25,8 @@ import 'package:tourist_safety/features/trips/trip_screen.dart';
 import 'package:tourist_safety/features/chat/ui/chat_tab.dart';
 import 'package:tourist_safety/features/dev/dev_access.dart';
 import 'package:tourist_safety/features/guardian/protection_health.dart';
+import 'package:tourist_safety/features/guide/tour/guide_walk.dart';
+import 'package:tourist_safety/features/guide/tour/tour_parts.dart' show WalkStrip;
 import 'package:tourist_safety/features/map/map_warmup.dart';
 import 'package:tourist_safety/features/me/me_store.dart';
 import 'package:tourist_safety/features/mesh/mesh_radio_status.dart';
@@ -294,11 +296,12 @@ class MainShellState extends ConsumerState<MainShell>
         child: child!,
       ),
       child: AnimatedBuilder(
-        animation: ThemeManager(),
+        animation: Listenable.merge([ThemeManager(), GuideWalk.instance.along]),
         builder: (context, _) => ValueListenableBuilder<SosState>(
           valueListenable: _sos,
           builder: (context, sos, _) {
             final sosActive = sos.phase != SosPhase.idle;
+            final walking = !sosActive && GuideWalk.instance.along.value;
             final topInset = MediaQuery.paddingOf(context).top;
             return Scaffold(
               backgroundColor: Theme.of(context).scaffoldBackgroundColor,
@@ -306,7 +309,11 @@ class MainShellState extends ConsumerState<MainShell>
                 children: [
                   Positioned.fill(
                     child: ShellBody(
-                      bannerSpace: sosActive ? _SosBanner.height + AppSpacing.md : null,
+                      bannerSpace: sosActive
+                          ? _SosBanner.height + AppSpacing.md
+                          : walking
+                          ? WalkStrip.height + AppSpacing.md
+                          : null,
                       child: PageView(
                         controller: _pageController,
                         physics: ShellTabs.swipeEnabledOn(_bottomNavIndex)
@@ -327,6 +334,13 @@ class MainShellState extends ConsumerState<MainShell>
                         pulse: _sosIndicatorAnimation,
                         onTap: _openSos,
                       ),
+                    ),
+                  if (walking)
+                    Positioned(
+                      top: topInset + AppSpacing.sm,
+                      left: AppBars.horizontalMargin,
+                      right: AppBars.horizontalMargin,
+                      child: const WalkStrip(),
                     ),
                   Positioned(
                     left: 0,

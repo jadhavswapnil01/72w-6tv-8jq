@@ -79,6 +79,9 @@ abstract final class Routes {
   /// The tour, read aloud from the welcome on (the "Listen" button of a place notification).
   static String tourListen(int placeId) => '/tour/$placeId/listen';
 
+  /// A walk past some sights of a town, with a story at each.
+  static String walk(int cityId, int walkId) => '/walk/$cityId/$walkId';
+
   /// The trip: journeys, stays and places by day, with what needs a look.
   static const trip = '/trip';
 
@@ -159,6 +162,7 @@ abstract final class Routes {
     RegExp(r'^/trip/import$'),
     RegExp(r'^/arrival/[0-9]+$'),
     RegExp(r'^/tour/[0-9]+(/listen)?$'),
+    RegExp(r'^/walk/[0-9]+/[0-9]+$'),
     RegExp(r'^/sos/(countdown|mesh(/[0-9a-fA-F]{8})?)$'),
   ];
 

@@ -14,7 +14,7 @@
 | R4 Saarthi understands (3.4) | Built and tested, pull request 34, live since 24 December. Behind the switch `understanding` (first only the developer), except the train ticket card, which everybody gets. Open: the two steps of 4.5 that need our own taught models on the phone |
 | R5 The new Trip page (3.5) | Done (5.1 to 5.6), merged with pull requests 35 to 37 on 24 December |
 | R6 Map and live directions (3.6) | Done: roads by zoom and day (6.1), the one place card (6.2), the journey sheet (6.3), what the map shows (6.4) and the way you are on (6.5) merged with pull request 37; cell towers from country files (6.6) follow with 3.6.0 (pull request 38) |
-| R7 Risk zones and guides (3.7) | 7.1 live since 3.3.9; the same happening or another (7.2), for whom and the new card (7.3), judged once more and the page Risk (7.4), guides that fill up (7.5) are in pull request 38. Open: the first step of 7.2, which needs a taught model of our own, and 7.6 |
+| R7 Risk zones and guides (3.7) | 7.1 live since 3.3.9; the same happening or another (7.2), for whom and the new card (7.3), judged once more and the page Risk (7.4), guides that fill up (7.5), walks that talk by themselves (7.6) are in pull request 38. Open: the first step of 7.2, which needs a taught model of our own |
 | R8 to R10 | Not started; each task is read again against the code before it begins |
 
 R2, task by task:
@@ -455,6 +455,21 @@ Each line: what was decided, why, and what it costs if it was wrong.
   again a few hours later. A town that already has places waits instead.
 - Ruling: "ready" is 8 sections and 40 places, but a small town whose map was read whole is ready with what there is.
 - Not tried yet: the look-up of hospitals with the real Google key (it is on the server only).
+
+**7.6 Walks that talk by themselves**
+- `kb/walks.py` finds up to three walks of three to eight sights in a guide, the shortest way past them (exact, no model): Ooty 7 sights in
+  4 km and 3 in 750 m, Hampi 3 in 800 m. `kb/spots.py` asks the map what stands inside a sight and gives the stops of its tour their place:
+  at Shaniwar Wada all five gates it names were found under the names a guide uses ("Delhi Gate" is "Delhi Darwaja").
+- On the phone: `tour_follow.dart` decides when a story begins, `guide_voice.dart` lets the phone's own voice read it into a sound file first,
+  so that it can be wound back, made faster and waits during a call, `guide_walk.dart` keeps the walk going in the pocket.
+- Ruling: a park, a fort or a lake is reached at its edge, not at the pin in its middle; a sight without a known size a little earlier than
+  25 m. A position that may be 50 m off begins nothing.
+- Ruling: a story is never cut off by the next stop. Paused, nothing begins by itself. After 25 minutes without a step it rests.
+- Ruling: away from the walk "Listen in order" is the first button; a tour whose stops the map does not know is told in order, as before.
+- Ruling: the distance spoken ("about 400 metres to the south") is our own straight line between two positions. Google's times are not
+  spoken, as its terms ask.
+- Ruling: no committed tests, as the owner asked. The five cases of the plan were walked through in a temporary test with real sights of Ooty.
+- Not tried yet: the sound files, a call and the pocket on a real phone.
 
 ### The conversation (asked for on 24 December 2026)
 

@@ -142,7 +142,11 @@ class SourceLink extends StatelessWidget {
     ),
     onPressed: () => unawaited(openPage(context, from.url)),
     icon: const Icon(Iconsax.document_text, size: 15),
-    label: Text(short ? from.label : ['From ${from.label}', ?from.licence].join(', ')),
+    label: Text(
+      short ? from.label : ['From ${from.label}', ?from.licence].join(', '),
+      maxLines: short ? 1 : 2,
+      overflow: TextOverflow.ellipsis,
+    ),
   );
 }
 

@@ -558,6 +558,10 @@ requests in a day.
   same format. Every failure has a sentence and a button.
 - **One list of guides** in both places: on this phone, your trip, near you, others; one being written has no button.
   Another town gets a guide by being added to a trip.
+- **Walks with stories.** Sights that lie close together become a walk, found from the guide itself. Before the start: time, distance,
+  "Bring headphones", and a risk area that holds now at one of the stops. Each story begins by itself when its stop is reached, once, with the
+  phone in the pocket and without internet; then "Up next" with the distance. Back and forward 15 seconds, speed, and it waits during a
+  call. At home the same stories are told in order. The tour of one sight works the same way where the map knows its stops.
 - **Better content**: no "CT scan centre" as hospital; emergency hospitals checked; at least 40 places and 8 of 12
   sections before "ready". Videos need the YouTube key.
 

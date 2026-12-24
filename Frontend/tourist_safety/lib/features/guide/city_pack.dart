@@ -31,6 +31,7 @@ class CityPack {
     this.arrival,
     this.essentials = const [],
     this.official,
+    this.walks = const [],
   });
 
   factory CityPack.fromJson(Map<String, Object?> j) {
@@ -47,22 +48,23 @@ class CityPack {
       aliases: [for (final a in (city['aliases'] as List?) ?? const []) '$a'],
       version: (j['version'] as num?)?.toInt() ?? 1,
       generatedAt: DateTime.tryParse('${j['generated_at'] ?? ''}'),
-      sections: _each(
-        j['sections'],
-        (s) => '${s['body'] ?? ''}'.trim().isEmpty ? null : GuideSectionData.fromJson(s),
-      ),
+      sections: _each(j['sections'], (s) => '${s['body'] ?? ''}'.trim().isEmpty ? null : GuideSectionData.fromJson(s)),
       places: _each(j['places'], PackPlace.fromJson),
+      walks: _each(j['walks'], PackWalk.fromJson),
       services: _each(j['services'], (p) => p['lat'] is num && p['lng'] is num ? PackService.fromJson(p) : null),
       facts: {for (final f in _each(j['facts'], PackFact.fromJson)) f.id: f},
       attribution: [for (final a in (j['attribution'] as List?) ?? const []) '$a'],
       arrival: _each([j['arrival']], ArrivalBrief.fromJson).firstOrNull,
-      essentials: _each(switch (j['essentials']) {
-        final Map m => m['groups'],
-        _ => null,
-      }, (g) => switch (EssentialsGroup.fromJson(g)) {
-        final e when !e.isEmpty => e,
-        _ => null,
-      }),
+      essentials: _each(
+        switch (j['essentials']) {
+          final Map m => m['groups'],
+          _ => null,
+        },
+        (g) => switch (EssentialsGroup.fromJson(g)) {
+          final e when !e.isEmpty => e,
+          _ => null,
+        },
+      ),
     );
   }
 
@@ -81,6 +83,9 @@ class CityPack {
 
   /// Sights, food, shopping and activities, most visited first.
   final List<PackPlace> places;
+
+  /// Sights that lie close together, in the order one walks past them.
+  final List<PackWalk> walks;
   final List<PackService> services;
   final Map<int, PackFact> facts;
   final List<String> attribution;
@@ -110,8 +115,7 @@ class CityPack {
 
   /// The facts about [place], most trusted first.
   List<PackFact> factsAbout(int placeId) =>
-      facts.values.where((f) => f.placeId == placeId).toList()
-        ..sort((a, b) => b.confidence.compareTo(a.confidence));
+      facts.values.where((f) => f.placeId == placeId).toList()..sort((a, b) => b.confidence.compareTo(a.confidence));
 
   /// Whether there is something to read: a pack may hold only the services nearby while its guide is being made.
   bool get hasGuide => sections.isNotEmpty || places.isNotEmpty;
@@ -331,7 +335,9 @@ List<GuidePoint> derivePoints(List<String> paragraphs, String fallbackIcon) {
         continue;
       }
       // It leans on the sentence before it.
-      if (RegExp(r'^(Also|And|But|So|Or|It|Its|They|These|Those|This|That|Then|Once|However|Besides|Here|There)\b').hasMatch(t)) {
+      if (RegExp(
+        r'^(Also|And|But|So|Or|It|Its|They|These|Those|This|That|Then|Once|However|Besides|Here|There)\b',
+      ).hasMatch(t)) {
         continue;
       }
       out.add(GuidePoint(pointIcon(t, fallbackIcon), t));
@@ -377,7 +383,9 @@ String pointIcon(String text, String fallback) {
   if (has(r'food|eat|restaurant|dish|tea\b|coffee|chocolate|breakfast|lunch|dinner')) return 'restaurant';
   if (has(r'temple|church|mosque|shrine|cathedral')) return 'temple_hindu';
   if (has(r'shop|market|bazaar|buy|souvenir')) return 'shopping_bag';
-  if (has(r'festival|season|month|january|february|march|april|may\b|june|july|august|september|october|november|december')) {
+  if (has(
+    r'festival|season|month|january|february|march|april|may\b|june|july|august|september|october|november|december',
+  )) {
     return 'event';
   }
   if (has(r'peak|hill|lake|view|garden|falls|forest|valley|mountain')) return 'landscape';
@@ -405,6 +413,7 @@ class PackPlace {
     this.picture,
     this.from,
     this.official,
+    this.box,
   });
 
   factory PackPlace.fromJson(Map<String, Object?> j) => PackPlace(
@@ -421,6 +430,10 @@ class PackPlace {
     picture: FreePicture.from(j['picture']),
     from: GuideSource.from(j['from']),
     official: j['official'] as String?,
+    box: switch (j['box']) {
+      final List b when b.length == 4 && b.every((v) => v is num) => [for (final v in b) (v as num).toDouble()],
+      _ => null,
+    },
   );
 
   final int id;
@@ -447,6 +460,9 @@ class PackPlace {
   /// The page of the tourism ministry about it.
   final String? official;
 
+  /// South, west, north, east of a sight larger than a house.
+  final List<double>? box;
+
   String? get about {
     final s = card['summary'] ?? summary;
     if (s is! String) return null;
@@ -468,6 +484,38 @@ class PackPlace {
 
   /// How Google's photos of it are found.
   PhotoPlace get photos => (googleId: googlePlaceId, name: name, lat: lat, lng: lng);
+}
+
+/// A walk past some sights, with a story at each.
+@immutable
+class PackWalk {
+  const PackWalk({required this.id, required this.title, required this.places, required this.metres});
+
+  static PackWalk? fromJson(Map<String, Object?> j) {
+    final places = [
+      for (final p in (j['places'] as List?) ?? const [])
+        if (p is num) p.toInt(),
+    ];
+    final id = j['id'];
+    return id is! num || places.length < 2
+        ? null
+        : PackWalk(
+            id: id.toInt(),
+            title: '${j['title'] ?? 'A walk'}',
+            places: places,
+            metres: (j['metres'] as num?)?.toInt() ?? 0,
+          );
+  }
+
+  final int id;
+  final String title;
+
+  /// The sights in walking order ([PackPlace.id]).
+  final List<int> places;
+  final int metres;
+
+  /// On foot, without the stops.
+  int get minutes => (metres / 75).ceil();
 }
 
 @immutable
@@ -656,10 +704,7 @@ double distanceKm(double lat1, double lng1, double lat2, double lng2) {
   final dLng = (lng2 - lng1) * math.pi / 180;
   final a =
       math.sin(dLat / 2) * math.sin(dLat / 2) +
-      math.cos(lat1 * math.pi / 180) *
-          math.cos(lat2 * math.pi / 180) *
-          math.sin(dLng / 2) *
-          math.sin(dLng / 2);
+      math.cos(lat1 * math.pi / 180) * math.cos(lat2 * math.pi / 180) * math.sin(dLng / 2) * math.sin(dLng / 2);
   return 2 * r * math.asin(math.min(1, math.sqrt(a)));
 }
 

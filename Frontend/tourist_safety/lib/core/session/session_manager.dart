@@ -153,7 +153,7 @@ class SessionManager {
       'profile_cache_v1',
       'ride.live',
     };
-    const prefixes = ['ai_last_city', 'assistant.', 'chat', 'sos', 'mesh', 'groups', 'people', 'person_photos', 'group_photos', 'user.', 'profile.'];
+    const prefixes = ['ai_last_city', 'assistant.', 'chat', 'sos', 'mesh', 'groups', 'people', 'person_photos', 'group_photos', 'tour_seen_', 'user.', 'profile.'];
     for (final key in prefs.getKeys().toList()) {
       if (exact.contains(key) || prefixes.any(key.startsWith)) await prefs.remove(key);
     }

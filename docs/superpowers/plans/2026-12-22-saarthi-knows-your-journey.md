@@ -926,7 +926,7 @@ zone|town_note|trip_note|nothing, why`; `def decide(story, now) -> Worth`; `LIMI
 `test/features/guide/tour_follow_test.dart`.
 **Interfaces:** `TourStep next(TourPlan p, LocationFix f, Set<int> heard)` with the distance to the next stop.
 
-- [ ] Tests: `a story starts within 25 m of its stop, once`; `Up next, 55 m counts down`; `back and forward 15 s, speed,
+- [x] Tests: `a story starts within 25 m of its stop, once`; `Up next, 55 m counts down`; `back and forward 15 s, speed,
   pause at a call`; `works with the guide on the phone and no internet`; `at home it can be listened to in order`. Before
   the start: length, distance, "Bring headphones". Commit.
 

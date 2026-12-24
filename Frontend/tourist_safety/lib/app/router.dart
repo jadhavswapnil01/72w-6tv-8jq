@@ -35,7 +35,9 @@ import '../screens/groups/group_settings_screen.dart';
 import '../screens/groups/live_tracking_screen.dart';
 import '../features/guide/arrival_screen.dart';
 import '../features/onboarding/travel_style.dart';
+import '../features/guide/city_pack.dart' show CityPack;
 import '../features/guide/tour/tour_screen.dart';
+import '../features/guide/tour/walk_screen.dart';
 import '../features/guide/city_guide_screen.dart';
 import '../features/map/zone_screen.dart';
 import '../features/map/zones_v2.dart' show legacyZoneIdOffset;
@@ -419,6 +421,14 @@ GoRouter buildRouter(AuthState auth) {
           cityId: args?.cityId,
         );
       }),
+      screen(
+        '/walk/:cityId/:walkId',
+        (state) => WalkScreen(
+          cityId: int.tryParse(state.pathParameters['cityId'] ?? '') ?? 0,
+          walkId: int.tryParse(state.pathParameters['walkId'] ?? '') ?? 0,
+          pack: state.extra is CityPack ? state.extra! as CityPack : null,
+        ),
+      ),
       // From a place notification's "Listen": the same tour, read aloud as soon as it is ready.
       screen('/tour/:placeId/listen', (state) {
         return TourScreen(
