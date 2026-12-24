@@ -185,8 +185,8 @@ Map<String, Object?> chatV2Request({
   final pos = at != null && fresh && share.location != LocationDetail.city
       ? roundedPosition(at.lat, at.lon, share.location)
       : null;
-  final recent = history.length > 8
-      ? history.sublist(history.length - 8)
+  final recent = history.length > 12
+      ? history.sublist(history.length - 12)
       : history;
   return {
     'message': clean.length > 2000 ? clean.substring(0, 2000) : clean,
@@ -225,7 +225,7 @@ Map<String, Object?> chatV2Request({
           'role': h.user ? 'user' : 'assistant',
           'content': () {
             final c = redact(h.text);
-            return c.length > 700 ? '${c.substring(0, 700)}…' : c;
+            return c.length > 1200 ? '${c.substring(0, 1200)}…' : c;
           }(),
         },
     ],

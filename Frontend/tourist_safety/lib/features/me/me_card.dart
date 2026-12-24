@@ -1,6 +1,7 @@
 // lib/features/me/me_card.dart
 //
-// Where the traveller is and what comes next, in one card. A tap says how Saarthi knows, and lets them put it right.
+// Where the traveller is: one line for the safety card, and the whole state in one card for the developer section. A tap on that says how
+// Saarthi knows, and lets them put it right.
 import 'dart:async';
 
 import 'package:iconsax/iconsax.dart';
@@ -20,51 +21,47 @@ import 'me_state.dart';
 import 'me_store.dart';
 import 'me_words.dart';
 
-/// Shows [child] only while [MeCard] does not tell the same: on a day of the trip it says where they are and what comes next.
-class UnlessMeSays extends StatelessWidget {
-  const UnlessMeSays({super.key, required this.tripToday, required this.child});
+/// Where they are, in one line: a place they are at or a way they are on when Saarthi is sure of it, else the name of the area.
+class HereLine extends StatelessWidget {
+  const HereLine({super.key, this.area, this.padding = EdgeInsets.zero});
 
-  final bool tripToday;
-  final Widget child;
+  /// "Camp, Pune", from the position alone.
+  final String? area;
+  final EdgeInsets padding;
 
   @override
   Widget build(BuildContext context) => DevSwitch(
     MeStore.flag,
-    instead: child,
-    child: ValueListenableBuilder(
-      valueListenable: MeStore.instance.state,
-      child: child,
-      builder: (context, state, child) => AnimatedSize(
-        duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : AppMotion.medium,
-        curve: AppMotion.enter,
-        alignment: Alignment.topCenter,
-        child: tripToday && state != null && state.phase.onTrip ? const SizedBox(width: double.infinity) : child,
+    instead: _line(context, null),
+    child: ValueListenableBuilder(valueListenable: MeStore.instance.state, builder: (context, state, _) => _line(context, state)),
+  );
+
+  Widget _line(BuildContext context, MeState? state) {
+    final theme = Theme.of(context);
+    final (icon, text) = (state == null ? null : MeWords.here(state)) ?? (Iconsax.location, area ?? '');
+    if (text.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: padding,
+      child: SwapFade(
+        alignment: AlignmentDirectional.centerStart,
+        child: Row(
+          key: ValueKey(text),
+          children: [
+            Icon(icon, size: 14, color: theme.colorScheme.onSurfaceVariant),
+            const SizedBox(width: AppSpacing.xxs + 2),
+            Expanded(
+              child: Text(
+                text,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+              ),
+            ),
+          ],
+        ),
       ),
-    ),
-  );
-}
-
-class MeCard extends StatelessWidget {
-  const MeCard({super.key});
-
-  @override
-  Widget build(BuildContext context) => DevSwitch(
-    MeStore.flag,
-    child: ValueListenableBuilder(
-      valueListenable: MeStore.instance.state,
-      builder: (context, state, _) {
-        final words = state == null ? null : MeWords.of(state);
-        return AnimatedSize(
-          duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : AppMotion.medium,
-          curve: AppMotion.enter,
-          alignment: Alignment.topCenter,
-          child: words == null
-              ? const SizedBox(width: double.infinity)
-              : Padding(padding: const EdgeInsets.only(top: AppSpacing.md), child: MeView(state: state!, words: words)),
-        );
-      },
-    ),
-  );
+    );
+  }
 }
 
 class MeView extends StatefulWidget {

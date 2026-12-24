@@ -52,6 +52,7 @@ import 'chat_v2_api.dart';
 import 'city_context.dart';
 import 'local_llm.dart';
 import 'offline_strip.dart';
+import 'forgotten_chats.dart';
 import 'online_assistant.dart';
 import 'photo_picker.dart';
 import '../../../core/photos/photo_editor.dart';
@@ -256,6 +257,7 @@ class _AssistantScreenState extends State<AssistantScreen>
   Future<void> _restore() async {
     try {
       await _store.purgeOld();
+      unawaited(ForgottenChats.send());
       final id = await _store.latest();
       if (id == null ||
           !mounted ||
@@ -1821,8 +1823,8 @@ class _Footer extends StatelessWidget {
           const SizedBox(width: AppSpacing.xxs),
           Flexible(
             child: Text(
-              'Sent to server: ${message.shared.join(', ')}',
-              maxLines: 2,
+              'Shared: ${message.shared.join(', ')}',
+              maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: style,
             ),
@@ -1884,10 +1886,12 @@ class _Footer extends StatelessWidget {
                 note,
               ],
             )
-          : Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: AppSpacing.xxs,
-              children: [?note, ...actions],
+          : Row(
+              children: [
+                if (note != null) Flexible(child: note),
+                if (note != null) const SizedBox(width: AppSpacing.xxs),
+                ...actions,
+              ],
             ),
     );
   }

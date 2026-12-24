@@ -222,7 +222,7 @@ class _QuestionBoxState extends State<QuestionBox> {
   }
 }
 
-/// The open question by itself, for the trip and the chat. Nothing at all while there is none.
+/// The open question by itself, for Home, the trip and the chat. Nothing at all while there is none.
 class OpenQuestion extends StatelessWidget {
   const OpenQuestion({super.key, this.padding = EdgeInsets.zero});
 
@@ -234,7 +234,7 @@ class OpenQuestion extends StatelessWidget {
     child: ValueListenableBuilder(
       valueListenable: MeStore.instance.state,
       builder: (context, state, _) {
-        final q = state?.question;
+        final q = state == null ? null : MeQuestion.openIn(state, MeStore.instance.plan);
         return AnimatedSize(
           duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : AppMotion.medium,
           curve: AppMotion.enter,

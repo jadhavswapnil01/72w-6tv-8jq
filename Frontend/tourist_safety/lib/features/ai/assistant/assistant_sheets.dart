@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:go_router/go_router.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,6 +11,7 @@ import 'assistant_models.dart';
 import 'assistant_prefs.dart';
 import 'assistant_privacy.dart';
 import 'assistant_store.dart';
+import 'forgotten_chats.dart';
 import 'saarthi_memory_sheet.dart';
 
 enum ConsentChoice { once, always, no }
@@ -423,6 +426,7 @@ class _HistorySheetState extends State<_HistorySheet> {
                           icon: const Icon(Icons.delete_outline, size: 20),
                           onPressed: () async {
                             await AssistantStore.instance.delete(c.id);
+                            unawaited(ForgottenChats.add(c.id));
                             if (!mounted) return;
                             if (c.id == widget.currentId) {
                               Navigator.pop(context, '');
