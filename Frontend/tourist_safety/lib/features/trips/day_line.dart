@@ -157,6 +157,7 @@ class DayTile extends StatelessWidget {
     required this.child,
     this.onAdd,
     this.town,
+    this.note,
     this.tools = const [],
   });
 
@@ -173,6 +174,9 @@ class DayTile extends StatelessWidget {
 
   /// Where they are on a day nothing is planned on.
   final String? town;
+
+  /// A word beside the arrow, such as how far the day leads.
+  final String? note;
 
   /// What else can be done with the day: [AddLine]s.
   final List<Widget> tools;
@@ -249,6 +253,11 @@ class DayTile extends StatelessWidget {
                         ],
                       ),
                     ),
+                    if (note case final n?)
+                      Padding(
+                        padding: const EdgeInsets.only(left: AppSpacing.sm),
+                        child: Text(n, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
+                      ),
                     const SizedBox(width: AppSpacing.sm),
                     AnimatedRotation(
                       turns: open ? 0.5 : 0,

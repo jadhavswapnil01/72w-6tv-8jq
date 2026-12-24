@@ -838,7 +838,7 @@ GuideBits?, trip: TripItem?)`.
 
 ### Task 6.3: My journey sheet
 
-- [ ] `journey_sheet.dart` with heights 0.18, 0.5, 0.92; content from `sectionsOf`. Tests: `closes on map tap, on a place
+- [x] `journey_sheet.dart` with heights 0.18, 0.5, 0.92; content from `sectionsOf`. Tests: `closes on map tap, on a place
   name, and by pulling down`; `ticks work inside it`; `the map keeps the current stop visible above it`. Commit.
 
 ### Task 6.4: Show on map

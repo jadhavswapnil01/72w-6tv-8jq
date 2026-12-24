@@ -18,6 +18,9 @@ enum TripPart {
   final String label;
 }
 
+/// Another screen wants this part of the Trip page in front.
+final askedTripPart = ValueNotifier<TripPart?>(null);
+
 class TripPartsRow extends StatelessWidget {
   const TripPartsRow({super.key, required this.parts, required this.at, required this.onPick, this.look = const {}});
 

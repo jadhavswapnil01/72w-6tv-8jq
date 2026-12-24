@@ -13,7 +13,7 @@
 | R3 Foundations (3.3) | 3.3.0 to 3.3.3 merged and live since 23 December 2026 (pull requests 24, 25, 26): flows, thumbs and what the owner asked for on the way. 3.3.4 (27) writes the whole answer first and its cards after it. The clock (28) and the server side of the developer section (29) are live since 24 December, its pages with 3.3.7 (30). 3.3.8 (31) brings the plan for a day, 3.3.9 (32) photos of sights, the numbered pins and the new judgement of areas |
 | R4 Saarthi understands (3.4) | Built and tested, pull request 34, live since 24 December. Behind the switch `understanding` (first only the developer), except the train ticket card, which everybody gets. Open: the two steps of 4.5 that need our own taught models on the phone |
 | R5 The new Trip page (3.5) | Done (5.1 to 5.6); the last part is in #37 |
-| R6 Map and live directions (3.6) | Under way: roads by zoom and day (6.1) and the one place card (6.2) done |
+| R6 Map and live directions (3.6) | Under way: roads by zoom and day (6.1) the one place card (6.2) and the journey sheet (6.3) done |
 | R7 to R10 | Not started, but for the judgement of areas (7.1); each task is read again against the code before it begins |
 
 R2, task by task:
@@ -376,6 +376,13 @@ Each line: what was decided, why, and what it costs if it was wrong.
 - Saved places live sealed with the account (`intel/saved.py`), work offline and are sent later. They are reached from the map's search and
   from "See all" after saving; the switch among the other layers comes with 6.4.
 - No new test files (the owner's rule); the two pinned tests of the old cards now read the new one.
+
+**6.3 My journey sheet**
+- It draws the parts of the Trip page (today with its ticks, the days, tonight's stay), so both always say the same. On the map a place carries
+  the head of its numbered pin instead of its sign.
+- Low it shows only what is on now with its buttons; its height follows the size of the letters instead of a fixed 0.18.
+- Moving the map lowers the sheet instead of closing it; a tap on the map or a pull below the lowest height closes it.
+- Opening a day shows that day on the map. Kilometres appear once every road of the day is known.
 
 ### The conversation (asked for on 24 December 2026)
 

@@ -34,6 +34,8 @@ class TodayList extends StatefulWidget {
     this.looks,
     this.onLook,
     this.roads = true,
+    this.numbers = const {},
+    this.spot = true,
   });
 
   final TripSections s;
@@ -56,6 +58,12 @@ class TodayList extends StatefulWidget {
 
   /// The page is in front: the way between the stops may be asked for.
   final bool roads;
+
+  /// The number of an item's pin, by its id: only beside a map.
+  final Map<String, int> numbers;
+
+  /// The tour points at its first thing.
+  final bool spot;
 
   @override
   State<TodayList> createState() => _TodayListState();
@@ -138,7 +146,8 @@ class _TodayListState extends State<TodayList> {
                 behind: s.behind,
                 tonight: s.tonight,
                 ways: _ways,
-                spot: true,
+                numbers: widget.numbers,
+                spot: widget.spot,
                 onOpen: widget.onOpen,
                 onMark: widget.onMark,
                 onHold: widget.onArrange,

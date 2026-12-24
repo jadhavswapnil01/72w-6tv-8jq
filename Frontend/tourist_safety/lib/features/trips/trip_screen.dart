@@ -98,6 +98,11 @@ class _TripScreenState extends State<TripScreen> {
     _api.changed.addListener(_reload);
     _tab.addListener(_onTab);
     Tour.showing.addListener(_onTour);
+    askedTripPart.addListener(_onAsked);
+    if (askedTripPart.value case final p?) {
+      _part = p;
+      askedTripPart.value = null;
+    }
     unawaited(TripMoney.instance.ready());
     _onTab();
     unawaited(_start());
@@ -108,9 +113,17 @@ class _TripScreenState extends State<TripScreen> {
     _api.changed.removeListener(_reload);
     _tab.dispose();
     Tour.showing.removeListener(_onTour);
+    askedTripPart.removeListener(_onAsked);
     _minute?.cancel();
     _scroll.dispose();
     super.dispose();
+  }
+
+  void _onAsked() {
+    final part = askedTripPart.value;
+    if (part == null || !mounted) return;
+    askedTripPart.value = null;
+    setState(() => _part = part);
   }
 
   /// The tour points at things of the plan.

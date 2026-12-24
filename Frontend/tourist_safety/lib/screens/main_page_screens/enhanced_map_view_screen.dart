@@ -67,7 +67,9 @@ import 'package:tourist_safety/features/trips/trip_changes.dart';
 import 'package:tourist_safety/features/trips/trip_next_up.dart';
 import 'package:tourist_safety/features/trips/trip_marks.dart';
 import 'package:tourist_safety/features/trips/trip_plan.dart';
-import 'package:tourist_safety/features/trips/trip_item_sheet.dart' show TripItemSheet;
+import 'package:tourist_safety/features/trips/now_faces.dart' show FaceDo, NowFace;
+import 'package:tourist_safety/features/trips/trip_item_sheet.dart' show TripItemSheet, wakeBefore;
+import 'package:tourist_safety/features/trips/trip_parts.dart' show askedTripPart;
 import 'package:tourist_safety/features/trips/trip_widgets.dart' show canMark;
 import 'package:tourist_safety/main_screen.dart';
 import 'package:tourist_safety/providers/sse_providers.dart';
@@ -562,7 +564,7 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
   /// How much of the map the open card hides, from the bottom.
   double get _covered => switch (_viewMode) {
     ViewMode.overview => 0, // the map's own padding keeps clear of the bottom bar
-    ViewMode.journey => _mapSize.height * JourneySheet.opensAt,
+    ViewMode.journey => _mapSize.height * (_sheet.isAttached ? math.min(_sheet.size, JourneySheet.half) : JourneySheet.half),
     _ => (_cardKey.currentContext?.size?.height ?? 300) + AppSpacing.xl + MediaQuery.paddingOf(context).bottom,
   };
 
@@ -571,6 +573,8 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
     if (!mounted || !_activity.value) return 0;
     return switch (_viewMode) {
       ViewMode.stop || ViewMode.spot || ViewMode.zone => _covered,
+      // Over a sheet that fills the screen a message has nowhere better to stand than at the bottom.
+      ViewMode.journey when _sheet.isAttached && _sheet.size <= JourneySheet.half + 0.02 => _covered,
       _ => 0,
     };
   }
@@ -1176,18 +1180,57 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
     }
   }
 
-  /// One day of the list on the map.
-  void _showDay(List<TripItem> items) {
-    final day = items.map((i) => tripDay(i.start) ?? tripDay(i.end)).nonNulls.firstOrNull;
-    if (_sheet.isAttached && _sheet.size > JourneySheet.opensAt) {
-      unawaited(_sheet.animateTo(JourneySheet.opensAt, duration: AppMotion.medium, curve: AppMotion.standard));
+  /// The place that is on now, or the next one, comes out from under the sheet when that has grown.
+  void _onSheetHeight(double share) {
+    if (share > JourneySheet.half + 0.02 || _day != null) return;
+    final items = _trip?.plan.items ?? const <TripItem>[], now = DateTime.now(), on = itemOnNow(items, now);
+    final id = (on ?? nextItem(items, now))?.id, stop = _itinerary.where((d) => '${d['id']}' == id).firstOrNull;
+    if (stop == null ? null : _pointOf(stop) case final at?) _keepInSight(at);
+  }
+
+  /// The map was taken in hand: the sheet makes room, but stays.
+  void _makeRoom() {
+    if (_viewMode != ViewMode.journey || !_sheet.isAttached) return;
+    final low = JourneySheet.low(context, MediaQuery.sizeOf(context).height);
+    if (_sheet.size > low + 0.02) unawaited(_sheet.animateTo(low, duration: AppMotion.medium, curve: AppMotion.standard));
+  }
+
+  /// How far a day leads over its roads and rails; null while one of them is not known.
+  double? _kmOf(DateTime day) {
+    var metres = 0.0, any = false;
+    for (final (i, w) in _ways.indexed) {
+      if (w.day != day) continue;
+      any = true;
+      if (w.ask == null) {
+        metres += w.metres; // through the air, over water
+      } else if (_roads.elementAtOrNull(i)?.metres case final m?) {
+        metres += m;
+      } else {
+        return null;
+      }
     }
-    if (day != null && _days.contains(day)) return _pickDay(day);
-    final ids = {for (final i in items) i.id};
-    _fit([
-      for (final d in _itinerary)
-        if (ids.contains('${d['id']}')) ?_pointOf(d),
-    ]);
+    return any ? metres / 1000 : null;
+  }
+
+  /// A button of what is on now.
+  void _onFace(FaceDo act, NowFace f) {
+    switch (act) {
+      case FaceDo.way:
+        if (f.way case final to? when to.placed) _openSpot(MapSpot.ofTrip(to, LatLng(to.lat!, to.lng!)), forWay: true);
+      case FaceDo.done:
+        if (f.item case final it?) unawaited(TripMarks.instance.set(context, it, TripMark.done));
+      case FaceDo.open:
+        if (f.item case final it?) unawaited(_itemCard(it));
+      case FaceDo.wake:
+        if (f.item case final it?) unawaited(wakeBefore(context, it));
+      case FaceDo.bed:
+        _show(ViewMode.overview);
+        unawaited(_findNear(NearKind.hotel));
+      case FaceDo.add:
+        _openSearch();
+      case FaceDo.ask:
+        if (f.ask case final q?) AssistantScreen.ask(context, q);
+    }
   }
 
   TripItem? _itemOf(String? id) => _trip?.plan.items.where((i) => i.id == id).firstOrNull;
@@ -2059,7 +2102,21 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
     child: IgnorePointer(ignoring: _searchOpen, child: child),
   );
 
-  Widget _map() => GoogleMap(
+  /// Where a finger went down on the map while the journey is open.
+  Offset? _down;
+
+  Widget _map() => Listener(
+    onPointerDown: (e) => _down = e.position,
+    onPointerMove: (e) {
+      final from = _down;
+      if (from == null || (e.position - from).distance < 24) return;
+      _down = null;
+      _makeRoom();
+    },
+    child: _googleMap(),
+  );
+
+  Widget _googleMap() => GoogleMap(
     style: _mapStyle,
     onMapCreated: (controller) {
       _mapController = controller;
@@ -2384,10 +2441,17 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
             if (c != null) await TripChanges.instance.bringBack(context, c);
           },
           onOpen: (it) => unawaited(_openItem(it)),
-          onDay: _showDay,
+          onMark: (it, m) => unawaited(TripMarks.instance.set(context, it, m)),
+          onFace: _onFace,
+          onDay: (day) => _pickDay(day != null && _days.contains(day) ? day : null),
+          kmOf: _kmOf,
+          onHeight: _onSheetHeight,
           onAdd: _openSearch,
           onImport: () => unawaited(context.push(Routes.tripImport)),
-          onPage: () => context.go(Routes.trip),
+          onPage: (part) {
+            askedTripPart.value = part;
+            context.go(Routes.trip);
+          },
           onClear: () async {
             await TripChanges.instance.clear(context);
           },
