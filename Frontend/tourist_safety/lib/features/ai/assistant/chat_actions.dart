@@ -96,8 +96,10 @@ CardPlace? placeOnCards(List<Map<String, Object?>> cards, String? name) {
           add(i['name'], i['lat'], i['lng']);
         }
       case 'day_timeline':
-        for (final s in (c['stops'] as List? ?? const []).whereType<Map>()) {
-          add(s['name'], s['lat'], s['lng']);
+        for (final d in (c['days'] as List? ?? [c]).whereType<Map>()) {
+          for (final s in (d['stops'] as List? ?? const []).whereType<Map>()) {
+            add(s['name'], s['lat'], s['lng']);
+          }
         }
       case 'map_preview':
         for (final p in (c['pins'] as List? ?? const []).whereType<Map>()) {

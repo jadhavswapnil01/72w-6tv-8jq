@@ -37,7 +37,7 @@ class PlanDayIn(BaseModel):
     date: Date
     city_id: Optional[int] = Field(None, ge=1)
     city: Optional[str] = Field(None, max_length=120)
-    lat: Optional[float] = Field(None, ge=-90, le=90, description="where they are, only for a day that has begun")
+    lat: Optional[float] = Field(None, ge=-90, le=90, description="where they are, only for today")
     lng: Optional[float] = Field(None, ge=-180, le=180)
     start: Optional[str] = Field(None, pattern=CLOCK)
     end: Optional[str] = Field(None, pattern=CLOCK)
@@ -48,6 +48,7 @@ class PlanDayIn(BaseModel):
     keep_order: bool = Field(False, description="exactly these stops in this order; else they are put into the best one")
     fill: bool = Field(False, description="places may be added for them")
     use_trip: bool = Field(True, description="build the day around what their trip holds on it")
+    on_time: bool = Field(False, description="today, and the next step stays the next one: they are on their way to it since [start], which may be past")
 
 
 def _minutes(v: Optional[str]) -> Optional[int]:
@@ -87,7 +88,7 @@ async def plan_day(body: PlanDayIn, user: Tourist = Depends(get_current_user), s
     keys = [x.key for x in body.stops]
     ask = draft.Ask(When((body.date,), _minutes(body.start), _minutes(body.end), True), wishes=body.wishes, without=body.without,
                     order=keys if body.keep_order and keys else None, stays={x.key: x.stay for x in body.stops if x.stay},
-                    at={x.key: _minutes(x.at) for x in body.stops if x.at}, **needs)
+                    at={x.key: _minutes(x.at) for x in body.stops if x.at}, on_time=body.on_time, **needs)
     others = [Stop(x.key, x.name, x.lat, x.lng, stay=x.stay or 60, value=0.9, open=None if body.keep_order else ((9 * 60, 20 * 60),), must=True)
               for x in body.stops if x.key[:2] in ("n:", "g:") and x.lat is not None and x.lng is not None]
     here = (body.lat, body.lng) if body.lat is not None and body.lng is not None else None

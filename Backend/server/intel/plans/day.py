@@ -115,11 +115,11 @@ class _Days(NamedTuple):
 
 
 def best(stops: Iterable[Stop], start: int, end: int, *, here: Optional[Point] = None, way: Optional[Callable] = None,
-         most: int = 5, spare: int = 1, meals: bool = True, lie_in: int = 45, wide: int = 48) -> Day:
+         most: int = 5, spare: int = 1, meals: Iterable[str] = ("lunch", "dinner"), lie_in: int = 45, wide: int = 48) -> Day:
     """The best day between [start] and [end] (minutes) with about [most] places besides meals and booked things, [spare] more
-    where the day would have a hole. [here]: where it begins. [way]: from a point to a point, a guess by default. [lie_in]: so
-    much later it may begin instead of having a hole in the morning. [wide]: how many days are kept while they grow, 0 for all of
-    them (only to prove that nothing is lost)."""
+    where the day would have a hole. [here]: where it begins. [way]: from a point to a point, a guess by default. [meals]: which
+    ones it may have. [lie_in]: so much later it may begin instead of having a hole in the morning. [wide]: how many days are
+    kept while they grow, 0 for all of them (only to prove that nothing is lost)."""
     way, left, free = way or ride, [], []
     booked: list[Stop] = []
     for s in sorted((s for s in stops if s.at is not None), key=lambda s: s.at):
@@ -135,7 +135,7 @@ def best(stops: Iterable[Stop], start: int, end: int, *, here: Optional[Point] =
             left.append((s, "hours"))
         else:
             free.append(s)
-    items = free + booked + ([m for m in meals_of(start, end) if m.key not in {s.key for s in booked}] if meals else [])
+    items = free + booked + [m for m in meals_of(start, end) if m.key in meals and m.key not in {s.key for s in booked}]
     first, after = len(free), len(free) + len(booked)   # booked ones are items[first:after], meals follow
     spots = [(s.lat, s.lng) if s.lat is not None else None for s in items]
     ways: dict[tuple[int, int], Way] = {}

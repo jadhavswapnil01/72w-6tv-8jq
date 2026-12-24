@@ -47,9 +47,15 @@ IconData placeIcon(String category) => switch (category) {
 
 /// Where a photo of a place could be: its kind in a soft colour.
 class CategoryBand extends StatelessWidget {
-  const CategoryBand(this.category, {super.key});
+  const CategoryBand(this.category, {super.key, this.icon, this.size = 32});
 
   final String category;
+
+  /// Instead of the sign of its kind.
+  final IconData? icon;
+
+  /// Of the sign.
+  final double size;
 
   static Color _color(String c) => switch (c) {
     'park' || 'nature' || 'viewpoint' || 'zoo' => AppColors.success,
@@ -69,7 +75,7 @@ class CategoryBand extends StatelessWidget {
           colors: [color.withValues(alpha: 0.28), color.withValues(alpha: 0.08)],
         ),
       ),
-      child: Center(child: Icon(placeIcon(category), color: color, size: 32)),
+      child: Center(child: Icon(icon ?? placeIcon(category), color: color, size: size)),
     );
   }
 }

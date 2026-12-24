@@ -142,7 +142,7 @@ def test_what_the_phone_gets():
     assert fort["place_id"] == 1 and fort["ticket"] == "₹25" and fort["closes"] == "17:30" and fort["key"] == "p1"
     assert fort["start"] < fort["end"] and len(fort["start"]) == 5
     lunch = next(s for s in c["stops"] if s["name"] == "Lunch")
-    assert lunch["kind"] == "break" and "lat" not in lunch                        # as apps before 3.3.7 know it
+    assert lunch["kind"] == "break" and "lat" not in lunch                        # as apps before 3.3.8 know it
     assert c["date"] == "2026-12-25" and c["totals"]["cost"] == 25 and c["totals"]["places"] == sum("place_id" in s for s in c["stops"])
     assert all(s.get("travel_min") is None or s["km"] > 0 for s in c["stops"])
     two = draft.card(town(), made((FRI, SAT)))
@@ -231,6 +231,78 @@ def test_a_day_that_is_over_is_said_and_not_planned():
 def test_today_begins_from_now_and_where_they_are():
     m = made(NOW.date(), now=NOW.replace(hour=13, minute=20), here=(LAT, LNG))[0]
     assert m.plan.visits[0].start >= 13 * 60 + 30 and m.here == (LAT, LNG)
+
+
+THU, TWO = date(2026, 12, 24), datetime(2026, 12, 24, 14, 0)
+
+
+def booked(key, name, start, end, i=4):
+    return Item(id=key, kind="visit", place=Spot(name=name, city="Pune", lat=PLACES[i].lat, lng=PLACES[i].lng), start=f"2026-12-24T{start}", end=f"2026-12-24T{end}")
+
+
+def test_what_is_over_today_does_not_pull_the_day_into_the_past():
+    train = Item(id="t", kind="travel", mode="train", origin=Spot(name="Pune Junction", city="Pune", lat=LAT, lng=LNG), to=Spot(name="Mumbai", lat=19.07, lng=72.87),
+                 start="2026-12-24T09:10", end="2026-12-24T12:30")
+    m = made(THU, plan=Plan(items=[booked("b", "Bank", "10:00", "11:30"), train]), now=TWO)[0]
+    assert m.plan.visits and m.plan.visits[0].start >= 14 * 60 + 15 and not {"Bank", "Pune Junction"} & set(names(m))
+
+
+def test_the_day_goes_on_where_and_when_something_booked_ends():
+    m = made(THU, plan=Plan(items=[booked("b", "Puppet show", "13:30", "15:00", i=9)]), now=TWO, here=(LAT, LNG))[0]
+    assert m.here == (PLACES[9].lat, PLACES[9].lng) and m.plan.visits[0].start >= 15 * 60 and "Puppet show" not in names(m)
+
+
+def test_what_is_going_on_now_stands_in_the_day():
+    show = Plan(items=[booked("b", "Puppet show", "13:30", "15:00", i=9)])
+    stops = draft.card(town(), made(THU, plan=show, now=TWO))["stops"]
+    assert [stops[0][k] for k in ("name", "start", "end", "fixed", "item_id")] == ["Puppet show", "13:30", "15:00", True, "b"] and stops[1]["start"] >= "15:00"
+    # their own list has it after the fort: they are late for it, and it stays where they have it
+    late = made(THU, plan=show, now=TWO, start=14 * 60, on_time=True, here=(LAT, LNG), order=["p1", "t:b"], only={"p1", "t:b"})[0]
+    assert names(late) == ["Old Fort", "Puppet show"] and late.plan.visits[1].trouble == "late"
+
+
+def test_what_has_begun_of_an_earlier_plan_stays_in_the_trip():
+    trip = Plan(items=[Item(id=f"day_2026-12-24_p{i}", kind="visit", place=Spot(name=PLACES[i - 1].name, city="Pune", lat=PLACES[i - 1].lat, lng=PLACES[i - 1].lng, place_id=i),
+                            start=f"2026-12-24T{h}", source="saarthi") for i, h in ((5, "09:00"), (3, "16:00"))])
+    m = made(THU, plan=trip, now=TWO)[0]
+    assert m.replaces == ["day_2026-12-24_p3"] and "Ganesh Temple" not in names(m)
+
+
+def test_when_everything_known_is_on_other_days_that_is_said():
+    trip = Plan(items=[Item(id=f"day_2026-12-26_p{p.id}", kind="visit", place=Spot(name=p.name, city="Pune", lat=p.lat, lng=p.lng, place_id=p.id),
+                            start="2026-12-26T10:00", source="saarthi") for p in PLACES])
+    m = made(FRI, plan=trip)[0]
+    assert not any(v.stop.kind != "meal" for v in m.plan.visits) and any("other days" in n["text"] for n in m.notes)
+
+
+def test_what_has_begun_stays_and_only_the_rest_is_planned():
+    rows = [{"key": "p6", "place_id": 6, "name": "Rose Garden", "start": "09:30", "end": "10:30", "lat": 18.51, "lng": 73.86},
+            {"key": "lunch", "kind": "break", "name": "Lunch", "start": "12:30", "end": "13:15"}]
+    begun = {"stops": rows, "from": {"lat": LAT, "lng": LNG}}
+    m = made(THU, now=TWO, begun=begun)[0]
+    shown = draft.card(town(), [m])
+    assert shown["stops"][:2] == rows and shown["from"] == {"lat": LAT, "lng": LNG}
+    rest = shown["stops"][2:]
+    assert rest and not {"p6", "lunch"} & {s["key"] for s in rest} and rest[0]["start"] >= "14:15" and rest[0]["wait_min"] >= 25
+    assert "Rose Garden" in draft.told(town(), [m])["plan"][0] and "over" in draft.told(town(), [m])["plan"][0]
+    late = made(THU, now=datetime(2026, 12, 24, 20, 10), begun=begun, order=[], only=set())[0]                # nothing is left of it, and it is still their day
+    assert [s["name"] for s in draft.card(town(), [late])["stops"]] == ["Rose Garden", "Lunch"]
+
+
+def test_the_next_step_keeps_its_time_while_it_stays_the_next():
+    ask = {"now": datetime(2026, 12, 24, 14, 3), "here": (LAT, LNG), "order": ["p1", "p3"], "only": {"p1", "p3"}}
+    on_time, late, asked_now = (at(made(THU, start=start, on_time=on, **ask)[0], "Old Fort")[0] for start, on in ((835, True), (800, True), (835, False)))
+    assert on_time == 14 * 60 + 5 and late == asked_now >= 14 * 60 + 25                     # who could have been there by now is not on the way
+
+
+def test_the_best_order_brings_no_meal_back_that_they_took_out():
+    assert names(made(only={"p1", "p3", "p5"})[0]).count("Lunch") == 0 == names(made(only={"p1", "p3", "p5"})[0]).count("Dinner")
+    assert "Lunch" in names(made(only={"p1", "p3", "p5", "lunch"})[0])
+
+
+def test_no_meal_is_planned_that_they_do_not_want():
+    assert "Dinner" in names(made(end=21 * 60)[0]) and "Dinner" not in names(made(end=21 * 60, without=["dinner"])[0])
+    assert not {"Lunch", "Dinner"} & set(names(made(end=21 * 60, without=["meals"])[0]))
 
 
 def test_places_they_name_are_found_in_their_words():

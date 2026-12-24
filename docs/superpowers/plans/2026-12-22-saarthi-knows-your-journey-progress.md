@@ -10,7 +10,7 @@
 |---|---|
 | R1 Repairs (3.1.0) | Merged and live since 23 December 2026, pull request 22 |
 | R2 Answers you can trust (3.2.0) | Merged and live since 23 December 2026, pull request 23; our own taught models (2.14) follow without a deploy |
-| R3 Foundations (3.3) | 3.3.0 to 3.3.3 merged and live since 23 December 2026 (pull requests 24, 25, 26): flows, thumbs and what the owner asked for on the way. 3.3.4 (27) writes the whole answer first and its cards after it. The clock (28) and the server side of the developer section (29) are live since 24 December; its pages come with 3.3.7 |
+| R3 Foundations (3.3) | 3.3.0 to 3.3.3 merged and live since 23 December 2026 (pull requests 24, 25, 26): flows, thumbs and what the owner asked for on the way. 3.3.4 (27) writes the whole answer first and its cards after it. The clock (28) and the server side of the developer section (29) are live since 24 December, its pages with 3.3.7 (30). 3.3.8 brings the plan for a day |
 | R4 to R10 | Not started; each task is read again against the code before it begins |
 
 R2, task by task:
@@ -39,8 +39,10 @@ R3, task by task:
 | 3.1 Flows | Done for chat, places nearby and plan import | `4701efa` |
 | 3.2 Thumbs everywhere | Done under answers, places nearby, zones, the score, "right now", guide parts, ways on the map and read trips | `f898780` |
 | 3.3 Jobs with history and controls | Done on the server: a clock of our own in place of Celery's beat. The developer's page for it comes with 3.4 | the commit "A clock that remembers" |
-| 3.4 Developer section | Done: Settings > Developer shows answers with a timeline, what people said, jobs, models and errors, only to the accounts the server names | `b69002e`, `e160e87`, the commit "Settings > Developer" |
+| 3.4 Developer section | Done: Settings > Developer shows answers with a timeline, what people said, jobs, models and errors, only to the accounts the server names | `b69002e`, `e160e87`, `4e7fb9e` |
 | 3.5 to 3.7 | Open: guides in the section, safer storage, switches | |
+| 3.8 A plan from the chat goes into the trip | Done: worked out by code before the answer is written, drawn as a card with a map, put into the trip with one tap, changed by hand or in words, also in the middle of the day. Free pictures of places follow | `56bf849`, `0fc0366`, `1ad1a3c`, `91bb7f7`, `d1db27b`, the commit "The day on a card" |
+| Reported: the safety card closed out of sight in the tour, "Map" with nothing happening | Done: what folds comes back into view, the tour makes room and says what is loading, the map is made ready ahead | `070f5ad` |
 | Quick also when Google is busy | A silent model gets a resting one beside it at once, nobody is waited for longer than 8 s, and the models stand in the order of how often they answer. To be measured after the next free allowance | `56d3250` |
 | Alerts from the worker | They never left the server: the worker had no key for pushes. Done | `b2f359a` |
 | Reported: an answer that never ended | Done: the last words of an answer that came in one piece were lost, a mistake of `4701efa` | `3e1e7d0` |
@@ -180,6 +182,26 @@ Each line: what was decided, why, and what it costs if it was wrong.
 - Jobs: `at="02:17"` in India in place of cron lines; nothing we have needs more. The file is `intel/clock.py`, as there is a
   `common/jobs.py` for something else. Runs are kept for 14 days, those that found nothing to do for one.
 - The hourly count of cache entries went with Celery's beat: the server does the same every six hours.
+- What folds (`core/ui/fold.dart`) is brought back into view when it closes, everywhere and not only in the tour. A tab counts
+  as loaded half a second after its other things are there; nothing waits for a thing that may not exist.
+- A plan for a day: the day by code, the words by the model. The search keeps the best 120 half-made days at every step
+  (a beam) instead of asking a solver: it always gives the same day, and in small days it was at most 1.7 % worse than the
+  best of all orders. It runs in a thread, 50 to 120 ms. Paces are three, five and seven places besides the meals.
+- The guide, the weather and the trip are read by the plan itself, so the card is there after one round and the model needs no
+  tool call. "Swap", "longer at", "move lunch to two", a day alone ("No, on Sunday") are read by code; what is unclear goes
+  to the model. A small change keeps the other places.
+- Unknown opening hours are assumed by the kind of place and never shown; the card then only says "may be closed" or "dark by
+  then". Towns without a guide are planned from Google's sights. Only free pictures.
+- How long they want to stay is never changed; only a stretch that filled a gap gives way. Something booked that would be
+  reached late keeps its own time and says so. A visit of theirs outdoors makes way only when they say that it rains.
+- A day under way: what has begun keeps its place and time and only the rest is planned; the next step keeps its time as long
+  as it stays the next, else it begins in a quarter of an hour. What is going on is told by the clock until R4 knows visits.
+- A plan that moves to another day takes along what has not begun, and the old day leaves the trip when the new one goes in.
+  "What about Sunday?" is one more day with other places; so is a new plan for a day the last one did not have.
+- "Add to my trip" on the card adds at once, onto the trip as the phone has it, with Undo; only when something of their own
+  would go or overlap comes the preview. "Add it to my trip" in words always shows the preview.
+- The phone works a changed day out by itself, with the same rules and to the same minute as the server, and has the opening
+  hours checked afterwards. The numbers on the small map are drawn by the app over Google's still picture.
 
 ## Small things left for later
 
@@ -189,6 +211,8 @@ Each line: what was decided, why, and what it costs if it was wrong.
 - Travel-style picks not yet sent stay on a shared phone after sign-out until R8.
 - "@saarthi" in groups still uses the old router.
 - For R7: Google News can carry a wrong article date; many headlines do not concern travellers.
+- For R4: a plan under way goes by the clock; once visits are known, what they really saw should count.
+- For R5: "Let Saarthi plan this day" on an empty day of the Trip page (`POST /v2/plan/day` with `fill`).
 
 ## Teaching our own models: how it is meant (Task 2.14)
 

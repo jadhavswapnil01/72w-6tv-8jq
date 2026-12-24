@@ -13,14 +13,15 @@ import '../../../app/theme/tokens.dart';
 import '../../../core/ui/fold.dart';
 import '../../../core/ui/presentation.dart' show InlineExpand;
 import '../../../utils/app_colors.dart';
-import '../../../utils/theme_manager.dart';
 import '../../trips/trip_chat_card.dart';
 import '../../emergency/profile_change_card.dart';
+import '../../map/map_style.dart';
 import '../../map/shown_route.dart';
 import '../../map/trip_roads.dart';
 import '../../map/way_on_map.dart';
 import '../../near/near.dart';
 import '../../near/near_row.dart';
+import '../../plans/day_plan_card.dart';
 import '../../reminders/did_card.dart';
 import 'ask_card.dart';
 import 'assistant_language.dart';
@@ -183,7 +184,12 @@ class ChatCards extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final sources = showSources ? cards.where((c) => c['type'] == 'source_list') : const <Map<String, Object?>>[];
-    final shown = [for (final c in cards) if (c['type'] != 'source_list') c];
+    // A day has its map on its own card; older answers brought one beside it.
+    final day = cards.any((c) => c['type'] == 'day_timeline');
+    final shown = [
+      for (final c in cards)
+        if (c['type'] != 'source_list' && !(day && c['type'] == 'map_preview')) c,
+    ];
     final go = _goTo(shown);
     var place = 0;
     Widget part(Widget child) => BuildIn(since: since, place: place++, child: child);
@@ -252,7 +258,7 @@ class ChatCards extends StatelessWidget {
         'map_preview' => _MapPreview(card: c),
         'safety_brief' => _SafetyBrief(card: c),
         'weather_strip' => _WeatherStrip(card: c),
-        'day_timeline' => _DayTimeline(card: c, onChanged: onChanged),
+        'day_timeline' => DayPlanCard(card: c, onChanged: onChanged, since: since),
         'checklist' => _Checklist(card: c, onChanged: onChanged),
         'phrase_card' => _PhraseCard(card: c),
         'trip_change' => TripChangeCard(card: c, onChanged: onChanged),
@@ -976,22 +982,6 @@ class _MapPreview extends StatelessWidget {
 
   final Map<String, Object?> card;
 
-  static Future<String?>? _style;
-  static bool? _styleDark;
-
-  static Future<String?> _loadStyle() {
-    final dark = ThemeManager().isDarkMode;
-    if (_style == null || _styleDark != dark) {
-      _styleDark = dark;
-      _style = rootBundle
-          .loadString(
-            dark ? 'assets/map_style_dark.json' : 'assets/map_style.json',
-          )
-          .then<String?>((s) => s, onError: (_) => null);
-    }
-    return _style!;
-  }
-
   List<LatLng> get _points => [
     for (final p in _maps(card['pins']))
       if (p['lat'] is num && p['lng'] is num)
@@ -1067,7 +1057,7 @@ class _MapPreview extends StatelessWidget {
             child: Stack(
               children: [
                 FutureBuilder<String?>(
-                  future: _loadStyle(),
+                  future: mapStyle(),
                   builder: (context, snap) => GoogleMap(
                     initialCameraPosition: _camera(),
                     // A picture of the map, cheap enough to sit in a chat list.
@@ -1467,379 +1457,6 @@ class _WeatherStrip extends StatelessWidget {
       ),
     );
   }
-}
-
-// ----------------------------------------------------------------------------------- day plan
-
-/// Minutes between two places on the same rules as the server's planner: walk under 1.2 km,
-/// otherwise a ride at city speed plus time to find one.
-int _travelMinutes(Map<String, Object?> a, Map<String, Object?> b) {
-  final la = a['lat'], lo = a['lng'], lb = b['lat'], lob = b['lng'];
-  if (la is! num || lo is! num || lb is! num || lob is! num) return 15;
-  const r = 6371.0;
-  double rad(num d) => d * math.pi / 180;
-  final dl = rad(lb - la), dn = rad(lob - lo);
-  final h =
-      math.pow(math.sin(dl / 2), 2) +
-      math.cos(rad(la)) * math.cos(rad(lb)) * math.pow(math.sin(dn / 2), 2);
-  final km = 2 * r * math.asin(math.sqrt(h)) * 1.3;
-  return km < 1.2 ? (km / 4.5 * 60).round() + 2 : (km / 20 * 60).round() + 8;
-}
-
-int? _minutes(Object? hm) {
-  final m = RegExp(r'^(\d{1,2}):(\d{2})').firstMatch('${hm ?? ''}');
-  return m == null ? null : int.parse(m[1]!) * 60 + int.parse(m[2]!);
-}
-
-String _hm(int minutes) {
-  final m = minutes % (24 * 60);
-  return '${(m ~/ 60).toString().padLeft(2, '0')}:${(m % 60).toString().padLeft(2, '0')}';
-}
-
-/// Times again after the traveller reordered or removed stops: the first stop keeps its start,
-/// every stop keeps its length, travel between stops is estimated afresh.
-List<Map<String, Object?>> retimeStops(List<Map<String, Object?>> stops) {
-  if (stops.isEmpty) return stops;
-  var clock = _minutes(stops.first['start']) ?? 9 * 60;
-  final out = <Map<String, Object?>>[];
-  Map<String, Object?>? prev;
-  for (final s in stops) {
-    final start0 = _minutes(s['start']), end0 = _minutes(s['end']);
-    final length = start0 != null && end0 != null && end0 > start0
-        ? end0 - start0
-        : 45;
-    int? travel;
-    String? mode;
-    if (prev != null && s['kind'] != 'break' && prev['kind'] != 'break') {
-      travel = _travelMinutes(prev, s);
-      mode = travel <= 20 ? 'walk' : 'ride';
-      clock += travel;
-    }
-    out.add({
-      ...s,
-      'start': _hm(clock),
-      'end': _hm(clock + length),
-      'travel_min': travel,
-      'mode': mode,
-    });
-    clock += length;
-    prev = s;
-  }
-  return out;
-}
-
-class _DayTimeline extends StatefulWidget {
-  const _DayTimeline({required this.card, required this.onChanged});
-
-  final Map<String, Object?> card;
-  final CardChanged onChanged;
-
-  @override
-  State<_DayTimeline> createState() => _DayTimelineState();
-}
-
-class _DayTimelineState extends State<_DayTimeline> {
-  /// A day opens as its first three stops; the rest unfold on a tap.
-  static const _peek = 3;
-  bool _all = false;
-
-  Map<String, Object?> get card => widget.card;
-  CardChanged get onChanged => widget.onChanged;
-
-  Future<void> _edit(BuildContext context) async {
-    final stops = _maps(card['stops']);
-    final edited = await showModalBottomSheet<List<Map<String, Object?>>>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (ctx) => _TimelineEditor(stops: stops),
-    );
-    if (edited == null) return;
-    final names = [for (final s in stops) '${s['name']}'];
-    final kept = [for (final s in edited) '${s['name']}'];
-    final removed = names.where((n) => !kept.contains(n)).toList();
-    final retimed = retimeStops(edited);
-    final summary = [
-      'Changed the day plan "${card['title'] ?? 'Day plan'}"',
-      if (removed.isNotEmpty) 'removed ${removed.join(', ')}',
-      'now: ${[for (final s in retimed) '${s['start']} ${s['name']}'].join('; ')}',
-    ].join('; ');
-    onChanged({...card, 'stops': retimed}, summary: summary);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final stops = _maps(card['stops']);
-    final notes = [for (final n in (card['notes'] as List? ?? const [])) '$n'];
-    return _Shell(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              _IconTile(Iconsax.calendar_1, size: 36),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: _Title(
-                  _s(card['title']) ?? 'Day plan',
-                  subtitle: _s(card['date']),
-                ),
-              ),
-              if (card['editable'] == true && stops.length > 1)
-                TextButton.icon(
-                  onPressed: () => _edit(context),
-                  icon: const Icon(Iconsax.edit_2, size: 16),
-                  label: const Text('Edit'),
-                ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          for (final (i, s) in stops.take(_all ? stops.length : _peek).indexed)
-            _TimelineStop(stop: s, last: i == (_all ? stops.length : math.min(_peek, stops.length)) - 1),
-          if (stops.length > _peek)
-            InkWell(
-              borderRadius: AppRadii.smAll,
-              onTap: () => setState(() => _all = !_all),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-                child: Row(
-                  children: [
-                    Icon(_all ? Iconsax.arrow_up_2 : Iconsax.arrow_down_1, size: 16, color: AppColors.primary),
-                    const SizedBox(width: AppSpacing.sm),
-                    Text(
-                      _all ? 'Show fewer stops' : 'Show all ${stops.length} stops',
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.primary),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          if (_all || stops.length <= _peek) for (final n in notes) _Note(n, warning: false),
-        ],
-      ),
-    );
-  }
-}
-
-class _TimelineStop extends StatelessWidget {
-  const _TimelineStop({required this.stop, required this.last});
-
-  final Map<String, Object?> stop;
-  final bool last;
-
-  @override
-  Widget build(BuildContext context) {
-    final isBreak = stop['kind'] == 'break';
-    final travel = stop['travel_min'];
-    final mode = _s(stop['mode']);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (travel is num && travel > 0)
-          Padding(
-            padding: const EdgeInsets.only(left: 52, bottom: 4),
-            child: Row(
-              children: [
-                Icon(
-                  mode == 'walk' ? Icons.directions_walk : Icons.local_taxi,
-                  size: 14,
-                  color: AppColors.textHint,
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  '${travel.round()} min ${mode == 'walk' ? 'walk' : 'by road'}',
-                  style: TextStyle(fontSize: 11.5, color: AppColors.textHint),
-                ),
-              ],
-            ),
-          ),
-        IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SizedBox(
-                width: 44,
-                child: Text(
-                  _s(stop['start']) ?? '',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textSecondary,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ),
-              Column(
-                children: [
-                  Container(
-                    width: 10,
-                    height: 10,
-                    margin: const EdgeInsets.only(top: 3),
-                    decoration: BoxDecoration(
-                      color: isBreak ? AppColors.surface : AppColors.primary,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: AppColors.primary, width: 2),
-                    ),
-                  ),
-                  if (!last)
-                    Expanded(
-                      child: Container(
-                        width: 2,
-                        color: AppColors.primary.withValues(alpha: 0.25),
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: AppSpacing.md),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(
-                            cardIcon(isBreak ? 'break' : stop['icon']),
-                            size: 15,
-                            color: AppColors.textSecondary,
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              _s(stop['name']) ?? '',
-                              style: TextStyle(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.textPrimary,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      Text(
-                        [
-                          if (_s(stop['end']) case final end?) 'until $end',
-                          ?_s(stop['note']),
-                        ].join(' · '),
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _TimelineEditor extends StatefulWidget {
-  const _TimelineEditor({required this.stops});
-
-  final List<Map<String, Object?>> stops;
-
-  @override
-  State<_TimelineEditor> createState() => _TimelineEditorState();
-}
-
-class _TimelineEditorState extends State<_TimelineEditor> {
-  late final List<Map<String, Object?>> _stops = List.of(widget.stops);
-
-  @override
-  Widget build(BuildContext context) => SafeArea(
-    child: ConstrainedBox(
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.sizeOf(context).height * 0.75,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.lg,
-              0,
-              AppSpacing.lg,
-              AppSpacing.xs,
-            ),
-            child: Text(
-              'Edit the day',
-              style: TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary,
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-            child: Text(
-              'Drag to change the order, or remove a stop. Times are worked out again.',
-              style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
-            ),
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          Flexible(
-            child: ReorderableListView.builder(
-              shrinkWrap: true,
-              itemCount: _stops.length,
-              onReorderItem: (from, to) =>
-                  setState(() => _stops.insert(to, _stops.removeAt(from))),
-              itemBuilder: (context, i) {
-                final s = _stops[i];
-                return ListTile(
-                  key: ValueKey('${s['name']}-$i'),
-                  leading: Icon(
-                    cardIcon(s['kind'] == 'break' ? 'break' : s['icon']),
-                  ),
-                  title: Text(_s(s['name']) ?? ''),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        tooltip: 'Remove',
-                        icon: Icon(
-                          Iconsax.trash,
-                          size: 18,
-                          color: AppColors.errorText,
-                        ),
-                        onPressed: _stops.length <= 1
-                            ? null
-                            : () => setState(() => _stops.removeAt(i)),
-                      ),
-                      ReorderableDragStartListener(
-                        index: i,
-                        child: const Padding(
-                          padding: EdgeInsets.all(AppSpacing.sm),
-                          child: Icon(Icons.drag_handle),
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              },
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(AppSpacing.lg),
-            child: SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                onPressed: () => Navigator.pop(context, _stops),
-                child: const Text('Save the plan'),
-              ),
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
 }
 
 // ---------------------------------------------------------------------- checklist and phrases

@@ -19,6 +19,8 @@ const chatCardTypes = {
   'safety_brief',
   'weather_strip',
   'day_timeline',
+  // ... with its map and a tap that puts it into the trip: no map beside it, no words that say it all again.
+  'plan',
   'checklist',
   'phrase_card',
   'source_list',

@@ -42,6 +42,12 @@ _MEAL = re.compile(r"\b(?:dinner|lunch|breakfast|brunch|restaurants?|cafes?|hote
 _HALF_DAY = re.compile(r"\b(?:days?|morning|afternoon|evening|weekend|hours?|itinerar\w*)\b", re.I)
 
 _FRESH = re.compile(r"\bplan (?:a|an|my|the|our|\d|today|tomorrow|this|something|for)\b|\bplan (?:mon|tues|wednes|thurs|fri|satur|sun)day\b", re.I)
+# Naming a day and nothing else, said to a plan: "No, on Sunday" moves it, "What about Sunday?" asks for one more.
+_AS_WELL = re.compile(r"\b(?:too|also|as well|both|bhi|suddh?a)\b|\b(?:what|how) about\b|^\W*(?:and|aur|ani)\b|\b(?:one|something) for\b|भी|सुद्धा|पण", re.I)
+_JUST = re.compile(r"\b(?:no|nope|not|yes|ok(?:ay)?|sorry|actually|rather|instead|better|fine|leave|keep|save|push|postpone|shift|move|as well|too|well|maybe|rest|"
+                   r"same|hmm+|nahi|nako|haan|chalo|bhi|suddh?a)\b", re.I)
+_NOT_THEN = re.compile(r"\b(?:not|instead of|rather than)\s+(?:on |for )?(?:today|tomorrow|(?:this |next )?(?:mon|tues|wednes|thurs|fri|satur|sun)day|the \d+(?:st|nd|rd|th))\b", re.I)
+_TELLS = re.compile(r"\b(?:is|was|are|will be)\b(?! (?:better|fine|good|ok))", re.I)
 _NEXT_DAY = re.compile(r"\b(?:another|next|following|second|one more) day\b|\bday (?:2|two)\b|अगला दिन|दूसरा दिन|पुढचा दिवस", re.I)
 _CHANGE = re.compile(r"\b(?:make (?:it|this|the day)|slow\w*|relax\w*|eas(?:y|ier)|faster|quicker|fuller|packed|more|fewer|less|short\w*|longer|add|include|remove|drop|"
                      r"skip|without|except|replace|swap|move|instead|change|another|different|others?|earlier|later|start|begin|end|finish|cheaper|aur|kam|hata\w*|"
@@ -60,20 +66,23 @@ _LAST = re.compile(r"(?P<what>[^,.;!?]{3,60}?)\s+(?:(?:at|to) the (?:very )?)?(?
 _BACK = re.compile(r"\b(?:bring|put|add|take|want|have)\b(?: [^\W\d_]+){0,4} back\b|\bbring back\b|वापस|परत", re.I)
 _MOVE = re.compile(r"\b(?:move|shift|push|put|have|do|make|see|visit|go to|be at)\s+(?P<what>.{3,40}?)\s+(?:to|at|around|by)\s+(?=\d)", re.I)
 
-# How long they want to be somewhere: "2 hours at the museum", "stay at the fort for an hour and a half", "more time in the market".
-_SPAN = (r"(?P<n>\d+(?:[.,]\d+)?|half an|an?|one|two|three|four|five|six) ?(?P<u>hours?|hrs?|h|min(?:ute)?s?)\b(?P<half> and a half)?")
-_SPENT = re.compile(rf"(?:\b(?:spend|stay|want|have|give me|only|just)\s+)*\b{_SPAN}\s+(?:at|in|for|on|with|inside)\s+(?P<what>[^,.;!?]{{3,40}})", re.I)
+# How long they want to be somewhere: "2 hours at the museum", "stay at the fort for an hour and a half", "more time in the market",
+# and on the day itself "another half an hour here".
+_SPAN = (r"(?P<add>another\s+|an extra\s+)?\b(?P<n>\d+(?:[.,]\d+)?|half an|an?|one|two|three|four|five|six|another) ?(?P<plus>more\s+|extra\s+)?"
+         r"(?P<u>hours?|hrs?|h|min(?:ute)?s?)\b(?P<half> and a half)?(?P<on>\s+(?:more|longer|extra))?")
+_SPENT = re.compile(rf"(?:\b(?:spend|stay|want|have|give me|only|just)\s+)*\b{_SPAN}\s+(?:(?:at|in|for|on|with|inside)\s+(?P<what>[^,.;!?]{{3,40}})|(?P<here>here)\b)", re.I)
 _STAYED = re.compile(rf"\b(?:stay|remain|spend|be|keep)\s+(?:at |in |inside )?(?P<what>[^,.;!?]{{3,40}}?)\s+(?:for\s+)?{_SPAN}", re.I)
 _LONGER = re.compile(r"\b(?P<how>more|extra|longer|less|shorter)\s+(?:time\s+|stay\s+|visit\s+)?(?:at|in|for|on|to|with|inside)\s+(?P<what>[^,.;!?]{3,40})", re.I)
-_MAKE_IT = re.compile(r"\b(?:make|keep)\s+(?P<what>[^,.;!?]{3,40}?)\s+(?P<how>longer|shorter)\b", re.I)
-_WORDS = {"half an": 0.5, "a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6}
-_ONLY_ASKS = re.compile(r"^\s*(?:is|are|how|what|why|when|where|which|who|do|does|did|will|would|should)\b", re.I)
+_MAKE_IT = re.compile(r"\b(?:make|keep|stay|be)\s+(?:at\s+|in\s+)?(?P<what>[^,.;!?]{3,40}?)\s+(?P<how>longer|shorter)\b", re.I)
+_WORDS = {"half an": 0.5, "a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "another": 1}
+_ONLY_ASKS = re.compile(r"^\s*(?:is|are|how|what|why|when|where|which|who|do(?! (?:it|that|this|the)\b)|does|did|will|would|should)\b", re.I)
 
 # What stands around the name of a place in such a wish.
 _AROUND = frozenset("the a an our my we i you visit to put do see go have be move shift make can could please want let lets first then day trip place back bring and so".split())
 
 _CUT = re.compile(r"\b(?:without|except(?: for)?|skip(?:ping)?|leave out|leaving out|remove|drop|instead of|other than|anything but|"
-                  r"(?:don'?t|do not) (?:want|like)(?: to (?:see|visit|go to))?|(?:already |just )(?:seen|been to|visited|done|saw|went to))\s+"
+                  r"(?:don'?t|do not) (?:want|like)(?: to (?:see|visit|go to))?|(?:already |just )(?:seen|been to|visited|done|saw|went to|had)|"
+                  r"no(?=\s+(?:lunch|dinner|meals?|food stops?)\b))\s+"
                   r"(?:the |a |any |to |going to )?(?P<what>[^,.;!?&]{3,60}?)(?=\s+(?:and|but|because|since|so|please|in|for|on|with|today|tomorrow|this|again|"
                   r"instead|from|at|yesterday|already|plan)\b|\s*[,.;!?&]|\s*$)", re.I)
 _AND_ALSO = re.compile(r"(?:\s*,\s*(?:and\s+)?|\s+(?:and|or)\s+|\s*&\s*)(?:the\s+)?([A-Z][\w'’-]*(?:\s+[A-Z][\w'’-]*)*)")
@@ -109,6 +118,7 @@ class Reading:
     at: dict[str, int] = field(default_factory=dict)    # a new time for one of them
     stays: dict[str, int] = field(default_factory=dict)         # how long they want to be somewhere, in minutes, by key
     longer: str = ""                                    # the one they say it of now
+    moved: bool = False                                 # the plan goes to another day, it is not one more
 
 
 def without(message: str) -> tuple[list[str], str]:
@@ -152,20 +162,22 @@ def _by_day(card: dict) -> list[list[dict]]:
     return [[s for s in d.get("stops") or [] if s.get("name")] for d in card.get("days") or [card]]
 
 
-def _lengths(said: str, days: list[list[dict]]) -> tuple[dict[str, int], str]:
-    """How long they want to be at steps of the plan on their screen, and the message without it."""
+def _lengths(said: str, days: list[list[dict]], here: Optional[dict] = None) -> tuple[dict[str, int], str]:
+    """How long they want to be at steps of the plan on their screen, and the message without it. [here]: the step they are at now."""
     if _ONLY_ASKS.search(said):
         return {}, said
     for pattern in (_SPENT, _STAYED, _LONGER, _MAKE_IT):
         m = pattern.search(said)
-        step = _called(m["what"], *days) if m else None
+        g = m.groupdict() if m else {}
+        step = here if g.get("here") or (g.get("what") or "").strip().lower() == "here" else _called(m["what"], *days) if m else None
         if step is None or step.get("fixed"):
             continue
         a, b = (_minute(step.get(k), 0) for k in ("start", "end"))
-        now, how = (b - a) % 1440 or 60, m.groupdict().get("how")
+        now, how = (b - a) % 1440 or 60, g.get("how")
         if how is None:
             n = _WORDS.get(m["n"].lower()) or float(m["n"].replace(",", "."))
-            long = round(n * 60 if m["u"][0] in "hH" else n) + (30 if m["half"] else 0)
+            more = m["add"] or m["plus"] or m["on"] or m["n"].lower() == "another"
+            long = round(n * 60 if m["u"][0] in "hH" else n) + (30 if m["half"] else 0) + (now if more else 0)
         elif how.lower() in ("less", "shorter"):
             long = min(now - 15, round(now * 0.6 / 15) * 15)
         else:
@@ -211,6 +223,39 @@ def _reordered(said: str, days: list[list[dict]]) -> Optional[list[list[str]]]:
     return keys
 
 
+def _today(card: Optional[dict], now: datetime) -> list[dict]:
+    """The steps of a card that have begun by now, when one of its days is today."""
+    day = next((d for d in (card or {}).get("days") or [card or {}] if d.get("date") == now.date().isoformat()), {})
+    rows = [s for s in day.get("stops") or [] if s.get("name") and _minute(s.get("start"), None) is not None and _minute(s.get("end"), None) is not None]
+    n = max((i for i, s in enumerate(rows, 1) if _minute(s["start"], 0) <= now.hour * 60 + now.minute), default=0)
+    return rows[:n]
+
+
+def _here(card: Optional[dict], now: datetime) -> Optional[dict]:
+    """The step of the plan on their screen that they are at now."""
+    rows = _today(card, now)
+    return rows[-1] if rows and _minute(rows[-1]["end"], 0) > now.hour * 60 + now.minute else None
+
+
+def under_way(card: Optional[dict], r: Reading, now: datetime) -> Optional[dict]:
+    """Today's plan on their screen as far as it has begun: it stays as it is, the rest is planned again. Where they are now they
+    may stay longer, or leave. None when nothing has begun, or when the plan moves to another day."""
+    rows = _today(card, now) if now.date() in r.days else []
+    if not rows:
+        return None
+    day = next(d for d in card.get("days") or [card] if d.get("date") == now.date().isoformat())
+    if (at := _here(card, now)) is not None and r.longer == _key(at):
+        long = r.stays[r.longer]
+        until = max(_minute(at["start"], 0) + long, now.hour * 60 + now.minute)
+        rows = [*rows[:-1], {**{k: v for k, v in at.items() if k != "usual"}, "end": f"{until // 60 % 24:02d}:{until % 60:02d}", "stay": long}]
+    return {"stops": rows, **({"from": day["from"]} if day.get("from") else {})}
+
+
+def too_late(begun: Optional[dict], no: Iterable[str]) -> list[str]:
+    """What they do not want, but it is over or they are there."""
+    return [s["name"] for s in (begun or {}).get("stops", []) if any(_like(w, [s]) or names.same_place(w, s["name"]) for w in no)]
+
+
 def dates_of(card: dict) -> tuple[Date, ...]:
     out = []
     for d in card.get("days") or [card]:
@@ -224,10 +269,11 @@ def dates_of(card: dict) -> tuple[Date, ...]:
 def reading(message: str, last: Optional[dict] = None, now: Optional[datetime] = None, town: Iterable[str] = ()) -> Reading:
     """What a message asks of a plan; [last]: the plan it changes."""
     now = now or datetime.now(IST).replace(tzinfo=None)
-    cut, rest = without(message)
-    stays, rest = _lengths(rest, _by_day(last)) if last else ({}, rest)
+    cut, rest = without(_NOT_THEN.sub(" ", message) if last else message)
+    stays, rest = _lengths(rest, _by_day(last), _here(last, now)) if last else ({}, rest)
     when = when_of(rest, now)
-    out = Reading(when.days, when.start, when.end, when.said, pace_of(rest), wishes_of(_CHANGE.sub(" ", rest) if last else rest, *town), cut, rest=rest)
+    out = Reading(when.days, when.start, when.end, when.said, pace_of(rest), wishes_of(_JUST.sub(" ", _CHANGE.sub(" ", rest)) if last else rest, *town), cut,
+                  rest=rest)
     if last is None:
         return out
     asked, steps, days = last.get("asked") or {}, _steps(last), tuple(d for d in dates_of(last) if d >= now.date())
@@ -238,11 +284,15 @@ def reading(message: str, last: Optional[dict] = None, now: Optional[datetime] =
         rest = out.rest
     cut = out.no = out.without = cut + [x for x in asked.get("without") or [] if x not in cut and norm(x) not in norm(rest)]     # until they want it back
     out.seen = [x for x in asked.get("seen") or [] if x not in cut and norm(x) not in norm(rest)]
-    if _NEXT_DAY.search(rest) and days:                 # one more day, with places they have not seen in it
-        out.days, out.said, out.without = (max(days) + timedelta(days=1),), True, cut + known
-        return replace(out, pace=out.pace or asked.get("pace"))
+    other = bool(when.said and days and not set(when.days) & set(days))
+    if days and (_NEXT_DAY.search(rest) or other and _AS_WELL.search(rest)):               # one more day, with places they have not seen in it
+        out.days, out.said = when.days if other else (max(days) + timedelta(days=1),), True
+        return replace(out, seen=list(dict.fromkeys([*out.seen, *known])), pace=out.pace or asked.get("pace"))
     if not when.said and days:
         out.days = days
+    out.moved = other
+    if other and len(out.days) == 1 < len(days):        # all the days of it move along
+        out.days = tuple(out.days[0] + (d - days[0]) for d in days)
     made = {d.isoformat() for d in out.days}
     if len(last.get("days") or []) > 1 and made < {d.get("date") for d in last["days"]}:
         steps, others = ([s for d in last["days"] if (d.get("date") in made) is here for s in _steps(d)] for here in (True, False))
@@ -251,6 +301,9 @@ def reading(message: str, last: Optional[dict] = None, now: Optional[datetime] =
         out.without = cut + known
     else:
         out.before = {_key(s) for s in steps}
+    if now.date() not in out.days:                      # what they have seen today is not planned for another day
+        out.elsewhere = [*out.elsewhere, *(s["name"] for s in _today(last, now) if not s.get("kind"))]
+        out.before -= {_key(s) for s in _today(last, now)}
     out.pace = out.pace or asked.get("pace")
     out.wishes = " ".join(dict.fromkeys(f"{out.wishes} {asked.get('wishes') or ''}".split()))
     out.start = out.start if out.start is not None else asked.get("start")
@@ -269,7 +322,7 @@ def reading(message: str, last: Optional[dict] = None, now: Optional[datetime] =
     return out
 
 
-def is_change(message: str, town: str, last: Optional[dict]) -> bool:
+def is_change(message: str, town: str, last: Optional[dict], now: Optional[datetime] = None) -> bool:
     """Whether a message is about the plan on their screen and not a new one."""
     if not last or (town and norm(town) != norm(last.get("city") or "") and norm(town) in norm(message)):
         return False
@@ -278,12 +331,20 @@ def is_change(message: str, town: str, last: Optional[dict]) -> bool:
         return True
     if len(m.split()) > 14 or _FRESH.search(m):
         return False
-    if _CHANGE.search(m) or _BACK.search(m) or without(m)[0]:
+    if _CHANGE.search(m) or _BACK.search(m) or without(m)[0] or _only_a_day(m, last, now):
         return True
-    if _lengths(m, _by_day(last))[0]:
+    if _lengths(m, _by_day(last), _here(last, now) if now else None)[0]:
         return True
     named = names.telling(m)                             # "do the fort last", "put the museum before lunch"
     return bool(_PLACED.search(m) and any(names.telling(s["name"]) & named or norm(s["name"]) in norm(m) for s in _steps(last)))
+
+
+def _only_a_day(m: str, last: dict, now: Optional[datetime]) -> bool:
+    """A message that names a day and nothing else, right after the plan: "No, on Sunday"."""
+    m = _NOT_THEN.sub(" ", m)
+    if not last.get("newest", True) or _READS.search(m) or _TELLS.search(m) or (_ONLY_ASKS.search(m) and not _AS_WELL.search(m)):
+        return False
+    return when_of(m, now or datetime.now(IST).replace(tzinfo=None)).said and not wishes_of(_JUST.sub(" ", m))
 
 
 def wants_kept(message: str, last: Optional[dict]) -> bool:
@@ -297,13 +358,13 @@ def asked(ctx, look, message: str) -> Optional[dict]:
     m = (message or "").strip()
     if _LOST.search(m):
         return None
-    if is_change(m, look.town, ctx.last_day):
+    if is_change(m, look.town, ctx.last_day, ctx.now.replace(tzinfo=None)):
         r = reading(m, ctx.last_day, ctx.now.replace(tzinfo=None))
-        if r.orders or r.at or r.back or r.longer or _SWAP.search(r.rest) and r.no:
+        if r.orders or r.at or r.back or r.longer or _SWAP.search(r.rest) and r.no or _only_a_day(m, ctx.last_day, ctx.now.replace(tzinfo=None)):
             return {}
         clear = pace_of(r.rest) or without(m)[0] or r.more or r.said or _OTHERS.search(m) or _NEXT_DAY.search(m) or \
             when_of(r.rest, ctx.now.replace(tzinfo=None)).start is not None
-        return {} if clear and not _NEEDS_HEAD.search(m) else None
+        return {} if clear and not _NEEDS_HEAD.search(r.rest) else None
     if look.intent != "plan" or _WIDER.search(m) or _ONE_THING.search(m) or _READS.search(m) or (_MEAL.search(m) and not _HALF_DAY.search(m)):
         return None
     if not (_DAY.search(m) or when_of(m, ctx.now.replace(tzinfo=None)).said):
@@ -314,15 +375,25 @@ def asked(ctx, look, message: str) -> Optional[dict]:
 def is_drawn(ctx, look, message: str) -> bool:
     """Whether the answer hands over a plan that this app draws, so that the text need not hold it."""
     return ctx.draws_plan and not look.emergency and (
-        asked(ctx, look, message) is not None or look.intent not in ("fact", "near", "way", "safety", "trouble") and is_change(message, look.town, ctx.last_day))
+        asked(ctx, look, message) is not None or look.intent not in ("fact", "near", "way", "safety", "trouble") and
+        is_change(message, look.town, ctx.last_day, ctx.now.replace(tzinfo=None)))
 
 
 # --------------------------------------------------------------------------------------- the plan on their screen
 
 def last_card(rows: Iterable[Any]) -> Optional[dict]:
-    """The newest day plan of a chat, as they changed it (the stored card is kept up to date by routers/intel_v2.py)."""
-    return next((b for r in reversed(list(rows)) if r.role == "assistant" for b in reversed(r.blocks or [])
+    """The newest day plan of a chat, as they changed it (the stored card is kept up to date by routers/intel_v2.py), and whether
+    it is the "newest" answer too."""
+    answers = [r for r in reversed(list(rows)) if r.role == "assistant"]
+    return next(({**b, "newest": r is answers[0]} for r in answers for b in reversed(r.blocks or [])
                  if b.get("type") == "day_timeline" and b.get("stops")), None)
+
+
+def of_other_days(last: Optional[dict], town: Any, days: Iterable[Date]) -> list[str]:
+    """What the plan on their screen has for other days in this town: a new plan brings something else."""
+    if not last or set(days) & set(dates_of(last)) or norm(last.get("city") or "") not in {norm(n) for n in _names(town)}:
+        return []
+    return [*(s["name"] for s in _steps(last)), *((last.get("asked") or {}).get("seen") or [])]
 
 
 def in_trip(card: dict, plan: Optional[Plan]) -> bool:
@@ -357,11 +428,23 @@ def items_of(card: dict) -> list[Item]:
     return out
 
 
-def into_trip(items: Iterable[Item], card: dict) -> list[Item]:
-    """Their trip with this plan in it: an earlier plan for these days goes, and what the day leaves out."""
-    old = tuple(f"day_{d.isoformat()}_" for d in dates_of(card))
-    gone = {x.get("item_id") for d in card.get("days") or [card] for x in d.get("instead") or []}
-    return [it for it in items if not (old and it.id.startswith(old)) and it.id not in gone] + items_of(card)
+def makes_way(last: Optional[dict], r: Reading, now: datetime) -> list[str]:
+    """What else leaves the trip with a change to this plan: the days it moves from, as far as they have not begun."""
+    if not last or not (r.moved or set(r.days) & set(dates_of(last))):
+        return []
+    left = [i.id for i in items_of(last) if i.start > now.isoformat()[:16]] if r.moved else []
+    return list(dict.fromkeys([*(i for d in last.get("days") or [last] for i in d.get("replaces") or []), *left]))
+
+
+def into_trip(items: Iterable[Item], card: dict, now: datetime) -> list[Item]:
+    """Their trip with this plan in it, and without what it leaves out. An earlier plan for these days, and the days this one has
+    moved from, go as far as they have not begun."""
+    old, new, days = tuple(f"day_{d.isoformat()}_" for d in dates_of(card)), items_of(card), card.get("days") or [card]
+    gone, way = {i.id for i in new} | {x.get("item_id") for d in days for x in d.get("instead") or []}, {i for d in days for i in d.get("replaces") or []}
+
+    def goes(it: Item) -> bool:
+        return it.id in gone or (it.id in way or bool(old) and it.id.startswith(old)) and (it.start or "9") > now.isoformat()[:16]
+    return [it for it in items if not goes(it)] + new
 
 
 # What a day card may carry when a phone sends it back, with the longest text each field needs.
@@ -428,7 +511,7 @@ async def make(ctx, places: Optional[list] = None, city: Optional[str] = None, d
                without: Optional[list] = None, keep_order: bool = False, stay: Optional[list] = None) -> dict:
     """The tool plan_day. Everything they did not say is chosen for them."""
     message, now = (ctx.heard[-1] if ctx.heard else ""), ctx.now.replace(tzinfo=None)
-    last = ctx.last_day if is_change(message, ctx.about, ctx.last_day) else None
+    last = ctx.last_day if is_change(message, ctx.about, ctx.last_day, now) else None
     r = reading(message, last, now)
     town = await _town(ctx, city, last, r, now)
     if isinstance(town, dict):
@@ -439,6 +522,7 @@ async def make(ctx, places: Optional[list] = None, city: Optional[str] = None, d
     if last is None and not r.said and ctx.last_day and not _FRESH.search(message) and _same_town(town, ctx.city):       # said while a plan is on the screen
         r.days = tuple(d for d in dates_of(ctx.last_day) if d >= now.date())[:1] or r.days
     r.days, r.start, r.end = _when(ctx, town, r, last, date, days, start, end, now)
+    r.seen = list(dict.fromkeys([*r.seen, *(of_other_days(ctx.last_day, town, r.days) if last is None else [])]))
     more = [str(x).strip() for x in without or [] if str(x).strip()]
     r.no, r.without = r.no + more, r.without + more
     found, others, missing, keys = await _named(ctx, places or [], town)
@@ -446,14 +530,21 @@ async def make(ctx, places: Optional[list] = None, city: Optional[str] = None, d
         step = _called(name, *_by_day(last or {}))
         if key := _key(step) if step else next((f"p{p.id}" for p in found if names.same_place(name, p.name)), ""):
             r.stays, r.longer = {**r.stays, key: minutes}, key
-    if r.longer and r.longer not in keys:               # it stays in the day, whatever else has to go for it
+    begun = under_way(last, r, now)
+    over = [_key(x) for x in begun["stops"]] if begun else []
+    if r.longer and r.longer not in [*keys, *over]:     # it stays in the day, whatever else has to go for it
         found += await draft.by_keys(ctx.s, [r.longer])
     needs = needs_of(ctx.about_them, [message, ctx.in_english, *(ctx.health or [])])
     needs["pace"] = pace = pace if pace in draft.PACE else r.pace or needs["pace"]
-    ask = draft.Ask(When(r.days, r.start, r.end, True), wishes=r.wishes, without=r.without + r.seen + r.elsewhere, before=r.before - set(keys), more=r.more,
+    ask = draft.Ask(When(r.days, r.start, r.end, True), wishes=r.wishes, without=r.without + r.seen + r.elsewhere, before=r.before - {*keys, *over}, more=r.more, begun=begun,
                     wet=bool(_RAINS.search(message)), at=r.at, stays=r.stays, named_at=None if r.at else time_of_one(r.rest), **needs)
-    where = {"now": now, "here": (ctx.lat, ctx.lng) if ctx.lat is not None and (ctx.pos_age_s or 0) <= whereabouts.HERE_S else None,
-             "plan": ctx.plan if ctx.use_trip else None}
+    here = (ctx.lat, ctx.lng) if ctx.lat is not None and (ctx.pos_age_s or 0) <= whereabouts.HERE_S else None
+    if begun and (here is None or _here(last, now) is not None):         # from where they are by the plan
+        here = next(((x["lat"], x["lng"]) for x in reversed(begun["stops"]) if x.get("lat") is not None and x.get("lng") is not None), here)
+    plan, way = ctx.plan if ctx.use_trip else None, makes_way(last, r, now)
+    if plan is not None and way:                        # what leaves the trip with it is free for the new day
+        plan = plan.model_copy(update={"items": [i for i in plan.items if i.id not in way]})
+    where = {"now": now, "here": here, "plan": plan}
     ours = [Stop(s["key"], s["name"], s["lat"], s["lng"], value=0.8, open=((9 * 60, 19 * 60),)) for s in _steps(last)
             if str(s.get("key", ""))[:2] in ("g:", "n:") and s.get("lat") is not None and not any(names.same_place(w, s["name"]) for w in r.without)]
     if last and (r.orders or r.at) and len(dates_of(last)) == len(_by_day(last)):
@@ -469,6 +560,8 @@ async def make(ctx, places: Optional[list] = None, city: Optional[str] = None, d
         why = [n["text"] for m in made for n in m.notes]
         return {"error": "No plan could be made for that time." if why else f"Nothing to see in {town.name} is known.", "notes": why, "note": _NO_CARD.strip()}
     fields = into(last, fields)
+    for d in (fields, *(fields.get("days") or [])[:1]) if way else ():
+        d["replaces"] = list(dict.fromkeys([*(d.get("replaces") or []), *way]))
     seen = r.seen + [x for x in r.without if x not in r.no]                # the plan they did not take is not offered again soon
     fields["asked"] = {k: v for k, v in {"pace": pace, "wishes": r.wishes, "without": r.no, "seen": list(dict.fromkeys(seen))[-40:],
                                          "start": r.start, "end": r.end}.items() if v not in (None, "", [])}
@@ -477,13 +570,15 @@ async def make(ctx, places: Optional[list] = None, city: Optional[str] = None, d
         ctx.places.update({p.id: p for a in m.about.values() if (p := a.get("place")) is not None})
     out = draft.told(t, made)
     if last and set(r.days) <= set(dates_of(last)):
-        was, now_in = {s["name"] for s in _steps(last)}, {s["name"] for s in _steps(fields)}
+        was, now_in = ({s["name"] for d in _by_day(c) for s in d if not s.get("fixed")} for c in (last, fields))
         out["changed"] = {k: v for k, v in {"taken_out": sorted(was - now_in), "new": sorted(now_in - was)}.items() if v} or \
             ("the order" if r.orders else "only the times")
         if r.longer:
             out["changed_length"] = next((f"{s['name']} {s['start']} to {s['end']}" for d in _by_day(fields) for s in d if _key(s) == r.longer), None)
     if missing:
         out["not_found"] = missing
+    if late := too_late(begun, set(r.no) - set(((last or {}).get("asked") or {}).get("without") or [])):
+        out["over_already"] = late
     return {**out, "note": WRITE_CARD if ctx.draws_plan else WRITE_TEXT}
 
 
@@ -497,12 +592,16 @@ def _said_lengths(stay: Optional[list]) -> Iterable[tuple[str, int]]:
 async def _reworked(ctx, town: Any, ask: draft.Ask, r: Reading, last: dict, **more) -> tuple[Any, list]:
     """The places of the plan on their screen in the order they ask for, or around the new time of one of them."""
     t, made = None, []
+    over = {_key(s) for s in ask.begun["stops"]} if ask.begun else set()
     for i, (d, steps) in enumerate(zip(dates_of(last), _by_day(last))):
-        keys = r.orders[i] if r.orders else [_key(s) for s in steps]
+        ahead = [s for s in steps if not (over and d == more["now"].date() and _key(s) in over)]
+        still = {_key(s) for s in steps} - {_key(s) for s in ahead}
+        keys = [k for k in (r.orders[i] if r.orders else [_key(s) for s in steps]) if k not in still]
         around = bool(set(r.at) & set(keys))
-        begins = _minute(steps[0].get("start"), None) if steps and not around else None
-        t, m = await draft.rework(ctx.s, town, replace(ask, when=When((d,), begins if begins is not None else r.start, r.end, True), order=None if around else keys),
-                                  keys, **more)
+        begins = _minute(ahead[0].get("start"), None) if ahead and not around else None
+        begins = 0 if still and not around else begins if begins is None else begins - int(ahead[0].get("travel_min") or 0)
+        t, m = await draft.rework(ctx.s, town, replace(ask, when=When((d,), begins if begins is not None else r.start, r.end, True), order=None if around else keys,
+                                                       on_time=bool(ahead and keys[:1] == [_key(ahead[0])])), keys, **more)
         made += m
     return t, made
 
@@ -528,7 +627,7 @@ def needs_of(about: Optional[dict[str, str]], said: Iterable[str] = ()) -> dict:
 
 
 def _show(ctx, fields: dict) -> None:
-    """One plan under an answer, the newest. Apps before 3.3.7 draw one day on a card and need a map of its own."""
+    """One plan under an answer, the newest. Apps before 3.3.8 draw one day on a card and need a map of its own."""
     ctx.blocks[:] = [b for b in ctx.blocks if b["type"] not in ("day_timeline", "map_preview")]
     if ctx.draws_plan:
         ctx.offered.add("add_to_trip")

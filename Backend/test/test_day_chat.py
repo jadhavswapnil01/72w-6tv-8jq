@@ -47,7 +47,9 @@ def test_the_town_they_name_goes_along():
 
 @pytest.mark.parametrize("message, by_code", [
     ("Make it slower", True), ("Add a place for sunset", True), ("Without the museum please", True), ("Start at 11", True),
-    ("Show me different places", True), ("Do it on Sunday instead", True), ("Swap the fort and the museum", True), ("Move lunch to 2 pm", True),
+    ("Show me different places", True), ("Do it on Sunday instead", True), ("No, on Sunday", True), ("What about Sunday?", True), ("Sunday as well", True),
+    ("Do it on Sunday", True), ("sunday bhi", True), ("Not tomorrow, on Sunday", True), ("The same on Sunday", True),
+    ("Leave the rest for tomorrow", True), ("Skip dinner", True), ("No lunch please", True), ("Swap the fort and the museum", True), ("Move lunch to 2 pm", True),
     ("Put the museum before lunch", True), ("Do the fort last", True), ("Start with the museum", True), ("Bring back the fort", True),
     ("Make it cheaper", False), ("Swap those two", False)])
 def test_a_change_to_the_plan_on_their_screen(message, by_code):
@@ -60,6 +62,9 @@ def test_another_town_or_a_new_plan_is_no_change():
     assert not day_plan.is_change("Plan a day in Jaipur", "Jaipur", CARD)
     assert not day_plan.is_change("Plan tomorrow for me", "", CARD)
     assert not day_plan.is_change("How late is the museum open, and is there a cafe where we can sit down for an hour or so?", "", CARD)
+    assert not any(day_plan.is_change(m, "", CARD) for m in ("Is it open on Sunday?", "How is the weather on Sunday?", "My flight is on Sunday", "Which day is better?",
+                                                                 "Not today", "Tomorrow is Christmas", "What is on Sunday?", "Dinner on Sunday"))
+    assert not day_plan.is_change("On Sunday", "", {**CARD, "newest": False})          # it answers something said since
 
 
 def test_what_a_change_means():
@@ -71,7 +76,7 @@ def test_what_a_change_means():
     more = day_plan.reading("Add a place for sunset", CARD)
     assert more.more == 1 and "sunset" in more.wishes and more.before == {"p1", "p3"}
     assert day_plan.reading("Plan another day", CARD).days == (date(2026, 12, 26),)
-    assert day_plan.reading("Plan another day", CARD).without == ["Old Fort", "City Museum"]
+    assert day_plan.reading("Plan another day", CARD).seen == ["Old Fort", "City Museum"]
 
 
 @pytest.mark.parametrize("message, order", [
@@ -115,6 +120,7 @@ def test_a_new_time_for_one_of_them():
     ("More time at the fort", {"p1": 135}), ("2 hours at the museum please", {"p3": 120}), ("Stay at the fort for 3 hours", {"p1": 180}),
     ("Only half an hour for lunch", {"lunch": 30}), ("Less time in the museum", {"p3": 60}), ("An hour and a half at the museum", {"p3": 90}),
     ("Make the museum shorter", {"p3": 60}), ("Spend 45 minutes in the museum", {"p3": 45}),
+    ("Another hour at the museum", {"p3": 150}), ("30 more minutes at the fort", {"p1": 120}), ("Tell me the opening hours in the museum", {}),
     ("Is 2 hours at the museum enough?", {}), ("More time at the palace", {}), ("We have 5 hours in Pune", {})])
 def test_how_long_they_want_to_be_somewhere(message, stays):
     r = day_plan.reading(message, CARD)
@@ -127,6 +133,22 @@ def test_a_length_they_chose_stays_when_the_plan_changes():
     assert day_plan.reading("Make it slower", chosen).stays == {"p1": 150}
     assert day_plan.reading("Less time at the fort", {**chosen, "stops": [{**chosen["stops"][0], "end": "11:30"}, *CARD["stops"][1:]]}).stays == {"p1": 90}
     assert day_plan.clean(chosen)["stops"][0]["stay"] == 150
+
+
+def test_a_change_in_the_middle_of_the_day_leaves_alone_what_has_begun():
+    day = {**CARD, "from": {"lat": 18.5, "lng": 73.8}}
+    noon = datetime(2026, 12, 25, 12, 40)
+
+    def begun(message, now=noon):
+        return day_plan.under_way(day, day_plan.reading(message, day, now), now)
+    assert [s["name"] for s in begun("Skip the museum")["stops"]] == ["Old Fort", "Lunch"] and begun("Skip the museum")["from"]
+    assert begun("Skip the museum", noon.replace(day=24)) is None and begun("Do it tomorrow instead") is None
+    for said, end in (("90 minutes for lunch please", "14:00"), ("Another half an hour here", "13:45"), ("Let us stay here longer", "13:45"), ("10 minutes here", "12:45")):
+        now_at = begun(said)["stops"][-1]                                                                  # they are there: it only ends at another time
+        assert (now_at["name"], now_at["start"], now_at["end"]) == ("Lunch", "12:30", end), said
+        assert day_plan.is_change(said, "", day, noon)
+    assert begun("More time at the fort")["stops"][0]["end"] == "10:30"
+    assert day_plan.too_late(begun("Skip the fort"), ["fort"]) == ["Old Fort"] and not day_plan.too_late(begun("Skip the museum"), ["museum"])
 
 
 def test_one_place_for_another():
@@ -193,6 +215,7 @@ def test_places_they_have_seen_or_do_not_want():
     assert without("Plan tomorrow without Old Fort and with lots of food") == ["Old Fort"]
     assert without("We have already seen the City Museum, plan Saturday") == ["City Museum"]
     assert without("Plan tomorrow for me") == []
+    assert without("No dinner please") == ["dinner"] and without("We already had lunch") == ["lunch"] and without("No idea, plan something") == []
 
 
 def test_the_plan_on_their_screen_is_told_to_the_model():
@@ -207,14 +230,54 @@ def test_a_plan_goes_into_the_trip_in_place_of_what_it_replaces():
         return Item(id=id_, kind="visit", place=Spot(name=name), start=start)
     trip = [visit("a", "Boat ride", "2026-12-25T10:00"), visit("day_2026-12-25_p8", "Tulsi Market", "2026-12-25T17:00"), visit("b", "Old friend", "2026-12-25T18:00"),
             visit("day_2026-12-26_p8", "Tulsi Market", "2026-12-26T17:00")]
-    new = day_plan.into_trip(trip, {**CARD, "instead": [{"item_id": "a", "name": "Boat ride"}]})
+    new = day_plan.into_trip(trip, {**CARD, "instead": [{"item_id": "a", "name": "Boat ride"}]}, datetime(2026, 12, 24, 10, 0))
     assert [i.id for i in new] == ["b", "day_2026-12-26_p8", "day_2026-12-25_p1", "day_2026-12-25_p3"]
     assert new[-1].start == "2026-12-25T13:30" and new[-1].source == "saarthi"
+    # what has begun of the earlier plan stays; a plan that moved takes its old day out
+    early = [visit("day_2026-12-25_p7", "Lake Garden", "2026-12-25T08:00"), visit("day_2026-12-25_p8", "Tulsi Market", "2026-12-25T17:00")]
+    assert [i.id for i in day_plan.into_trip(early, CARD, datetime(2026, 12, 25, 10, 0))][:2] == ["day_2026-12-25_p7", "day_2026-12-25_p1"]
+    gone = {**CARD, "replaces": ["day_2026-12-26_p8"]}
+    assert "day_2026-12-26_p8" not in [i.id for i in day_plan.into_trip(trip, gone, datetime(2026, 12, 24, 10, 0))]
+    assert "day_2026-12-26_p8" in [i.id for i in day_plan.into_trip(trip, gone, datetime(2026, 12, 26, 17, 30))]         # they went there after all
+
+
+def test_a_plan_that_moves_to_another_day():
+    moved = day_plan.reading("Do it on Sunday instead", CARD, datetime(2026, 12, 24, 10, 0))
+    assert moved.moved and moved.days == (date(2026, 12, 27),) and moved.before >= {"p1", "p3"}
+    for said in ("No, on Sunday", "Not tomorrow, on Sunday", "Sunday instead of tomorrow", "Push it to Sunday", "Sunday is better", "The same on Sunday"):
+        r = day_plan.reading(said, CARD, datetime(2026, 12, 24, 10, 0))
+        assert r.moved and r.days == (date(2026, 12, 27),) and r.wishes == "history" and not r.no
+    assert not any(day_plan.reading(m, CARD, datetime(2026, 12, 24, 10, 0)).moved for m in ("Plan another day", "Make it slower", "Start at 11"))
+    for said in ("Sunday as well", "What about Sunday?"):                           # one more day, with other places in it
+        more = day_plan.reading(said, CARD, datetime(2026, 12, 24, 10, 0))
+        assert not more.moved and more.days == (date(2026, 12, 27),) and more.seen == ["Old Fort", "City Museum"] and not more.before
+    two = {**CARD, "days": [CARD, {**CARD, "date": "2026-12-26"}]}                  # both days of it move along
+    assert day_plan.reading("Start on Monday instead", two, datetime(2026, 12, 24, 10, 0)).days == (date(2026, 12, 28), date(2026, 12, 29))
+    noon = datetime(2026, 12, 25, 12, 40)                                           # only what is left of it moves
+    rest = day_plan.reading("Do it tomorrow instead", CARD, noon)
+    assert "Old Fort" in rest.elsewhere and "p1" not in rest.before
+
+
+def test_the_old_day_leaves_the_trip_with_a_plan_that_moves():
+    def way(said, last=CARD, now=datetime(2026, 12, 24, 10, 0)):
+        return day_plan.makes_way(last, day_plan.reading(said, last, now), now)
+    assert way("Do it on Sunday instead") == ["day_2026-12-25_p1", "day_2026-12-25_p3"] and not way("Make it slower") and not way("Sunday as well")
+    assert way("Do it tomorrow instead", now=datetime(2026, 12, 25, 12, 40)) == ["day_2026-12-25_p3"]
+    sunday = {**CARD, "date": "2026-12-27", "replaces": ["day_2026-12-25_p1"]}      # moved already, and changed once more
+    assert way("Make it slower", sunday) == ["day_2026-12-25_p1"] and not way("Plan another day", sunday)
+    assert way("No, on Monday", sunday) == ["day_2026-12-25_p1", "day_2026-12-27_p1", "day_2026-12-27_p3"]
+
+
+def test_a_new_plan_for_another_day_brings_other_places():
+    card, town = {**CARD, "asked": {"seen": ["Rose Garden"]}}, Row(name="Pune", aliases=["Poona"])
+    assert day_plan.of_other_days(card, town, [date(2026, 12, 26)]) == ["Old Fort", "City Museum", "Rose Garden"]
+    assert not day_plan.of_other_days(card, town, [date(2026, 12, 25)]) and not day_plan.of_other_days(card, Row(name="Jaipur", aliases=[]), [date(2026, 12, 26)])
 
 
 def test_the_newest_plan_of_the_chat_with_what_they_changed():
     rows = [Row(role="assistant", blocks=[{**CARD, "id": "a"}]), Row(role="user", blocks=None), Row(role="assistant", blocks=[{**CARD, "id": "b"}]),
             Row(role="event", blocks=[{"id": "b"}])]
+    assert day_plan.last_card(rows)["newest"] and not day_plan.last_card([*rows, Row(role="assistant", blocks=None)])["newest"]
     assert day_plan.last_card(rows)["id"] == "b" and day_plan.last_card(rows[:1])["id"] == "a" and day_plan.last_card([]) is None
 
 
