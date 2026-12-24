@@ -55,6 +55,7 @@ import 'offline_strip.dart';
 import 'online_assistant.dart';
 import 'photo_picker.dart';
 import '../../../core/photos/photo_editor.dart';
+import '../../me/me_question.dart';
 import 'streaming_markdown.dart';
 import 'think_filter.dart' show sameStart, takeBack, withPiece;
 import 'user_context.dart';
@@ -1413,6 +1414,7 @@ class _Welcome extends StatelessWidget {
           color: AppColors.textSecondary,
         ),
       ),
+      const OpenQuestion(padding: EdgeInsets.only(top: AppSpacing.lg)),
       const SizedBox(height: AppSpacing.lg),
       AnimatedSize(
         duration: AppMotion.short,

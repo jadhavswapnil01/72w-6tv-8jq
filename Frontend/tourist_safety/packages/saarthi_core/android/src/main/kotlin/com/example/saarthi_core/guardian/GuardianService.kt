@@ -237,7 +237,10 @@ class GuardianService : Service() {
                 afterEvaluation()
             }
         }.also { if (!it.start()) Log.i(TAG, "cell updates unavailable (location permission)") }
-        ActivityWatcher.listener = { evaluate("activity") }
+        ActivityWatcher.listener = {
+            runtime.movementChanged()
+            evaluate("activity")
+        }
         if (!ActivityWatcher.start(this)) Log.i(TAG, "activity transitions unavailable (permission)")
         passive = PassiveLocationSource(this) { location ->
             scope.launch {

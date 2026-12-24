@@ -14,7 +14,12 @@ import '../../core/ui/presentation.dart';
 import '../../utils/app_colors.dart';
 import '../ai/assistant/chat_cards.dart' show cardIcon;
 import '../map/way_on_map.dart';
+import '../me/me_question.dart';
+import '../reminders/place_reminders.dart' show ReminderReach;
+import '../reminders/reminders_screen.dart' show ReminderPlace, showReminderSheet;
 import 'day_groups.dart';
+import 'rail.dart';
+import 'rail_card.dart';
 import 'trip_api.dart';
 import 'trip_editor.dart';
 import 'trip_next_up.dart';
@@ -163,6 +168,7 @@ class _TripScreenState extends State<TripScreen> {
 
   Future<void> _onSuggestion(TripSuggestion s) async {
     final a = s.action ?? const {};
+    if (a['kind'] == 'rail') return showRailTicket(context, '${a['item']}');
     final item = _view?.plan.items.where((i) => i.id == s.item).firstOrNull;
     final label = switch (a['kind']) {
       'add_stay' => 'Add a stay',
@@ -241,9 +247,9 @@ class _TripScreenState extends State<TripScreen> {
 
   Future<void> _open(TripItem item) async {
     final sugg = _view?.forItem(item.id) ?? const <TripSuggestion>[];
-    final act = await showQuickCard<String>(context, builder: (ctx) => TripItemSheet(item: item, suggestions: sugg));
+    final act = await showQuickCard<String>(context, builder: (ctx) => TripItemSheet(item: item, suggestions: sugg, rail: _view?.rail[item.id]));
     if (!mounted || act == null) return;
-    if (act == 'edit') await _edit(item: item);
+    if (act == 'edit') await _edit(item: _view?.plan.items.where((i) => i.id == item.id).firstOrNull ?? item); // a check may have changed it
     if (act == 'remove') await _remove(item);
     if (act.startsWith('s:')) {
       final s = sugg.elementAtOrNull(int.parse(act.substring(2)));
@@ -457,6 +463,7 @@ class _TripScreenState extends State<TripScreen> {
             padding: const EdgeInsets.only(bottom: AppSpacing.sm),
             child: PointLine(icon: Iconsax.cloud_cross, text: 'Offline: as it was ${whenText(wireTime(v.keptAt!))}'),
           ),
+        if (widget.tab) const OpenQuestion(padding: EdgeInsets.only(bottom: AppSpacing.md)),
         if (widget.tab) TourSpot(Spots.today, child: TripNowSection(plan: v.plan, today: today)) else ...today,
         if (days.underWay) ...[
           if (days.coming.isNotEmpty || warnLater.isNotEmpty) const _PartTitle('Coming up'),
@@ -760,15 +767,35 @@ class _Message extends StatelessWidget {
 }
 
 /// An item's details, its suggestions and what can be done with it.
-class TripItemSheet extends StatelessWidget {
-  const TripItemSheet({super.key, required this.item, required this.suggestions});
+class TripItemSheet extends StatefulWidget {
+  const TripItemSheet({super.key, required this.item, required this.suggestions, this.rail});
 
   final TripItem item;
   final List<TripSuggestion> suggestions;
 
+  /// Its train ticket, while the journey is ahead.
+  final RailTicket? rail;
+
+  @override
+  State<TripItemSheet> createState() => _TripItemSheetState();
+}
+
+class _TripItemSheetState extends State<TripItemSheet> {
+  late TripItem _item = widget.item;
+  late RailTicket? _rail = widget.rail;
+
+  /// Still to get off: a train or a bus that has not arrived.
+  bool get _rides {
+    final it = _item, end = itemEnd(it);
+    return (it.mode == TravelMode.train || it.mode == TravelMode.bus) && (it.to?.placed ?? false) && end != null && end.isAfter(DateTime.now());
+  }
+
   @override
   Widget build(BuildContext context) {
-    final spot = item.spot;
+    final item = _item, spot = item.spot;
+    // The ticket below says it better than its hint.
+    bool said(TripSuggestion s) => _rail != null && s.kind == 'ticket';
+    final suggestions = widget.suggestions;
     final rows = <Glance>[
       if (item.kind == ItemKind.travel) ...[
         Glance(Iconsax.export_1, 'Leaves', [whenText(item.start), ?item.from?.name].where((x) => x.isNotEmpty).join('\n'),
@@ -804,9 +831,21 @@ class TripItemSheet extends StatelessWidget {
           const SizedBox(height: AppSpacing.md),
           InlineExpand(text: item.notes!, collapsedLines: 3),
         ],
-        if (suggestions.isNotEmpty) ...[
+        if (_rail != null) ...[
           const SizedBox(height: AppSpacing.md),
-          for (final (i, s) in suggestions.indexed) SuggestionRow(s: s, onTap: () => Navigator.pop(context, 's:$i')),
+          RailCard(
+            item: item,
+            ticket: _rail!,
+            onChanged: (v) => setState(() {
+              _item = v.plan.items.where((i) => i.id == item.id).firstOrNull ?? item;
+              _rail = v.rail[item.id] ?? _rail;
+            }),
+          ),
+        ],
+        if (suggestions.any((s) => !said(s))) ...[
+          const SizedBox(height: AppSpacing.md),
+          for (final (i, s) in suggestions.indexed)
+            if (!said(s)) SuggestionRow(s: s, onTap: () => Navigator.pop(context, 's:$i')),
         ],
         const SizedBox(height: AppSpacing.lg),
         Wrap(
@@ -840,6 +879,18 @@ class TripItemSheet extends StatelessWidget {
                 ),
                 icon: const Icon(Iconsax.direct_right, size: 16),
                 label: const Text('Directions'),
+              ),
+            if (_rides)
+              OutlinedButton.icon(
+                onPressed: () => showReminderSheet(
+                  context,
+                  note: 'Get off at ${item.to!.name}',
+                  place: ReminderPlace(item.to!.name, item.to!.lat!, item.to!.lng!, city: true),
+                  reach: ReminderReach.city,
+                  alarm: true,
+                ),
+                icon: const Icon(Icons.alarm_rounded, size: 16),
+                label: const Text('Wake me before'),
               ),
             TextButton.icon(
               onPressed: () => Navigator.pop(context, 'remove'),

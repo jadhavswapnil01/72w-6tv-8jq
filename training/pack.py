@@ -5,8 +5,8 @@ card.json}.
     training/out/env/Scripts/python training/pack.py checker checker
     training/out/env/Scripts/python training/pack.py bundle       (own-models.tar of what is packed, for the server)
 
-Exports to ONNX, makes it small in two ways and keeps the smaller one that still answers like the original, times it on two
-threads (the server's share) and writes down what it is, what it learned from and how good it is. own-models.tar goes to
+Exports to ONNX, makes it small in two ways and keeps the smaller one that still answers like the original and sees as many
+dangers, times it on two threads (the server's share) and writes down what it is, what it learned from and how good it is. own-models.tar goes to
 the release `bundle` of the private storage repository; Actions > provision > "models" brings it to the server, which uses
 it from the next message on.
 """
@@ -34,6 +34,7 @@ from onnxruntime.quantization import QuantType, quantize_dynamic  # noqa: E402
 from transformers import AutoConfig, AutoModel, AutoModelForTokenClassification, AutoTokenizer  # noqa: E402
 
 OUT = HERE / "out"
+DANGER = 0.95                          # from here on the server answers as in an emergency (intel/chat/route.py)
 LICENCES = {
     "mmbert-small": "jhu-clsp/mmBERT-small (MIT)", "mmbert-base": "jhu-clsp/mmBERT-base (MIT)",
     "muril": "google/muril-base-cased (Apache-2.0)", "checker-guard": "Tamarillo/groundedness-guard-small (Apache-2.0)"}
@@ -77,14 +78,21 @@ def reader_parts(name: str):
     tok = AutoTokenizer.from_pretrained(folder)
     model = teach.Reader(AutoModel.from_config(AutoConfig.from_pretrained(folder), attn_implementation="sdpa"))
     model.load_state_dict(torch.load(folder / "model.pt", map_location="cpu", weights_only=True))
-    names = [*L.SINGLE, *L.MANY, "marks"]
     scores = json.loads((folder / "scores.json").read_text(encoding="utf-8"))
-    rows = write.hand_labelled()
-    feeds = []
-    for r in rows:
+    rows, alarms = write.hand_labelled(), write.hand_danger()
+
+    def feed(r: dict) -> dict:
         x = teach.encode(tok, r)
-        feeds.append({"input_ids": np.array([x["ids"]], np.int64), "attention_mask": np.ones((1, len(x["ids"])), np.int64),
-                      "message": np.array([x["message"]], np.int64)})
+        return {"input_ids": np.array([x["ids"]], np.int64), "attention_mask": np.ones((1, len(x["ids"])), np.int64),
+                "message": np.array([x["message"]], np.int64)}
+    feeds = [feed(r) for r in rows]
+    names = [*L.SINGLE, *L.MANY, "marks"]
+
+    def alarm(run) -> tuple[int, int]:
+        """Dangers it sees and calm messages it takes for one: making it small may cost the first without a trace in the rest."""
+        z = [run(feed(r))[names.index("flags")][0][L.FLAGS.index("danger")] for r in alarms]
+        loud = [1 / (1 + np.exp(-x)) >= DANGER for x in z]
+        return sum(a and r["danger"] for a, r in zip(loud, alarms)), sum(a and not r["danger"] for a, r in zip(loud, alarms))
 
     def judge(run) -> tuple[float, np.ndarray]:
         z = np.stack([run(f)[0][0] for f in feeds])
@@ -92,7 +100,7 @@ def reader_parts(name: str):
         return float(np.mean([L.ASKS[i] == r["asks"] for i, r in zip(z.argmax(1), rows)])), z
     meta = {"asks": L.ASKS, "length": L.LENGTH, "kind": L.KINDS, **L.MANY, "marks": L.BIO, "outputs": names,
             "temperature": scores["temperature"]}
-    return ReaderOut(model.eval(), names).eval(), tok, folder, feeds, judge, meta, scores
+    return ReaderOut(model.eval(), names).eval(), tok, folder, feeds, judge, alarm, meta, scores
 
 
 def checker_parts(name: str):
@@ -113,11 +121,11 @@ def checker_parts(name: str):
             ps.append([float(p[where == j].mean()) if (where == j).any() else 0.0 for j in range(len(x["points"]))])
         found, doubted = t.balance(ps, items, scores["at"])
         return found - doubted, np.array([v for p in ps for v in p])
-    return CheckerOut(model.eval()).eval(), tok, folder, feeds, judge, {"from": scores["at"]}, scores
+    return CheckerOut(model.eval()).eval(), tok, folder, feeds, judge, lambda run: (0, 0), {"from": scores["at"]}, scores
 
 
 def main(job: str, name: str) -> None:
-    model, tok, folder, feeds, judge, meta, scores = {"reader": reader_parts, "checker": checker_parts}[job](name)
+    model, tok, folder, feeds, judge, alarm, meta, scores = {"reader": reader_parts, "checker": checker_parts}[job](name)
     work = OUT / "export" / f"{job}-{name}"
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
@@ -134,7 +142,8 @@ def main(job: str, name: str) -> None:
             out = model(*(torch.from_numpy(f[n]) for n in names))
         return [x.numpy() for x in (out if isinstance(out, tuple) else (out,))]
     base, z0 = judge(original)
-    print(f"original: {base:.3f}")
+    seen0, wrong0 = alarm(original)
+    print(f"original: {base:.3f}, danger seen {seen0}, wrongly {wrong0}")
     ways = {
         "full": None,
         "small-table": dict(op_types_to_quantize=["Gather"], weight_type=QuantType.QInt8),
@@ -148,6 +157,7 @@ def main(job: str, name: str) -> None:
             quantize_dynamic(str(work / "full.onnx"), str(path), **options)
         s = session(path)
         got, z = judge(lambda f: s.run(None, f))
+        seen, wrong = alarm(lambda f: s.run(None, f))
         s.run(None, feeds[0])
         took = []
         for f in feeds[:60]:
@@ -156,8 +166,8 @@ def main(job: str, name: str) -> None:
             took.append((time.perf_counter() - t) * 1000)
         mb = path.stat().st_size / 1e6
         print(f"  {way:<12} {mb:6.0f} MB  {got:.3f}  {np.median(took):5.1f} ms (longest {max(took):.0f}) on two threads; "
-              f"differs by {np.abs(z - z0).mean():.3f}")
-        if options and got >= base - 0.006 and (best is None or mb < best[1]):
+              f"differs by {np.abs(z - z0).mean():.3f}; danger seen {seen}, wrongly {wrong}")
+        if options and got >= base - 0.006 and seen >= seen0 and wrong <= wrong0 and (best is None or mb < best[1]):
             best = (path, mb, got, float(np.median(took)))
     if best is None:
         raise SystemExit("both small versions answer worse than the original: nothing packed")
@@ -173,7 +183,7 @@ def main(job: str, name: str) -> None:
         "job": job, "version": files["model.onnx"][:12], "made": date.today().isoformat(), "base": LICENCES.get(base_name, base_name),
         "learned_from": LEARNED_FROM[job], "sentences": scores.get("taught"), "files": files, "mb": round(best[1]),
         "ms_two_threads": round(best[3], 1), "scores": {k: scores[k] for k in ("hand", "hand_found", "hand_doubted", "at", "leans",
-                                                                               "first_look", "reader", "follow") if k in scores}},
+                                                                               "first_look", "reader", "follow", "danger") if k in scores}},
         indent=1), encoding="utf-8")
     print(f"packed {best[0].stem}: training/out/pack/{job}, version {files['model.onnx'][:12]}")
 

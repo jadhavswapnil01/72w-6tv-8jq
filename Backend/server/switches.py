@@ -13,12 +13,6 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Callable, Literal, Optional
 
-from sqlalchemy import select
-from sqlalchemy.dialects.postgresql import insert
-
-from .intel import db
-from .intel.models import SwitchChoice
-
 logger = logging.getLogger(__name__)
 Who = Literal["nobody", "developers", "everyone"]
 LOOK_S = 30                                             # another process hears of a change after so many seconds
@@ -45,6 +39,8 @@ ALL: dict[str, Switch] = {s.name: s for s in (
            "Without it the older model does, and asks Google more often.", lacks=_no_pack("reader")),
     Switch("own_checker", "Our own Checker", "A model taught for Saarthi looks for prices, times and days in an answer that its facts do not "
            "support. Without it a ready-made one does.", lacks=_no_pack("checker")),
+    Switch("understanding", "Saarthi understands your day", "The phone tells Saarthi where it was and how it moved; from that, the plan and what "
+           "you say it knows where you are, what is done and what comes next. The same on every screen."),
 )}
 
 _chosen: dict[str, tuple[Who, datetime]] = {}
@@ -59,6 +55,10 @@ async def look() -> None:
         return
     _read_at = time.monotonic()
     try:
+        from sqlalchemy import select
+
+        from .intel import db                           # only here: the models are also used where there is no database (training/)
+        from .intel.models import SwitchChoice
         async with db.session() as s:
             _chosen = {c.name: (c.who, c.at) for c in (await s.execute(select(SwitchChoice))).scalars()}
     except Exception as exc:  # noqa: BLE001
@@ -87,6 +87,10 @@ def on(name: str) -> bool:
 
 
 async def choose(name: str, has: Who) -> None:
+    from sqlalchemy.dialects.postgresql import insert
+
+    from .intel import db
+    from .intel.models import SwitchChoice
     global _read_at
     row = {"who": has, "at": datetime.now(timezone.utc)}
     async with db.session() as s:

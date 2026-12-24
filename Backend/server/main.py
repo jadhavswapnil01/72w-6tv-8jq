@@ -94,6 +94,7 @@ from .routers import decisions_v2  # Saarthi asks before it changes the travelle
 from .routers import tour_v2  # Saarthi as a guide at museums and heritage places
 from .routers import checkin_v2  # check-in timer (Walk me home)
 from .routers import dev_v2  # the developer section; nothing there for anybody else
+from .routers import me_v2  # what Saarthi understands of their day
 from . import pulse
 import subprocess
 import atexit
@@ -453,6 +454,7 @@ app.include_router(decisions_v2.router)  # /v2/decisions
 app.include_router(tour_v2.router)  # /v2/guide
 app.include_router(checkin_v2.router)  # /v2/checkin
 app.include_router(dev_v2.me)  # /v2/me/flags
+app.include_router(me_v2.router)  # /v2/me: what Saarthi understands of their day
 app.include_router(dev_v2.router)  # /v2/dev
 # Health check endpoints
 @app.get("/")

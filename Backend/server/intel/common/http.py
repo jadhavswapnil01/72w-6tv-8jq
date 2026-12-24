@@ -6,9 +6,13 @@ reused on another (httpx would fail with "Event loop is closed").
 from __future__ import annotations
 
 import asyncio
+import logging
 import weakref
 
 import httpx
+
+# At INFO it writes every address into the log, with the keys, positions and ticket numbers in it.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 # Identifies the app to open-data services (Nominatim, Overpass, Wikimedia ask for a real User-Agent).
 USER_AGENT = "SaarthiTravelSafety/2.0 (travel safety app; contact via api.backendservice.online)"

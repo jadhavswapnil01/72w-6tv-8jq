@@ -13,6 +13,7 @@ import '../../services/database_service.dart';
 import '../decisions/decisions.dart';
 import '../safety/checkin.dart';
 import '../dev/dev_flags.dart';
+import '../me/me_question_notes.dart';
 import 'chat_service.dart';
 
 /// Replying from a chat notification.
@@ -81,6 +82,11 @@ void notificationActionInBackground(NotificationResponse r) {
   // Yes / No / Undo on a notification about a change Saarthi suggests or made.
   if (r.actionId?.startsWith('decision:') ?? false) {
     unawaited(DecisionNotes.act(r));
+    return;
+  }
+  // An answer to a question of Saarthi's.
+  if (r.actionId?.startsWith(QuestionNotes.prefix) ?? false) {
+    unawaited(QuestionNotes.act(r));
     return;
   }
   // I'm safe / 10 more minutes on the "Are you safe?" notification of a check-in.

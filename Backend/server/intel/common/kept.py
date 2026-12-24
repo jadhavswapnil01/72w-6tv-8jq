@@ -7,22 +7,15 @@ goes when its time is over or with the account; until the nightly cleaning it is
 """
 from __future__ import annotations
 
-import binascii
 import json
 import logging
-import os
 import secrets
 import time
-import zlib
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from functools import lru_cache
 from typing import Any, AsyncIterator, Optional
 
-from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import undefer
@@ -30,33 +23,19 @@ from sqlalchemy.orm import undefer
 from .. import db, trace
 from ..models import Kept
 from . import cache
+from .seal import KEPT, pack, seal, unpack, unseal
 
 logger = logging.getLogger(__name__)
 
 
 # ------------------------------------------------------------------------------------------------- what it says
 
-@lru_cache(maxsize=1)
-def _cipher() -> AESGCM:
-    master = binascii.unhexlify(os.environ["MASTER_KEY"])
-    return AESGCM(HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=b"saarthi kept 1").derive(master))
-
-
-def _seal(said: bytes, where: str) -> bytes:
-    nonce = os.urandom(12)
-    return nonce + _cipher().encrypt(nonce, said, where.encode())
-
-
-def _open(sealed: bytes, where: str) -> bytes:
-    return _cipher().decrypt(sealed[:12], sealed[12:], where.encode())
-
-
 def _written(data: dict) -> bytes:
     return json.dumps(data, ensure_ascii=False, default=str).encode()
 
 
 def _body(written: bytes, id: str) -> bytes:
-    return _seal(zlib.compress(written), id)
+    return pack(KEPT, written, id)
 
 
 @dataclass
@@ -72,8 +51,8 @@ class Row:
 
 
 def _row(k: Kept, files: bool = False) -> Row:
-    return Row(id=k.id, kind=k.kind, state=k.state, tries=k.tries, data=json.loads(zlib.decompress(_open(k.body, k.id))),
-               due=k.due_at and k.due_at.timestamp(), files=_open(k.files, f"{k.id} files") if files and k.files else None)
+    return Row(id=k.id, kind=k.kind, state=k.state, tries=k.tries, data=json.loads(unpack(KEPT, k.body, k.id)),
+               due=k.due_at and k.due_at.timestamp(), files=unseal(KEPT, k.files, f"{k.id} files") if files and k.files else None)
 
 
 def _now(plus_s: float = 0) -> datetime:
@@ -91,7 +70,7 @@ async def put(id: str, kind: str, state: str, data: dict, *, keep_s: float, due:
     """Puts it down for the person of data["uid"]; False when the same thing ([once]) is there already."""
     row = insert(Kept).values(id=id, user_id=trace.who(data["uid"]), kind=kind, state=state, once=once and once[:120], at=_now(),
                               due_at=_when(due), tries=1, body=_body(_written(data), id),
-                              files=None if files is None else _seal(files, f"{id} files"), expires_at=_now(keep_s))
+                              files=None if files is None else seal(KEPT, files, f"{id} files"), expires_at=_now(keep_s))
     async with db.session() as s:
         new = (await s.execute(row.on_conflict_do_nothing().returning(Kept.id))).scalar_one_or_none()
         await s.commit()

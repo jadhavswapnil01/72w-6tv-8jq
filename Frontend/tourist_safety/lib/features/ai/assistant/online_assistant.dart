@@ -8,6 +8,7 @@ import 'package:saarthi_core/saarthi_core.dart';
 import '../../../services/api_service.dart';
 import '../../../services/database_service.dart';
 import '../../guide/city_pack.dart';
+import '../../me/me_store.dart';
 import '../../reminders/did_reminders.dart';
 import '../engine/active_model.dart';
 import 'assistant_language.dart';
@@ -481,6 +482,7 @@ class OnlineAssistant implements OnlineBackend {
         if (list is List) turn.setSuggestions([for (final x in list) '$x']);
       case 'done':
         final done = data['done'] as Map?;
+        unawaited(MeStore.instance.refresh(now: true)); // they may have said where they are
         turn
           ..depth = done?['depth'] as String?
           ..flow = done?['flow_id'] as String?;

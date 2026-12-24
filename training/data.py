@@ -279,6 +279,27 @@ def from_public() -> list[dict]:
     return out
 
 
+def set_aside(train: list[dict], val: list[dict]) -> list[dict]:
+    """Real sentences nobody could label for sure: what was written here but read otherwise, and public ones with labels that
+    are not ours. The Readers taught before say what they think of them (teach.py --after)."""
+    def key(r: dict) -> tuple:
+        return " ".join(r["text"].lower().split()), tuple(r.get("before") or ())
+
+    have, checked = {key(r) for r in train + val}, {r["job"] for r in val if "job" in r}
+    out = []
+    for path in sorted(DATA.glob("made-*.jsonl")):
+        for made in map(json.loads, path.read_text(encoding="utf-8").splitlines()):
+            text = without_list(made)
+            if made["job"] not in checked and in_its_script(text, made["lang"]):
+                out.append({"text": text, "src": "aside", "lang": made["lang"], **({"before": made["before"]} if made.get("before") else {})})
+    for path in sorted((DATA / "massive" / "train").glob("*.json.gz")):
+        rows = [json.loads(x) for x in gzip.decompress(path.read_bytes()).decode("utf-8").splitlines() if x.strip()]
+        random.Random(6).shuffle(rows)
+        out += [{"text": r["text"].strip(), "src": "aside", "lang": path.name.split(".")[0]} for r in rows[:1500]]
+    fresh = [r for r in out if key(r) not in have]
+    return fit_to_teach(fresh, [r["text"] for r in (*write.hand_labelled(), *write.hand_marks(), *write.hand_danger())])
+
+
 def fit_to_teach(rows: list[dict], tests: list[str]) -> list[dict]:
     """Each sentence once (with the same words before it), and none that is close to a test message."""
     known = [grams(t) for t in tests]

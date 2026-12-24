@@ -633,6 +633,8 @@ start, end, *, here, way, most) -> Day(visits, left)`; `async def draft(s, city,
 
 # R4. Saarthi understands (3.4)
 
+Built with other files and names than written here; what was decided differently, and why, stands under R4 in the progress file.
+
 ### Task 4.1: Observations
 
 **Files:** `Observation` model (split by month, indexed by person and time, place), `me/observe.py`, `routers/me_v2.py`;
@@ -641,7 +643,7 @@ start, end, *, here, way, most) -> Day(visits, left)`; `async def draft(s, city,
 said, answer, reminder, photo, pnr`; `POST /v2/me/observe {items: [Obs]}` (at most 200); `async def add(s, uid, items) ->
 int` ignores repeats by `(uid, kind, at, source)`.
 
-- [ ] Tests: `sent twice, stored once`; `positions older than 30 days are removed by the nightly job`; phone: `waits
+- [x] Tests: `sent twice, stored once`; `positions older than 30 days are removed by the nightly job`; phone: `waits
   offline, sends in batches, keeps order`. Commit.
 
 ### Task 4.2: Certainty and merging
@@ -650,7 +652,7 @@ int` ignores repeats by `(uid, kind, at, source)`.
 **Interfaces:** `def certainty(source: str, predicate: str, age_s: float, moving: bool) -> float` (table of design 4.3);
 `Claim(predicate, value, start, end, certainty, because: list[int])`; `def merge(open_claims, new) -> list[Claim]`.
 
-- [ ] Tests: `exact GPS after 3 h still is about 0.5`; `a saved town name never gives a present place`; `a late, older
+- [x] Tests: `exact GPS after 3 h still is about 0.5`; `a saved town name never gives a present place`; `a late, older
   observation does not overwrite a newer one` (review focus 1); `two strong claims at the same time open a question`;
   `ending a claim keeps it in the history`. Commit.
 
@@ -661,11 +663,11 @@ int` ignores repeats by `(uid, kind, at, source)`.
 **Interfaces:** `@reader(kinds)` on `def read(ctx: ReadCtx, new: list[Obs]) -> list[Claim]`; `ReadCtx(plan, claims, near,
 rails, now)`.
 
-- [ ] Tests: `15 minutes within 100 m is a stay, a traffic jam on a road is not`; `the planned garden 60 m away wins over
+- [x] Tests: `15 minutes within 100 m is a stay, a traffic jam on a road is not`; `the planned garden 60 m away wins over
   an unplanned shop 40 m away`; `the same viewpoint visited twice gives two stays` (review focus 4); `60 km/h along the
   railway during the ticket's time is the train`; `the same speed on the highway without a ticket is a car or bus`; `"we
   reached, now lunch" gives arrive and eating`; `"trip is over, train at 4" ends the trip and starts a leg at 16:00`.
-- [ ] The talk reader asks our own Reader first (2.14: "we arrived", "missed it", tired, hungry, likes), then task `me_talk`
+- [x] The talk reader asks our own Reader first (2.14: "we arrived", "missed it", tired, hungry, likes), then task `me_talk`
   with a fixed form; offline the same Reader on the phone, and a phrase list in Dart until it is there. Commit.
 
 ### Task 4.4: Phase and state
@@ -676,11 +678,11 @@ rails, now)`.
 derive(plan, claims, now, prev) -> State`; `State.model_dump()` under 3 KB; `GET /v2/me/state`; `POST /v2/me/not-right
 {what, value?}`; `def replay(journey) -> list[State]`.
 
-- [ ] Tests, one recorded journey each: `waitlisted ticket, day passes, phone in the old town: the leg is not "done", a
+- [x] Tests, one recorded journey each: `waitlisted ticket, day passes, phone in the old town: the leg is not "done", a
   question opens`; `fresh position in another town beats yesterday's town`; `phone off during the train: on journey until
   arrival plus 45 min, then asks`; `train 23:50 to 08:00 is one leg across midnight` (review focus 2); `00:30 is still
   tonight`; `home again after the last item: trip over`.
-- [ ] Commit.
+- [x] Commit.
 
 ### Task 4.5: The phone's own state
 
@@ -689,7 +691,7 @@ derive(plan, claims, now, prev) -> State`; `State.model_dump()` under 3 KB; `GET
 **Interfaces:** `MeState` (same fields); `MeState deriveOffline(TripPlan plan, List<LocationFix> fixes, List<Activity>
 moves, DateTime nowIndia)`; `DateTime indiaNow([DateTime? device])`.
 
-- [ ] Tests: `the six journeys give the same phase as the server`; `a phone set to London time gives the same day plan`
+- [x] Tests: `the six journeys give the same phase as the server`; `a phone set to London time gives the same day plan`
   (review focus 5); `no fixes: from plan and clock, marked unsure`.
 - [ ] The Reader on the phone (int8, only the letters of Indian languages and English kept) with the same test messages as on
   the server; photos: kind of picture and monument by the Eyes model. Newer phones may use ML Kit Decisions; it is never
@@ -705,10 +707,10 @@ moves, DateTime nowIndia)`; `DateTime indiaNow([DateTime? device])`.
 header; `lib/features/me/how_sheet.dart`; `lib/features/dev/console/understanding_page.dart`; tests
 `test/features/me/how_sheet_test.dart`, `test/features/home/expand_test.dart`.
 
-- [ ] Tests: `Home, Trip and chat name the same town`; `How Saarthi knows lists reasons with times`; `Not right asks what is
+- [x] Tests: `Home, Trip and chat name the same town`; `How Saarthi knows lists reasons with times`; `Not right asks what is
   right and changes all screens`; `Home cards open in place and close again; the safety card's open view shows what the
   score is made of`; `the order of Home cards follows the phase`.
-- [ ] Developer page "Understanding": own state, claims with sources, replay of a day. The older city cache is removed.
+- [x] Developer page "Understanding": own state, claims with sources, replay of a day. The older city cache is removed.
   Commit.
 
 ### Task 4.7: Questions
@@ -719,7 +721,7 @@ notification buttons in `core/notifications`; tests `Backend/test/test_me_questi
 **Interfaces:** `CATALOGUE: dict[str, Kind]` (design section 5); `def choose(state, asked, now) -> Optional[Question]`;
 `GET /v2/me/questions`, `POST /v2/me/questions/{id} {option, value}`.
 
-- [ ] Tests: `13:00 without a stay asks, with a stay does not`; `18:00 again only if still open`; `21:30, still 45 min:
+- [x] Tests: `13:00 without a stay asks, with a stay does not`; `18:00 again only if still open`; `21:30, still 45 min:
   "Is this where you are staying tonight?" with four answers`; `never while driving, during SOS, or 22:30 to 07:00`; `at
   most four a day`; `ignored twice rests for the trip`; `answering in the notification removes it from Home, Trip and
   chat`; `Yes adds the stay with Undo`. Commit.
@@ -734,11 +736,11 @@ refund(fare, passengers, cls, status, dep, now) -> Refund(amount, why)`; `class 
 status(pnr) -> Optional[PnrStatus]` with `RailRadar` (setting `RAILRADAR_KEY`) and `None`; `def read_reply(text) ->
 Optional[PnrStatus]` for a 139 message or screenshot text; `async def works_now(leg, now) -> list[Option]`.
 
-- [ ] Tests: `leaves 09:15: chart 20:00 the evening before`; `leaves 16:00: chart 06:00 the same day`; `leaves 03:30: chart
+- [x] Tests: `leaves 09:15: chart 20:00 the evening before`; `leaves 16:00: chart 06:00 the same day`; `leaves 03:30: chart
   17:30 the day before`; `fully waitlisted e-ticket after the chart: cancelled by itself, fare minus 60 per person`; `30 h
   before, confirmed: 25 percent off`; `partly confirmed is not cancelled`; `a 139 reply with CNF, RAC and WL lines is
   read`; `600 km, 6 pm: bus tonight first, flight shown, cab not`; `no option later than its last booking time`.
-- [ ] Ticket numbers are encrypted and never in flows or logs. Commit.
+- [x] Ticket numbers are encrypted and never in flows or logs. Commit.
 
 ---
 

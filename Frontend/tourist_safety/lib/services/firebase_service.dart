@@ -19,6 +19,8 @@ import '../core/storage/prefs_string_store.dart';
 import '../features/chat/chat_push.dart';
 import '../features/chat/chat_service.dart';
 import '../features/decisions/decisions.dart';
+import '../features/me/me_question_notes.dart';
+import '../features/me/me_store.dart';
 import '../features/safety/checkin.dart';
 import '../features/chat/ui/chat_screen.dart';
 import 'api_service.dart';
@@ -121,6 +123,9 @@ class FirebaseService {
       return;
     }
 
+    // A question of Saarthi's: it stands on Home, in the trip and in the chat, so with the app in front a banner is enough.
+    if (type == 'question') unawaited(MeStore.instance.refresh(now: true));
+
     // "Walk me home": the "Are you safe?" question is drawn with its buttons; Home's card follows the server.
     if (type == 'checkin_due') {
       unawaited(CheckIns.instance.onPush(data));
@@ -191,6 +196,8 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   } else if ((type == 'decision' || type == 'decision_done') && message.notification == null) {
     await DecisionNotes.show(message.data);
     Decisions.tellApp(plan: type == 'decision_done');
+  } else if (type == 'question' && message.notification == null) {
+    await QuestionNotes.show(message.data);
   } else if (type == 'checkin_due' && message.notification == null) {
     await CheckInNotes.showDue(message.data);
   }

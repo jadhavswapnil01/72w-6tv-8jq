@@ -11,7 +11,8 @@
 | R1 Repairs (3.1.0) | Merged and live since 23 December 2026, pull request 22 |
 | R2 Answers you can trust (3.2.0) | Merged and live since 23 December 2026, pull request 23; our own taught models (2.14) follow without a deploy |
 | R3 Foundations (3.3) | 3.3.0 to 3.3.3 merged and live since 23 December 2026 (pull requests 24, 25, 26): flows, thumbs and what the owner asked for on the way. 3.3.4 (27) writes the whole answer first and its cards after it. The clock (28) and the server side of the developer section (29) are live since 24 December, its pages with 3.3.7 (30). 3.3.8 (31) brings the plan for a day, 3.3.9 (32) photos of sights, the numbered pins and the new judgement of areas |
-| R4 to R10 | Not started; each task is read again against the code before it begins |
+| R4 Saarthi understands (3.4) | Built and tested, pull request 34, on top of 3.3.10 (33), both waiting to be merged. Behind the switch `understanding` (first only the developer), except the train ticket card, which everybody gets. Open: the two steps of 4.5 that need our own taught models on the phone |
+| R5 to R10 | Not started, but for the judgement of areas (7.1); each task is read again against the code before it begins |
 
 R2, task by task:
 
@@ -26,7 +27,7 @@ R2, task by task:
 | 2.11 City guides | Done: downloads, filling, one list, only towns in use get work | `2162078`, `a4bed7f`, and the two after it |
 | 2.12 New tour | Done: one run through Home, Chat, Trip and Map | the commit "A new tour" |
 | 2.13 Small models on the server | Done, the measuring pipeline uses them too | `ba9567a` |
-| 2.14 Teach our own models | Both are taught on the laptop, their packs are not on the server yet. The server is ready for them (`small/reader.py`, `small/grounded.py`), at first only for the developer's accounts (3.7), and uses the ready-made ones for everybody else | `e96e805`, `ddee922` |
+| 2.14 Teach our own models | Both are taught on the laptop, their packs are not on the server yet. The Reader (learned from the four before it, 270 MB, 15 ms) alone is sure of 79 of 100 test messages and right on each of them, so the older part is asked only when it is not (3.4.0); it sees 23 of 26 dangers in plain words, 1 of 27 calm messages is taken for one. The server is ready for them (`small/reader.py`, `small/grounded.py`), at first only for the developer's accounts (3.7), and uses the ready-made ones for everybody else | `e96e805`, `ddee922` |
 | 2.15 Fixes from the second measurement | Done | `4b1d78e` to `8cac788` |
 | 2.16 Words as they are written | Done | the commit "Answers appear while they are written" |
 | 2.17 The right passage first | Measured, not needed (design 23.5) | |
@@ -254,6 +255,39 @@ Each line: what was decided, why, and what it costs if it was wrong.
   now count for little. Paid-for searches go only to stories that may become an area.
 - Papers file a robbery under theft or under violence: both count together, and the newest of them carries the area.
 
+### R4
+
+- One place works the state out: `server/intel/me/state.py`, afresh each time (about 20 ms) from the observations of 36 hours, the
+  plan and the clock. There is no table of states and none of open claims: nothing half true can stay behind, and a changed
+  rule holds for the running day. Claims are only written for stays and ways, before the positions go after 30 days.
+- Observations are one plain table, encrypted and tied to the person, not split by month: the nightly job removes what is old.
+- The outbox is native (`me/Outbox.kt`), because positions come while no Dart runs. A bad item is skipped, the rest is kept. A phone
+  with a wrong clock is put right in whole minutes.
+- Older days are settled when the phone sends something, at most once an hour: a person's hash cannot be turned back, so a
+  nightly job could not load their plan.
+- `POST /v2/me/said` takes answers and corrections alike. What they say counts before what the phone thinks. Pause is its own small
+  table, so it survives "delete everything".
+- The phone works out the same state in Dart. Compared on 1,840 invented moments: none differ. This was a scratch run; no app
+  test was added, as the owner asked.
+- Measured on invented days (they also guided the tuning, real ones will be harder): the state right 97.9 % of the time with usual
+  positions, 95.7 % in battery saver; where it says 0.7 or more it was right 97 to 99 % of the time.
+- The chat uses the state only when both the trip and the position are shared with it.
+- One card about now: on a day of the trip the card "Your trip" on Home makes room for the state's card. The other cards keep their
+  places, since each shows only when it matters; cards that change places by phase would be looked for in vain.
+- The phone's own name of the town (`city_context.dart`) stays: it works without internet and for everybody without the switch.
+- Alerts of the area follow the phone while the app is closed, for whoever has them on.
+- A question has no number: it is its kind, its plan item and its day. It travels with the state, so Home, the trip and the
+  notification always show the same one. "Are you travelling to X now?" is not asked, the state sees it. In the chat it stands on
+  the empty chat only.
+- "Off under 18" cannot be kept yet: the app does not know anybody's age. It needs the profile question of R7 before the switch is
+  opened for everybody.
+- Trains: the rules come from news reports of 2025 and 2026, no official page was found that a program may read. Sources
+  disagree on the last chart and on what a waitlisted ticket gives back. `RAIL_RULES` corrects single values without a release.
+- What comes back is said in steps ("until Friday 9:15, 75 percent"), not in rupees: the plan holds no fare before 5.6.
+- A ticket number is looked up only when somebody taps for it: with RailRadar when the server has a key (at most 480 a month
+  for all, 6 a day each), else with an SMS to 139 whose reply is pasted or shared. The number is never logged.
+- `httpx` wrote whole addresses into the server's log; now only its warnings are written.
+
 ## Small things left for later
 
 - More than one free photo of a sight, and photos on the trip's own list, can follow.
@@ -265,7 +299,8 @@ Each line: what was decided, why, and what it costs if it was wrong.
 - Travel-style picks not yet sent stay on a shared phone after sign-out until R8.
 - "@saarthi" in groups still uses the old router.
 - For R7: Google News can carry a wrong article date; many headlines do not concern travellers.
-- For R4: a plan under way goes by the clock; once visits are known, what they really saw should count.
+- For 5.1: a plan under way goes by the clock; now that visits are known, what they really saw should count.
+- Trains: live running and platforms from RailRadar on the journey card. Its free plan is described as for non-commercial use.
 - For R5: "Let Saarthi plan this day" on an empty day of the Trip page (`POST /v2/plan/day` with `fill`).
 
 ## Teaching our own models: how it is meant (Task 2.14)

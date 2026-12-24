@@ -6,6 +6,7 @@ must stand alone. Names that are also everyday words ("gaya", "Puri") count only
 """
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass
 from functools import lru_cache
@@ -15,7 +16,7 @@ from typing import Optional
 TABLE = Path(__file__).with_name("towns.tsv")
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, order=True)
 class Town:
     name: str
     lat: float
@@ -53,6 +54,28 @@ _SCRIPT_WORD = re.compile(r"[\u0900-\u0D7F\u200c\u200d]+")
 # What stands last in a name changes when an ending follows: "மதுரை" and "மதுரையில்", "ബേക്കൽ" and "ബേക്കലിൽ".
 _ENDING = re.compile(r"[\u093e-\u094d\u09be-\u09cd\u0a3e-\u0a4d\u0abe-\u0acd\u0bbe-\u0bcd\u0c3e-\u0c4d\u0cbe-\u0ccd\u0d3e-\u0d4d\u0902\u0982\u0a02\u0a82\u0c02\u0c82\u0d02]+$|ம்$")
 _CHILLU = str.maketrans("ൺൻർൽൾൿ", "ണനരലളക")
+
+
+# States and regions of the table: one is never "in" them when the question is which town it is.
+_WIDE = {"kerala", "maharashtra", "tamil nadu", "goa", "west bengal", "gujarat", "assam", "karnataka", "odisha", "andhra pradesh",
+         "uttar pradesh", "rajasthan", "madhya pradesh", "bihar", "arunachal pradesh", "sikkim", "himachal pradesh", "haryana", "punjab", "manipur",
+         "chhattisgarh", "uttarakhand", "tripura", "jharkhand", "nagaland", "telangana", "andaman and nicobar islands", "mizoram", "meghalaya",
+         "jammu and kashmir", "lakshadweep", "ladakh", "sundarbans", "kashmir valley", "salsette"}
+
+
+@lru_cache(maxsize=1)
+def _spread() -> list[tuple[Town, float]]:
+    """Every town with how far it reaches, in km: the table begins with the best known ones, and those are the large ones."""
+    latin, _, _ = _table()
+    known = list(dict.fromkeys(t for t in latin.values() if t.name.lower() not in _WIDE))
+    return [(t, 22.0 if i < 70 else 12.0 if i < 350 else 6.0) for i, t in enumerate(known)]
+
+
+def at(lat: float, lng: float) -> Optional[Town]:
+    """The town somebody at this position would say they are in; None in the open country."""
+    east = 111.3 * math.cos(math.radians(lat))
+    off, town = min((math.hypot((t.lat - lat) * 111.3, (t.lng - lng) * east) / reach, t) for t, reach in _spread())
+    return town if off <= 1 else None
 
 
 def _starts(word: str, name: str) -> bool:

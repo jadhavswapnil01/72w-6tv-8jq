@@ -16,7 +16,7 @@ from sqlalchemy import delete, select, update
 
 from server import pulse
 from server.intel import db, decide, trace
-from server.intel.common import cache, jobs, kept
+from server.intel.common import cache, jobs, kept, seal
 from server.intel.models import Kept
 from server.intel.trips import advice, extract, places
 from server.intel.trips.plan import Plan
@@ -121,7 +121,7 @@ def test_the_overview_says_when_the_store_fills_up_and_how_old_the_backup_is(mon
 async def clean(monkeypatch):
     if not os.getenv("MASTER_KEY"):
         monkeypatch.setenv("MASTER_KEY", "11" * 32)
-        kept._cipher.cache_clear()
+        seal._cipher.cache_clear()
 
     async def clear():
         async with db.session() as s:
@@ -130,7 +130,7 @@ async def clean(monkeypatch):
     await clear()
     yield
     await clear()
-    kept._cipher.cache_clear()
+    seal._cipher.cache_clear()
 
 
 async def _ask(uid=ASHA, minutes=60, default="yes", once=None):
@@ -221,7 +221,7 @@ async def test_nothing_of_their_plan_can_be_read_in_the_table(clean, applied):
     seen = " ".join(str(getattr(row, c.name)) for c in Kept.__table__.columns if c.name != "files").encode() + bytes(row.body)
     assert not any(word in seen for word in (b"Fort", b"Museum", ASHA.encode()))
     with pytest.raises(Exception):
-        kept._open(bytes(row.body), "another row")                                    # nor put under another number
+        seal.unseal(seal.KEPT, bytes(row.body), "another row")                                    # nor put under another number
 
 
 # --------------------------------------------------------------------------------------------- a trip being read

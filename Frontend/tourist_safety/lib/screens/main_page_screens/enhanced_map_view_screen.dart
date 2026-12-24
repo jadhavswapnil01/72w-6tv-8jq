@@ -25,6 +25,9 @@ import 'package:tourist_safety/core/location/location_service.dart';
 import 'package:tourist_safety/core/places/places_client.dart';
 import 'package:tourist_safety/core/ui/glance.dart';
 import 'package:tourist_safety/core/ui/presentation.dart';
+import 'package:tourist_safety/features/me/me_state.dart';
+import 'package:tourist_safety/features/me/me_store.dart';
+import 'package:tourist_safety/features/me/me_words.dart';
 import 'package:tourist_safety/features/ai/assistant/assistant_screen.dart';
 import 'package:tourist_safety/features/ai/assistant/chat_cards.dart' show cardIcon;
 import 'package:tourist_safety/features/guardian/zone_sync.dart';
@@ -959,12 +962,12 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
     final looks = _trip?.forItem(it.id) ?? const <TripSuggestion>[];
     final act = await showQuickCard<String>(
       context,
-      builder: (_) => TripItemSheet(item: it, suggestions: looks),
+      builder: (_) => TripItemSheet(item: it, suggestions: looks, rail: _trip?.rail[it.id]),
     );
     if (!mounted || act == null) return;
     switch (act) {
       case 'edit':
-        await _editItem(it);
+        await _editItem(_trip?.plan.items.where((i) => i.id == it.id).firstOrNull ?? it); // a check may have changed it
       case 'remove':
         await TripChanges.instance.remove(context, it);
       default:
@@ -1784,6 +1787,10 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
 
   /// The line under "Your journey": what comes next and when, or how to begin.
   String get _barLine {
+    final me = MeStore.instance.on ? MeStore.instance.state.value : null;
+    if (me != null && me.phase.underway && me.sure >= 0.6) {
+      if (MeWords.of(me) case final w?) return w.title.startsWith('To ') ? 'On the way to ${w.title.substring(3)}' : w.title;
+    }
     final plan = _trip?.plan;
     final now = DateTime.now();
     final next = plan == null ? null : nextItem(plan.items, now, after: itemOnNow(plan.items, now));
@@ -1814,10 +1821,9 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
           child: Icon(Iconsax.map, color: scheme.primary, size: 18),
         ),
       ),
-      titleWidget: Semantics(
-        button: true,
-        label: 'Your journey. $_barLine',
-        excludeSemantics: true,
+      titleWidget: ValueListenableBuilder(
+        valueListenable: MeStore.instance.state,
+        builder: (context, _, child) => Semantics(button: true, label: 'Your journey. $_barLine', excludeSemantics: true, child: child),
         child: TourSpot(
           Spots.journey,
           ready: _drawn && _itinerary.isNotEmpty,
@@ -1850,11 +1856,14 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
                     ),
                   ],
                 ),
-                Text(
-                  _barLine,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
+                ValueListenableBuilder(
+                  valueListenable: MeStore.instance.state,
+                  builder: (context, _, _) => Text(
+                    _barLine,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
+                  ),
                 ),
               ],
             ),

@@ -84,6 +84,21 @@ async def put_watch(uid: str, lat: Optional[float], lng: Optional[float], trip: 
     return {"ok": True, "stops": len(stops), "position": "lat" in w}
 
 
+async def move_watch(uid: str, lat: float, lng: float) -> bool:
+    """The phone was seen here while the app was closed: whoever has alerts on gets those of this place from now on."""
+    r = cache.redis()
+    raw = await r.get(_wkey(uid))
+    if not raw:
+        return False                            # alerts are off, or the app was not used for a day
+    now, w = datetime.now(timezone.utc), json.loads(raw)
+    w.update(lat=round(lat, 3), lng=round(lng, 3), pos_at=now.isoformat())
+    await r.geoadd(GEO_KEY, (w["lng"], w["lat"], uid))
+    await r.set(_wkey(uid), json.dumps(w), ex=WATCH_TTL)
+    if w.get("trip"):
+        await r.zadd(TRIP_KEY, {uid: now.timestamp() + WATCH_TTL})
+    return True
+
+
 async def drop_watch(uid: str) -> None:
     r = cache.redis()
     await r.delete(_wkey(uid))

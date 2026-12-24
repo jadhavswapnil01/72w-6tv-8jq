@@ -23,6 +23,10 @@ from server.routers.auth import get_current_user
 from ..async_db import AsyncSessionLocal, get_async_db
 from ..intel import db as intel_db
 from ..intel.common import cache
+from ..intel.me.keep import wall
+from ..intel.rail import options as rail_options
+from ..intel.rail import status as rail_status
+from ..intel.rail import ticket
 from ..intel.trips import advice, extract, places
 from ..intel.trips import roads as roads_mod
 from ..intel.trips import plan as plan_mod
@@ -103,7 +107,7 @@ _LATER: set[asyncio.Task] = set()
 
 async def _view(plan: Plan, with_advice: bool = True) -> dict:
     out = {"plan": plan_mod.dump(plan), "summary": plan_mod.summary(plan), "suggestions": [],
-           "tips_pending": False}
+           "tips_pending": False, "rail": ticket.on(plan, wall(datetime.now(timezone.utc)))}
     if not with_advice or not plan.items or not intel_db.FEATURES.get("postgis"):
         return out
     try:
@@ -173,6 +177,53 @@ async def preview(body: PreviewIn, user: Tourist = Depends(get_current_user)):
     missing = await _place_missing(new)
     view = await _view(new)
     return {**view, "base_rev": current.rev, "changes": plan_mod.diff(current, new), "missing": missing}
+
+
+class RailIn(BaseModel):
+    item: Optional[str] = Field(None, max_length=64)
+    text: Optional[str] = Field(None, max_length=4000, description="the reply of 139 or a copied page; without it the ticket is looked up")
+    pnr: Optional[str] = Field(None, pattern=r"^\d{10}$", description="kept with the ticket first")
+
+
+@router.get("/rail/{item}")
+async def rail(item: str, user: Tourist = Depends(get_current_user)):
+    """{"can_ask": whether the ticket can be looked up, "options": what still works today when it does not confirm}."""
+    plan, *_ = await load(user)
+    it = ticket.find(plan, item)
+    if it is None:
+        raise HTTPException(404, "This ticket is no longer on your trip")
+    now = wall(datetime.now(timezone.utc))
+    return {"can_ask": rail_status.can_ask(), "options": [o.model_dump(exclude_none=True) for o in rail_options.works_now(it, now)] if ticket.soon(it, now) else []}
+
+
+@router.post("/rail/check")
+async def rail_check(body: RailIn, user: Tourist = Depends(get_current_user)):
+    """What became of a ticket, put on the plan. {"state": confirmed|rac|waitlist|partly|cancelled, "seats", "chart", "trip"}.
+    With only a [pnr], and nothing to look it up with, it is kept and "state" is null."""
+    await _limit(user.id, "rail", 30)
+    plan, *_ = await load(user)
+    it = ticket.find(plan, body.item, body.text)
+    if it is None:
+        raise HTTPException(404, "This ticket is not on your trip")
+    if body.text:
+        said, own = rail_status.pnr_in(body.text), rail_status.pnr_in(it.ref)
+        if said and own and said != own:
+            raise HTTPException(409, "That message is about another ticket")
+        if (got := rail_status.read_reply(body.text)) is None:
+            raise HTTPException(422, "That does not say what became of the ticket. Copy the whole message")
+    else:
+        if body.pnr and (kept := await change_for(user.id, ticket.number(it.id, body.pnr))) is not None and not rail_status.can_ask():
+            return {"item": it.id, "state": None, "seats": None, "chart": None, "trip": await _view(kept)}
+        if (pnr := body.pnr or rail_status.pnr_in(it.ref)) is None:
+            raise HTTPException(422, "Add the PNR to this ticket first")
+        try:
+            got = await rail_status.ask(user.id, pnr)
+        except rail_status.Busy as exc:
+            raise HTTPException(503, str(exc))
+    new = await change_for(user.id, ticket.put(it.id, got))
+    if new is None:
+        raise HTTPException(404, "This ticket is no longer on your trip")
+    return {"item": it.id, "state": got.state, "seats": got.seats(), "chart": got.chart, "trip": await _view(new)}
 
 
 class ResolveIn(BaseModel):

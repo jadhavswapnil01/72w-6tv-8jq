@@ -28,6 +28,7 @@ import 'package:tourist_safety/features/chat/ui/messages_section.dart';
 import 'package:tourist_safety/features/home/alerts_carousel.dart';
 import 'package:tourist_safety/features/home/home_actions_section.dart';
 import 'package:tourist_safety/features/home/smart_actions.dart';
+import 'package:tourist_safety/features/me/me_card.dart';
 import 'package:tourist_safety/features/near/near_list.dart';
 import 'package:tourist_safety/features/chat/ui/chat_sections.dart';
 import 'package:tourist_safety/core/device/bluetooth.dart';
@@ -302,6 +303,9 @@ Future<void> _refreshAll() async {
     // Always: the page can change the name or the photo, and it does not return a result.
     if (mounted) unawaited(_loadUserInfo());
   }
+
+  bool get _tripToday => _trip != null && pickTripFocus(_trip!, DateTime.now())?.phase == TripPhase.now;
+
   @override
   Widget build(BuildContext context) {
     final topOffset = MediaQuery.paddingOf(context).top + AppBars.gap + AppBars.topHeight + AppSpacing.sm;
@@ -327,6 +331,8 @@ Future<void> _refreshAll() async {
                     // Scrolls away like the rest (fading it left a blank gap); the header
                     // shows the score once the ring is under it.
                     Entrance(child: _buildSafetyCard()),
+                    // Where they are, what comes next, and what only they can tell.
+                    const MeCard(),
                     // A running "Walk me home" check-in (time left, I'm safe), or at night an invitation to start one.
                     const CheckInCard(),
                     // What Saarthi wants to change (Yes / No) and what it changed lately (Undo).
@@ -341,7 +347,7 @@ Future<void> _refreshAll() async {
                         child: HomeActionsSection(
                           alerts: _urgentAlerts,
                           onAction: _onHomeAction,
-                          tripToday: _trip != null && pickTripFocus(_trip!, DateTime.now())?.phase == TripPhase.now,
+                          tripToday: _tripToday,
                         ),
                       ),
                     ),
@@ -369,11 +375,19 @@ Future<void> _refreshAll() async {
                             )
                           : const SizedBox(width: double.infinity),
                     ),
-                    Entrance(order: 3, child: _sectionTitle('Your trip', Iconsax.routing_2)),
-                    Entrance(
-                      order: 4,
-                      child: PressScale(
-                        child: TripTodayCard(destinations: _trip, onOpen: () => context.go(Routes.trip)),
+                    UnlessMeSays(
+                      tripToday: _tripToday,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Entrance(order: 3, child: _sectionTitle('Your trip', Iconsax.routing_2)),
+                          Entrance(
+                            order: 4,
+                            child: PressScale(
+                              child: TripTodayCard(destinations: _trip, onOpen: () => context.go(Routes.trip)),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                     // The offline guide for where the traveller is, or where the trip goes next.
