@@ -12,7 +12,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -27,13 +27,14 @@ from ..intel.me.keep import wall
 from ..intel.rail import options as rail_options
 from ..intel.rail import status as rail_status
 from ..intel.rail import ticket
-from ..intel.trips import advice, extract, marks, places
+from ..intel.trips import advice, extract, marks, places, split, store
 from ..intel.trips import roads as roads_mod
 from ..intel.trips import plan as plan_mod
 from ..intel.trips.plan import Plan, Spot
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/v2/trip", tags=["Trips v2"])
+trips = APIRouter(prefix="/v2/trips", tags=["Trips v2"])
 
 
 # ------------------------------------------------------------------------------------------- the stored plan
@@ -52,7 +53,7 @@ async def save(user: Tourist, db: AsyncSession, profile: dict, dek: bytes, maste
     from .itinerary import update_and_encrypt_profile
 
     itin = profile.get("itinerary") if isinstance(profile.get("itinerary"), dict) else {}
-    plan = plan_mod.tidy(plan)
+    plan = split.label(plan_mod.tidy(plan), wall(datetime.now(timezone.utc)))
     plan.rev = (plan_mod.load(itin.get("plan")) or Plan()).rev + (0 if same_rev else 1)
     plan.updated_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     itin["plan"] = plan_mod.dump(plan)
@@ -107,8 +108,9 @@ _LATER: set[asyncio.Task] = set()
 
 
 async def _view(plan: Plan, with_advice: bool = True) -> dict:
+    now = wall(datetime.now(timezone.utc))
     out = {"plan": plan_mod.dump(plan), "summary": plan_mod.summary(plan), "suggestions": [],
-           "tips_pending": False, "rail": ticket.on(plan, wall(datetime.now(timezone.utc)))}
+           "tips_pending": False, "rail": ticket.on(plan, now), "trips": [split.line(t, now) for t in split.split(plan, now)]}
     if not with_advice or not plan.items or not intel_db.FEATURES.get("postgis"):
         return out
     try:
@@ -140,10 +142,36 @@ async def _limit(uid: str, what: str, per_hour: int) -> None:
 # ----------------------------------------------------------------------------------------------- endpoints
 
 @router.get("")
-async def get_trip(user: Tourist = Depends(get_current_user)):
+async def get_trip(trips: bool = Query(False, description="the app can show trips that are over, so they may leave the plan"),
+                   user: Tourist = Depends(get_current_user), db: AsyncSession = Depends(get_async_db)):
     """The plan with its summary and suggestions (guide tips arrive on a later read when not ready yet)."""
-    plan, *_ = await load(user)
+    plan, profile, dek, master = await load(user)
+    if trips:
+        plan = await _put_away(user, db, plan, profile, dek, master)
     return await _view(plan)
+
+
+async def _put_away(user: Tourist, db: AsyncSession, plan: Plan, profile: dict, dek: bytes, master: bytes) -> Plan:
+    """Trips that are over leave the plan and stay readable. The trip of a groupmate that is followed is only written down: it goes from
+    here when it goes from theirs."""
+    from .intel_v2 import _uid
+    now = datetime.now(timezone.utc)
+    done = split.over(plan, wall(now)) if intel_db.FEATURES.get("postgis") else []
+    if not done:
+        return plan
+    follows = bool((profile.get("itinerary") or {}).get("follow"))
+    try:
+        async with intel_db.session() as s:
+            have = {t.id for t in await store.all_of(s, _uid(user))} if follows else set()
+            await store.put(s, _uid(user), [t for t in done if t.id not in have], now)
+    except Exception as exc:  # noqa: BLE001 - it stays on the plan until the next time
+        logger.warning("trips: not put away: %s", type(exc).__name__)
+        return plan
+    if follows:
+        return plan
+    gone = {it.id for t in done for it in t.items}
+    plan.items = [it for it in plan.items if it.id not in gone]
+    return await save(user, db, profile, dek, master, plan)
 
 
 class SaveIn(BaseModel):
@@ -414,3 +442,105 @@ async def import_status(job: str, user: Tourist = Depends(get_current_user)):
     if j.get("status") == "running":
         await jobs.watched("trip_import", job)
     return {k: v for k, v in j.items() if k not in ("uid", "items", "asked")}
+
+
+# ------------------------------------------------------------------------------------------- several trips
+
+def _known(got):
+    if not got:
+        raise HTTPException(404, "This trip is no longer here")
+    return got
+
+
+@trips.get("")
+async def list_trips(user: Tourist = Depends(get_current_user)):
+    """Every trip: what is on and what is to come, then those that are over, the newest first."""
+    from .intel_v2 import _uid
+    plan, *_ = await load(user)
+    now, closed = wall(datetime.now(timezone.utc)), []
+    if intel_db.FEATURES.get("postgis"):
+        async with intel_db.session() as s:
+            closed = await store.all_of(s, _uid(user))
+    ids = {t.id for t in closed}
+    return {"trips": [split.line(t, now) for t in split.split(plan, now) if t.id not in ids] + store.lines(closed, now)}
+
+
+@trips.get("/{trip}")
+async def closed_trip(trip: str, user: Tourist = Depends(get_current_user)):
+    """A trip that is over, to look at."""
+    from .intel_v2 import _uid
+    async with intel_db.session() as s:
+        t = _known(await store.get(s, _uid(user), trip))
+    plan = Plan(title=t.title, items=t.items)
+    return {"plan": plan_mod.dump(plan), "summary": plan_mod.summary(plan), "suggestions": [], "rail": {},
+            "trips": store.lines([t], wall(datetime.now(timezone.utc)))}
+
+
+class NameIn(BaseModel):
+    title: Optional[str] = Field(None, max_length=60, description="empty: named after its towns again")
+
+
+@trips.put("/{trip}")
+async def name_trip(trip: str, body: NameIn, user: Tourist = Depends(get_current_user)):
+    """Gives a trip a name."""
+    from .intel_v2 import _uid
+    await _limit(user.id, "save", 240)
+    title = " ".join((body.title or "").split()) or None
+
+    def name(plan: Plan) -> Optional[Plan]:
+        if all(t.id != trip for t in split.split(plan, wall(datetime.now(timezone.utc)))):
+            return None
+        split.label(plan, wall(datetime.now(timezone.utc)))
+        plan.names = {k: v for k, v in {**plan.names, trip: title}.items() if v}
+        return plan
+    if (kept := await change_for(user.id, name, same_rev=True)) is not None:
+        return await _view(kept)
+    async with intel_db.session() as s:
+        _known(await store.name(s, _uid(user), trip, title, datetime.now(timezone.utc)))
+    return await _view((await load(user))[0])
+
+
+@trips.post("/{trip}/close")
+async def close_trip(trip: str, user: Tourist = Depends(get_current_user)):
+    """They say it is over: it leaves the plan at once, whatever was still to come on it."""
+    from .intel_v2 import _uid
+    await _limit(user.id, "save", 240)
+    plan, *_ = await load(user)
+    now = datetime.now(timezone.utc)
+    t = split.whole(_known(next((t for t in split.split(plan, wall(now)) if t.id == trip), None)))
+    async with intel_db.session() as s:
+        await store.put(s, _uid(user), [t], now)
+    gone = {it.id for it in t.items}
+
+    def leave(p: Plan) -> Plan:
+        p.items = [it for it in p.items if it.id not in gone]
+        return p
+    return await _view(await change_for(user.id, leave) or plan)
+
+
+@trips.post("/{trip}/open")
+async def open_trip(trip: str, user: Tourist = Depends(get_current_user)):
+    """Undo: a trip that was put away is on the plan again."""
+    from .intel_v2 import _uid
+    await _limit(user.id, "save", 240)
+    async with intel_db.session() as s:
+        t = _known(await store.get(s, _uid(user), trip))
+
+    def back(p: Plan) -> Plan:
+        have = {it.id for it in p.items}
+        p.items += [it.model_copy(update={"trip": trip}) for it in t.items if it.id not in have]
+        p.names = {**p.names, **({trip: t.title} if t.title else {})}
+        return p
+    plan = _known(await change_for(user.id, back))
+    async with intel_db.session() as s:
+        await store.drop(s, _uid(user), trip)
+    return await _view(plan)
+
+
+@trips.delete("/{trip}")
+async def delete_trip(trip: str, user: Tourist = Depends(get_current_user)):
+    """A trip that is over goes for good."""
+    from .intel_v2 import _uid
+    async with intel_db.session() as s:
+        _known(await store.drop(s, _uid(user), trip))
+    return {"gone": trip}

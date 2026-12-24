@@ -449,6 +449,7 @@ app.add_exception_handler(ValidationError, validation_exception_handler)
 app.include_router(safety_scores.router)
 app.include_router(intel_v2.router)  # /v2: zones with shapes and schedules, cities, events
 app.include_router(trip_v2.router)  # /v2/trip
+app.include_router(trip_v2.trips)  # /v2/trips: several, also those that are over
 app.include_router(plan_v2.router)  # /v2/plan
 app.include_router(decisions_v2.router)  # /v2/decisions
 app.include_router(tour_v2.router)  # /v2/guide

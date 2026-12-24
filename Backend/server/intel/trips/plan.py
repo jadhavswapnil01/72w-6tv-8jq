@@ -69,6 +69,7 @@ class Item(BaseModel):
     actual_start: Optional[str] = None
     actual_end: Optional[str] = None
     by: Optional[str] = Field(None, description="who said so: you or saarthi")
+    trip: Optional[str] = Field(None, max_length=24, description="which trip it is part of (trips/split.py)")
 
     @field_validator("start", "end", "actual_start", "actual_end")
     @classmethod
@@ -129,6 +130,7 @@ class Plan(BaseModel):
     rev: int = 0
     title: Optional[str] = Field(None, max_length=80)
     items: list[Item] = Field(default_factory=list, max_length=120)
+    names: dict[str, str] = Field(default_factory=dict, description="trips they gave a name")
     updated_at: Optional[str] = None
 
 
@@ -326,7 +328,8 @@ def shareable(plan: Plan) -> Plan:
     p = plan.model_copy(deep=True)
     for it in p.items:
         it.ref, it.seat, it.notes = None, None, None
-        it.state = it.actual_start = it.actual_end = it.by = None
+        it.state = it.actual_start = it.actual_end = it.by = it.trip = None
+    p.names = {}
     return p
 
 

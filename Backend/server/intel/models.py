@@ -547,6 +547,18 @@ class MePause(IntelBase):
     since = Column(DateTime(timezone=True), nullable=False)
 
 
+class Trip(IntelBase):
+    """A trip that is over (intel/trips/store.py). What is on and what is to come stays in the traveller's own profile."""
+    __tablename__ = "trips"
+    __table_args__ = (UniqueConstraint("user_id", "trip"),)
+
+    id = Column(BigInteger, primary_key=True)
+    user_id = Column(String(64), nullable=False)
+    trip = Column(String(24), nullable=False)
+    closed_at = Column(DateTime(timezone=True), nullable=False)
+    body = Column(LargeBinary, nullable=False)                       # encrypted: its name and everything on it
+
+
 class MeQuestion(IntelBase):
     """A question that was asked in a notification, answered or put away (intel/me/questions.py), once per thing and day."""
     __tablename__ = "me_questions"
