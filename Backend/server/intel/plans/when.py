@@ -251,7 +251,7 @@ _NOISE = _words(
 _TIME_WORDS = [re.compile(p, re.I) for p in (
     _DATES.pattern, _DATE.pattern, _FEAST.pattern, _BETWEEN.pattern, *(rx.pattern for rx, _ in _AWAY), _FROM.pattern, _TILL.pattern, _HALF.pattern,
     _HOURS.pattern, _COUNT.pattern, _AFTER, _TOMORROW, _WEEKEND, _TODAY, *(rx.pattern for rx in _PART.values()), *(rx.pattern for rx in _WEEKDAYS),
-    _NEXT.pattern, _EASY.pattern, _FULL.pattern, r"\b(?:noon|midday|midnight)\b")]
+    _NEXT.pattern, _EASY.pattern, _FULL.pattern, r"\b(?:noon|midday|midnight)\b", r"\b(?:rest|remainder|remaining \w+) of\b")]
 _DROP = re.compile(_NOISE + r"(?!\w)", re.I)
 
 

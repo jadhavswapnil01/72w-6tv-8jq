@@ -232,6 +232,7 @@ def test_how_full_the_day_may_be():
     ("Plan tomorrow for me", ""),
     ("Plan a day of temples and street food for tomorrow", "temples street food"),
     ("kal ka plan bana do", ""),
+    ("Plan the rest of today", ""), ("Plan a day of rest", "rest"),
     ("please make a relaxed plan for friday with old forts", "old forts"),
     ("may I get a plan from 27 december", ""),
     ("kal kahan ghumne jaye", ""),

@@ -47,7 +47,7 @@ def test_the_town_they_name_goes_along():
 
 @pytest.mark.parametrize("message, by_code", [
     ("Make it slower", True), ("Add a place for sunset", True), ("Without the museum please", True), ("Start at 11", True),
-    ("Show me different places", True), ("Do it on Sunday instead", True), ("Swap the fort and the museum", True), ("Move lunch to 2 pm", True),
+    ("Show me different places", True), ("Do it on Sunday instead", True), ("Skip dinner", True), ("No lunch please", True), ("Swap the fort and the museum", True), ("Move lunch to 2 pm", True),
     ("Put the museum before lunch", True), ("Do the fort last", True), ("Start with the museum", True), ("Bring back the fort", True),
     ("Make it cheaper", False), ("Swap those two", False)])
 def test_a_change_to_the_plan_on_their_screen(message, by_code):
@@ -115,6 +115,7 @@ def test_a_new_time_for_one_of_them():
     ("More time at the fort", {"p1": 135}), ("2 hours at the museum please", {"p3": 120}), ("Stay at the fort for 3 hours", {"p1": 180}),
     ("Only half an hour for lunch", {"lunch": 30}), ("Less time in the museum", {"p3": 60}), ("An hour and a half at the museum", {"p3": 90}),
     ("Make the museum shorter", {"p3": 60}), ("Spend 45 minutes in the museum", {"p3": 45}),
+    ("Another hour at the museum", {"p3": 150}), ("30 more minutes at the fort", {"p1": 120}), ("Tell me the opening hours in the museum", {}),
     ("Is 2 hours at the museum enough?", {}), ("More time at the palace", {}), ("We have 5 hours in Pune", {})])
 def test_how_long_they_want_to_be_somewhere(message, stays):
     r = day_plan.reading(message, CARD)
@@ -127,6 +128,22 @@ def test_a_length_they_chose_stays_when_the_plan_changes():
     assert day_plan.reading("Make it slower", chosen).stays == {"p1": 150}
     assert day_plan.reading("Less time at the fort", {**chosen, "stops": [{**chosen["stops"][0], "end": "11:30"}, *CARD["stops"][1:]]}).stays == {"p1": 90}
     assert day_plan.clean(chosen)["stops"][0]["stay"] == 150
+
+
+def test_a_change_in_the_middle_of_the_day_leaves_alone_what_has_begun():
+    day = {**CARD, "from": {"lat": 18.5, "lng": 73.8}}
+    noon = datetime(2026, 12, 25, 12, 40)
+
+    def begun(message, now=noon):
+        return day_plan.under_way(day, day_plan.reading(message, day, now), now)
+    assert [s["name"] for s in begun("Skip the museum")["stops"]] == ["Old Fort", "Lunch"] and begun("Skip the museum")["from"]
+    assert begun("Skip the museum", noon.replace(day=24)) is None and begun("Do it tomorrow instead") is None
+    for said, end in (("90 minutes for lunch please", "14:00"), ("Another half an hour here", "13:45"), ("Let us stay here longer", "13:45"), ("10 minutes here", "12:45")):
+        now_at = begun(said)["stops"][-1]                                                                  # they are there: it only ends at another time
+        assert (now_at["name"], now_at["start"], now_at["end"]) == ("Lunch", "12:30", end), said
+        assert day_plan.is_change(said, "", day, noon)
+    assert begun("More time at the fort")["stops"][0]["end"] == "10:30"
+    assert day_plan.too_late(begun("Skip the fort"), ["fort"]) == ["Old Fort"] and not day_plan.too_late(begun("Skip the museum"), ["museum"])
 
 
 def test_one_place_for_another():
@@ -193,6 +210,7 @@ def test_places_they_have_seen_or_do_not_want():
     assert without("Plan tomorrow without Old Fort and with lots of food") == ["Old Fort"]
     assert without("We have already seen the City Museum, plan Saturday") == ["City Museum"]
     assert without("Plan tomorrow for me") == []
+    assert without("No dinner please") == ["dinner"] and without("We already had lunch") == ["lunch"] and without("No idea, plan something") == []
 
 
 def test_the_plan_on_their_screen_is_told_to_the_model():

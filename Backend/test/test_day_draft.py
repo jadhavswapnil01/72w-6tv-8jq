@@ -142,7 +142,7 @@ def test_what_the_phone_gets():
     assert fort["place_id"] == 1 and fort["ticket"] == "₹25" and fort["closes"] == "17:30" and fort["key"] == "p1"
     assert fort["start"] < fort["end"] and len(fort["start"]) == 5
     lunch = next(s for s in c["stops"] if s["name"] == "Lunch")
-    assert lunch["kind"] == "break" and "lat" not in lunch                        # as apps before 3.3.7 know it
+    assert lunch["kind"] == "break" and "lat" not in lunch                        # as apps before 3.3.8 know it
     assert c["date"] == "2026-12-25" and c["totals"]["cost"] == 25 and c["totals"]["places"] == sum("place_id" in s for s in c["stops"])
     assert all(s.get("travel_min") is None or s["km"] > 0 for s in c["stops"])
     two = draft.card(town(), made((FRI, SAT)))
@@ -231,6 +231,55 @@ def test_a_day_that_is_over_is_said_and_not_planned():
 def test_today_begins_from_now_and_where_they_are():
     m = made(NOW.date(), now=NOW.replace(hour=13, minute=20), here=(LAT, LNG))[0]
     assert m.plan.visits[0].start >= 13 * 60 + 30 and m.here == (LAT, LNG)
+
+
+THU, TWO = date(2026, 12, 24), datetime(2026, 12, 24, 14, 0)
+
+
+def booked(key, name, start, end, i=4):
+    return Item(id=key, kind="visit", place=Spot(name=name, city="Pune", lat=PLACES[i].lat, lng=PLACES[i].lng), start=f"2026-12-24T{start}", end=f"2026-12-24T{end}")
+
+
+def test_what_is_over_today_does_not_pull_the_day_into_the_past():
+    train = Item(id="t", kind="travel", mode="train", origin=Spot(name="Pune Junction", city="Pune", lat=LAT, lng=LNG), to=Spot(name="Mumbai", lat=19.07, lng=72.87),
+                 start="2026-12-24T09:10", end="2026-12-24T12:30")
+    m = made(THU, plan=Plan(items=[booked("b", "Bank", "10:00", "11:30"), train]), now=TWO)[0]
+    assert m.plan.visits and m.plan.visits[0].start >= 14 * 60 + 15 and not {"Bank", "Pune Junction"} & set(names(m))
+
+
+def test_the_day_goes_on_where_and_when_something_booked_ends():
+    m = made(THU, plan=Plan(items=[booked("b", "Puppet show", "13:30", "15:00", i=9)]), now=TWO, here=(LAT, LNG))[0]
+    assert m.here == (PLACES[9].lat, PLACES[9].lng) and m.plan.visits[0].start >= 15 * 60 and "Puppet show" not in names(m)
+
+
+def test_what_has_begun_stays_and_only_the_rest_is_planned():
+    rows = [{"key": "p6", "place_id": 6, "name": "Rose Garden", "start": "09:30", "end": "10:30", "lat": 18.51, "lng": 73.86},
+            {"key": "lunch", "kind": "break", "name": "Lunch", "start": "12:30", "end": "13:15"}]
+    begun = {"stops": rows, "from": {"lat": LAT, "lng": LNG}}
+    m = made(THU, now=TWO, begun=begun)[0]
+    shown = draft.card(town(), [m])
+    assert shown["stops"][:2] == rows and shown["from"] == {"lat": LAT, "lng": LNG}
+    rest = shown["stops"][2:]
+    assert rest and not {"p6", "lunch"} & {s["key"] for s in rest} and rest[0]["start"] >= "14:15" and rest[0]["wait_min"] >= 25
+    assert "Rose Garden" in draft.told(town(), [m])["plan"][0] and "over" in draft.told(town(), [m])["plan"][0]
+    late = made(THU, now=datetime(2026, 12, 24, 20, 10), begun=begun, order=[], only=set())[0]                # nothing is left of it, and it is still their day
+    assert [s["name"] for s in draft.card(town(), [late])["stops"]] == ["Rose Garden", "Lunch"]
+
+
+def test_the_next_step_keeps_its_time_while_it_stays_the_next():
+    ask = {"now": datetime(2026, 12, 24, 14, 3), "here": (LAT, LNG), "order": ["p1", "p3"], "only": {"p1", "p3"}}
+    on_time, late, asked_now = (at(made(THU, start=start, on_time=on, **ask)[0], "Old Fort")[0] for start, on in ((835, True), (800, True), (835, False)))
+    assert on_time == 14 * 60 + 5 and late == asked_now >= 14 * 60 + 25                     # who could have been there by now is not on the way
+
+
+def test_the_best_order_brings_no_meal_back_that_they_took_out():
+    assert names(made(only={"p1", "p3", "p5"})[0]).count("Lunch") == 0 == names(made(only={"p1", "p3", "p5"})[0]).count("Dinner")
+    assert "Lunch" in names(made(only={"p1", "p3", "p5", "lunch"})[0])
+
+
+def test_no_meal_is_planned_that_they_do_not_want():
+    assert "Dinner" in names(made(end=21 * 60)[0]) and "Dinner" not in names(made(end=21 * 60, without=["dinner"])[0])
+    assert not {"Lunch", "Dinner"} & set(names(made(end=21 * 60, without=["meals"])[0]))
 
 
 def test_places_they_name_are_found_in_their_words():
