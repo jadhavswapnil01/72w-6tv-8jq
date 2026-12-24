@@ -60,6 +60,17 @@ class MapLines {
   Set<Polyline> way(RoadLeg? leg) =>
       leg == null || !leg.onRoad ? const {} : {_line('way', leg.line, here, z: 6, pattern: leg.mode == 'WALK' ? _dots : null)};
 
+  /// The other ways to the same place, behind the chosen one.
+  Set<Polyline> besides(Iterable<RoadLeg> legs) => {
+    for (final (i, l) in legs.indexed) _line('beside_$i', l.line, here.withValues(alpha: 0.35), z: 4, pattern: const []),
+  };
+
+  /// The way they are on: what is behind them is grey, the rest is drawn through.
+  Set<Polyline> live(List<LatLng> behind, List<LatLng> ahead) => {
+    if (behind.length > 1) _line('live_done', behind, const Color(0xFF9AA5B1), z: 7, wide: 4, pattern: const []),
+    if (ahead.length > 1) _line('live', ahead, here, z: 8, wide: 5, pattern: const []),
+  };
+
   /// A way chosen in the chat.
   Set<Polyline> chosen(List<LatLng> line, Color color) => line.length < 2 ? const {} : {_line('shown_route', line, color, z: 5)};
 }

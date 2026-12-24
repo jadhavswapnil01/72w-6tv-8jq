@@ -24,6 +24,7 @@ import '../near/near_row.dart';
 import '../trips/trip_plan.dart';
 import '../trips/trip_widgets.dart';
 import 'google_maps.dart';
+import 'live_way.dart';
 import 'map_spot.dart';
 import 'place_info.dart';
 import 'spot_photos.dart';
@@ -91,7 +92,9 @@ class PlaceCard extends StatefulWidget {
     required this.mode,
     required this.onMode,
     required this.onClose,
+    this.onChoice,
     this.onDirections,
+    this.onStart,
     this.onAdd,
     this.adding = false,
     this.onRemind,
@@ -127,8 +130,14 @@ class PlaceCard extends StatefulWidget {
   final ValueChanged<String> onMode;
   final VoidCallback onClose;
 
+  /// One of several ways there.
+  final ValueChanged<WayChoice>? onChoice;
+
   /// Shows the whole way on the map.
   final VoidCallback? onDirections;
+
+  /// Goes along the way on our map; null without a way or a position.
+  final VoidCallback? onStart;
   final VoidCallback? onAdd;
 
   /// It is on its way onto the trip.
@@ -240,7 +249,7 @@ class _PlaceCardState extends State<PlaceCard> {
                             if (w.trip case final t? when !w.forWay) ...[gap, _StopPart(t)],
                             if (w.zone case final z?) ...[gap, ZoneLine(zone: z, onTap: w.onZone)],
                             gap,
-                            WayRow(way: w.way, mode: w.mode, onMode: w.onMode),
+                            WayRow(way: w.way, mode: w.mode, onMode: w.onMode, onChoice: w.forWay ? w.onChoice : null),
                             if (w.risk case final r?) ...[gap, ZoneLine(zone: r, onTheWay: true, onTap: w.onRisk)],
                             if (!w.forWay) ..._known(gap),
                           ],
@@ -423,7 +432,9 @@ class _PlaceCardState extends State<PlaceCard> {
       label: words('Directions'),
       style: wide,
     );
-    final first = w.forWay
+    final first = w.forWay && w.onStart != null
+        ? FilledButton.icon(onPressed: w.onStart, icon: const Icon(Iconsax.play, size: 18), label: words('Start'), style: wide)
+        : w.forWay
         ? FilledButton.icon(onPressed: maps, icon: const Icon(Iconsax.export_3, size: 18), label: words('Open in Google Maps'), style: wide)
         : w.trip != null
         ? way
@@ -455,6 +466,17 @@ class _PlaceCardState extends State<PlaceCard> {
         Row(
           children: [
             Expanded(child: first),
+            if (w.forWay && w.onStart != null) ...[
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: FilledButton.tonalIcon(
+                  onPressed: maps,
+                  icon: const Icon(Iconsax.export_3, size: 18),
+                  label: const FittedBox(fit: BoxFit.scaleDown, child: Text('Google Maps', maxLines: 1)),
+                  style: wide,
+                ),
+              ),
+            ],
             if (w.rooms case final r? when !w.forWay) ...[
               const SizedBox(width: AppSpacing.sm),
               Expanded(

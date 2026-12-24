@@ -37,6 +37,7 @@ import 'package:tourist_safety/features/map/google_maps.dart';
 import 'package:tourist_safety/features/map/journey_sheet.dart';
 import 'package:tourist_safety/features/map/map_camera.dart';
 import 'package:tourist_safety/features/map/map_days.dart';
+import 'package:tourist_safety/features/map/live_way.dart';
 import 'package:tourist_safety/features/map/map_layers.dart';
 import 'package:tourist_safety/features/map/map_loading.dart';
 import 'package:tourist_safety/features/map/map_pieces.dart';
@@ -49,6 +50,7 @@ import 'package:tourist_safety/features/map/place_card.dart';
 import 'package:tourist_safety/features/map/place_info.dart';
 import 'package:tourist_safety/features/map/people_on_map.dart';
 import 'package:tourist_safety/features/map/saved_list.dart';
+import 'package:tourist_safety/features/map/route_follower.dart' show Follow;
 import 'package:tourist_safety/features/map/saved_places.dart';
 import 'package:tourist_safety/features/map/show_sheet.dart';
 import 'package:tourist_safety/features/map/stop_markers.dart';
@@ -56,6 +58,7 @@ import 'package:tourist_safety/features/map/stop_pins.dart';
 import 'package:tourist_safety/features/map/trip_lines.dart';
 import 'package:tourist_safety/features/map/trip_map_model.dart';
 import 'package:tourist_safety/features/map/trip_roads.dart';
+import 'package:tourist_safety/features/map/way_bar.dart';
 import 'package:tourist_safety/features/map/way_on_map.dart';
 import 'package:tourist_safety/features/map/way_row.dart';
 import 'package:tourist_safety/features/map/zone_sheet.dart';
@@ -89,8 +92,9 @@ import 'package:uuid/uuid.dart';
 
 typedef _TripStop = ({LatLng at, int number, bool behind, Map<String, dynamic> stop});
 
-/// What is open over the map: the day list, what it shows, a stop of the trip, any other place, or an alert.
-enum ViewMode { overview, journey, layers, stop, spot, zone }
+/// What is open over the map: the day list, what it shows, a stop of the trip, any other place, an alert, or the way
+/// they are on.
+enum ViewMode { overview, journey, layers, stop, spot, zone, way }
 
 class EnhancedMapViewScreen extends ConsumerStatefulWidget {
   const EnhancedMapViewScreen({super.key});
@@ -227,6 +231,11 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
   StopWay _way = StopWay.none;
   String _wayMode = 'DRIVE';
   Set<Polyline> _wayLines = {};
+
+  /// The way they are on, and whether the map goes along with them (until they move it).
+  Set<Polyline> _liveLines = const {};
+  bool _alongside = true;
+  Follow? _liveAt;
   int _wayGen = 0;
 
   /// The strongest zone the way on the card leads through, kept for the way it was worked out for.
@@ -312,12 +321,14 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
     NearOnMap.asked.addListener(_onNearAsked);
     WayOnMap.asked.addListener(_onWayAsked);
     ZoneOnMap.asked.addListener(_onZoneAsked);
+    LiveWay.instance.addListener(_onLive);
     MainShell.back = _back;
     AppFeedback.lift = _lift;
 
     // Kept alive behind other tabs: the location dot and the refresh run only while the map shows.
     _activity = TabActivity(tab: ShellTabs.map, current: MainShell.currentTab)..addListener(_onActivity);
     if (_activity.value) _startGeofenceAutoRefresh();
+    LiveWay.instance.shown = _activity.value;
     _initialize();
   }
 
@@ -339,6 +350,9 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
     TripApi.instance.changed.removeListener(_onPlanChanged);
     NearOnMap.asked.removeListener(_onNearAsked);
     ZoneOnMap.asked.removeListener(_onZoneAsked);
+    LiveWay.instance
+      ..removeListener(_onLive)
+      ..shown = false;
     WayOnMap.asked.removeListener(_onWayAsked);
     _tripReload?.cancel();
     _zoneChanges?.cancel();
@@ -411,7 +425,9 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
   /// The map came on screen or left it (another tab, the app in the background).
   void _onActivity() {
     if (!mounted) return;
+    LiveWay.instance.shown = _activity.value;
     if (_activity.value) {
+      if (LiveWay.instance.isOn && _viewMode == ViewMode.overview && WayOnMap.asked.value == null) _openLive();
       MainShell.isNavBarVisible.value = _viewMode == ViewMode.overview && !_searchOpen;
       _startGeofenceAutoRefresh();
       _onPosition(); // where the traveller got to meanwhile
@@ -526,6 +542,10 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
   /// "Where am I": what is known at once, then the exact position (the traveller asked for it).
   Future<void> _centerOnMe() async {
     final known = _currentPosition;
+    if (_viewMode == ViewMode.way && known != null && !LiveWay.instance.paused) {
+      _alongside = true;
+      return _goAlong(known);
+    }
     if (known != null) _fit([known], zoom: 15);
     _askedWhere.value++;
     // Off: the phone's own question over the map, and where they were last meanwhile.
@@ -594,7 +614,7 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
   double _lift() {
     if (!mounted || !_activity.value) return 0;
     return switch (_viewMode) {
-      ViewMode.stop || ViewMode.spot || ViewMode.zone => _covered,
+      ViewMode.stop || ViewMode.spot || ViewMode.zone || ViewMode.way => _covered,
       // Over a sheet that fills the screen a message has nowhere better to stand than at the bottom.
       ViewMode.journey || ViewMode.layers when _sheet.isAttached && _sheet.size <= MapSheet.half + 0.02 => _covered,
       _ => 0,
@@ -1082,15 +1102,91 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
             )
           : StopWay(drive: got[0], walk: got[1]);
       if (_wayMode == 'WALK' && got[1] == null) _wayMode = 'DRIVE';
-      _wayLines = _lines.way(_wayMode == 'WALK' ? got[1] : got[0]);
+      _wayLines = _linesOfWay();
     });
     // Somebody planning from home looks at the place, not at half the country.
-    if (asked || far <= 40000) _fit([here, to, ...?(_wayMode == 'WALK' ? got[1] : got[0])?.line]);
+    if (asked || far <= 40000) _fit([here, to, ...?_way.leg(_wayMode)?.line]);
+    if (_forWay) unawaited(_compare(to));
+  }
+
+  /// The ways there as they are now, the safest first and drawn, for the mode on the card.
+  Future<void> _compare(LatLng to) async {
+    final gen = _wayGen, mode = _wayMode, here = _currentPosition;
+    if (here == null || !(_way.leg(mode)?.onRoad ?? false) || _way.choices.containsKey(mode)) return;
+    final got = await WayChoice.ask(here, to, mode: mode);
+    if (!mounted || gen != _wayGen || got == null || got.isEmpty) return;
+    setState(() {
+      _way = _way.taking(mode, got.first.leg, got);
+      _wayLines = _linesOfWay();
+    });
+  }
+
+  Set<Polyline> _linesOfWay() {
+    final leg = _way.leg(_wayMode);
+    return {
+      if (_forWay) ..._lines.besides([for (final c in _way.choices[_wayMode] ?? const <WayChoice>[]) if (!identical(c.leg, leg)) c.leg]),
+      ..._lines.way(leg),
+    };
+  }
+
+  // ----------------------------------------------------------------------------------------------- on the way
+
+  Future<void> _startWay() async {
+    final s = _spot, leg = _way.leg(_wayMode);
+    if (s == null || leg == null || !leg.onRoad) return;
+    unawaited(HapticFeedback.lightImpact());
+    if (!LocationSwitch.instance.current && !await LocationSwitch.instance.turnOn()) {
+      return _say('Location is off', bad: true);
+    }
+    if (!mounted) return;
+    WayOnMap.forget();
+    LiveWay.instance.start(s, leg, others: [for (final c in _way.choices[_wayMode] ?? const <WayChoice>[]) c.leg]);
+    _openLive();
+  }
+
+  void _openLive() {
+    final live = LiveWay.instance, s = live.spot, here = _currentPosition;
+    if (s == null) return;
+    _alongside = true;
+    _show(ViewMode.way, spot: s);
+    if (_openPin == null) unawaited(_pin(s));
+    if (live.state?.at == Follow.there || here == null) return _fitUnderCard([s.at]);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _viewMode == ViewMode.way) _goAlong(here);
+    });
+  }
+
+  void _goAlong(LatLng here) => _fit([here], zoom: LiveWay.instance.state?.way.mode == 'WALK' ? 17 : 15.5);
+
+  /// They moved, left the way, arrived, or it ended.
+  void _onLive() {
+    if (!mounted) return;
+    final live = LiveWay.instance, s = live.state, track = live.track, was = _liveAt;
+    _liveAt = s?.at;
+    if (was != null && s != null && was != s.at && _viewMode == ViewMode.way) {
+      if (s.at == Follow.there) unawaited(HapticFeedback.mediumImpact());
+      if (s.at == Follow.off) unawaited(HapticFeedback.lightImpact());
+    }
+    setState(() {
+      if (s == null || track == null || s.at == Follow.there) {
+        _liveLines = const {};
+      } else {
+        final (behind, ahead) = track.cut(s.along);
+        _liveLines = _lines.live(behind, ahead);
+      }
+    });
+    if (_viewMode != ViewMode.way) return;
+    if (!live.isOn) return _show(ViewMode.overview);
+    if (s?.here case final here? when _alongside && s!.at != Follow.there) _goAlong(here);
+  }
+
+  Future<void> _newWay() async {
+    if (!await LiveWay.instance.again() && mounted) _say('No new way just now. This one stays on the map', bad: true);
   }
 
   /// The strongest zone the way on the card leads through now; [except] is told on the card already.
   ZoneV2? _riskOnWay({ZoneV2? except}) {
-    final leg = _wayMode == 'WALK' ? _way.walk : _way.drive;
+    final leg = _way.leg(_wayMode);
     if (leg == null || !leg.onRoad) return null;
     final store = ZonesV2Store.instance;
     if (_wayRisk?.leg != leg || _wayRisk?.zones != store.revision.value) {
@@ -1100,10 +1196,13 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
     return zone?.id == except?.id ? null : zone;
   }
 
-  void _pickWayMode(String mode) => setState(() {
-    _wayMode = mode;
-    _wayLines = _lines.way(mode == 'WALK' ? _way.walk : _way.drive);
-  });
+  void _pickWayMode(String mode) {
+    setState(() {
+      _wayMode = mode;
+      _wayLines = _linesOfWay();
+    });
+    if (_spot case final s? when _forWay) unawaited(_compare(s.at));
+  }
 
   // ----------------------------------------------------------------------------------------------- what is open
 
@@ -1350,9 +1449,10 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
     final s = _spot;
     if (s == null) return;
     setState(() => _forWay = _cardWay = true);
-    final leg = _wayMode == 'WALK' ? _way.walk : _way.drive, here = _currentPosition;
+    final leg = _way.leg(_wayMode), here = _currentPosition;
     if (leg == null || here == null) return unawaited(_loadWay(s.at, asked: true));
     _fitUnderCard([here, s.at, ...leg.line]);
+    unawaited(_compare(s.at));
   }
 
   /// "Directions" was pressed somewhere in the app.
@@ -2261,6 +2361,7 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
       final from = _down;
       if (from == null || (e.position - from).distance < 24) return;
       _down = null;
+      _alongside = false;
       _makeRoom();
     },
     child: _googleMap(),
@@ -2288,7 +2389,7 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
       ..._shownRouteMarkers(),
       if (_showOwnDot) _ownMarker(),
     },
-    polylines: {if (_dayStops == null && _layers.roads) ..._polylines, ..._wayLines, ..._shownRouteLines()},
+    polylines: {if (_dayStops == null && _layers.roads) ..._polylines, ..._wayLines, ..._shownRouteLines(), ..._liveLines},
     circles: {if (_layers.zones) ..._geofenceCircles, if (_showOwnDot) _ownAccuracyCircle()},
     polygons: _layers.zones ? _zonePolygons : const {},
     mapType: _layers.look.type,
@@ -2298,7 +2399,9 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
     zoomControlsEnabled: false,
     compassEnabled: false,
     mapToolbarEnabled: false,
-    onTap: (_) => _show(ViewMode.overview),
+    onTap: (_) {
+      if (_viewMode != ViewMode.way) _show(ViewMode.overview); // the way ends with its own button
+    },
     onLongPress: (at) => unawaited(_holdMap(at)),
     // A name printed on the map takes the tap for itself (onTap stays silent): without this an open card stayed, and
     // the place could not be opened.
@@ -2346,6 +2449,8 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (LiveWay.instance.state case final s? when _viewMode != ViewMode.way)
+          gap(WayChip(name: LiveWay.instance.spot?.name ?? 'the place', state: s, onTap: _openLive, onEnd: LiveWay.instance.end)),
         if (ShownRoute.current.value case final r?)
           gap(ShownRouteChip(route: r, onClose: () => ShownRoute.current.value = null)),
         if (_near.isNotEmpty || _layers.saved && _savedMarks.isNotEmpty)
@@ -2635,6 +2740,34 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
           onClear: _clearLayers,
           onClose: () => _show(ViewMode.overview),
         );
+      case ViewMode.way:
+        final live = LiveWay.instance, s = live.spot, now = live.state;
+        if (s == null || now == null) return const SizedBox.shrink();
+        final it = _onTrip(s), ahead = live.ahead;
+        return card(
+          WayBar(
+            name: s.name ?? 'the place',
+            state: now,
+            ahead: ahead,
+            paused: live.paused,
+            finding: live.finding,
+            onEnd: live.end,
+            onMaps: () => unawaited(openGoogleMaps(s.at, googleId: s.googleId, mode: now.way.mode)),
+            onNew: () => unawaited(_newWay()),
+            onResume: live.resume,
+            onZone: ahead == null ? null : () => showZoneSheet(context, ahead.zone),
+            onPlace: () {
+              live.end();
+              _openSpot(s);
+            },
+            onDone: it == null || it.mark == TripMark.done || !canMark(it, DateTime.now())
+                ? null
+                : () {
+                    live.end();
+                    unawaited(TripMarks.instance.set(context, it, TripMark.done));
+                  },
+          ),
+        );
       case ViewMode.zone:
         final a = _alert;
         if (a == null) return const SizedBox.shrink();
@@ -2660,7 +2793,12 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
               mode: _wayMode,
               onMode: _pickWayMode,
               onClose: _closeCard,
+              onChoice: (c) => setState(() {
+                _way = _way.taking(_wayMode, c.leg);
+                _wayLines = _linesOfWay();
+              }),
               onDirections: s.name == null ? null : _wayFromCard,
+              onStart: _currentPosition != null && (_way.leg(_wayMode)?.onRoad ?? false) ? () => unawaited(_startWay()) : null,
               adding: _adding,
               onAdd: () => unawaited(_addSpot(s)),
               onRemind: s.name == null ? null : () => unawaited(_remindAt(s)),

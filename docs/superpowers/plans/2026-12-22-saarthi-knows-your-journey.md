@@ -847,18 +847,21 @@ GuideBits?, trip: TripItem?)`.
   trip. Tests: `24 kinds come from near_kinds`; `turning on photo spots draws them`; `zones tonight uses the evening
   level`. Commit.
 
-### Task 6.5: Directions that follow
+### Task 6.5: The way you are on
 
-**Files:** `route_follower.dart` (no Flutter imports), `live_directions.dart`, `directions_bar.dart`; `near_v2.py`
-`POST /v2/route {from, to, mode, heading?}`; test `test/features/map/route_follower_test.dart`.
-**Interfaces:** `class RouteFollower { RouteFollower(RoutePlan main, {List<RoutePlan> others}); FollowState onFix(LocationFix
-f, DateTime now); }`; `FollowState { progressM, left, eta, OnRoute on, RoutePlan? switchTo, bool needNew }`.
+Changed on 24 December 2026: Google's terms (3.2.3 d) do not let its routes and its Android map be joined into turn by turn like
+Google Maps, nor its times be spoken (3.2.3 c). So the app shows what is its own, and turns and voice are one tap away in Google Maps.
 
-- [ ] Tests with recorded tracks: `35 m beside the road for three readings is off, one wild reading is not`; `poor accuracy 60
-  m allows 120 m`; `taking a known alternative switches without asking the server`; `at most one new route in 20 s`;
-  `standing still never asks`; `wandering for 5 min pauses and offers Resume`; `no internet keeps the last route with a
-  note`.
-- [ ] "Are you travelling to X?" once per journey through Task 4.7. Button "Open in Google Maps". Commit.
+**Files:** `route_follower.dart` (only sums), `live_way.dart`, `way_bar.dart`, `way_row.dart`, `place_card.dart`; `intel/routing.py`,
+`intel_v2.py` `POST /v2/route {from, to, mode}`.
+**Interfaces:** `RouteFollower(RoadLeg way, {to, others}).onFix(lat, lng, accuracy, at) -> FollowState {way, at: on|off|there, along,
+done, metresLeft, left, rough}`; `LiveWay.instance {start, end, resume, again, ahead}`; `WayChoice.ask(here, to, mode:)`.
+
+- [x] The ways to a place rated by the risk zones they lead through, "Safest" first, with the traffic of now by car.
+- [x] "Start": time and metres left, when they are there, the next risk zone on the way, arrival with "Done" for a stop of the trip.
+- [x] Off the way after three readings (35 m or twice the accuracy) and only while they move; a way that was offered is taken over at once;
+  a new one comes on a tap, at most one in 20 s; without internet the old one stays.
+- [x] Rests after 5 min beside the way or 15 min in one place, behind other apps and with the screen off. Commit.
 
 ### Task 6.6: Cell towers from country files
 

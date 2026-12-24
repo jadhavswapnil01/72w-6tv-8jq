@@ -92,12 +92,11 @@ def _thin(line: list[tuple[float, float]], keep: int = 160) -> list[list[float]]
     return [[round(a, 5), round(b, 5)] for a, b in pts]
 
 
-async def safest(s: AsyncSession, start: tuple[float, float], end: tuple[float, float], mode: str = "walk",
-                 at: Optional[datetime] = None) -> list[dict]:
-    """Routes scored for safety at `at`, safest first: [{label, minutes, km, exposure, worst, zones, line, via}]."""
-    at = at or datetime.now(timezone.utc)
+async def _ranked(s: AsyncSession, start: tuple[float, float], end: tuple[float, float], mode: str, at: datetime,
+                  traffic: bool = False) -> list[dict]:
+    """The ways there scored for safety at `at`, safest first, at most three, each with its label and its worst level."""
     gmode = GOOGLE_MODE.get(mode, "WALK")
-    found = await google.routes(start, end, gmode)
+    found = await google.routes(start, end, gmode, traffic=traffic)
     if not found:
         return []
     zones = await _zones_near(s, [r["line"] for r in found], at)
@@ -111,7 +110,7 @@ async def safest(s: AsyncSession, start: tuple[float, float], end: tuple[float, 
     if bad:
         z = next(z for z in zones if z.id == bad[0]["id"])
         for via in _detour_points(z, start, end):
-            alt = await google.routes(start, end, gmode, via=via, alternatives=False)
+            alt = await google.routes(start, end, gmode, via=via, alternatives=False, traffic=traffic)
             if not alt:
                 continue
             r = alt[0]
@@ -129,7 +128,24 @@ async def safest(s: AsyncSession, start: tuple[float, float], end: tuple[float, 
         if i == 0 and r is fastest:
             label = "Safest and fastest"
         worst_lvl = max((h["level"] for h in r["zones"]), key=lambda lv: WEIGHT.get(lv, 0), default=None)
-        out.append({"label": label, "minutes": max(1, round(r["seconds"] / 60)), "km": round(r["metres"] / 1000, 1),
-                    "exposure": round(r["exposure"]), "worst": worst_lvl, "zones": r["zones"][:3],
-                    "line": _thin(r["line"]), "via": list(r["via"]) if r["via"] else None})
+        out.append({**r, "label": label, "worst": worst_lvl})
     return out
+
+
+async def safest(s: AsyncSession, start: tuple[float, float], end: tuple[float, float], mode: str = "walk",
+                 at: Optional[datetime] = None) -> list[dict]:
+    """For a card in the chat, safest first: [{label, minutes, km, exposure, worst, zones, line, via}]."""
+    return [{"label": r["label"], "minutes": max(1, round(r["seconds"] / 60)), "km": round(r["metres"] / 1000, 1),
+             "exposure": round(r["exposure"]), "worst": r["worst"], "zones": r["zones"][:3],
+             "line": _thin(r["line"]), "via": list(r["via"]) if r["via"] else None}
+            for r in await _ranked(s, start, end, mode, at or datetime.now(timezone.utc))]
+
+
+async def ways(s: AsyncSession, start: tuple[float, float], end: tuple[float, float], mode: str) -> list[dict]:
+    """The ways there now for the map, with the traffic, safest first. The line keeps every bend: the phone compares the
+    traveller's position with it."""
+    from .geo.shapes import encode_polyline
+    from .trips.roads import thin
+    return [{"label": r["label"], "seconds": round(r["seconds"]), "metres": round(r["metres"]), "worst": r["worst"],
+             "zones": [h["id"] for h in r["zones"]], "poly": encode_polyline([(lng, lat) for lat, lng in thin(r["line"], 2000)])}
+            for r in await _ranked(s, start, end, mode, datetime.now(timezone.utc), traffic=True)]

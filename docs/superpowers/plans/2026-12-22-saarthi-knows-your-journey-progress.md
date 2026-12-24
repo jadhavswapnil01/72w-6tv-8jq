@@ -13,7 +13,7 @@
 | R3 Foundations (3.3) | 3.3.0 to 3.3.3 merged and live since 23 December 2026 (pull requests 24, 25, 26): flows, thumbs and what the owner asked for on the way. 3.3.4 (27) writes the whole answer first and its cards after it. The clock (28) and the server side of the developer section (29) are live since 24 December, its pages with 3.3.7 (30). 3.3.8 (31) brings the plan for a day, 3.3.9 (32) photos of sights, the numbered pins and the new judgement of areas |
 | R4 Saarthi understands (3.4) | Built and tested, pull request 34, live since 24 December. Behind the switch `understanding` (first only the developer), except the train ticket card, which everybody gets. Open: the two steps of 4.5 that need our own taught models on the phone |
 | R5 The new Trip page (3.5) | Done (5.1 to 5.6); the last part is in #37 |
-| R6 Map and live directions (3.6) | Under way: roads by zoom and day (6.1) the one place card (6.2), the journey sheet (6.3) and what the map shows (6.4) done |
+| R6 Map and live directions (3.6) | Under way: roads by zoom and day (6.1) the one place card (6.2), the journey sheet (6.3) what the map shows (6.4) and the way you are on (6.5) done |
 | R7 to R10 | Not started, but for the judgement of areas (7.1); each task is read again against the code before it begins |
 
 R2, task by task:
@@ -395,6 +395,16 @@ Each line: what was decided, why, and what it costs if it was wrong.
   and the button with the colours brings them back at once. Kinds near here are not searched again by themselves (each costs a request); they
   stand under "Used lately".
 - People: who shares their live location with one of the groups, asked again every minute while they are shown.
+
+**6.5 The way you are on**
+- Not built, because Google keeps it for its own apps on its Android map: turn by turn, voice, new ways that come by themselves, a map that
+  turns with the traveller. "Turns and voice in Google Maps" is on the bar. Google's Navigation kit is looked at again at its 1.0.
+- What is ours: the ways compared by risk zone, how far they are on it, the zone ahead with its distance, arrival, "Done".
+- "Are you travelling to X?" is not asked: Home and Trip have "Way to next" already, and each question costs one of four a day.
+- Tried with made-up walks and an inaccurate position: 300 of 300 along the way without a false word, 300 of 300 wrong turns noticed
+  (middle 78 m after the turn), 300 of 300 took another way that was offered and were followed there. Sitting 50 m beside it for ten minutes: 3 of 100
+  are told they left it.
+- By car the time counts the traffic, 1,100 requests a day (35,000 a month are free in India), after that without.
 
 ### The conversation (asked for on 24 December 2026)
 

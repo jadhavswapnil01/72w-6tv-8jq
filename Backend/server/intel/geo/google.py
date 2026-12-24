@@ -185,9 +185,9 @@ async def road_km(start: tuple[float, float], end: tuple[float, float], mode: st
 
 
 async def routes(start: tuple[float, float], end: tuple[float, float], mode: str = "WALK",
-                 via: Optional[tuple[float, float]] = None, alternatives: bool = True) -> list[dict]:
+                 via: Optional[tuple[float, float]] = None, alternatives: bool = True, traffic: bool = False) -> list[dict]:
     """Routes between two points, alternatives included: [{"line": [(lat, lng)], "metres", "seconds"}].
-    Cached a day; [] without a key."""
+    Cached a day, with the [traffic] of now (by car, inside its share a day) ten minutes; [] without a key."""
     key = server_key()
     if not key:
         return []
@@ -196,10 +196,16 @@ async def routes(start: tuple[float, float], end: tuple[float, float], mode: str
             "computeAlternativeRoutes": bool(alternatives and not via)}
     if via:
         body["intermediates"] = [ll(via)]
+    traffic = traffic and mode == "DRIVE"
+    if traffic:
+        body["routingPreference"] = "TRAFFIC_AWARE"
 
     async def fetch():
+        ask = body
+        if traffic and not await _allowed("traffic"):
+            ask = {k: v for k, v in body.items() if k != "routingPreference"}
         try:
-            resp = await client().post(ROUTES_URL, json=body, timeout=15, headers={
+            resp = await client().post(ROUTES_URL, json=ask, timeout=15, headers={
                 "X-Goog-Api-Key": key,
                 "X-Goog-FieldMask": "routes.polyline.encodedPolyline,routes.distanceMeters,routes.duration"})
             data = resp.json()
@@ -214,7 +220,7 @@ async def routes(start: tuple[float, float], end: tuple[float, float], mode: str
                             "seconds": _seconds(r.get("duration")) or 0})
         return out or None
 
-    got = await cache.cached(cache.key("routes", body), 86400, fetch, keep=lambda v: bool(v)) or []
+    got = await cache.cached(cache.key("routes", body), 600 if traffic else 86400, fetch, keep=lambda v: bool(v)) or []
     from .shapes import decode_polyline
     return [{"line": [(lat, lng) for lng, lat in decode_polyline(r["poly"])], "metres": r["metres"],
              "seconds": r["seconds"]} for r in got]
@@ -297,8 +303,8 @@ async def rail_line(start: tuple[float, float], end: tuple[float, float], leaves
 PLACES_URL = "https://places.googleapis.com/v1/places"
 MATRIX_URL = "https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix"
 # Calls a day this app allows itself, inside India's free monthly amounts: 35,000 plain searches of each kind, 7,000
-# with hours, phone and rating, 70,000 walking times.
-PER_DAY = {"near": 1100, "text": 1100, "near_full": 220, "text_full": 220, "walk": 2200, "place_full": 220}
+# with hours, phone and rating, 70,000 walking times, 35,000 ways with the traffic of now.
+PER_DAY = {"near": 1100, "text": 1100, "near_full": 220, "text_full": 220, "walk": 2200, "place_full": 220, "traffic": 1100}
 _PLAIN = ("id", "displayName", "location", "types", "primaryType", "businessStatus", "shortFormattedAddress")
 _FULL = ("currentOpeningHours.openNow", "currentOpeningHours.nextOpenTime", "currentOpeningHours.nextCloseTime",
          "nationalPhoneNumber", "rating", "userRatingCount", "priceLevel")

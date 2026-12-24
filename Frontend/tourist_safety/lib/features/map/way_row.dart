@@ -1,17 +1,19 @@
 // lib/features/map/way_row.dart
 //
 // The way from where the traveller is to a place, on its card: how long and how far, by car and on foot.
+import 'package:flutter/services.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme/tokens.dart';
 import '../../utils/app_colors.dart';
+import 'live_way.dart';
 import 'trip_roads.dart';
 
 /// How far and how long from where the traveller is to a stop, by car and on foot.
 @immutable
 class StopWay {
-  const StopWay({this.drive, this.walk, this.loading = false, this.noLocation = false, this.crow});
+  const StopWay({this.drive, this.walk, this.loading = false, this.noLocation = false, this.crow, this.choices = const {}});
 
   final RoadLeg? drive;
   final RoadLeg? walk;
@@ -21,16 +23,27 @@ class StopWay {
   /// "1.2 km north-east": all that is known when the road could not be asked for.
   final String? crow;
 
+  /// By mode, the safest first; only once they were asked for.
+  final Map<String, List<WayChoice>> choices;
+
   static const StopWay none = StopWay();
+
+  /// The way that is drawn for a mode.
+  RoadLeg? leg(String mode) => mode == 'WALK' ? walk : drive;
+
+  /// With [chosen] as the way for a mode, and what else there is.
+  StopWay taking(String mode, RoadLeg chosen, [List<WayChoice>? all]) =>
+      StopWay(drive: mode == 'WALK' ? drive : chosen, walk: mode == 'WALK' ? chosen : walk, choices: {...choices, mode: ?all});
 }
 
 /// Time and distance from here, with the mode that is drawn on the map. Tap a tile to draw that way.
 class WayRow extends StatelessWidget {
-  const WayRow({super.key, required this.way, required this.mode, required this.onMode});
+  const WayRow({super.key, required this.way, required this.mode, required this.onMode, this.onChoice});
 
   final StopWay way;
   final String mode;
   final ValueChanged<String> onMode;
+  final ValueChanged<WayChoice>? onChoice;
 
   @override
   Widget build(BuildContext context) {
@@ -40,7 +53,7 @@ class WayRow extends StatelessWidget {
     if (way.crow case final far?) {
       return _Strip(icon: Iconsax.cloud_cross, text: 'No connection for the road. It lies $far of you', color: const Color(0xFFEA7A12));
     }
-    final chosen = mode == 'WALK' ? way.walk : way.drive;
+    final chosen = way.leg(mode), choices = way.choices[mode] ?? const <WayChoice>[];
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 220),
       child: way.loading && way.drive == null && way.walk == null
@@ -74,13 +87,80 @@ class WayRow extends StatelessWidget {
                     ),
                   ],
                 ),
-                if (chosen != null)
+                if (choices.length > 1 && onChoice != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: AppSpacing.sm),
+                    child: Wrap(
+                      spacing: AppSpacing.sm,
+                      runSpacing: AppSpacing.sm,
+                      children: [for (final c in choices) _ChoicePill(c, selected: identical(c.leg, chosen), onTap: () => onChoice!(c))],
+                    ),
+                  )
+                else if (chosen != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 6, left: 2),
                     child: Text('From where you are now', style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary)),
                   ),
               ],
             ),
+    );
+  }
+}
+
+/// "Safest, 18 min": one of the ways there.
+class _ChoicePill extends StatelessWidget {
+  const _ChoicePill(this.choice, {required this.selected, required this.onTap});
+
+  final WayChoice choice;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    const blue = Color(0xFF1A73E8);
+    final (icon, color) = switch (choice.worst) {
+      null => (Iconsax.shield_tick, AppColors.successText),
+      'caution' => (Iconsax.info_circle, AppColors.warningText),
+      _ => (Iconsax.warning_2, AppColors.errorText),
+    };
+    return Semantics(
+      button: true,
+      selected: selected,
+      label:
+          '${choice.label}, ${choice.leg.timeText ?? choice.leg.distanceText}, ${choice.worst == null ? 'no risk zone' : 'leads through a zone: ${choice.worst}'}',
+      excludeSemantics: true,
+      child: Material(
+        color: selected ? blue.withValues(alpha: 0.1) : Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: AppRadii.pillAll,
+          side: BorderSide(color: selected ? blue : AppColors.border, width: selected ? 1.5 : 1),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onTap();
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 16, color: color),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    '${choice.label}  ·  ${choice.leg.timeText ?? choice.leg.distanceText}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

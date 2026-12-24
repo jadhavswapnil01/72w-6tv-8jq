@@ -373,6 +373,35 @@ async def near_places(lat: float = Query(..., ge=-90, le=90), lng: float = Query
             "credit": "Google Maps" if any(p.source == "google" for p in got.places) else None}
 
 
+class RouteIn(BaseModel):
+    start: tuple[float, float] = Field(alias="from")        # lat, lng
+    end: tuple[float, float] = Field(alias="to")
+    mode: Literal["walk", "drive"] = "walk"
+
+    @field_validator("start", "end")
+    @classmethod
+    def _on_earth(cls, v: tuple[float, float]) -> tuple[float, float]:
+        if not (-90 <= v[0] <= 90 and -180 <= v[1] <= 180):
+            raise ValueError("lat, lng")
+        return v
+
+
+@router.post("/route")
+async def ways_there(body: RouteIn, user: Tourist = Depends(get_current_user), s: AsyncSession = Depends(intel_db.get_session)):
+    """Up to three ways between two points as they are now, rated by the risk zones they lead through, the safest first. Neither
+    point is written down."""
+    _ready()
+    from ..intel import routing
+    from ..intel.cities import km
+    from ..intel.common import cache
+    if await cache.incr_window(f"intel:route:rl:{_uid(user)}:{datetime.now(timezone.utc):%Y%m%d%H}", 3700) > 60:
+        raise HTTPException(429, "Too many ways asked for; try again later.")
+    far = km(*body.start, *body.end)
+    if far > (40 if body.mode == "walk" else 900):
+        return {"ways": []}
+    return {"ways": await routing.ways(s, body.start, body.end, body.mode)}
+
+
 class ChatPoint(BaseModel):
     lat: float = Field(..., ge=-90, le=90)
     lng: float = Field(..., ge=-180, le=180)

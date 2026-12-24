@@ -482,16 +482,15 @@ Safety (zones now, tonight) · People (group) · Look (traffic, satellite, hills
 | Way | Verdict |
 |---|---|
 | Google's Navigation kit for Flutter | Real turn by turn, free reroutes, 7,000 destinations a month free. But "beta until 1.0", its makers advise against using it with the map package we have, own terms screen, no walking routes by token. Look again at 1.0 |
-| **Our own follower on our map with Google's Routes service** | Fits the design; walking, two-wheeler and car; 70,000 plain and 35,000 traffic routes free a month. **Chosen** |
-| Hand over to Google Maps | One button "Open in Google Maps" for spoken directions. Kept as an extra |
+| **The way on our map, with what only we know** | Safest and fastest way, how much is left, the risk zone ahead, arrival; walking and car; 70,000 plain and 35,000 traffic routes free a month. **Chosen** |
+| Hand over to Google Maps | One button for turns and voice. Part of the design, not an extra: [Google's terms](https://cloud.google.com/maps-platform/terms) (3.2.3) keep turn by turn on its Android map, and its times read aloud, for its own apps |
 
-The phone compares each position with the route: outside 35 m (or twice the accuracy) for three readings in a row, or
-15 seconds, means another road was taken. If it is one of the alternatives already known, the app switches at once;
-otherwise it asks for a new route in the direction of travel, at most every 20 seconds. Times refresh with traffic
-every five minutes. Without internet the last route stays with a clear note.
+The phone compares each position with the way: outside 35 m (or twice the accuracy) for three readings in a row, or 15 seconds, while
+they move, means another road was taken. If it is one of the ways offered, that one is taken over at once; otherwise the bar says "Off
+this way" and a tap brings a new one from there. Without internet the last way stays.
 
-"Are you travelling to X?" is asked once per journey; speed towards the next stop starts it quietly. Slow, turning
-movement means roaming: directions pause and offer to resume.
+Nobody is asked whether they travel: "Way to next" stands on Home and Trip, and "Start" begins it. Strolling beside the way for five
+minutes, or fifteen minutes in one place, pauses it; the position is only read while the map shows.
 
 ---
 
