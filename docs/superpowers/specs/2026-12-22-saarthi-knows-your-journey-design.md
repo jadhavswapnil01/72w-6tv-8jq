@@ -729,6 +729,28 @@ interface, with an older package as plan B.
 OpenStreetMap data in our own style, with its credit readable in a corner of the map. Music only with a licence that lets users publish it, plus "no sound". No ticket
 numbers, no exact home or stay. While the trip is running the app suggests posting a place after leaving it.
 
+**As built (25 December 2026).**
+
+- **Scenes.** `lib/features/flex/scene.dart`: a scene is a list of layers with moments in it; the same painter draws the
+  preview, the picture and every frame of a film. The fourteen families stand in `templates/`, each in three to five looks,
+  as story and post, still or moving. A template that a trip cannot fill (one place has no route) is not offered.
+- **Maps.** The phone carries one small drawing of the country (Natural Earth, public domain, 126 KB); the streets of a town
+  come from OpenStreetMap through `GET /v2/flex/map` with its credit on the picture. No border of a country or state is
+  drawn. Lines of Google's routes never stand on it: ways are slightly bent lines from place to place.
+- **What a photo knows** is read once by the phone (`packages/saarthi_core`, media/) and kept in its own small database that
+  goes with the account. A place is "measured" only when the camera wrote it down; otherwise it is "worked out" from where
+  the trip was. A camera whose clock is hours off is noticed and corrected.
+- **What is on it** is seen on the phone: sharpness, light and colours by our own measures, faces with eyes and smile and
+  about 400 labels by the two small ML Kit models that Google Play services keep. Without them the plain facts choose.
+- **The choice** can be explained ("Sharp, eyes open, golden light") and changed with a tap. Papers, screens, blurred twins
+  and closed eyes are never taken by themselves.
+- **Out.** A file is painted anew from pixels; its name says nothing. A test holds that (`an exported file carries no
+  place`). Films are written by an encoder of our own on Android's MediaCodec, because the two packages looked at were
+  either two years or eight days old. Instagram's own story button wants a Facebook app id, which is left out on purpose:
+  pictures go through Android's normal share.
+- **Photo permission.** Optional: without it one picks photos by hand. "Selected photos only" works. If the app is ever
+  published in Google Play, its photo policy asks for a declaration why it needs to see the gallery.
+
 ---
 
 ## 19. Photo ideas for every stop

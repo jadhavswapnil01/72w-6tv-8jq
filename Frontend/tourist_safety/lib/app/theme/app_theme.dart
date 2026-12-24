@@ -353,5 +353,9 @@ void registerFontLicenses() {
   LicenseRegistry.addLicense(() async* {
     final license = await rootBundle.loadString('assets/fonts/Inter-OFL.txt');
     yield LicenseEntryWithLineBreaks(const ['Inter'], license);
+    // The letters of the pictures that are made of a trip.
+    for (final (name, file) in const [('Caveat', 'Caveat'), ('Bebas Neue', 'BebasNeue'), ('DM Serif Display', 'DMSerifDisplay'), ('Space Mono', 'SpaceMono')]) {
+      yield LicenseEntryWithLineBreaks([name], await rootBundle.loadString('assets/fonts/$file-OFL.txt'));
+    }
   });
 }

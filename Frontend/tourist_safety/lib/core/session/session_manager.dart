@@ -126,7 +126,8 @@ class SessionManager {
     final dbDir = Directory(await getDatabasesPath());
     if (await dbDir.exists()) {
       await for (final entity in dbDir.list()) {
-        if (entity is File && p.basename(entity.path).startsWith('chat_')) await entity.delete();
+        final name = p.basename(entity.path);
+        if (entity is File && (name.startsWith('chat_') || name.startsWith('photo_book'))) await entity.delete();
       }
     }
     final voice = Directory(p.join((await getApplicationSupportDirectory()).path, 'chat_voice'));

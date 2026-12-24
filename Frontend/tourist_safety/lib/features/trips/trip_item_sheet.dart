@@ -10,6 +10,8 @@ import '../../app/theme/tokens.dart';
 import '../../core/ui/glance.dart';
 import '../../core/ui/presentation.dart';
 import '../../utils/app_colors.dart';
+import '../flex/maker_scope.dart';
+import '../flex/telling.dart';
 import '../map/way_on_map.dart';
 import '../reminders/place_reminders.dart' show ReminderReach;
 import '../reminders/reminders_screen.dart' show ReminderPlace, showReminderSheet;
@@ -162,6 +164,16 @@ class _TripItemSheetState extends State<TripItemSheet> {
               icon: const Icon(Iconsax.edit_2, size: 16),
               label: const Text('Change'),
             ),
+            // Only once they have left it: a picture says where somebody is.
+            if (item.kind == ItemKind.visit && item.mark != TripMark.skipped && item.mark != TripMark.missed && isOver(item, DateTime.now()))
+              FilledButton.tonalIcon(
+                onPressed: () {
+                  Navigator.pop(context);
+                  unawaited(context.push(Routes.flex, extra: MakerArgs([Scope(item.label, Telling.place(item))])));
+                },
+                icon: const Icon(Iconsax.gallery, size: 16),
+                label: const Text('Story or post'),
+              ),
             if (spot?.placeId != null && spot?.cityId != null)
               FilledButton.tonalIcon(
                 onPressed: () {

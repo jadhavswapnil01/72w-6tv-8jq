@@ -1361,6 +1361,8 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
         unawaited(_findNear(NearKind.hotel));
       case FaceDo.add:
         _openSearch();
+      case FaceDo.show:
+        unawaited(context.push(Routes.flex));
       case FaceDo.ask:
         if (f.ask case final q?) AssistantScreen.ask(context, q);
     }

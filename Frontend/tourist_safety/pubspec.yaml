@@ -1,7 +1,7 @@
 name: tourist_safety
 description: "Saarthi - your travel companion: explore, plan and stay safe."
 publish_to: 'none'
-version: 3.7.0+46
+version: 4.0.0+47
 
 environment:
   sdk: ^3.12.0
@@ -115,6 +115,11 @@ flutter:
     - assets/icons/
     - assets/
     - assets/fonts/Inter-OFL.txt
+    - assets/fonts/Caveat-OFL.txt
+    - assets/fonts/BebasNeue-OFL.txt
+    - assets/fonts/DMSerifDisplay-OFL.txt
+    - assets/fonts/SpaceMono-OFL.txt
+    - assets/flex/
 
   fonts:
     - family: Inter
@@ -125,4 +130,19 @@ flutter:
         - asset: assets/fonts/Inter-SemiBold.ttf
           weight: 600
         - asset: assets/fonts/Inter-Bold.ttf
+          weight: 700
+    # For pictures of a trip (features/flex).
+    - family: Caveat
+      fonts:
+        - asset: assets/fonts/Caveat-Bold.ttf
+          weight: 700
+    - family: Bebas Neue
+      fonts:
+        - asset: assets/fonts/BebasNeue-Regular.ttf
+    - family: DM Serif Display
+      fonts:
+        - asset: assets/fonts/DMSerifDisplay-Regular.ttf
+    - family: Space Mono
+      fonts:
+        - asset: assets/fonts/SpaceMono-Bold.ttf
           weight: 700

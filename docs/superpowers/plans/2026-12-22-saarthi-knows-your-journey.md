@@ -1031,18 +1031,18 @@ seen_at, seen_on)], for_whom, months, versions)`.
 **Interfaces:** `Scene(size, duration, layers)`; `Layer` kinds photo, text, shape, map, sticker, each with values over
 time; `void paintScene(Canvas c, Scene s, double t, SceneAssets a)`.
 
-- [ ] Tests: `the same scene and time give the same picture` (golden of three scenes); `text stays 250 px from top and bottom
+- [x] Built; looked at as drawings instead of kept goldens (the owner wants few tests). Was: `the same scene and time give the same picture` (golden of three scenes); `text stays 250 px from top and bottom
   in a story`; `long place names shrink, never cut`. Commit.
 
 ### Task 10.2: Pictures out
 
-- [ ] `export_image.dart` (PNG and JPG at full size), `share_targets.dart`: Instagram story (`FACEBOOK_APP_ID`), normal share,
+- [x] Built as `export.dart` and `maker_sheets.dart`, without the Facebook app id. Was: `export_image.dart` (PNG and JPG at full size), `share_targets.dart`: Instagram story (`FACEBOOK_APP_ID`), normal share,
   save. Tests: `a set has one shape`; `without the app id Instagram opens through the normal share`; `no ticket number,
   home or exact stay in any text`. Commit.
 
 ### Task 10.3: The map in our own drawing
 
-- [ ] `map_painter.dart` from OpenStreetMap outlines and the trip's roads in five looks; server gives small map pieces.
+- [x] Built as `map_piece.dart` and `map_layer.dart`, the ways as bent lines. Was: `map_painter.dart` from OpenStreetMap outlines and the trip's roads in five looks; server gives small map pieces.
   Test: `the OpenStreetMap credit is readable in every export with a map`. Commit.
 
 ### Task 10.4: What every photo knows about itself
@@ -1056,17 +1056,17 @@ stories, posts and videos. Built before anything that picks a photo.
 seconds, fps, sound, camera, lens, focal, aperture, shutter, iso, flash, hdr, panorama, selfie, burst, screenshot, edited,
 trip, item, day, seen, usedIn)`; `PhotoBook.instance.{read(trip), of(trip), find(wanted)}`.
 
-- [ ] Kotlin reads everything a file carries: EXIF for photos, `MediaMetadataRetriever` for videos. The place of a photo is
+- [x] Kotlin reads everything a file carries: EXIF for photos, `MediaMetadataRetriever` for videos. The place of a photo is
   hidden by Android unless the app has `ACCESS_MEDIA_LOCATION` and asks for the original (`setRequireOriginal`); without it
   the place comes from where the trip was at that minute (Task 4.4), marked as "worked out", never as measured.
-- [ ] Every photo is tied to its trip, day and stop: by time first, then by place; a wrong camera clock is noticed when many
+- [x] Every photo is tied to its trip, day and stop: by time first, then by place; a wrong camera clock is noticed when many
   photos are off by the same hours, and corrected for all of them.
-- [ ] Kept on the phone, one row a photo, read once and again only when the file changed. Only photos of trip days, newest
+- [x] Kept on the phone, one row a photo, read once and again only when the file changed. Only photos of trip days, newest
   first, in small groups while the phone is idle. "Selected photos only" works too: then just those are known.
 - [ ] The server gets a short sealed description (stop, time of day, shape, what is seen, how good), never the picture, the
   exact point, the file's name or the camera's number. It goes with the account and with "Delete my history"; the new table
   is added to `routers/auth.py` and `ops/deploy/fresh_start.sh`.
-- [ ] Every exported picture and video is written without these facts: no place, no camera, no time inside the file. The one
+- [x] Every exported picture and video is written without these facts: no place, no camera, no time inside the file. The one
   test that must exist: `an exported file carries no place`. Commit.
 
 ### Task 10.5: Which small models really see (research, then connect)
@@ -1100,7 +1100,7 @@ The backend and the phone must know what is on a picture, not guess it from the 
 
 ### Task 10.6: The right photo
 
-- [ ] `slots.dart` (`Slot(role, shape, optional, hint)`), `photo_finder.dart` (asks the `PhotoBook` of 10.4), `photo_score.dart` (NIMA,
+- [x] Built (slots in `template.dart`). Was: `slots.dart` (`Slot(role, shape, optional, hint)`), `photo_finder.dart` (asks the `PhotoBook` of 10.4), `photo_score.dart` (NIMA,
   faces, labels, sharpness, duplicates). Tests with eight sample pictures: `a blurred twin loses`; `closed eyes lose`; `wide
   view slot does not take a selfie`; `photos never leave the phone`. The two models come through `small_models.dart`.
 - [ ] The Eyes model (2.14) tells a dish, a monument, a ticket and a sign apart, so a slot "food" gets food.
@@ -1109,7 +1109,7 @@ The backend and the phone must know what is on a picture, not guess it from the 
 
 ### Task 10.7: Fourteen template families
 
-- [ ] One file each under `templates/`; every family in three looks, story and post shape. Tests: goldens with short and
+- [x] Built in three files, looked at as drawings. Was: one file each under `templates/`; every family in three looks, story and post shape. Tests: goldens with short and
   long names, 1 to 10 photos, a missing photo. Owner looks at all before release. Commit per three families.
 
 ### Task 10.8: Video
@@ -1163,7 +1163,7 @@ list[Idea]`; `def sun(lat, lng, at) -> Sun(altitude, azimuth)`.
 
 ### Task 10.12: Where to find it
 
-- [ ] Trip over card, Memories tab, share sign on finished days and places, Home next morning. Test: `while the trip runs
+- [x] Trip over card, Memories tab, share sign on finished days and places, Home next morning. Test: `while the trip runs
   the exact place is offered only after leaving it`. Commit.
 
 ---

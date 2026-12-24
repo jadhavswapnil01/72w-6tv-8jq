@@ -15,6 +15,7 @@ import 'package:tourist_safety/core/ui/shared_avatar.dart';
 import 'package:tourist_safety/features/chat/chat_service.dart';
 import 'package:tourist_safety/features/guide/city_guide_card.dart';
 import 'package:tourist_safety/features/decisions/decisions.dart';
+import 'package:tourist_safety/features/flex/flex_doors.dart';
 import 'package:tourist_safety/features/decisions/decisions_card.dart';
 import 'package:tourist_safety/features/safety/checkin_ui.dart';
 import 'package:tourist_safety/features/home/now_card.dart';
@@ -339,6 +340,8 @@ Future<void> _refreshAll() async {
                     const DecisionsCard(),
                     // The few things that matter in the next hours: a zone, the weather turning, Plan B.
                     const NowCard(),
+                    // The morning after a day out, and after a trip: theirs to show.
+                    const LastDayCard(),
                     Entrance(order: 1, child: _sectionTitle('Quick actions', Iconsax.flash_1)),
                     TourSpot(
                       Spots.actions,

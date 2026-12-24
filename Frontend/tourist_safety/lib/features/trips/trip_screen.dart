@@ -424,6 +424,8 @@ class _TripScreenState extends State<TripScreen> {
         if (f.item case final it?) unawaited(_open(it));
       case FaceDo.wake:
         if (f.item case final it?) unawaited(wakeBefore(context, it));
+      case FaceDo.show:
+        unawaited(context.push(Routes.flex));
       case FaceDo.ask:
         if (f.ask case final q?) AssistantScreen.ask(context, q);
       case FaceDo.bed:
@@ -718,6 +720,8 @@ class _TripScreenState extends State<TripScreen> {
       now: now,
       onOpen: _open,
       onTrips: () => unawaited(_trips()),
+      trip: trip.id,
+      name: trip.named ? trip.title : null,
     ),
   };
 

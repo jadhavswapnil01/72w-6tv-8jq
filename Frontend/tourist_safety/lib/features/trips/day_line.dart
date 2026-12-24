@@ -311,13 +311,16 @@ class AddLine extends StatelessWidget {
 
 /// The title of a part of the page, with what there is to say about it in short.
 class PartTitle extends StatelessWidget {
-  const PartTitle(this.title, {super.key, this.note, this.done = false});
+  const PartTitle(this.title, {super.key, this.note, this.done = false, this.end});
 
   final String title;
   final String? note;
 
   /// Everything of it is behind them.
   final bool done;
+
+  /// Something to do with it.
+  final Widget? end;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -337,6 +340,7 @@ class PartTitle extends StatelessWidget {
         ),
         if (note != null)
           TripChip(note!, icon: done ? Icons.check_rounded : null, color: done ? AppColors.successText : AppColors.primary),
+        ?end,
       ],
     ),
   );

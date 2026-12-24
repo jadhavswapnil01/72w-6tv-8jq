@@ -52,6 +52,10 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.11.0")
     implementation("com.google.android.gms:play-services-location:21.4.0")
     implementation("androidx.work:work-runtime-ktx:2.12.0")
+    implementation("androidx.exifinterface:exifinterface:1.4.2")
+    // Google's own small models, kept by Play services: whose eyes are open, and what is on a photo.
+    implementation("com.google.android.gms:play-services-mlkit-face-detection:17.1.0")
+    implementation("com.google.android.gms:play-services-mlkit-image-labeling:16.0.8")
 
     testImplementation("org.jetbrains.kotlin:kotlin-test")
     // android.jar only stubs org.json; the real one lets the JSON codecs run on the JVM.

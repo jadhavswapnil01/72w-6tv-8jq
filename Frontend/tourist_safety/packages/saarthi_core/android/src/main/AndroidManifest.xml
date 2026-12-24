@@ -30,8 +30,18 @@
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
 
-    <!-- Which payment apps are there (PayApps). -->
+    <!-- Photos of a trip (media/PhotoShelf): asked for only when somebody lets Saarthi look for them itself. Without them the
+         system's own picker hands over what they choose. ACCESS_MEDIA_LOCATION: the place inside a photo. -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
+
+    <!-- Which payment apps are there (PayApps), and where a story can go (MediaOut). -->
     <queries>
+        <package android:name="com.instagram.android" />
+        <package android:name="com.whatsapp" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="upi" />
@@ -101,5 +111,10 @@
         <receiver
             android:name="com.example.saarthi_core.reminders.PlaceReminderReceiver"
             android:exported="false" />
+
+        <!-- Play services fetches these two small models with the app, so that photos can be looked at on the phone. -->
+        <meta-data
+            android:name="com.google.mlkit.vision.DEPENDENCIES"
+            android:value="face,ica" />
     </application>
 </manifest>

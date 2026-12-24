@@ -1,0 +1,89 @@
+package com.example.saarthi_core.media
+
+import android.app.Activity
+import android.content.Context
+import android.net.Uri
+import android.view.WindowManager
+import io.flutter.plugin.common.BinaryMessenger
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.concurrent.Executors
+
+/** Photos in, pictures and films out (saarthi_core/media). A film has a thread of its own, because its graphics context belongs to one. */
+internal class MediaChannel(private val context: Context, messenger: BinaryMessenger) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val projector = Executors.newSingleThreadExecutor { Thread(it, "saarthi-film") }.asCoroutineDispatcher()
+    private var film: FilmWriter? = null
+    private val eyes = PhotoEyes()
+
+    /** The screen, while there is one: a film is only drawn while it is on. */
+    var activity: Activity? = null
+
+    private val channel = MethodChannel(messenger, "saarthi_core/media").also { c ->
+        c.setMethodCallHandler { call, result ->
+            scope.launch {
+                try {
+                    result.success(answer(call))
+                } catch (_: NoSuchMethodException) {
+                    result.notImplemented()
+                } catch (e: Throwable) {            // also OutOfMemoryError: a picture that is too large is said, not the end of the app
+                    result.error("media", "${e.javaClass.simpleName}: ${e.message}", null)
+                }
+            }
+        }
+    }
+
+    private suspend fun answer(call: MethodCall): Any? {
+        fun long(name: String) = call.argument<Number>(name)!!.toLong()
+        fun int(name: String) = call.argument<Number>(name)!!.toInt()
+        fun text(name: String) = call.argument<String>(name)!!
+        val film = call.argument<Boolean>("film") == true
+        return when (call.method) {
+            "access" -> PhotoShelf.access(context)
+            "there" -> MediaOut.there(context, call.argument<List<String>>("apps")!!)
+            "send" -> MediaOut.send(context, text("app"), call.argument<List<String>>("paths")!!, text("mime"))
+            "list" -> withContext(Dispatchers.IO) { PhotoShelf.list(context, long("from"), long("until"), int("limit")) }
+            "facts" -> withContext(Dispatchers.IO) { PhotoShelf.facts(context, Uri.parse(text("uri")), film) }
+            "picture" -> withContext(Dispatchers.IO) {
+                PhotoShelf.picture(context, Uri.parse(text("uri")), film, int("side"), call.argument<Number>("at")?.toLong() ?: 0)
+            }
+            "look" -> withContext(Dispatchers.Default) { eyes.look(context, Uri.parse(text("uri")), film, call.argument<Number>("at")?.toLong() ?: 0) }
+            "jpeg" -> withContext(Dispatchers.IO) { MediaOut.jpeg(call.argument<ByteArray>("pixels")!!, int("width"), int("height"), text("path"), int("quality")) }.let { null }
+            "keep" -> withContext(Dispatchers.IO) { MediaOut.keep(context, text("path"), text("name"), text("mime")) }
+            "room" -> context.cacheDir.usableSpace
+            "awake" -> activity?.window?.run {
+                if (call.arguments == true) addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }.let { null }
+            "film.start" -> withContext(projector) {
+                this@MediaChannel.film?.cancel()
+                this@MediaChannel.film = FilmWriter(text("path"), int("width"), int("height"), int("fps"), int("bitrate"), call.argument<String>("music"))
+            }.let { null }
+            "film.frame" -> withContext(projector) { checkNotNull(this@MediaChannel.film) { "no film" }.frame(call.arguments as ByteArray) }.let { null }
+            "film.finish" -> withContext(projector) {
+                val it = checkNotNull(this@MediaChannel.film) { "no film" }
+                this@MediaChannel.film = null
+                it.finish()
+            }.let { null }
+            "film.cancel" -> withContext(projector) {
+                this@MediaChannel.film?.cancel()
+                this@MediaChannel.film = null
+            }.let { null }
+            else -> throw NoSuchMethodException(call.method)
+        }
+    }
+
+    fun close() {
+        channel.setMethodCallHandler(null)
+        scope.cancel()
+        projector.executor.execute { film?.cancel() }
+        projector.close()
+        eyes.close()
+    }
+}

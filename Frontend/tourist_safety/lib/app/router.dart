@@ -10,6 +10,8 @@ import '../core/deeplinks/deep_link_service.dart';
 import '../features/best_plans/best_plan_page.dart';
 import '../features/best_plans/best_plans.dart' show ReadyPlan;
 import '../features/best_plans/best_plans_page.dart';
+import '../features/flex/flex_page.dart';
+import '../features/flex/maker_scope.dart';
 import '../features/dev/console/answers_page.dart';
 import '../features/dev/console/console_screen.dart';
 import '../features/dev/console/switches_page.dart';
@@ -445,6 +447,10 @@ GoRouter buildRouter(AuthState auth) {
             ),
           ),
         ],
+      ),
+      screen(
+        Routes.flex,
+        (state) => FlexPage(args: state.extra is MakerArgs ? state.extra! as MakerArgs : null, trip: state.uri.queryParameters['trip']),
       ),
       // From a place notification's "Listen": the same tour, read aloud as soon as it is ready.
       screen('/tour/:placeId/listen', (state) {

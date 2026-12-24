@@ -13,6 +13,8 @@ import '../../core/ui/glance.dart';
 import '../../core/ui/motion.dart';
 import '../../core/ui/place_picture.dart';
 import '../../utils/app_colors.dart';
+import '../flex/flex_doors.dart';
+import '../flex/maker_scope.dart';
 import '../guide/guide_sheets.dart' show CategoryBand;
 import '../guide/sight_pictures.dart';
 import 'day_line.dart';
@@ -21,7 +23,10 @@ import 'trip_next_up.dart';
 import 'trip_plan.dart';
 
 class MemoriesPart extends StatelessWidget {
-  const MemoriesPart({super.key, required this.days, required this.today, required this.now, required this.onOpen, this.onTrips});
+  const MemoriesPart({super.key, required this.days, required this.today, required this.now, required this.onOpen, this.onTrips, this.trip, this.name});
+
+  /// The trip's id, and its name when they gave it one.
+  final String? trip, name;
 
   /// In the order they are shown.
   final List<(DateTime?, List<TripItem>)> days;
@@ -43,6 +48,7 @@ class MemoriesPart extends StatelessWidget {
       for (final (_, its) in behind)
         for (final i in its) i.id: i,
     }.values;
+    MakerArgs show(DateTime? day) => MakerArgs.trip(all, now: now, trip: trip, name: name, named: name != null, day: day);
     int of(ItemKind k) => all.where((i) => i.kind == k).length;
     var order = 0;
     return Column(
@@ -77,6 +83,10 @@ class MemoriesPart extends StatelessWidget {
               if (of(ItemKind.stay) case final n when n > 0) Glance(Icons.hotel_outlined, 'Stays', '$n'),
             ]),
           ),
+        if (behind.isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.md),
+          Entrance(order: order++, child: FlexDoor(args: show(null))),
+        ],
         for (final (d, its) in behind) ...[
           PartTitle(
             d == null
@@ -89,6 +99,9 @@ class MemoriesPart extends StatelessWidget {
                     },
                     ?dayCities(its),
                   ].join('  ·  '),
+            end: d == null || behind.length < 2 || !its.any((i) => i.kind == ItemKind.visit)
+                ? null
+                : FlexSign(args: () => show(d), label: 'Show this day'),
           ),
           Entrance(
             order: order++,
