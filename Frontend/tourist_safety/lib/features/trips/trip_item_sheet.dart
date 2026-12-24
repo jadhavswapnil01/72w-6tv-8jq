@@ -15,6 +15,7 @@ import '../reminders/place_reminders.dart' show ReminderReach;
 import '../reminders/reminders_screen.dart' show ReminderPlace, showReminderSheet;
 import 'rail.dart';
 import 'rail_card.dart';
+import 'trip_day.dart';
 import 'trip_next_up.dart';
 import 'trip_plan.dart';
 import 'trip_widgets.dart';
@@ -147,6 +148,12 @@ class _TripItemSheetState extends State<TripItemSheet> {
                 label: const Text('Skip'),
               ),
             ],
+            if (!widget.readOnly && item.mark == null && !keepsTime(item))
+              FilledButton.tonalIcon(
+                onPressed: () => Navigator.pop(context, 'move'),
+                icon: const Icon(Iconsax.calendar_1, size: 16),
+                label: const Text('Move'),
+              ),
             if (!widget.readOnly)
               FilledButton.tonalIcon(
               onPressed: () => Navigator.pop(context, 'edit'),

@@ -322,6 +322,37 @@ Each line: what was decided, why, and what it costs if it was wrong.
 - No app tests were written for the page (owner's rule); it was drawn at 412 and 320 px, light and dark, text 1.0 and 1.6, and the card
   in thirteen situations.
 
+- Rows of the page get no swipes: the tabs change by sideways swipes. "Move" is on the card of a place, holding a place opens the editor.
+- One editor for the plans of the chat and the days of the trip. What is taken out of a day goes to "Any day": nothing is lost.
+- New times for the rest of today: another order comes before leaving something out, and what they added themselves is left out last. The
+  phone has new times at once, the server's (hours, real ways) take their place.
+- That a day runs late is only said from ticks or from what Saarthi saw, and not after four hours without either. Such a day may end half
+  an hour later than planned.
+- Free days between the days of the trip are shown, with "Plan this day".
+- One switch for all downloads (models, guides, pictures, updates, the background service): off from the start, also for somebody who had
+  the old one on, which was only about models. An update the app cannot go on without never waits. The phone's Data Saver still counts for
+  models.
+
+### The conversation (asked for on 24 December 2026)
+
+- "Ok" after "let's figure out dinner" did nothing: the word was always small talk, so nothing could be looked up, and nothing knew what
+  Saarthi had offered. Now what an answer leaves open at its end is read from its words (`chat/thread.py`), and a yes is read as the
+  request it stands for. A no is accepted once. A nod to nothing stays a nod.
+- Saarthi may not announce what it does not do in the same answer. It may offer one thing as a question that a yes answers.
+- The places on the cards are known in the answers after them, by number and by name, with their exact points for ways, fares, reminders
+  and the trip.
+- Word for word go all messages the summary does not hold yet (10 to 20), so none falls in between. The phone's list says what belongs to
+  the talk (edited, asked again, answered offline), the server has the full words and the cards.
+- A new chat knows how the last one ended, for 36 hours, and only goes back to it when the message does. A chat deleted on the phone is
+  deleted on the server too.
+- What they tell about themselves is added to what is known; only pace, budget and language replace. When the answering model did not keep
+  it, a small model reads the message afterwards, only when it says something in the first person, and only their own words count. Nothing
+  about health is kept that way, and nothing while learning is paused.
+- A tool the model picks by itself waits for a fresh position like one the first look picked: dinner "near you" had been measured from
+  where the phone had been 24 minutes before.
+- The big card "NOW, In Pune" left Home: the place or the way stands in the safety card under the risk, and "Your trip" is back on days of
+  the trip.
+
 ## Small things left for later
 
 - More than one free photo of a sight, and photos on the trip's own list, can follow.
@@ -335,7 +366,6 @@ Each line: what was decided, why, and what it costs if it was wrong.
 - For R7: Google News can carry a wrong article date; many headlines do not concern travellers.
 - For 5.1: a plan under way goes by the clock; now that visits are known, what they really saw should count.
 - Trains: live running and platforms from RailRadar on the journey card. Its free plan is described as for non-commercial use.
-- For R5: "Let Saarthi plan this day" on an empty day of the Trip page (`POST /v2/plan/day` with `fill`).
 
 ## Teaching our own models: how it is meant (Task 2.14)
 

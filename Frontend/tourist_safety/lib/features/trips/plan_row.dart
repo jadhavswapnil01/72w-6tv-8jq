@@ -82,6 +82,7 @@ class PlanRow extends StatelessWidget {
     required this.item,
     required this.line,
     required this.onTap,
+    this.onHold,
     this.trailing,
     this.first = false,
     this.last = false,
@@ -94,6 +95,9 @@ class PlanRow extends StatelessWidget {
   final TripItem item;
   final ({String time, String facts}) line;
   final VoidCallback onTap;
+
+  /// Held: the day can be put into another order.
+  final VoidCallback? onHold;
 
   /// At the end of the line: the circle to tick, the pin's number.
   final Widget? trailing;
@@ -214,6 +218,12 @@ class PlanRow extends StatelessWidget {
         HapticFeedback.selectionClick();
         onTap();
       },
+      onLongPress: onHold == null
+          ? null
+          : () {
+              HapticFeedback.mediumImpact();
+              onHold!();
+            },
       child: Stack(
         children: [
           if (!(first && last))
@@ -280,10 +290,12 @@ class DayRows extends StatelessWidget {
     required this.now,
     required this.onOpen,
     this.onMark,
+    this.onHold,
     this.looks,
     this.onLook,
     this.on,
     this.tonight,
+    this.behind,
     this.ways = const {},
     this.spot = false,
   });
@@ -298,12 +310,18 @@ class DayRows extends StatelessWidget {
   /// A place was ticked, or opened again.
   final void Function(TripItem item, TripMark? mark)? onMark;
 
+  /// A place was held: the order of the day is to be changed.
+  final VoidCallback? onHold;
+
   /// What there is to say about an item, the most important first.
   final List<TripSuggestion> Function(String item)? looks;
   final ValueChanged<TripSuggestion>? onLook;
 
   /// What is going on, and the bed at the end of the day.
   final TripItem? on, tonight;
+
+  /// What is behind them; by the clock when nobody says.
+  final Set<String>? behind;
 
   /// The way to an item from the one before it, by its id.
   final Map<String, RoadLeg> ways;
@@ -326,7 +344,7 @@ class DayRows extends StatelessWidget {
 
   Widget _row(TripItem it, String? city, {required bool first, required bool last, required bool bed}) {
     final said = journeyLine(it, day, city: city), look = looks?.call(it.id).firstOrNull;
-    final until = tripDay(it.end), over = day != null && !bed && isOver(it, now);
+    final until = tripDay(it.end), over = day != null && !bed && (behind?.contains(it.id) ?? isOver(it, now));
     return PlanRow(
       item: it,
       line: it.mark != null
@@ -341,6 +359,7 @@ class DayRows extends StatelessWidget {
       look: over ? null : look,
       onLook: look == null || onLook == null ? null : () => onLook!(look),
       onTap: () => onOpen(it),
+      onHold: it.kind == ItemKind.visit && !over ? onHold : null,
       trailing: onMark != null && canMark(it, now) ? MarkCircle(item: it, onMark: (m) => onMark!(it, m)) : null,
     );
   }

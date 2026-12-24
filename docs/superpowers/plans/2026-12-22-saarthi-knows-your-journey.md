@@ -796,7 +796,7 @@ coming, earlier, anyDay, progress`.
 `test/features/trips/manage_test.dart`, `Backend/test/test_replan.py`.
 **Interfaces:** `def replan(plan, now, pos, matrix) -> Preview` (keeps booked items, opening hours, end of day).
 
-- [ ] Tests: `tap the circle: done with time, Undo for 8 s`; `swipe: Skip, Move`; `hold and drag changes order and times
+- [x] Tests: `tap the circle: done with time, Undo for 8 s`; `swipe: Skip, Move`; `hold and drag changes order and times
   with a preview`; `late by 90 min: replan drops the least important open stop and says which`. Commit.
 
 ### Task 5.6: Tickets, Money, Memories

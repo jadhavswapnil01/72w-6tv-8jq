@@ -286,12 +286,12 @@ NowFace faceOf(TripSections s, DateTime now, {MeState? me}) {
         actions: [_ask('What now?'), if (placed(to)) (act: FaceDo.way, label: 'Way to next', icon: Iconsax.routing_2)],
       );
     }
-    final late = leaveBy != null && leaveBy.isBefore(now);
+    final late = leaveBy != null && leaveBy.isBefore(now), gone = n.clock && away < const Duration(minutes: -5);
     return NowFace(
       it.icon,
-      n.clock ? 'NEXT, ${untilText(n.time, now).toUpperCase()}' : 'TODAY, ANY TIME',
+      gone ? 'NEXT' : (n.clock ? 'NEXT, ${untilText(n.time, now).toUpperCase()}' : 'TODAY, ANY TIME'),
       it.label,
-      line: [if (n.clock) clock(n.time), ?it.spot?.city].join('  ·  '),
+      line: [if (n.clock) '${gone ? 'Planned for ' : ''}${clock(n.time)}', ?it.spot?.city].join('  ·  '),
       hint: leaveBy == null ? null : (late ? 'Time to go' : 'Leave by ${clock(leaveBy)}'),
       late: late,
       live: s.seen,

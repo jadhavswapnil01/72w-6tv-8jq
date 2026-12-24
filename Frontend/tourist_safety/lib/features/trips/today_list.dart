@@ -11,6 +11,7 @@ import '../../core/ui/glance.dart';
 import '../../utils/app_colors.dart';
 import '../guide/city_pack.dart' show distanceKm;
 import '../map/trip_roads.dart';
+import '../plans/day_plan.dart' show lengthOf;
 import 'day_line.dart';
 import 'plan_row.dart';
 import 'trip_plan.dart';
@@ -26,6 +27,10 @@ class TodayList extends StatefulWidget {
     required this.onMark,
     required this.onAdd,
     required this.onPick,
+    this.behind = 0,
+    this.onNew,
+    this.onArrange,
+    this.onPlan,
     this.looks,
     this.onLook,
     this.roads = true,
@@ -39,6 +44,13 @@ class TodayList extends StatefulWidget {
 
   /// A stay for tonight is to be chosen.
   final VoidCallback onPick;
+
+  /// By how many minutes the day runs late, and the way to new times for the rest of it.
+  final int behind;
+  final VoidCallback? onNew;
+
+  /// The order of the day by hand, and a plan for a day that is still free.
+  final VoidCallback? onArrange, onPlan;
   final List<TripSuggestion> Function(String item)? looks;
   final ValueChanged<TripSuggestion>? onLook;
 
@@ -112,6 +124,7 @@ class _TodayListState extends State<TodayList> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (widget.onNew != null && widget.behind >= 30) _Late(widget.behind, onNew: widget.onNew!),
               if (total == 0)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
@@ -121,23 +134,64 @@ class _TodayListState extends State<TodayList> {
                 items: s.today,
                 day: s.day,
                 now: widget.now,
-                on: s.now,
+                on: s.seen || s.now?.kind != ItemKind.stay || widget.now.hour >= 20 || widget.now.hour < 4 ? s.now : null,
+                behind: s.behind,
                 tonight: s.tonight,
                 ways: _ways,
                 spot: true,
                 onOpen: widget.onOpen,
                 onMark: widget.onMark,
+                onHold: widget.onArrange,
                 looks: widget.looks,
                 onLook: widget.onLook,
               ),
               if (s.needsBed) _NoBed(onPick: widget.onPick),
-              AddLine(label: 'Add to today', onTap: widget.onAdd),
+              Wrap(
+                children: [
+                  AddLine(label: 'Add', onTap: widget.onAdd),
+                  if (widget.onNew != null) AddLine(icon: Iconsax.clock, label: 'New times', onTap: widget.onNew!),
+                  if (widget.onPlan != null) AddLine(icon: Iconsax.magic_star, label: 'Let Saarthi plan it', onTap: widget.onPlan!),
+                ],
+              ),
             ],
           ),
         ),
       ],
     );
   }
+}
+
+/// The day runs late, and what helps.
+class _Late extends StatelessWidget {
+  const _Late(this.minutes, {required this.onNew});
+
+  final int minutes;
+  final VoidCallback onNew;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: AppSpacing.xs, right: AppSpacing.xs, bottom: AppSpacing.xs),
+    child: Material(
+      color: AppColors.warningText.withValues(alpha: 0.1),
+      borderRadius: AppRadii.mdAll,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.xs, AppSpacing.xs, AppSpacing.xs),
+        child: Row(
+          children: [
+            Icon(Iconsax.clock, size: 18, color: AppColors.warningText),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: Text(
+                '${lengthOf(minutes ~/ 5 * 5)} behind',
+                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+              ),
+            ),
+            TextButton(onPressed: onNew, child: const Text('New times')),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 /// Nothing is booked for tonight.
@@ -157,7 +211,10 @@ class _NoBed extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Tonight', style: TextStyle(fontSize: 14.5, height: 1.25, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
+              Text(
+                'Tonight',
+                style: TextStyle(fontSize: 14.5, height: 1.25, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+              ),
               Text('Not decided yet', style: TextStyle(fontSize: 12.5, height: 1.35, color: AppColors.textSecondary)),
             ],
           ),
