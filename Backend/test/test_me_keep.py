@@ -13,6 +13,7 @@ from server.intel import db, trace
 from server.intel.common import seal
 from server.intel.geo import towns
 from server.intel.me import keep, observe
+from server.intel.me.state import DAY_FROM
 from server.intel.models import Claim, MePause, MeQuestion, Observation
 from server.intel.trips.plan import Plan
 
@@ -22,7 +23,7 @@ NOW = datetime.now(timezone.utc).replace(microsecond=0)
 PLAN = Plan(items=[{"id": "h", "kind": "stay", "place": {"name": "Hill View", "lat": HOTEL[0], "lng": HOTEL[1]}, "locked": True,
                     "start": f"{keep.wall(NOW) - timedelta(days=3):%Y-%m-%d}", "end": f"{keep.wall(NOW) + timedelta(days=2):%Y-%m-%d}"},
                    {"id": "g", "kind": "visit", "place": {"name": "Botanical garden", "lat": GARDEN[0], "lng": GARDEN[1], "category": "park"},
-                    "start": f"{keep.wall(NOW):%Y-%m-%d}"}])
+                    "start": f"{keep.wall(NOW) - timedelta(hours=DAY_FROM):%Y-%m-%d}"}])      # after midnight it is still yesterday's day
 
 
 def seen(place, hours_ago, until, every=10, **kw):
