@@ -42,7 +42,7 @@ class BlockchainManager:
         abi_path = "build/contracts/DigitalTouristID.json"
         
         if not os.path.exists(abi_path):
-            logger.error(f"Contract ABI not found at {abi_path}")
+            logger.info("No contract on this server: nothing is written to a chain")
             return # Don't raise, just stop loading
 
         try:

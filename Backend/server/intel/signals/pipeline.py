@@ -12,12 +12,13 @@ import asyncio
 import logging
 import re
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import Any, Optional
 
 from geoalchemy2.shape import from_shape, to_shape
 from shapely import geometry as sg
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import db
@@ -136,6 +137,42 @@ async def _place(loc, city: City, category: str, other_town: bool) -> Optional[R
     return r
 
 
+async def _events_of(s: AsyncSession, city: City, cities: list[City], it: RawItem, res: Any) -> list[tuple[Event, bool, bool]]:
+    """What one headline tells of, each put to its event: the event, whether it has a place, whether it is a new one."""
+    out: list[tuple[Event, bool, bool]] = []
+    for x in res.events[:4]:
+        if x.category not in CATEGORIES:
+            continue
+        if not x.still_relevant and x.category not in LASTING:
+            continue
+        loc_city = norm(x.location.city or "")
+        here = not loc_city or loc_city in _names(city) or any(n in loc_city for n in _names(city))
+        target = city if here else (_other_city(x.location.city, city, cities) or city)
+        other_town = not here and target is city
+        place = await _place(x.location, target, x.category, other_town)
+        start, end = extract.window(x, it.published_at)
+        sig = Signal(raw_item_id=it.id, city_id=target.id, category=x.category, subtype=(x.subtype or "")[:48] or None,
+                     summary=x.summary[:400], severity=x.severity, confidence=x.confidence,
+                     place_text=_place_text(x.location), place_kind=place.kind if place else "unknown",
+                     geom=from_shape(place.geom, srid=4326) if place else None,
+                     geo_source=place.source if place else None,
+                     geo_precision_m=place.precision_m if place else None,
+                     time_start=start, time_end=end, tourist_relevance=x.tourist_relevance,
+                     recurrence={"planned": x.time.planned, "near": x.location.near,
+                                 "timed": bool(extract.parse_time(x.time.start) and x.time.end),
+                                 "recurring": x.time.recurring, "time_of_day": x.time.time_of_day},
+                     extraction=x.model_dump())
+        s.add(sig)
+        await s.flush()
+        ev = await ev_mod.attach(s, sig, place.geom if place else None,
+                                 {"source": it.source, "outlet": it.outlet, "url": it.url,
+                                  "published_at": it.published_at.isoformat() if it.published_at else None,
+                                  "kind": "news"}, it.title or x.summary, at=close_calls.SURE)
+        await s.flush()
+        out.append((ev, place is not None, ev.n_signals == 1))
+    return out
+
+
 async def extract_city(s: AsyncSession, city: City, cities: list[City], limit: int = MAX_ITEMS_PER_RUN) -> dict:
     """Reads the city's unread headlines and turns them into signals and events. Commits."""
     stats = {"items": 0, "relevant": 0, "signals": 0, "placed": 0, "failed": 0}
@@ -170,39 +207,19 @@ async def extract_city(s: AsyncSession, city: City, cities: list[City], limit: i
             if not res.relevant:
                 continue
             stats["relevant"] += 1
-            for x in res.events[:4]:
-                if x.category not in CATEGORIES:
-                    continue
-                if not x.still_relevant and x.category not in LASTING:
-                    continue
-                loc_city = norm(x.location.city or "")
-                here = not loc_city or loc_city in _names(city) or any(n in loc_city for n in _names(city))
-                target = city if here else (_other_city(x.location.city, city, cities) or city)
-                other_town = not here and target is city
-                place = await _place(x.location, target, x.category, other_town)
-                start, end = extract.window(x, it.published_at)
-                sig = Signal(raw_item_id=it.id, city_id=target.id, category=x.category, subtype=x.subtype,
-                             summary=x.summary[:400], severity=x.severity, confidence=x.confidence,
-                             place_text=_place_text(x.location), place_kind=place.kind if place else "unknown",
-                             geom=from_shape(place.geom, srid=4326) if place else None,
-                             geo_source=place.source if place else None,
-                             geo_precision_m=place.precision_m if place else None,
-                             time_start=start, time_end=end, tourist_relevance=x.tourist_relevance,
-                             recurrence={"planned": x.time.planned, "near": x.location.near,
-                                         "timed": bool(extract.parse_time(x.time.start) and x.time.end),
-                                         "recurring": x.time.recurring, "time_of_day": x.time.time_of_day},
-                             extraction=x.model_dump())
-                s.add(sig)
-                await s.flush()
-                ev = await ev_mod.attach(s, sig, place.geom if place else None,
-                                         {"source": it.source, "outlet": it.outlet, "url": it.url,
-                                          "published_at": it.published_at.isoformat() if it.published_at else None,
-                                          "kind": "news"}, it.title or x.summary, at=close_calls.SURE)
-                if ev.n_signals == 1:
+            try:
+                async with s.begin_nested():             # what one story brings must not cost the others of its batch
+                    new = await _events_of(s, city, cities, it, res)
+            except DBAPIError as exc:
+                logger.warning("signals %s: one story was not kept (%s)", city.name, type(exc.orig).__name__)
+                it.status = "failed"
+                stats["failed"] += 1
+                continue
+            for ev, placed, first in new:
+                if first:
                     fresh[ev.id] = ev
-                await s.flush()
                 stats["signals"] += 1
-                stats["placed"] += 1 if place else 0
+                stats["placed"] += 1 if placed else 0
         await s.commit()
     stats["joined"] = await close_calls.settle(s, list(fresh.values()))
     await s.commit()
