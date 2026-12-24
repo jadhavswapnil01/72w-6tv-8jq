@@ -44,7 +44,8 @@ TASKS: dict[str, TaskSpec] = {
     "extract_signals": TaskSpec(SMALL + LITE[:2], max_tokens=6000, cache_ttl=7 * 86400, escalate_below=None,
                                 safety_off=True, timeout_s=90, version="4",
                                 notes="batched: 8-15 news items in, signals out"),
-    "event_worth": TaskSpec(SMALL + LITE[:2], max_tokens=4000, temperature=0.0, cache_ttl=7 * 86400, safety_off=True,
+    # The order as measured on 24 December 2026 (test/worth_stories.json): Flash-Lite judged every story, Gemma hardly answered.
+    "event_worth": TaskSpec(LITE[:2] + SMALL[1:], max_tokens=4000, temperature=0.0, cache_ttl=7 * 86400, safety_off=True,
                             timeout_s=90, version="2", notes="ten news events in, what each one is out (signals/reading.py)"),
     "official_alert": TaskSpec(SMALL + LITE[:1], max_tokens=1200, cache_ttl=3 * 86400, safety_off=True),
     "resolve_place": TaskSpec(SMALL, max_tokens=500, cache_ttl=30 * 86400),

@@ -5,4 +5,6 @@
 # 3.3: words that were shown stay, so a sentence is checked before it appears. This run: 30 over all kinds.
 # 3.3.9: what a news story is worth, read by each model, against the word lists (test/worth_stories.json). First run: 60 of 94
 # answered at best, and what a model left out had counted as "goes on, stay away". Now every answer must be whole.
---stories --models gemma-4-31b-it,gemma-4-26b-a4b-it,gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-3.5-flash-lite=low,gemini-3.1-flash-lite=low
+# Second run: 94 of 94 with 3.5 Flash-Lite, 90 with 3.1 (94 when it thinks first); Gemma answered 20 and 0. Third run: with 57
+# fresh stories worded like real headlines, written after the question to the models and labelled before any model saw them.
+--stories --models gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-3.1-flash-lite=low,gemini-3.5-flash-lite=low

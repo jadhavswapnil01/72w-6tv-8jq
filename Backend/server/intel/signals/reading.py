@@ -11,6 +11,7 @@ import hashlib
 import json
 import logging
 import time
+from collections import Counter
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -199,20 +200,21 @@ def sample(rows: list[dict], now: datetime) -> list[Event]:
 
 
 def _marks(name: str, rows: list[dict], evs: list[Event], readings: dict[int, worth.Reading], now: datetime, took: str = "") -> str:
-    """How many were judged right, apart for the stories that the word lists were written with, and what went wrong."""
-    right, count, areas, lines = {True: 0, False: 0}, {True: 0, False: 0}, 0, []
+    """How many were judged right, and what went wrong. Apart for: known, the word lists were written with these stories;
+    unseen, only the question to the models was; fresh, neither was."""
+    right, count, areas, lines = Counter(), Counter(), 0, []
     for i, r in sorted(readings.items()):
         row = rows[i]
-        new, outcome = bool(row.get("unseen")), worth.decide(evs[i], r, now, row.get("others", 0)).outcome
-        count[new] += 1
+        group = "fresh" if row.get("fresh") else "unseen" if row.get("unseen") else "known"
+        outcome = worth.decide(evs[i], r, now, row.get("others", 0)).outcome
+        count[group] += 1
         if outcome in row["right"]:
-            right[new] += 1
+            right[group] += 1
             continue
         areas += outcome == "zone"
         lines.append(f"  {row['id']:<18} {outcome:<8} should be {'/'.join(row['right']):<14} {r.state}, {r.where}, "
                      f"{'can be met' if r.visitor else 'no visitor'}, {r.do}{': ' + r.why if r.why else ''}")
-    return "\n".join([f"{name}: {right[False]} of {count[False]} known and {right[True]} of {count[True]} unseen stories right, "
-                      f"{areas} areas too many{took}", *lines])
+    return "\n".join([f"{name}: right {', '.join(f'{right[g]} of {n} {g}' for g, n in count.items())}, {areas} areas too many{took}", *lines])
 
 
 async def _all(evs: list[Event], now: datetime, rounds: int = 5) -> tuple[dict[int, worth.Reading], list[str]]:
