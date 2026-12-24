@@ -25,7 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..cities import km, note
 from ..models import City, Fact, GuideSection, KbSource, Place
-from . import essentials, pictures, walks
+from . import essentials, pictures, serves, walks
 from .guide import SERVICE
 
 logger = logging.getLogger(__name__)
@@ -68,7 +68,7 @@ def place_entry(p: Place, tour: bool = True) -> dict:
     d = p.details or {}
     return {"id": p.id, "name": p.name, "aliases": p.aliases, "category": p.category, "lat": p.lat, "lng": p.lng, "popularity": p.popularity,
             "summary": p.summary, "card": d.get("card"), "google_place_id": p.google_place_id, "osm_id": p.osm_id,
-            "hours_osm": d.get("opening_hours"), "picture": pictures.shown(p), "official": d.get("official"), "box": d.get("box"),
+            "for": list(serves.of(p)), "hours_osm": d.get("opening_hours"), "picture": pictures.shown(p), "official": d.get("official"), "box": d.get("box"),
             # Whose words the summary is, as long as nothing was written from facts.
             "from": {k: v for k, v in d["first"].items() if k != "text"} if d.get("first") and not d.get("card") else None,
             "tour": {k: v for k, v in d["tour"].items() if k not in ("fact_ids", "model")} if tour and d.get("tour") else None}

@@ -53,8 +53,8 @@ def only_after_dark(who: Optional[Iterable[str]], category: str) -> bool:
     return "night" in tags and (category in CRIME or tags <= {"night", "alone"})
 
 
-def of_account(uid: str) -> dict[str, bool]:
-    """about() of an account's own profile (blocking: MySQL)."""
+def profile_of(uid: str) -> dict:
+    """An account's own profile (blocking: MySQL); empty when it cannot be read."""
     from ...crypto_utils import decrypt_json, unwrap_dek
     from ...db import SessionLocal, Tourist
     try:
@@ -63,7 +63,12 @@ def of_account(uid: str) -> dict[str, bool]:
         if row is None:
             return {}
         dek = unwrap_dek(json.loads(row[1]), binascii.unhexlify(os.environ["MASTER_KEY"]))
-        return about(decrypt_json(json.loads(row[0]), dek))
+        return decrypt_json(json.loads(row[0]), dek)
     except Exception as exc:  # noqa: BLE001
         logger.info("whom: a profile could not be read (%s)", type(exc).__name__)
         return {}
+
+
+def of_account(uid: str) -> dict[str, bool]:
+    """about() of an account's own profile (blocking: MySQL)."""
+    return about(profile_of(uid))

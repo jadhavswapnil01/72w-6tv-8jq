@@ -360,11 +360,12 @@ async def near_places(lat: float = Query(..., ge=-90, le=90), lng: float = Query
     _ready()
     from ..intel import near
     from ..intel.common import cache
+    from ..intel.me import likes
     if await cache.incr_window(f"intel:near:rl:{_uid(user)}:{datetime.now(timezone.utc):%Y%m%d%H}", 3700) > 60:
         raise HTTPException(429, "Too many searches for now; try again later.")
     async with trace.flow(_uid(user), "near", {"kind": kind, "closest": closest}, app=app) as f:
         f.knew(lat=lat, lng=lng)
-        got = await near.find(s, lat, lng, kind, limit=limit, closest=closest)
+        got = await near.find(s, lat, lng, kind, limit=limit, closest=closest, taste=await likes.of(s, user.id))
         places = [p.json() for p in got.places]
         f.step("found", {"kind": got.kind, "within_m": got.within_m, "online": got.google, "places": places})
         f.out(f"{got.label}: {len(places)}")
@@ -683,6 +684,8 @@ async def memory_delete(key: Optional[str] = Query(None, max_length=40), user: T
     if key is None:
         await trace.forget(_uid(user))
         await feedback.forget(_uid(user))
+        from ..intel.me import likes
+        await likes.forget(_uid(user))
     return {"deleted": await memory.forget(s, _uid(user), key)}
 
 
@@ -889,9 +892,12 @@ async def _thumb(s: AsyncSession, user: Tourist, said: feedback.Said, app: Optio
     if not await cache_mod.incr_window(f"intel:fb:{user.id}", 3600) <= 120:
         raise HTTPException(429, "too many at once; try again later")
     try:
-        return await feedback.give(s, user.id, said, app)
+        out = await feedback.give(s, user.id, said, app)
     except feedback.NotYours:
         raise HTTPException(404, "no such answer of yours")
+    from ..intel.me import likes
+    likes.behind(likes.thumb(user.id, said.place, said.up, said.reason, said.about, said.shown))
+    return out
 
 
 @router.post("/feedback")

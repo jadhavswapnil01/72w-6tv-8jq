@@ -548,6 +548,17 @@ class MePause(IntelBase):
     since = Column(DateTime(timezone=True), nullable=False)
 
 
+class TasteRow(IntelBase):
+    """What somebody did that says what they like, and what they set themselves (intel/me/likes.py)."""
+    __tablename__ = "tastes"
+
+    user_id = Column(String(64), primary_key=True)                   # the same hash as in chat rows
+    at = Column(DateTime(timezone=True), nullable=False)
+    paused = Column(Boolean, nullable=False, default=False)          # what is known counts, nothing new is learned
+    own = Column(Integer, nullable=False, default=0)                 # how many signs of their own there are
+    body = Column(LargeBinary, nullable=False)                       # encrypted
+
+
 class Trip(IntelBase):
     """A trip that is over (intel/trips/store.py). What is on and what is to come stays in the traveller's own profile."""
     __tablename__ = "trips"
@@ -593,6 +604,7 @@ class MeQuestion(IntelBase):
 # Statements create_all cannot express; all idempotent.
 POST_CREATE_SQL = [
     "CREATE INDEX IF NOT EXISTS ix_kb_chunks_embedding ON kb_chunks USING hnsw (embedding vector_cosine_ops)",
+    "CREATE INDEX IF NOT EXISTS ix_kb_chunks_place ON kb_chunks (place_id) WHERE kind = 'place'",
     "CREATE INDEX IF NOT EXISTS ix_chat_cache_embedding ON chat_cache USING hnsw (embedding vector_cosine_ops)",
     "CREATE INDEX IF NOT EXISTS ix_places_name_trgm ON places USING gin (lower(name) gin_trgm_ops)",
     "CREATE INDEX IF NOT EXISTS ix_cities_name_trgm ON cities USING gin (lower(name) gin_trgm_ops)",

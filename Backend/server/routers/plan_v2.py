@@ -64,6 +64,7 @@ async def plan_day(body: PlanDayIn, user: Tourist = Depends(get_current_user), s
     if not intel_db.FEATURES["postgis"]:
         raise HTTPException(503, "day plans need the guide database; it starts after the next deploy")
     from ..intel.chat import blocks, day_plan, memory
+    from ..intel.me import likes
     from ..intel.plans import draft
     from ..intel.plans.day import Stop
     from ..intel.plans.when import When
@@ -91,7 +92,7 @@ async def plan_day(body: PlanDayIn, user: Tourist = Depends(get_current_user), s
             trip, *_ = await trip_v2.load(user)
         except Exception as exc:  # noqa: BLE001 - a day without what the trip holds is better than none
             logger.info("plan: the trip was not read: %s", exc)
-    needs = day_plan.needs_of({m["key"]: m["value"] for m in await memory.items(s, uid)})
+    needs = day_plan.needs_of({m["key"]: m["value"] for m in await memory.items(s, uid)}, taste=await likes.of(s, user.id))
     needs["pace"] = body.pace or needs["pace"]
     own_order = body.keep_order or body.fit
     ask = draft.Ask(When((body.date,), _minutes(body.start), _minutes(body.end), True), wishes=body.wishes, without=body.without,

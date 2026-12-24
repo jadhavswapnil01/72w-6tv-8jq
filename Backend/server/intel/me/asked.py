@@ -64,14 +64,14 @@ async def take_back(s: AsyncSession, uid: str, kind: str, item: Optional[str], n
     return back
 
 
-async def perhaps_send(s: AsyncSession, uid: str, account: str, st: State, plan: Optional[Plan], in_danger) -> Optional[Question]:
+async def perhaps_send(s: AsyncSession, uid: str, account: str, st: State, plan: Optional[Plan], in_danger, welcome: float = 0.0) -> Optional[Question]:
     """Asks in a notification when it is worth one. [in_danger]: whether they have an SOS open, looked up last."""
     from ..alerts import _fcm_token
     from ..decide import _push
 
     old = await before(s, uid, st.at)
     c = questions.choose(st, plan, old)
-    if not questions.may_interrupt(st, c, old) or await in_danger() or not await asyncio.to_thread(_fcm_token, account):
+    if not questions.may_interrupt(st, c, old, welcome) or await in_danger() or not await asyncio.to_thread(_fcm_token, account):
         return None
     q = questions.words(c, st, plan)
     again = any(r.kind == c.kind and r.item == (c.item or "") and r.day == st.at.date() and r.pushed for r in old)

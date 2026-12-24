@@ -27,6 +27,7 @@ from sqlalchemy import func, select
 from . import db
 from .cities import km
 from .common import cache
+from .me import likes
 from .models import Event, Zone
 from .signals import whom
 from .signals.taxonomy import CATEGORIES
@@ -338,6 +339,9 @@ async def _deliver(z: Zone, now: datetime, stats: dict) -> None:
         s = score(z, w, now, cat_w)
         if s is not None and whom.PEOPLE & set(z.who or ()) and s["relevance"] >= INBOX_AT / whom.MORE:
             s["relevance"] = round(s["relevance"] * whom.factor(z.who, await asyncio.to_thread(whom.of_account, uid)), 3)
+        if s is not None and not s["critical"] and INBOX_AT / 1.2 <= s["relevance"] <= PUSH_AT * 1.25:      # else it changes nothing
+            async with db.session() as own:                                 # warned early, or only when it is serious: danger always is told
+                s["relevance"] = round(s["relevance"] * (1 + 0.2 * (await likes.of(own, uid))["careful"]), 3)
         if s is None or s["relevance"] < INBOX_AT and not s["critical"]:
             continue
         told_raw = await r.hget(f"intel:told:{uid}", str(z.id))

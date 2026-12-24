@@ -23,6 +23,7 @@ from server.routers.auth import get_current_user
 from ..async_db import AsyncSessionLocal, get_async_db
 from ..intel import db as intel_db
 from ..intel.common import cache
+from ..intel.me import likes
 from ..intel.me.keep import wall
 from ..intel.rail import options as rail_options
 from ..intel.rail import status as rail_status
@@ -48,8 +49,10 @@ async def load(user: Tourist) -> tuple[Plan, dict, bytes, bytes]:
     return plan, profile, dek, master
 
 
-async def save(user: Tourist, db: AsyncSession, profile: dict, dek: bytes, master: bytes, plan: Plan, *, same_rev: bool = False) -> Plan:
-    """[same_rev]: only marks changed. They are kept whatever a phone sends, so an edit begun before them still fits."""
+async def save(user: Tourist, db: AsyncSession, profile: dict, dek: bytes, master: bytes, plan: Plan, *, same_rev: bool = False,
+               chosen: bool = True) -> Plan:
+    """[same_rev]: only marks changed. They are kept whatever a phone sends, so an edit begun before them still fits.
+    [chosen]: what is new on it or gone from it says what they like (a trip that is put away or taken back does not)."""
     from .itinerary import update_and_encrypt_profile
 
     itin = profile.get("itinerary") if isinstance(profile.get("itinerary"), dict) else {}
@@ -69,6 +72,8 @@ async def save(user: Tourist, db: AsyncSession, profile: dict, dek: bytes, maste
                 await money.move(s, _uid(user), moved)
         except Exception as exc:  # noqa: BLE001 - the plan is kept; the money stays where it was
             logger.warning("trips: money not moved: %s", type(exc).__name__)
+    if chosen and intel_db.FEATURES.get("postgis"):
+        likes.behind(likes.planned(user.id, old, plan))
     return plan
 
 
@@ -82,7 +87,7 @@ async def load_for(uid: str) -> Optional[Plan]:
         return plan
 
 
-async def change_for(uid: str, change, *, same_rev: bool = False) -> Optional[Plan]:
+async def change_for(uid: str, change, *, same_rev: bool = False, chosen: bool = True) -> Optional[Plan]:
     """Loads [uid]'s plan, applies [change] (a function of the plan that returns it changed, or None to leave it)
     and keeps the result, outside a request (Saarthi's decisions). None when nothing was kept."""
     async with AsyncSessionLocal() as db:
@@ -93,7 +98,7 @@ async def change_for(uid: str, change, *, same_rev: bool = False) -> Optional[Pl
         new = change(plan.model_copy(deep=True))
         if new is None:
             return None
-        return await save(user, db, profile, dek, master, new, same_rev=same_rev)
+        return await save(user, db, profile, dek, master, new, same_rev=same_rev, chosen=chosen)
 
 
 def _tips_soon(plan: Plan) -> None:
@@ -534,7 +539,7 @@ async def close_trip(trip: str, user: Tourist = Depends(get_current_user)):
     def leave(p: Plan) -> Plan:
         p.items = [it for it in p.items if it.id not in gone]
         return p
-    return await _view(await change_for(user.id, leave) or plan, user)
+    return await _view(await change_for(user.id, leave, chosen=False) or plan, user)
 
 
 @trips.post("/{trip}/open")
@@ -550,7 +555,7 @@ async def open_trip(trip: str, user: Tourist = Depends(get_current_user)):
         p.items += [it.model_copy(update={"trip": trip}) for it in t.items if it.id not in have]
         p.names = {**p.names, **({trip: t.title} if t.title else {})}
         return p
-    plan = _known(await change_for(user.id, back))
+    plan = _known(await change_for(user.id, back, chosen=False))
     async with intel_db.session() as s:
         await store.drop(s, _uid(user), trip)
     return await _view(plan, user)

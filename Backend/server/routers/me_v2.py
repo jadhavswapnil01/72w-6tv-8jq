@@ -20,7 +20,7 @@ from ..dev_access import require_dev
 from ..intel import alerts
 from ..intel import db as intel_db
 from ..intel.common import cache
-from ..intel.me import asked, keep, observe, questions
+from ..intel.me import asked, keep, likes, observe, questions
 from ..intel.trips import marks
 from ..intel.trips.plan import Plan
 from .intel_v2 import _uid
@@ -124,7 +124,8 @@ async def _in_danger(user: Tourist) -> bool:
 async def _perhaps_ask(s: AsyncSession, user: Tourist, now: datetime) -> None:
     try:
         plan, *_ = await load(user)
-        await asked.perhaps_send(s, _uid(user), user.id, await keep.state(s, _uid(user), plan, now), plan, lambda: _in_danger(user))
+        await asked.perhaps_send(s, _uid(user), user.id, await keep.state(s, _uid(user), plan, now), plan, lambda: _in_danger(user),
+                                 (await likes.of(s, user.id))["ask"])
     except Exception as exc:  # noqa: BLE001 - what the phone sent is kept, whatever happens here
         logger.warning("me: could not ask: %r", exc)
 
@@ -197,6 +198,7 @@ async def answer(body: AnswerIn, user: Tourist = Depends(theirs), s: AsyncSessio
                 raise HTTPException(status_code=409, detail="Your plan changed meanwhile, so nothing was done")
             did, back = {"text": c.text, "undo": True}, c.back
     await asked.answered(s, uid, body.kind, body.item, body.answer, keep.wall(now), back)
+    likes.behind(likes.heard(user.id, [("opened" if body.answer else "dismissed", {"ask": 1.0}, "", None)]))
     return {"state": await _state(s, user, now), "did": did}
 
 

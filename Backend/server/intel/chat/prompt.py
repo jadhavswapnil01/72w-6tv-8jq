@@ -6,6 +6,7 @@ import re
 from datetime import datetime, timedelta
 from typing import Optional
 
+from ..me import taste
 from ..me import words as me_words
 from ..rail import rules as rail_rules
 from ..rail import ticket
@@ -225,6 +226,10 @@ def facts(ctx, look: Look, *, mem: Optional[list[dict]] = None, city_hint: Optio
             (f" to {t['end']}" if t.get("end") else "") for t in ctx.trip[:5]) + ".")
     if mem:
         out.append("They told you about themselves: " + memory.prompt_line(mem) + ". Fit your answer to it without saying so.")
+    if ctx.taste is not None and (liked := taste.words(ctx.taste)):
+        out.append(f"What they like, from what they did: {liked}. Let it guide what you suggest first, not what is true; do not mention it.")
+    if ctx.taste is not None and not look.talk and (how := taste.manner(ctx.taste)):
+        out.append(how)
     if ctx.health:
         out.append("Health to keep in mind: " + ", ".join(ctx.health[:5]) + ".")
     if ctx.last_day and not look.talk and look.intent not in ("app", "other"):

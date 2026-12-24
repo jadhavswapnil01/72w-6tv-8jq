@@ -17,6 +17,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .alerts import (IST, LEVEL_LABEL, LEVEL_RANK, _clock, _day, _peak, _span, _watch, score)
 from .cities import km
+from .me import likes
+from .me.taste import Taste
 from .models import City, Fact, Place, Zone
 from .signals.zones import TOLD
 
@@ -183,9 +185,9 @@ def _bad_zone(lat: float, lng: float, zones: list[Zone], now: datetime) -> Optio
 
 
 async def alternative(s: AsyncSession, p: Place, day: date, zones: list[Zone], now: datetime,
-                      rain: bool = False) -> Optional[Place]:
-    """An open place of the same kind first, else the most visited, within 6 km in the same city, indoors when it
-    rains and outside avoid and danger zones."""
+                      rain: bool = False, taste: Optional[Taste] = None) -> Optional[Place]:
+    """An open place of the same kind first, else the most visited (or what suits their [taste]), within 6 km in the same city, indoors
+    when it rains and outside avoid and danger zones."""
     d = ALT_KM / 111.0
     cands = (await s.execute(select(Place).where(
         Place.city_id == p.city_id, Place.id != p.id, Place.status == "active",
@@ -193,7 +195,9 @@ async def alternative(s: AsyncSession, p: Place, day: date, zones: list[Zone], n
         Place.lng.between(p.lng - d * 1.1, p.lng + d * 1.1)).order_by(Place.popularity.desc())
         .limit(40))).scalars().all()
     alt_facts = await _facts(s, [c.id for c in cands])
-    cands.sort(key=lambda c: c.category != p.category)
+    suits = await likes.fits(s, taste, cands)
+    cands = [c for c in cands if c.id not in suits or not suits[c.id].never]
+    cands.sort(key=lambda c: (c.category != p.category, -(c.popularity or 0) - 0.5 * (suits[c.id].score if c.id in suits else 0)))
     for c in cands:
         if km(p.lat, p.lng, c.lat, c.lng) > ALT_KM or closed_today(c, alt_facts.get(c.id, []), day):
             continue
@@ -206,7 +210,7 @@ async def alternative(s: AsyncSession, p: Place, day: date, zones: list[Zone], n
 
 
 async def plan_b(s: AsyncSession, stops: list[dict], zones: list[Zone], wx: Optional[dict],
-                 now: datetime) -> list[dict]:
+                 now: datetime, taste: Optional[Taste] = None) -> list[dict]:
     """Today's trip places hit by a closure, rain or a zone, each with an alternative nearby when there is one."""
     today = now.astimezone(IST).date()
     rain = wx.get("rain_at") is not None if wx else False
@@ -224,7 +228,7 @@ async def plan_b(s: AsyncSession, stops: list[dict], zones: list[Zone], wx: Opti
             reason = wx["title"]
         if not reason:
             continue
-        alt = await alternative(s, p, today, zones, now, rain=rain)
+        alt = await alternative(s, p, today, zones, now, rain=rain, taste=taste)
         if alt:
             dist = km(p.lat, p.lng, alt.lat, alt.lng)
             out.append({"kind": "plan_b", "icon": "alt_route", "title": f"Plan B for {p.name}",
@@ -280,7 +284,7 @@ async def items(s: AsyncSession, uid: str, lat: Optional[float], lng: Optional[f
         wx = weather_item(wx_raw, now)
         if wx:
             out.append(wx)
-    out += await plan_b(s, stops, zones, wx, now)
+    out += await plan_b(s, stops, zones, wx, now, await likes.of(s, uid) if stops else None)
 
     out.sort(key=lambda x: -x["rank"])
     seen, items_ = set(), []

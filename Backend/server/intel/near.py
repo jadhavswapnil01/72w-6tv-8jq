@@ -19,8 +19,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .cities import km
 from .geo import google
 from .geo.names import similar
-from .kb import medical, pictures
+from .kb import medical, pictures, serves
 from .kb.guide import SERVICE
+from .me.taste import DIMENSIONS, Taste, Thing, fit
 from .models import Place
 from .small import heads
 
@@ -143,6 +144,7 @@ class Near:
     emergency: bool = False
     picture: Optional[dict] = None         # a free one from our guide, with who took it
     source: str = "google"                 # google | own
+    why: Optional[str] = None              # "You like street food"
 
     def json(self) -> dict:
         return {k: v for k, v in asdict(self).items() if v not in (None, False, "") or k == "open_now" and v is False or k == "price" and v == 0}
@@ -255,6 +257,31 @@ def _worth(p: Near, whole: bool = False) -> float:
     return rating if whole else rating - 0.6 * p.distance_m / 1000
 
 
+_HOME = re.compile(r"home ?stay|farm ?stay|guest ?house|cottage", re.I)
+_TASTE = {"hotel": "accommodation", "food": "food", "veg": "food", "tea": "cafe", "bakery": "cafe", "sight": "sight", "view": "viewpoint", "market": "market"}
+_ALL_VEG = re.compile(r"\b(?:(?:pure|shuddha?|sudh) veg|veg(?:etarian)? (?:restaurant|food|treat)|udupi|udipi|satvik|jain|bhojanalay)\b", re.I)
+_MEAT = re.compile(r"\b(?:non[ -]?veg|chicken|mutton|kebabs?|kababs?|fish|biryani house|steak|butcher)\b", re.I)
+
+
+def _nudge(p: Near, key: Optional[str], taste: Optional[Taste]) -> float:
+    """What their taste adds to a rating: at most as much as a few hundred metres, so that near stays near."""
+    if taste is None or key not in _TASTE:
+        return 0.0
+    f = fit(Thing(p.name, serves.by_words(p.name, _TASTE[key])), taste)
+    # The kind they asked for is no reason: only what is special about this one.
+    asked = set(serves.KIND.get(_TASTE[key], ()))
+    p.why = f.reason if f.reason and not any(f.reason == f"You like {DIMENSIONS[k].like}" for k in asked) else None
+    add = 0.3 * f.score
+    if key in ("food", "tea", "bakery") and taste.rules.diet in ("veg", "vegan", "jain"):
+        add += 0.35 if _ALL_VEG.search(p.name) else -0.5 if _MEAT.search(p.name) else 0
+        p.why = "Vegetarian, as you eat" if _ALL_VEG.search(p.name) else p.why
+    if key == "hotel" and taste.theirs("homestay"):
+        add += 0.4 * taste["homestay"] * (1 if _HOME.search(p.name) else -0.3)
+    if p.price is not None and taste.theirs("spend"):
+        add += 0.1 * max(-1.0, min(1.0, taste["spend"] * 2)) * (p.price - 2)
+    return add
+
+
 async def _ways(rows: list[Near], lat: float, lng: float) -> None:
     """The real walk to the first few. The others get the straight line and what streets add to it, so that all of them can be
     compared and none looks closer than it is."""
@@ -269,7 +296,7 @@ async def _ways(rows: list[Near], lat: float, lng: float) -> None:
 
 
 async def find(s: AsyncSession, lat: float, lng: float, what: str, *, limit: int = 8, closest: Optional[bool] = None,
-               far_m: Optional[int] = None, language: str = "en", whole: bool = False) -> Found:
+               far_m: Optional[int] = None, language: str = "en", whole: bool = False, taste: Optional[Taste] = None) -> Found:
     """[closest]: sorted by the way there; left out, food, stays and sights are sorted by how good they are as well.
     [whole]: a town as a whole, of which lat, lng is only the middle: no way from there says anything, so none is given."""
     key, words = await kind_in_any_language(what)
@@ -293,8 +320,10 @@ async def find(s: AsyncSession, lat: float, lng: float, what: str, *, limit: int
     if key in ("hospital", "clinic") and not words:       # no scan centre for somebody who is hurt, no eye clinic for a hospital
         rows = [p for p in rows if medical.kind(p.name, said=key) in ((key,) if key == "hospital" else ("hospital", "clinic"))]
 
+    adds = {id(p): _nudge(p, key, taste) for p in rows}
+
     def best(p: Near):
-        return p.open_now is False, p.distance_m if closest else -_worth(p, whole)
+        return p.open_now is False, p.distance_m if closest else -_worth(p, whole) - adds[id(p)]
     rows = sorted(rows, key=best)[:limit]
     if whole:
         for p in rows:

@@ -38,7 +38,7 @@ from ..cities import active_cities, in_use, note
 from ..common import cache
 from ..llm.run import quota_hit
 from ..models import City, Fact, GuideSection, KbStep, KbVideo, Place
-from . import arrival, essentials, export, facts, first, guide, pictures, skeleton, tour, youtube
+from . import arrival, essentials, export, facts, first, guide, pictures, serves, skeleton, tour, youtube
 from .export import written
 from .steps import Step
 from .topics import GUIDE_SECTIONS
@@ -300,6 +300,8 @@ async def step(city_id: int, budget_s: int = STEP_SECONDS, force: Optional[list[
             await note(s, city, kb_unwritten=out["sections"].get("failed", 0))
             await s.commit()
             out["cards"] = await do("cards", guide.write_cards(s, city))
+            if left() > 120:
+                out["serves"] = await do("tastes", serves.judge(s, city))
             if left() > 120:
                 out["arrival"] = await do("arrival", arrival.write(s, city))
             if left() > 180:
