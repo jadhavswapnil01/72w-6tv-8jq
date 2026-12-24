@@ -32,9 +32,12 @@ class MemoryItem {
 }
 
 class ChatV2Exception implements Exception {
-  const ChatV2Exception(this.message);
+  const ChatV2Exception(this.message, {this.status});
 
   final String message;
+
+  /// What the server answered with, when it answered at all.
+  final int? status;
 
   @override
   String toString() => message;
@@ -75,6 +78,7 @@ class ChatV2Api {
     if (res.statusCode == 503)
       throw const ChatV2Exception(
         'This needs the new Saarthi server, which is not running yet.',
+        status: 503,
       );
     if (res.statusCode >= 400) {
       var detail = 'Saarthi could not do that (${res.statusCode}).';
@@ -84,7 +88,7 @@ class ChatV2Api {
       } on FormatException {
         // keep the generic text
       }
-      throw ChatV2Exception(detail);
+      throw ChatV2Exception(detail, status: res.statusCode);
     }
     return res.body.isEmpty ? null : jsonDecode(res.body);
   }

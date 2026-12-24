@@ -376,7 +376,7 @@ class _TripImportScreenState extends State<TripImportScreen> {
           misses = 0;
         } on ChatV2Exception catch (e) {
           if (e.message.contains('not found')) {
-            // A day has passed, or the server restarted: nothing to pick up.
+            // A day has passed: nothing to pick up.
             await BackgroundJobs.instance.clear(_jobKind);
             if (!mounted) return;
             setState(() {
@@ -386,7 +386,10 @@ class _TripImportScreenState extends State<TripImportScreen> {
             _snack('That reading is no longer on the server. Read them again.');
             return;
           }
-          rethrow;
+          // The server is being started anew: it reads on as soon as it is back.
+          if ((e.status ?? 0) < 500 || ++misses >= 60) rethrow;
+          if (mounted) setState(() => _detail = 'Saarthi is starting again and goes on in a moment');
+          continue;
         } catch (_) {
           // A dropped connection: keep trying for a while, the server keeps working.
           if (++misses >= 8) {
