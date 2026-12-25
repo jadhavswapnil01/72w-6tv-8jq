@@ -398,7 +398,7 @@ class DayRows extends StatelessWidget {
       look: over ? null : look,
       onLook: look == null || onLook == null ? null : () => onLook!(look),
       onTap: () => onOpen(it),
-      onHold: it.kind == ItemKind.visit && !over ? onHold : null,
+      onHold: it.isSight && !over ? onHold : null,
       trailing: onMark != null && canMark(it, now) ? MarkCircle(item: it, onMark: (m) => onMark!(it, m)) : null,
     );
   }

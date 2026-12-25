@@ -39,6 +39,8 @@ class _EmergencyProfileEditScreenState
     _load();
   }
 
+  String? _own;
+
   Future<void> _load() async {
     setState(() {
       _loading = true;
@@ -52,6 +54,7 @@ class _EmergencyProfileEditScreenState
       final conditions = await _db.getMedicalConditions(id);
       if (!mounted) return;
       setState(() {
+        _own = user?.phoneNumber;
         _contacts = contacts;
         _conditions = conditions
             .map((c) => c['condition_name'] as String)
@@ -160,6 +163,7 @@ class _EmergencyProfileEditScreenState
         isBusy: _saving,
         saveLabel: 'Save changes',
         onNext: _save,
+        ownNumber: _own,
         initialEmergencyContacts: _contacts,
         initialMedicalConditions: _conditions,
         onEmergencyContactsUpdated: (c) {

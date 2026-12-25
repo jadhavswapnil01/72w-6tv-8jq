@@ -90,7 +90,8 @@ abstract final class Routes {
     path: plans,
     queryParameters: cityId == null && name == null ? null : {if (cityId != null) 'city': '$cityId', 'name': ?name},
   ).toString();
-  static String plan(int planId) => '/plans/$planId';
+  /// [day]: "2026-12-29", the day it is looked at for.
+  static String plan(int planId, [String? day]) => '/plans/$planId${day == null ? '' : '?day=$day'}';
 
   /// A trip, a day or a place as a story, a post or a film (opened with `extra: MakerArgs`; a link names the trip).
   static const flex = '/flex';

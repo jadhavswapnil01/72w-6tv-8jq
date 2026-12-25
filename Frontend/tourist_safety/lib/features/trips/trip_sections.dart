@@ -8,6 +8,7 @@ import '../me/me_state.dart';
 import 'day_groups.dart';
 import 'trip_next_up.dart';
 import 'trip_plan.dart';
+import 'trip_towns.dart';
 
 /// [open]: nothing on it has a day yet.
 enum TripStage { open, before, on, over }
@@ -33,6 +34,8 @@ class TripSections {
     this.earlier = const [],
     this.anyDay = const [],
     this.openDay,
+    this.towns = const [],
+    this.town,
   });
 
   final TripStage stage;
@@ -63,6 +66,10 @@ class TripSections {
   /// The coming day that stands open without a tap: tomorrow, once today is done or it is evening.
   final DateTime? openDay;
 
+  /// The towns of the trip in their order, and the one of [day].
+  final List<TripItem> towns;
+  final String? town;
+
   /// The days to come up to the last one, also those nothing is planned on yet.
   List<(DateTime, List<TripItem>)> get ahead {
     final a = switch (stage) {
@@ -80,7 +87,7 @@ class TripSections {
 
   /// Places of today that were ticked, and how many there are.
   int get done => today.where((i) => i.mark == TripMark.done).length;
-  int get places => today.where((i) => i.kind == ItemKind.visit && i.mark != TripMark.skipped).length;
+  int get places => today.where((i) => i.isSight && i.mark != TripMark.skipped).length;
   int get left => today.where((i) => !behind.contains(i.id)).length;
   int get days => first == null || last == null ? 0 : daysBetween(first!, last!) + 1;
 
@@ -149,14 +156,14 @@ TripSections sectionsOf(List<TripItem> items, DateTime now, {MeState? me}) {
   if (next != null)
     behind.removeAll([
       for (final i in today.skip(today.indexOf(next)))
-        if (i.mark == null && i.kind == ItemKind.visit) i.id,
+        if (i.mark == null && i.isSight) i.id,
     ]);
   final on =
       known?.now ??
       (known == null
           ? itemOnNow([
               for (final i in items)
-                if (next == null || i.kind != ItemKind.visit) i,
+                if (next == null || !i.isSight) i,
             ], now)
           : null);
   final evening = now.hour >= 18 || now.hour < 4;
@@ -175,6 +182,8 @@ TripSections sectionsOf(List<TripItem> items, DateTime now, {MeState? me}) {
     coming: coming,
     earlier: groups.earlier.reversed.toList(),
     anyDay: groups.anyDay,
+    towns: [for (final i in items) if (i.isTown) i],
+    town: stage == TripStage.on ? townName(townOn(TripPlan(items: items), day)) : null,
     openDay: switch (stage) {
       TripStage.before => coming.firstOrNull?.$1,
       TripStage.on when evening || left.isEmpty => last!.isBefore(tomorrow) ? null : tomorrow,
@@ -190,7 +199,7 @@ TripSections sectionsOf(List<TripItem> items, DateTime now, {MeState? me}) {
   if (tick == null || now.hour < 4 || now.difference(tick) > const Duration(hours: 4)) return null;
   final item = today
       .skip(last + 1)
-      .where((i) => i.kind == ItemKind.visit && i.mark == null && i.status != 'cancelled' && hasClock(i.start))
+      .where((i) => i.isSight && i.mark == null && i.status != 'cancelled' && hasClock(i.start))
       .firstOrNull;
   if (item == null) return null;
   final due = tripTime(item.start)!;

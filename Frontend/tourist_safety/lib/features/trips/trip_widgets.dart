@@ -299,7 +299,7 @@ String markText(TripItem it) {
 /// Whether something can be ticked: a place whose day has come, or one for any day.
 bool canMark(TripItem it, DateTime now) {
   final day = tripDay(it.start);
-  return it.kind == ItemKind.visit && (it.mark != null || day == null || !day.isAfter(now));
+  return it.isSight && (it.mark != null || day == null || !day.isAfter(now));
 }
 
 /// The circle beside a place: empty, ticked, or crossed over. It answers in the same frame it is touched.

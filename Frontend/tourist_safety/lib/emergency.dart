@@ -74,6 +74,9 @@ class EmergencyInfoScreen extends StatefulWidget {
   final bool isBusy;
   final String saveLabel;
 
+  /// Their own number: it is no emergency contact.
+  final String? ownNumber;
+
   const EmergencyInfoScreen({
     super.key,
     required this.onNext,
@@ -89,6 +92,7 @@ class EmergencyInfoScreen extends StatefulWidget {
     this.editMode = false,
     this.isBusy = false,
     this.saveLabel = 'Next: Complete Setup',
+    this.ownNumber,
   });
 
   @override
@@ -404,10 +408,32 @@ void _removeMedicalDocument(int index) {
     );
   }
 
+  bool _toldNoContact = false;
+
+  /// Going on without a contact is allowed, once they know what it means.
+  Future<void> _next() async {
+    if (widget.editMode || _emergencyContacts.isNotEmpty || _toldNoContact) return widget.onNext();
+    _toldNoContact = true;
+    final add = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        icon: const Icon(Icons.contact_phone_outlined),
+        title: const Text('Nobody to call yet'),
+        content: const Text('In an emergency Saarthi tells the people you choose. Without one, SOS can only offer 112.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Later')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Add a contact')),
+        ],
+      ),
+    );
+    if (!mounted || add == null) return;
+    add ? await _showAddContactDialog() : widget.onNext();
+  }
+
   Future<void> _showAddContactDialog() async {
     final contact = await showDialog<EmergencyContact>(
       context: context,
-      builder: (_) => const _AddContactDialog(),
+      builder: (_) => _AddContactDialog(ownNumber: widget.ownNumber),
     );
     if (contact == null || !mounted) return;
     if (_emergencyContacts.any((c) => c.phoneNumber == contact.phoneNumber)) {
@@ -425,29 +451,13 @@ void _removeMedicalDocument(int index) {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
              Text(
-              'Medical Documents (Optional)',
+              'Medical documents (optional)',
               style: TextStyle(
                 fontSize: 20,
                 fontWeight: FontWeight.bold,
                 color: AppColors.textPrimary,
               ),
             ),
-            Container(
-  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-  decoration: BoxDecoration(
-    color: AppColors.primary.withValues(alpha: 0.1),
-    borderRadius: BorderRadius.circular(6),
-  ),
-  child:  Text(
-    'OPTIONAL',
-    style: TextStyle(
-      fontSize: 9,
-      fontWeight: FontWeight.bold,
-      color: AppColors.primary,
-      letterSpacing: 0.5,
-    ),
-  ),
-),
           ],
         ),
         const SizedBox(height: 8),
@@ -673,7 +683,7 @@ void _removeMedicalDocument(int index) {
       ),
       bottomNavigationBar: RegistrationAction(
         label: widget.saveLabel,
-        onPressed: widget.onNext,
+        onPressed: _next,
         busy: widget.isBusy,
       ),
     );
@@ -681,7 +691,9 @@ void _removeMedicalDocument(int index) {
 }
 
 class _AddContactDialog extends StatefulWidget {
-  const _AddContactDialog();
+  const _AddContactDialog({this.ownNumber});
+
+  final String? ownNumber;
 
   @override
   State<_AddContactDialog> createState() => _AddContactDialogState();
@@ -692,6 +704,7 @@ class _AddContactDialogState extends State<_AddContactDialog> {
   final _name = TextEditingController();
   final _relation = TextEditingController();
   final _phone = PhoneFieldController();
+  bool _own = false;
 
   @override
   void dispose() {
@@ -710,6 +723,10 @@ class _AddContactDialogState extends State<_AddContactDialog> {
 
   void _save() {
     if (!_formKey.currentState!.validate()) return;
+    if (_phone.e164 == widget.ownNumber) {
+      setState(() => _own = true);
+      return;
+    }
     Navigator.pop(
       context,
       EmergencyContact(
@@ -742,6 +759,14 @@ class _AddContactDialogState extends State<_AddContactDialog> {
               ),
               const SizedBox(height: 8),
               PhoneInputField(controller: _phone, hintText: 'Phone number'),
+              if (_own)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    'That is your own number. Who should hear from you in an emergency?',
+                    style: TextStyle(fontSize: 12.5, color: AppColors.errorText),
+                  ),
+                ),
               TextFormField(
                 controller: _relation,
                 style: style,

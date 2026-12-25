@@ -59,7 +59,9 @@ class Telling {
   factory Telling.of(Iterable<TripItem> items, {required DateTime now, String? trip, String? name, bool named = false, Set<String> here = const {}}) {
     final been = [
       for (final i in items)
-        if ((isOver(i, now) || here.contains(i.id)) && i.status != 'cancelled' && (i.mark == null || i.mark == TripMark.done)) i,
+        if ((isOver(i, now) || here.contains(i.id)) && i.status != 'cancelled' && (i.mark == null || i.mark == TripMark.done))
+          // A town stands for itself only where nothing in it is told.
+          if (!i.isTown || !items.any((o) => o.isSight && plainName(o.place?.city) == plainName(i.place?.city ?? i.place?.name))) i,
     ]..sort((a, b) => (_at(a) ?? DateTime(2100)).compareTo(_at(b) ?? DateTime(2100)));
     final halts = <Halt>[], rides = <Ride>[];
     TravelMode? by;

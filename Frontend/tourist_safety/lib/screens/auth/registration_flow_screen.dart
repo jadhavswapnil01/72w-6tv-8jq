@@ -1,11 +1,13 @@
 // lib/screens/auth/registration_flow_screen.dart
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:go_router/go_router.dart';
 import 'package:tourist_safety/app/routes.dart';
 import 'package:tourist_safety/screens/auth/registration_chrome.dart';
 import 'package:tourist_safety/app/auth_state.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tourist_safety/models/user_model.dart';
 import 'package:tourist_safety/features/auth/screens/registration_step1_screen.dart';
 import 'package:tourist_safety/features/privacy/consent_copy.dart';
@@ -17,7 +19,10 @@ import 'package:tourist_safety/screens/auth/registration_final_screen.dart';
 import 'package:tourist_safety/services/database_service.dart';
 import 'package:tourist_safety/services/tour_service.dart';
 class RegistrationFlowScreen extends StatefulWidget {
-  const RegistrationFlowScreen({super.key});
+  const RegistrationFlowScreen({super.key, this.email});
+
+  /// The address they already typed on the sign-in page.
+  final String? email;
 
   @override
   State<RegistrationFlowScreen> createState() => _RegistrationFlowScreenState();
@@ -58,6 +63,40 @@ class _RegistrationFlowScreenState extends State<RegistrationFlowScreen> {
     super.dispose();
   }
 
+  /// What a phone call or an app closed by the system must not cost them: the way their trip is set up, their style, what they agreed
+  /// to. Contacts and conditions wait in the phone's own database, like the profile.
+  static const _draftKey = 'signup.draft';
+
+  Future<void> _keepDraft() async {
+    final p = await SharedPreferences.getInstance();
+    await p.setString(
+      _draftKey,
+      jsonEncode({
+        'id': _userModel.id,
+        'plan': ?_plan?.name,
+        'style': {for (final e in _style.entries) e.key: e.value.toList()},
+        'consent': _userConsent,
+      }),
+    );
+  }
+
+  Future<void> _readDraft(String id) async {
+    final p = await SharedPreferences.getInstance();
+    final raw = p.getString(_draftKey);
+    if (raw == null) return;
+    try {
+      final j = (jsonDecode(raw) as Map).cast<String, Object?>();
+      if (j['id'] != id) return;
+      _plan = SignupPlan.values.asNameMap()[j['plan']];
+      _style = {
+        for (final e in ((j['style'] as Map?) ?? const {}).entries) '${e.key}': {for (final v in e.value as List) '$v'},
+      };
+      _userConsent = ConsentCopy.normalise(j['consent']);
+    } catch (e) {
+      debugPrint('[register] draft not read: $e');
+    }
+  }
+
   Future<void> _loadExistingData() async {
     try {
       final existingUser = await _dbService.getUserProfile();
@@ -66,6 +105,7 @@ class _RegistrationFlowScreenState extends State<RegistrationFlowScreen> {
         final destinations = await _dbService.getDestinations(id);
         final contacts = await _dbService.getEmergencyContacts(id);
         final conditions = await _dbService.getMedicalConditions(id);
+        await _readDraft(id);
         if (!mounted) return;
         setState(() {
           _userModel.id = id;
@@ -86,6 +126,7 @@ class _RegistrationFlowScreenState extends State<RegistrationFlowScreen> {
     } catch (e) {
       debugPrint('Error loading existing data: $e');
     } finally {
+      if (widget.email?.isNotEmpty ?? false) _userModel.email = widget.email;
       if (mounted) setState(() => _loaded = true);
     }
   }
@@ -118,6 +159,21 @@ class _RegistrationFlowScreenState extends State<RegistrationFlowScreen> {
           orderIndex: i,
         );
       }
+      await _dbService.clearEmergencyContacts(_userModel.id!);
+      for (final (i, c) in _emergencyContacts.indexed) {
+        await _dbService.saveEmergencyContact(
+          userId: _userModel.id!,
+          name: '${c['name'] ?? ''}',
+          phoneNumber: '${c['phone_number'] ?? c['phoneNumber'] ?? ''}',
+          relationship: '${c['relationship'] ?? ''}',
+          priority: i + 1,
+        );
+      }
+      await _dbService.clearMedicalConditions(_userModel.id!);
+      for (final c in _medicalConditions) {
+        await _dbService.saveMedicalCondition(userId: _userModel.id!, conditionName: c);
+      }
+      await _keepDraft();
     } catch (e) {
       debugPrint('Error saving data: $e');
     }
@@ -150,6 +206,7 @@ class _RegistrationFlowScreenState extends State<RegistrationFlowScreen> {
       _itineraryDestinations = destinations;
       _plan = plan;
     });
+    unawaited(_keepDraft());
   }
 
   /// The account exists: keep the style picks (sent to Saarthi's memory at the next start), sign in, and
@@ -160,12 +217,13 @@ class _RegistrationFlowScreenState extends State<RegistrationFlowScreen> {
     } catch (e) {
       debugPrint('[register] style not kept: $e');
     }
+    unawaited(SharedPreferences.getInstance().then((p) => p.remove(_draftKey)));
     TourService.markFreshLogin();
     AuthState.instance.markSignedIn();
     if (!mounted) return;
     SignupKickoff.run(
       context,
-      plan: _plan ?? SignupPlan.exploring,
+      plan: _plan ?? (_itineraryDestinations.isEmpty ? SignupPlan.exploring : SignupPlan.myself),
       destinations: _itineraryDestinations,
     );
   }
@@ -228,13 +286,23 @@ class _RegistrationFlowScreenState extends State<RegistrationFlowScreen> {
             // 3 Your style
             SignupStyleStep(
               initial: _style,
-              onChanged: (s) => _style = s,
+              onChanged: (s) {
+                _style = s;
+                // Asked once, as part of the style: the account keeps it in its own words.
+                _userModel.tourType = switch (s['travelling_with']) {
+                  final Set<String> w when w.contains('friends') => 'Group',
+                  final Set<String> w when w.any((x) => x == 'partner' || x.startsWith('family') || x.startsWith('elderly')) => 'Family',
+                  _ => 'Individual',
+                };
+                unawaited(_keepDraft());
+              },
               onNext: _onNext,
             ),
 
             // 4 Health and safety
             EmergencyInfoScreen(
               onNext: _onNext,
+              ownNumber: _userModel.phoneNumber,
               initialEmergencyContacts: _emergencyContacts,
               initialMedicalConditions: _medicalConditions,
               initialConsent: _userConsent,
@@ -252,6 +320,7 @@ class _RegistrationFlowScreenState extends State<RegistrationFlowScreen> {
               medicalConditions: _medicalConditions,
               itineraryDestinations: _itineraryDestinations,
               consent: _userConsent,
+              onConsentChanged: _updateConsent,
               medicalDocuments: _medicalDocuments,
               onGoToStart: () => _goToPage(0),
               onBusyChanged: (busy) {

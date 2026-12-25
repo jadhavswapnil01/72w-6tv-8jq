@@ -168,7 +168,13 @@ class _PermissionStoryState extends State<PermissionStory> {
     final chapter = _onSummary ? null : _chapters[_index];
     final next = chapter == null ? null : _next(chapter);
     final allDone = chapter != null && _present(chapter).every(_done);
-    return Column(
+    return PopScope(
+      // Back is one step back; only from the first step it closes the page.
+      canPop: _index == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _go(_index - 1);
+      },
+      child: Column(
       children: [
         Expanded(
           child: PageView.builder(
@@ -214,6 +220,15 @@ class _PermissionStoryState extends State<PermissionStory> {
                 ),
               ),
               const SizedBox(height: AppSpacing.lg),
+              if (next == Need.batteryOptimization && widget.report.states.containsKey(Need.autostart))
+                Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                  child: Text(
+                    'On the page that opens, choose "No restrictions"',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: scheme.onSurface),
+                  ),
+                ),
               AnimatedSwitcher(
                 duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : AppMotion.medium,
                 child: _onSummary
@@ -258,6 +273,7 @@ class _PermissionStoryState extends State<PermissionStory> {
           ),
         ),
       ],
+      ),
     );
   }
 }

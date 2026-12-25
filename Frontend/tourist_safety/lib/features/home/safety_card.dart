@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -120,9 +121,17 @@ class _SafetyCardState extends State<SafetyCard> with SingleTickerProviderStateM
   Future<Map<String, dynamic>>? _details;
   bool get _isOpen => _wanted.value;
 
+  /// "Updated 2 min ago" has to grow older while the card is looked at: nothing else redraws it.
+  Timer? _minute;
+  DateTime _given = DateTime.now();
+  DateTime get _now => widget.now.add(DateTime.now().difference(_given));
+
   @override
   void initState() {
     super.initState();
+    _minute = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (TickerMode.valuesOf(context).enabled) setState(() {});
+    });
     _wanted.addListener(_onWanted);
     if (_isOpen) _details = _loadDetails();
   }
@@ -137,6 +146,7 @@ class _SafetyCardState extends State<SafetyCard> with SingleTickerProviderStateM
   @override
   void didUpdateWidget(SafetyCard old) {
     super.didUpdateWidget(old);
+    _given = DateTime.now();
     // A new score has new reasons behind it.
     if (old.score?.updatedAtMs != widget.score?.updatedAtMs) {
       _details = _isOpen ? _loadDetails() : null;
@@ -145,6 +155,7 @@ class _SafetyCardState extends State<SafetyCard> with SingleTickerProviderStateM
 
   @override
   void dispose() {
+    _minute?.cancel();
     _wanted.removeListener(_onWanted);
     if (widget.open == null) _wanted.dispose();
     _open.dispose();
@@ -270,7 +281,7 @@ class _SafetyCardState extends State<SafetyCard> with SingleTickerProviderStateM
         _Header(
           score: s,
           color: color,
-          now: widget.now,
+          now: _now,
           areaName: widget.areaName,
           locationOff: blocked != null && scoreFix(blocked) == ScoreFix.location,
           // Never "no score": what is happening instead, and what (if anything) to do.
@@ -357,7 +368,7 @@ class _SafetyCardState extends State<SafetyCard> with SingleTickerProviderStateM
           ),
         ] else if (blocked != null) ...[
           const SizedBox(height: AppSpacing.md),
-          _Problem.forBlocked(blocked, onFix: widget.onFix, score: s, now: widget.now),
+          _Problem.forBlocked(blocked, onFix: widget.onFix, score: s, now: _now),
         ],
         const SizedBox(height: AppSpacing.xs),
         // A tap beside the buttons opens or closes the card like anywhere else on it; Refresh

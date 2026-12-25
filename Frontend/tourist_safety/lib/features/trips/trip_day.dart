@@ -21,7 +21,7 @@ int _early(TravelMode? m) => switch (m) {
 };
 
 /// Booked: it keeps its time.
-bool keepsTime(TripItem it) => it.kind != ItemKind.visit || it.locked || it.ref != null;
+bool keepsTime(TripItem it) => !it.isSight || it.locked || it.ref != null;
 
 LatLng? _at(TripSpot? s) => s != null && s.placed ? LatLng(s.lat!, s.lng!) : null;
 
@@ -57,7 +57,7 @@ class TripDay {
           if (i.status != 'cancelled' &&
               i.mark == null &&
               !without.contains(i.id) &&
-              !(today && i.kind == ItemKind.visit && keepsTime(i) && isOver(i, now)))
+              !(today && i.isSight && keepsTime(i) && isOver(i, now)))
             if (d == day || (i.kind == ItemKind.travel && tripDay(i.end) == day)) i,
     ];
     var parts = <({TripItem? arrive, List<TripItem> places, TripItem? leave})>[];
@@ -67,7 +67,7 @@ class TripDay {
       if (i.kind == ItemKind.travel) {
         parts.add((arrive: arrive, places: places, leave: tripDay(i.start) == day && hasClock(i.start) ? i : null));
         (arrive, places) = (i, <TripItem>[]);
-      } else if (i.kind == ItemKind.visit && _at(i.place) != null && (tripDay(i.end) ?? day) == day) {
+      } else if (i.isSight && _at(i.place) != null && (tripDay(i.end) ?? day) == day) {
         places.add(i);
       }
     }
@@ -313,7 +313,7 @@ int behindBy(TripSections s, DateTime now) {
   if (!s.seen) return overdue(s.today, now)?.minutes ?? 0;
   final at = s.now;
   if (at?.kind != ItemKind.visit) return 0;
-  final next = s.today.where((i) => i.kind == ItemKind.visit && i.mark == null && i.id != at!.id && hasClock(i.start));
+  final next = s.today.where((i) => i.isSight && i.mark == null && i.id != at!.id && hasClock(i.start));
   final due = next.map((i) => tripTime(i.start)!).where((t) => t.isAfter(tripTime(at!.start) ?? now)).firstOrNull;
   return due == null ? 0 : math.max(0, now.difference(due).inMinutes);
 }
@@ -322,33 +322,7 @@ int behindBy(TripSections s, DateTime now) {
 ({List<TripItem> passed, bool ahead}) unticked(TripSections s, DateTime now) => (
   passed: [
     for (final i in s.today)
-      if (i.kind == ItemKind.visit && i.mark == null && i.id != s.now?.id && !keepsTime(i) && isOver(i, now) && _at(i.place) != null) i,
+      if (i.isSight && i.mark == null && i.id != s.now?.id && !keepsTime(i) && isOver(i, now) && _at(i.place) != null) i,
   ],
   ahead: s.seen || s.today.any((i) => i.mark == TripMark.done),
 );
-
-/// The town they are in on [day]: where something is planned, else where they sleep, else where they went last.
-TripSpot? townOn(TripPlan plan, DateTime day) {
-  TripSpot? town(TripSpot? s) => s == null || s.city == null && s.cityId == null ? null : s;
-  final live = [
-    for (final i in plan.items)
-      if (i.status != 'cancelled') i,
-  ];
-  bool before(TripItem i) => !(tripDay(i.end) ?? tripDay(i.start) ?? DateTime(9999)).isAfter(day);
-  for (final i in live) {
-    if (i.kind == ItemKind.visit && tripDay(i.start) == day) {
-      if (town(i.place) case final t?) return t;
-    }
-  }
-  for (final i in live) {
-    final a = tripDay(i.start), b = tripDay(i.end);
-    if (i.kind == ItemKind.stay && a != null && !a.isAfter(day) && (b == null ? a == day : !b.isBefore(day))) {
-      if (town(i.place) case final t?) return t;
-    }
-  }
-  return [
-        for (final i in live)
-          if (before(i)) ?town(i.spot),
-      ].lastOrNull ??
-      [for (final i in live) ?town(i.spot)].firstOrNull;
-}

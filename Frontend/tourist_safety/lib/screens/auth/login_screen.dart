@@ -292,7 +292,7 @@ class _LoginScreenState extends State<LoginScreen> {
         Padding(
           padding: const EdgeInsets.only(top: AppSpacing.md),
           child: OutlinedButton.icon(
-            onPressed: () => context.go(Routes.register),
+            onPressed: () => context.go(Routes.register, extra: _address),
             icon: const Icon(Iconsax.user_add, size: 18),
             label: const Text('Create an account with this email'),
           ),

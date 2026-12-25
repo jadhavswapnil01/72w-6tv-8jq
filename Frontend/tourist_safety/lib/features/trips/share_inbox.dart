@@ -9,10 +9,13 @@ import 'trip_api.dart';
 /// What another app shared into Saarthi ("Add to trip" in its Share menu).
 @immutable
 class TripShare {
-  const TripShare({this.files = const [], this.text});
+  const TripShare({this.files = const [], this.text, this.lost = 0});
 
   final List<TripInput> files;
   final String? text;
+
+  /// Files the other app did not hand over, or that are too large.
+  final int lost;
 
   bool get isEmpty => files.isEmpty && (text == null || text!.trim().isEmpty);
 }
@@ -60,8 +63,8 @@ class ShareInbox {
             ),
       ];
       final text = (raw['text'] as String?)?.trim();
-      final share = TripShare(files: files, text: text == null || text.isEmpty ? null : text);
-      if (share.isEmpty) return;
+      final share = TripShare(files: files, text: text == null || text.isEmpty ? null : text, lost: (raw['lost'] as num?)?.toInt() ?? 0);
+      if (share.isEmpty && share.lost == 0) return;
       _pending = share;
       _open?.call(Routes.tripImport);
     } on MissingPluginException {

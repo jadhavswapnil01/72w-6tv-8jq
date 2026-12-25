@@ -43,7 +43,7 @@ TripItem? nextItem(List<TripItem> items, DateTime now, {TripItem? after}) {
   TripItem? next, stay;
   for (final it in items) {
     final s = tripTime(it.start), end = itemEnd(it);
-    if (it.mark != null || s == null || end == null || end.isBefore(now) || it.id == after?.id) continue;
+    if (it.isTown || it.mark != null || s == null || end == null || end.isBefore(now) || it.id == after?.id) continue;
     if (it.kind == ItemKind.stay && s.isBefore(now)) {
       stay ??= it;
     } else if (next == null || s.isBefore(tripTime(next.start)!)) {

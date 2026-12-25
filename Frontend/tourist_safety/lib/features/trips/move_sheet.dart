@@ -97,7 +97,7 @@ class MoveSheet extends StatelessWidget {
   }
 
   Widget _day(BuildContext context, DateTime d, List<TripItem> its) {
-    final t = timeOn(plan, item, d, now), near = daysBetween(s.day, d), visits = its.where((i) => i.kind == ItemKind.visit).length;
+    final t = timeOn(plan, item, d, now), near = daysBetween(s.day, d), visits = its.where((i) => i.isSight).length;
     return _Choice(
       lead: MediaQuery.withClampedTextScaling(
         maxScaleFactor: 1.3,

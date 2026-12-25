@@ -38,6 +38,9 @@ class RegistrationFinalScreen extends StatefulWidget {
   final List<String> medicalConditions;
   final List<Map<String, dynamic>> itineraryDestinations;
   final Map<String, bool> consent;
+
+  /// A choice changed here, on the last look before the account is made.
+  final ValueChanged<Map<String, bool>> onConsentChanged;
   final VoidCallback onRegistrationComplete;
   final List<Map<String, dynamic>> medicalDocuments;
 
@@ -54,6 +57,7 @@ class RegistrationFinalScreen extends StatefulWidget {
     required this.medicalConditions,
     required this.itineraryDestinations,
     required this.consent,
+    required this.onConsentChanged,
     required this.medicalDocuments,
     required this.onRegistrationComplete,
     this.onGoToStart,
@@ -761,31 +765,22 @@ class _RegistrationFinalScreenState extends State<RegistrationFinalScreen> {
           ),
           const SizedBox(height: 12),
           for (final item in ConsentCopy.items)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(
-                    (widget.consent[item.key] ?? false)
-                        ? Icons.check_circle
-                        : Icons.cancel_outlined,
-                    size: 20,
-                    color: (widget.consent[item.key] ?? false)
-                        ? AppColors.success
-                        : AppColors.textHint,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      '${item.title}: ${(widget.consent[item.key] ?? false) ? 'On' : 'Off'}',
-                      style: TextStyle(
-                        color: AppColors.textPrimary,
-                        fontSize: 14,
-                      ),
+            MergeSemantics(
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Row(
+                  children: [
+                    Icon(item.icon, size: 20, color: AppColors.textSecondary),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(item.title, style: TextStyle(color: AppColors.textPrimary, fontSize: 14)),
                     ),
-                  ),
-                ],
+                    Switch(
+                      value: widget.consent[item.key] ?? false,
+                      onChanged: (on) => widget.onConsentChanged({...widget.consent, item.key: on}),
+                    ),
+                  ],
+                ),
               ),
             ),
           const SizedBox(height: 4),

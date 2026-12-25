@@ -58,6 +58,7 @@ import 'trip_next_up.dart' show isOver;
 import 'trip_parts.dart';
 import 'trip_plan.dart';
 import 'trip_sections.dart';
+import 'trip_towns.dart';
 import 'trip_widgets.dart';
 import 'trips_list.dart';
 
@@ -232,7 +233,8 @@ class _TripScreenState extends State<TripScreen> {
 
   void _addPick(String pick, {DateTime? day}) {
     if (pick == 'import' || pick == 'plans') {
-      unawaited(context.push(pick == 'import' ? Routes.tripImport : Routes.plans));
+      final plan = _view?.plan, town = pick == 'import' || day == null || plan == null ? null : townOn(plan, day);
+      unawaited(context.push(pick == 'import' ? Routes.tripImport : town == null ? Routes.plans : Routes.plansOf(town.cityId, townName(town)), extra: day));
       return;
     }
     final kind = ItemKind.values.byName(pick), next = day == null ? null : DateTime(day.year, day.month, day.day + 1);
@@ -298,6 +300,8 @@ class _TripScreenState extends State<TripScreen> {
     );
     if (go != true || !mounted) return;
     switch (a['kind']) {
+      case 'ask':
+        AssistantScreen.ask(context, '${a['text']}');
       case 'add_stay':
         await _add(
           ItemKind.stay,
@@ -555,7 +559,7 @@ class _TripScreenState extends State<TripScreen> {
     VoidCallback? arrange(DateTime? day, List<TripItem> its) =>
         day == null || day.isBefore(s.day) || its.where(movable).length < (its.length > 1 ? 1 : 2) ? null : () => unawaited(_arrange(v.plan, day, s));
     VoidCallback? plan(DateTime? day, List<TripItem> its) {
-      if (day == null || day.isBefore(s.day) || its.where((i) => i.kind == ItemKind.visit).length > 1) return null;
+      if (day == null || day.isBefore(s.day) || its.where((i) => i.isSight).length > 1) return null;
       final town = townOn(v.plan.withItems(items), day);
       return town == null ? null : () => unawaited(openPlanDay(context, day, town));
     }
@@ -581,11 +585,11 @@ class _TripScreenState extends State<TripScreen> {
         open: _isOpen(day, s),
         onTap: () => setState(() => _days[day] = !_isOpen(day, s)),
         onAdd: day != null && day.isBefore(s.day) ? null : () => unawaited(_addMenu(day: day)),
-        town: its.isEmpty && day != null ? townOn(v.plan.withItems(items), day)?.city : null,
+        town: day == null ? null : townsWords(townsOn(v.plan.withItems(items), day)),
         tools: [
           if (arrange(day, its) case final go?) AddLine(icon: Iconsax.arrow_3, label: 'Arrange', onTap: go),
           if (plan(day, its) case final go?) AddLine(icon: Iconsax.magic_star, label: 'Let Saarthi plan it', onTap: go),
-          if (day != null && !day.isBefore(s.day) && its.any((i) => i.kind == ItemKind.visit && i.mark == null))
+          if (day != null && !day.isBefore(s.day) && its.any((i) => i.isSight && i.mark == null))
             AddLine(icon: Iconsax.camera, label: 'Photo ideas', onTap: () => unawaited(showDayIdeas(context, day, its))),
         ],
         child: rows(its, day),
@@ -883,6 +887,7 @@ class _SuggestionCard extends StatelessWidget {
       'swap' => 'Swap to ${a['name']}',
       'edit' => 'Change it',
       'zone' => 'See the area',
+      'ask' => 'Sort it out with Saarthi',
       _ => null,
     };
     return Column(

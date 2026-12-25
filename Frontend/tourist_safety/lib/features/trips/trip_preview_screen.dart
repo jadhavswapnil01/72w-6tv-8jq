@@ -3,10 +3,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme/tokens.dart';
 import '../../core/ui/glance.dart';
+import '../../core/ui/presentation.dart';
 import '../../utils/app_colors.dart';
 import '../ai/assistant/chat_cards.dart' show cardIcon;
 import '../feedback/helpful_bar.dart';
 import '../feedback/thumbs.dart';
+import 'money.dart' show rupees;
 import 'trip_api.dart';
 import 'trip_plan.dart';
 import 'trip_questions.dart';
@@ -56,6 +58,18 @@ final class PreviewAnswered extends PreviewOutcome {
   /// The answers (by question id) and the photos, files and voice notes sent with them.
   final TripAnswers answers;
 }
+
+List<(IconData, String)> _factsOf(TripItem? it) => it == null
+    ? const []
+    : [
+        if (it.kind == ItemKind.travel && hasClock(it.end)) (Iconsax.import_1, 'arrives ${whenText(it.end)}'),
+        if (it.kind == ItemKind.stay && it.end != null) (Iconsax.moon, 'until ${whenText(it.end)}'),
+        if (it.seat != null) (Icons.airline_seat_recline_normal, it.seat!),
+        if (it.ref != null) (Iconsax.ticket, it.mode == TravelMode.train || it.mode == TravelMode.flight ? 'PNR ${it.ref}' : it.ref!),
+        if (it.status == 'waitlist' || it.status == 'rac') (Iconsax.clock, it.status == 'rac' ? 'RAC' : 'Waiting list'),
+        if (it.price != null) (Iconsax.wallet_2, rupees(it.price!)),
+        if (it.kind != ItemKind.visit && it.notes != null && it.notes!.length <= 70) (Iconsax.note_1, it.notes!),
+      ];
 
 /// Shows what a proposal (an import, Saarthi in chat) would change, one row per item, each one can be
 /// left out; and the suggestions the new plan would get. Nothing changes until "Keep".
@@ -159,26 +173,15 @@ class _TripPreviewScreenState extends State<TripPreviewScreen> {
               padding: const EdgeInsets.only(bottom: AppSpacing.md),
               child: PointLine(icon: Iconsax.magic_star, text: widget.from!),
             ),
+          if (p.heard.isNotEmpty) _Heard(p.heard.join(' ')),
           GlanceGrid([
             if (adds > 0) Glance(Iconsax.add_circle, 'New', '$adds', color: const Color(0xFF0E9F6E)),
             if (updates > 0) Glance(Iconsax.edit_2, 'Changed', '$updates', color: AppColors.primary),
             if (removes > 0) Glance(Iconsax.minus_cirlce, 'Removed', '$removes', color: AppColors.errorText),
             if (_same > 0) Glance(Iconsax.tick_circle, 'Already in', '$_same'),
             if (warns > 0) Glance(Iconsax.warning_2, 'Needs a look', '$warns', color: AppColors.warningText),
+            if (p.questions.isNotEmpty) Glance(Iconsax.message_question, 'To ask you', '${p.questions.length}'),
           ]),
-          if (p.questions.isNotEmpty) ...[
-            const SizedBox(height: AppSpacing.lg),
-            TripQuestions(questions: p.questions, onChanged: (a) => setState(() => _answers = a)),
-            if (widget.canAsk)
-              Padding(
-                padding: const EdgeInsets.only(top: AppSpacing.sm),
-                child: OutlinedButton.icon(
-                  onPressed: _answers.isEmpty ? null : () => Navigator.pop(context, PreviewAnswered(_answers)),
-                  icon: const Icon(Iconsax.refresh, size: 16),
-                  label: Text(answered ? 'Update the plan with my answers' : 'Update the plan with these answers'),
-                ),
-              ),
-          ],
           if (p.missing.isNotEmpty) ...[
             const SizedBox(height: AppSpacing.md),
             PointLine(
@@ -212,8 +215,23 @@ class _TripPreviewScreenState extends State<TripPreviewScreen> {
                 padding: const EdgeInsets.only(bottom: AppSpacing.sm),
                 child: ChangeRow(
                   change: c,
+                  facts: c.op == 'add' ? _factsOf(p.plan.items.where((it) => it.id == c.id).firstOrNull) : const [],
                   on: _on.contains(_key(c)),
                   onToggle: (v) => setState(() => v ? _on.add(_key(c)) : _on.remove(_key(c))),
+                ),
+              ),
+          ],
+          // What was read stands first, to be compared with the ticket; what it leaves open comes after it.
+          if (p.questions.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.lg),
+            TripQuestions(questions: p.questions, onChanged: (a) => setState(() => _answers = a)),
+            if (widget.canAsk)
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.sm),
+                child: OutlinedButton.icon(
+                  onPressed: _answers.isEmpty ? null : () => Navigator.pop(context, PreviewAnswered(_answers)),
+                  icon: const Icon(Iconsax.refresh, size: 16),
+                  label: Text(answered ? 'Update the plan with my answers' : 'Update the plan with these answers'),
                 ),
               ),
           ],
@@ -271,6 +289,41 @@ class _SectionTitle extends StatelessWidget {
   );
 }
 
+/// What Saarthi understood of a voice note, in short, all of it on a tap.
+class _Heard extends StatelessWidget {
+  const _Heard(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: AppSpacing.md),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const IconDisc(Iconsax.microphone_2, size: 36),
+        const SizedBox(width: AppSpacing.md),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Saarthi heard',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+              ),
+              InlineExpand(
+                text: text,
+                collapsedLines: 2,
+                style: TextStyle(fontSize: 13, height: 1.4, color: AppColors.textSecondary),
+              ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
 class _Nothing extends StatelessWidget {
   const _Nothing();
 
@@ -290,9 +343,12 @@ class _Nothing extends StatelessWidget {
 /// One proposed change: what it is (icon, title, day), whether it is new, changed or removed, and for a
 /// change the fields that move (before struck through, after in bold). [onToggle] leaves it out.
 class ChangeRow extends StatelessWidget {
-  const ChangeRow({super.key, required this.change, this.on = true, this.onToggle, this.dense = false});
+  const ChangeRow({super.key, required this.change, this.facts = const [], this.on = true, this.onToggle, this.dense = false});
 
   final TripChange change;
+
+  /// What stands on the ticket of a new item, to compare.
+  final List<(IconData, String)> facts;
   final bool on;
   final ValueChanged<bool>? onToggle;
   final bool dense;
@@ -352,6 +408,25 @@ class ChangeRow extends StatelessWidget {
                     decoration: c.op == 'remove' ? TextDecoration.lineThrough : null,
                   ),
                 ),
+                if (facts.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Wrap(
+                      spacing: AppSpacing.md,
+                      runSpacing: 4,
+                      children: [
+                        for (final (icon, text) in facts)
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(icon, size: 13, color: AppColors.textSecondary),
+                              const SizedBox(width: 4),
+                              Flexible(child: Text(text, style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary))),
+                            ],
+                          ),
+                      ],
+                    ),
+                  ),
                 if (c.fields.isNotEmpty) ...[
                   const SizedBox(height: 6),
                   for (final f in c.fields.take(dense ? 3 : 8)) _FieldLine(f),

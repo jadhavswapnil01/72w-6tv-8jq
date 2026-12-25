@@ -176,6 +176,12 @@ List<PlannedDay> daysOf(DayCard card) {
   ];
 }
 
+/// The town of a day: its own in a plan of the whole trip, else that of the card.
+({int? id, String? name}) townOfDay(DayCard card, PlannedDay day) {
+  final own = day.raw['town'] != null;
+  return (id: ((own ? day.raw['town_id'] : card['city_id']) as num?)?.toInt(), name: _text(own ? day.raw['town'] : card['city']));
+}
+
 /// The card with [day] in place of its day number [i].
 DayCard withDay(DayCard card, int i, PlannedDay day) {
   const whole = {'id', 'type', 'title', 'city', 'city_id', 'credit', 'asked', 'days', 'editable', 'fallback', 'added'};
@@ -366,8 +372,8 @@ Future<PlannedDay?> arrangeDay(DayCard card, PlannedDay day, {required int begin
     '/v2/plan/day',
     body: {
       'date': wireDay(date),
-      'city_id': ?card['city_id'],
-      'city': ?card['city'],
+      'city_id': ?townOfDay(card, day).id,
+      'city': ?townOfDay(card, day).name,
       'start': hourMinute(onTheWay ? ahead.first.start - ahead.first.travel : math.max(begins, begun.lastOrNull?.end ?? 0)),
       'on_time': onTheWay,
       'lat': ?from?.latitude,
@@ -442,11 +448,11 @@ List<TripItem> tripItems(DayCard card) => [
             kind: ItemKind.visit,
             place: TripSpot(
               name: s.name,
-              city: _text(card['city']),
+              city: townOfDay(card, d).name,
               lat: s.at?.latitude,
               lng: s.at?.longitude,
               placeId: (s.raw['place_id'] as num?)?.toInt(),
-              cityId: (card['city_id'] as num?)?.toInt(),
+              cityId: townOfDay(card, d).id,
               gplace: _text(s.raw['gplace']),
               category: s.category,
             ),

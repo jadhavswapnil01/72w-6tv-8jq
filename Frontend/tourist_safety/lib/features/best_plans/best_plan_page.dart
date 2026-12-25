@@ -23,23 +23,27 @@ import '../feedback/helpful_bar.dart';
 import '../feedback/thumbs.dart';
 import '../plans/day_plan.dart';
 import '../plans/day_plan_card.dart';
+import '../trips/trip_api.dart';
 import '../trips/trip_plan.dart';
+import '../trips/trip_towns.dart';
 import 'best_plans.dart';
 import 'best_plans_page.dart' show OffersHead, lastPlace;
 import 'offer_card.dart';
 import 'plan_parts.dart';
 
 /// The places of a tour or a poster as a day of their own.
-Future<void> openOwnDay(BuildContext context, String title, List<PlanPlace> stops, PlanTown town) => Navigator.of(context).push<void>(
-  MaterialPageRoute(
-    builder: (_) => BestPlanPage.own(title: title, stops: stops, town: town),
-  ),
-);
+/// [day]: when the trip is in that town. [unknown]: what is not on the map, so that it does not vanish without a word.
+Future<void> openOwnDay(BuildContext context, String title, List<PlanPlace> stops, PlanTown town, {DateTime? day, List<String> unknown = const []}) =>
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => BestPlanPage.own(title: title, stops: stops, town: town, day: day, unknown: unknown),
+      ),
+    );
 
 class BestPlanPage extends StatefulWidget {
-  const BestPlanPage({super.key, required this.id, this.plan}) : title = null, stops = null, town = null;
+  const BestPlanPage({super.key, required this.id, this.plan, this.day}) : title = null, stops = null, town = null, unknown = const [];
 
-  const BestPlanPage.own({super.key, required String this.title, required List<PlanPlace> this.stops, required PlanTown this.town})
+  const BestPlanPage.own({super.key, required String this.title, required List<PlanPlace> this.stops, required PlanTown this.town, this.day, this.unknown = const []})
     : id = 0,
       plan = null;
 
@@ -53,6 +57,10 @@ class BestPlanPage extends StatefulWidget {
   final List<PlanPlace>? stops;
   final PlanTown? town;
 
+  /// The day it is opened for.
+  final DateTime? day;
+  final List<String> unknown;
+
   @override
   State<BestPlanPage> createState() => _BestPlanPageState();
 }
@@ -61,7 +69,8 @@ class _BestPlanPageState extends State<BestPlanPage> {
   bool get _own => widget.stops != null;
 
   /// Null: the server takes today, or tomorrow when today is late.
-  late DateTime? _day = _own ? DateUtils.dateOnly(DateTime.now()).add(const Duration(days: 1)) : null;
+  late DateTime? _day = widget.day ?? (_own ? DateUtils.dateOnly(DateTime.now()).add(const Duration(days: 1)) : null);
+  TripPlan? _trip;
   PlanLength _length = PlanLength.day;
   PlanFor _whom = PlanFor.everyone;
   PlanForDay? _made;
@@ -78,6 +87,16 @@ class _BestPlanPageState extends State<BestPlanPage> {
   void initState() {
     super.initState();
     unawaited(_ask());
+    unawaited(TripApi.instance.kept().then((v) => mounted ? setState(() => _trip = v?.plan) : null));
+  }
+
+  /// The town the trip has them in on this day, when it is another one.
+  String? get _elsewhere {
+    final town = widget.town ?? _made?.town, day = _day, trip = _trip;
+    if (town == null || day == null || trip == null || dayIn(trip, town: town.name, cityId: town.id, from: day) == day) return null;
+    final there = townName(townOn(trip, day)), days = [for (final i in trip.items) ...[?tripDay(i.start), ?tripDay(i.end)]]..sort();
+    if (there == null || plainName(there) == plainName(town.name) || days.isEmpty || day.isBefore(days.first) || day.isAfter(days.last)) return null;
+    return there;
   }
 
   Future<void> _ask() async {
@@ -199,6 +218,8 @@ class _BestPlanPageState extends State<BestPlanPage> {
             ),
             const SizedBox(height: AppSpacing.md),
           ],
+          if (_elsewhere case final there?) PointLine(icon: Iconsax.info_circle, text: 'On ${dayText(day!)} your trip is in $there', maxLines: 2),
+          if (widget.unknown.isNotEmpty) PointLine(icon: Iconsax.location_cross, text: 'Not on the map: ${widget.unknown.join(', ')}', maxLines: 3),
           if (!_own) _Choice(values: PlanLength.values, on: _length, label: (v) => v.label, onPick: (v) => unawaited(_change(() => _length = v))),
           _Choice(values: PlanFor.values, on: _whom, label: (v) => v.label, onPick: (v) => unawaited(_change(() => _whom = v))),
           const SizedBox(height: AppSpacing.sm),

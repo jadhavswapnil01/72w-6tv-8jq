@@ -85,6 +85,15 @@ class _TripImportScreenState extends State<TripImportScreen> {
     final shared = ShareInbox.instance.takePending();
     if (shared != null) {
       _inputs.addAll(shared.files.take(_maxInputs));
+      if (shared.lost > 0) {
+        final n = shared.lost;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(n == 1 ? 'One file could not be opened. Add it here, or paste its text.' : '$n files could not be opened. Add them here.')),
+          );
+        });
+      }
       if (shared.text != null) {
         _text.text = shared.text!;
         _typing = true;
@@ -237,11 +246,11 @@ class _TripImportScreenState extends State<TripImportScreen> {
     try {
       final picked = await FilePicker.pickFiles(
         type: FileType.custom,
-        allowedExtensions: const ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'txt', 'ics', 'eml'],
+        allowedExtensions: const ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'txt', 'ics', 'eml', 'mp3', 'm4a', 'aac', 'wav', 'ogg', 'opus'],
       );
       await _add([
         for (final f in picked)
-          if (f.path != null) TripInput(path: f.path!, mime: mimeFor(f.path!), name: f.name, kind: 'file'),
+          if (f.path != null) TripInput(path: f.path!, mime: mimeFor(f.path!), name: f.name, kind: mimeFor(f.path!).startsWith('audio/') ? 'voice' : 'file'),
       ]);
     } catch (_) {
       _snack('Could not open your files.');

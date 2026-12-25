@@ -164,6 +164,7 @@ class TripPreview {
     this.suggestions = const [],
     this.questions = const [],
     this.missing = const [],
+    this.heard = const [],
   });
 
   factory TripPreview.fromJson(Map<String, Object?> j) => TripPreview(
@@ -181,6 +182,7 @@ class TripPreview {
         TripQuestion.fromJson(q.cast<String, Object?>()),
     ],
     missing: [for (final m in (j['missing'] as List? ?? const [])) '$m'],
+    heard: [for (final h in (j['heard'] as List? ?? const [])) '$h'],
   );
 
   final TripPlan plan;
@@ -190,10 +192,13 @@ class TripPreview {
   final List<TripQuestion> questions;
   final List<String> missing;
 
+  /// What was said in a voice note, sentence by sentence: they see whether it was understood.
+  final List<String> heard;
+
   List<TripChange> get real => [for (final c in changes) if (c.op != 'same') c];
 
   TripPreview withSuggestions(List<TripSuggestion> s) =>
-      TripPreview(plan: plan, baseRev: baseRev, changes: changes, suggestions: s, questions: questions, missing: missing);
+      TripPreview(plan: plan, baseRev: baseRev, changes: changes, suggestions: s, questions: questions, missing: missing, heard: heard);
 }
 
 /// A file the traveller shares for an import.
