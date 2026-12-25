@@ -34,6 +34,7 @@ import '../engine/active_model.dart';
 import '../models/model_download_manager.dart';
 import '../rag/city_guides_service.dart';
 import '../ui/offline_setup_sheet.dart';
+import 'alone.dart';
 import 'assistant_export.dart';
 import 'assistant_language.dart';
 import 'assistant_models.dart';
@@ -57,6 +58,7 @@ import 'online_assistant.dart';
 import 'photo_picker.dart';
 import '../../../core/photos/photo_editor.dart';
 import '../../me/me_question.dart';
+import '../../reminders/remind_on_phone.dart';
 import 'streaming_markdown.dart';
 import 'think_filter.dart' show sameStart, takeBack, withPiece;
 import 'user_context.dart';
@@ -123,7 +125,40 @@ class _AssistantScreenState extends State<AssistantScreen>
     online: _online,
     local: _local,
     isOnline: () => !ConnectivityService.instance.current.offline,
+    onPhone: (question, language) async {
+      final code = language?.code ?? 'en';
+      // The connection broke after the server had already set it: once is enough.
+      if (_turn?.cards.where((c) => c['type'] == 'did').firstOrNull case final sent?) {
+        sent[madeHere] = true;
+        return reminderSet(code);
+      }
+      if (await remindOnPhone(question, language: code) case final done?) {
+        if (done.card case final card?) _turn?.addCard(card);
+        return done.text;
+      }
+      final alone = await answerAlone(question, language: code, before: _before(), hasModel: await _local.available());
+      if (alone == null) return null;
+      alone.actions.forEach(_turn?.addAction ?? (_) {});
+      alone.cards.forEach(_turn?.addCard ?? (_) {});
+      return alone.text;
+    },
   );
+
+  /// The last question and its answer, before the one that is being answered.
+  (String, String)? _before() {
+    final said = [
+      for (final m in _messages)
+        if (m != _running && m.text.trim().isNotEmpty) m,
+    ];
+    if (said.length < 3) return null;
+    final [q, a, _] = said.sublist(said.length - 3);
+    return q.role == AssistantRole.user && a.role == AssistantRole.assistant ? (q.text, a.text) : null;
+  }
+
+  /// Somebody may be in danger: the two buttons stand there at once, however long the server takes.
+  Future<void> _alarm(String question, RichTurn turn) async {
+    if (await soundsLikeDanger(question, before: _before()) && _turn == turn) urgentButtons.forEach(turn.addAction);
+  }
 
   /// Photos attached to the question being written.
   final _images = <Uint8List>[];
@@ -689,6 +724,7 @@ class _AssistantScreenState extends State<AssistantScreen>
       }
     };
     turn.addListener(_turnListener!);
+    if (again == null) unawaited(_alarm(question, turn));
     setState(() {
       _messages.add(answer);
       _roomy = true;
@@ -789,7 +825,7 @@ class _AssistantScreenState extends State<AssistantScreen>
     // Cards from an answer that fell back to the phone's own model would not match its text.
     if (answer.source != AnswerSource.online &&
         (answer.cards.isNotEmpty || answer.actions.isNotEmpty))
-      answer.update(cards: const [], actions: answer.actions.take(answer.urgent).toList());
+      answer.update(cards: [...answer.cards.where((c) => c[madeHere] == true)], actions: answer.actions.where((a) => urgentButtons.any(a.same)).toList());
     _local.images = const [];
     if (_running == answer) {
       _pump?.dispose();

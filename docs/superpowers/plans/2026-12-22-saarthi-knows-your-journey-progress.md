@@ -11,13 +11,13 @@
 | R1 Repairs (3.1.0) | Merged and live since 23 December 2026, pull request 22 |
 | R2 Answers you can trust (3.2.0) | Merged and live since 23 December 2026, pull request 23; our own taught models (2.14) follow without a deploy |
 | R3 Foundations (3.3) | 3.3.0 to 3.3.3 merged and live since 23 December 2026 (pull requests 24, 25, 26): flows, thumbs and what the owner asked for on the way. 3.3.4 (27) writes the whole answer first and its cards after it. The clock (28) and the server side of the developer section (29) are live since 24 December, its pages with 3.3.7 (30). 3.3.8 (31) brings the plan for a day, 3.3.9 (32) photos of sights, the numbered pins and the new judgement of areas |
-| R4 Saarthi understands (3.4) | Built and tested, pull request 34, live since 24 December. Behind the switch `understanding` (first only the developer), except the train ticket card, which everybody gets. Open: the two steps of 4.5 that need our own taught models on the phone |
+| R4 Saarthi understands (3.4) | Built and tested, pull request 34, live since 24 December. Behind the switch `understanding` (first only the developer), except the train ticket card, which everybody gets. Days and times are read without internet since 4.0.1. The phone's own Reader (4.5) is built and waits, like the server's, for the upload of our models |
 | R5 The new Trip page (3.5) | Done (5.1 to 5.6), merged with pull requests 35 to 37 on 24 December |
 | R6 Map and live directions (3.6) | Done: roads by zoom and day (6.1), the one place card (6.2), the journey sheet (6.3), what the map shows (6.4) and the way you are on (6.5) merged with pull request 37; cell towers (6.6) in 3.6.0 came from country files, which hold none of India: back to town by town with 3.7.0 |
-| R7 Risk zones and guides (3.7) | 7.1 live since 3.3.9; the same happening or another (7.2), for whom and the new card (7.3), judged once more and the page Risk (7.4), guides that fill up (7.5), walks that talk by themselves (7.6) are live since 25 December (pull request 38). Open: the first step of 7.2, which needs a taught model of our own |
+| R7 Risk zones and guides (3.7) | 7.1 live since 3.3.9; the same happening or another (7.2), for whom and the new card (7.3), judged once more and the page Risk (7.4), guides that fill up (7.5), walks that talk by themselves (7.6) are live since 25 December (pull request 38). The first step of 7.2, our own news judge, is built (branch `saarthi-4.1`) and waits behind the switch `own_news` for its pack |
 | R8 Taste (3.8) | The numbers (8.1), what teaches them (8.2), where they are used (8.3), the page (8.4) and the search for more types (8.5) are live since 25 December (pull request 38) |
 | R9 Best trip plans (3.9) | Done (9.1 to 9.6), branch `saarthi-3.7`, pull request 39. Tours from the web wait behind the switch `offers` for the owner's look; Viator waits for a key. Read by the real models (run 51679290949, ten invented pages, three posters): 3.5 and 3.1 Flash-Lite 16 of 16 prices, none that is not there, 38 of 42 stops ("Zoo" found no place: matching repaired); posters 3.1 Flash-Lite 3 of 3 prices; Gemma gave no answer to five of ten |
-| R10 Flex and photo ideas (4.0) | Built (10.1 to 10.12), branch `saarthi-4.0`, pull request 40: scenes, pictures out, our own map, what a photo knows, fourteen families, a wish in plain words with three paces, photo ideas for every stop, the trip book, films with a song of their own, a small picture model on the phone (92 % of 310 photos right), a map or a free photo where one is missing, and a taste that learns from what is changed. Open: a look at all of it on a real phone (10.8 names what to watch) |
+| R10 Flex and photo ideas (4.0) | Done (10.1 to 10.12), live since 25 December, pull request 40: scenes, pictures out, our own map, what a photo knows, fourteen families, a wish in plain words with three paces, photo ideas for every stop, the trip book, films with a song of their own, a small picture model on the phone (92 % of 310 photos right), a map or a free photo where one is missing, and a taste that learns from what is changed. The real models answer the wishes for it with 92 of 100 (run 51727204208), after two wrong ways of speaking were put right in pull request 41. Open: a look at all of it on a real phone (10.8 names what to watch) |
 
 R2, task by task:
 
@@ -32,7 +32,7 @@ R2, task by task:
 | 2.11 City guides | Done: downloads, filling, one list, only towns in use get work | `2162078`, `a4bed7f`, and the two after it |
 | 2.12 New tour | Done: one run through Home, Chat, Trip and Map | the commit "A new tour" |
 | 2.13 Small models on the server | Done, the measuring pipeline uses them too | `ba9567a` |
-| 2.14 Teach our own models | Both are taught on the laptop, their packs are not on the server yet. The Reader (learned from the four before it, 270 MB, 15 ms) alone is sure of 79 of 100 test messages and right on each of them, so the older part is asked only when it is not (3.4.0); it sees 23 of 26 dangers in plain words, 1 of 27 calm messages is taken for one. The server is ready for them (`small/reader.py`, `small/grounded.py`), at first only for the developer's accounts (3.7), and uses the ready-made ones for everybody else | `e96e805`, `ddee922` |
+| 2.14 Teach our own models | Done: Reader, Checker, the phone's Reader and the news judge are taught and packed on the laptop (`pack.py bundle`); the archive is not on the server yet. The Checker finds 9 of 10 planted mistakes without a false alarm (design 23.3). The Reader, read by the server's own code it gives the same numbers as when it was taught, 15 ms a message. The Reader (learned from the four before it, 270 MB, 15 ms) alone is sure of 79 of 100 test messages and right on each of them, so the older part is asked only when it is not (3.4.0); it sees 23 of 26 dangers in plain words, 1 of 27 calm messages is taken for one. The server is ready for them (`small/reader.py`, `small/grounded.py`), at first only for the developer's accounts (3.7), and uses the ready-made ones for everybody else | `e96e805`, `ddee922` |
 | 2.15 Fixes from the second measurement | Done | `4b1d78e` to `8cac788` |
 | 2.16 Words as they are written | Done | the commit "Answers appear while they are written" |
 | 2.17 The right passage first | Measured, not needed (design 23.5) | |
@@ -434,7 +434,9 @@ Each line: what was decided, why, and what it costs if it was wrong.
   pairs apart better than the words. Measured on 120 invented pairs, 24 of them written after the question: words 67 right and 11 joined
   wrongly, 3.5 Flash-Lite 111 and 5, 3.1 Flash-Lite 104 and 4. Gemma did not answer.
 - Asked from 0.15 to 0.88 instead of 0.4 to 0.7: two reports of one accident often share hardly a word, two thefts at one temple nearly all.
-- "Our news judge reads every headline first" stays open until we have taught one (as 2.14).
+- Our news judge reads every story first (`small/news.py`). Switch `own_news`: for developers it only reads along, and the worker's
+  log says how often it agrees with Google (`news judge:`); for everyone it decides what it is sure of, about nine in ten, and its
+  reading of the others counts until Google has answered. Without its pack everything is as before.
 - Three accidents at one bend in 90 days make it a place to be careful for 60 days; one crash does not.
 
 **7.3 For whom, and the new card**
@@ -608,7 +610,11 @@ know only some of them; what it does not know is left out of the loss, so public
   `training/tests/planted.json`, to grow to 300, and the 59 real answers in `training/tests/answers.jsonl` for false alarms.
 - **Small for the phone:** keep only the word pieces of Indian languages and English (the vocabulary is most of the size),
   then 8 bit.
-- **News judge** (R7) and **Eyes** (R4, R10) use the same steps; their data is built when the first two are good.
+- **News judge** (`training/news.py`): 91 descriptions of news with their labels, 8,400 stories written by Gemma 4 E4B, 6,500 kept by the
+  second reading, taught to mmBERT-base (MIT). `news.py exam <name>` measures on the server's 151 stories, `--new` on
+  `training/tests/news.txt`, which nobody may tune with. **Eyes** were not needed (design 23.6).
+- **Making them small:** `pack.py` tries the word table alone, blocks of 8 and of 4 bits and the usual way, and keeps the smallest one
+  that answers as before.
 
 ## Working on another computer
 

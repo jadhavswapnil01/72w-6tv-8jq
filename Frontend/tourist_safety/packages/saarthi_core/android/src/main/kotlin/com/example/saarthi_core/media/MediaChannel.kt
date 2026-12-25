@@ -22,6 +22,7 @@ internal class MediaChannel(private val context: Context, messenger: BinaryMesse
     private val projector = Executors.newSingleThreadExecutor { Thread(it, "saarthi-film") }.asCoroutineDispatcher()
     private var film: FilmWriter? = null
     private val eyes = PhotoEyes()
+    private val reader = Held(Reader::open)
 
     /** The screen, while there is one: a film is only drawn while it is on. */
     var activity: Activity? = null
@@ -58,6 +59,11 @@ internal class MediaChannel(private val context: Context, messenger: BinaryMesse
             "eyes.open" -> withContext(Dispatchers.IO) { eyes.small.open(text("path")) }
             "eyes.read" -> withContext(Dispatchers.Default) { eyes.small.use { it.read(call.argument<LongArray>("ids")!!) } }
             "eyes.close" -> withContext(Dispatchers.IO) { eyes.small.close() }.let { null }
+            "reader.open" -> withContext(Dispatchers.IO) { if (reader.open(text("path"))) reader.use { it.about } else null }
+            "reader.read" -> withContext(Dispatchers.Default) {
+                reader.use { it.read(call.argument<LongArray>("ids")!!, call.argument<LongArray>("mine")!!) }
+            }
+            "reader.close" -> withContext(Dispatchers.IO) { reader.close() }.let { null }
             "jpeg" -> withContext(Dispatchers.IO) { MediaOut.jpeg(call.argument<ByteArray>("pixels")!!, int("width"), int("height"), text("path"), int("quality")) }.let { null }
             "keep" -> withContext(Dispatchers.IO) { MediaOut.keep(context, text("path"), text("name"), text("mime")) }
             "print" -> activity?.let { PrintOut.open(it, text("path"), text("name"), int("pages")) } ?: false
@@ -93,5 +99,6 @@ internal class MediaChannel(private val context: Context, messenger: BinaryMesse
         projector.executor.execute { film?.cancel() }
         projector.close()
         eyes.close()
+        reader.close()
     }
 }

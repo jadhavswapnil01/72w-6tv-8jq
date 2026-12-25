@@ -130,8 +130,8 @@ _WANTS = re.compile(
     r"याद (?:दिला|करा)|(?:रिमाइंडर|अलार्म)|आठवण (?:कर|दे)|நினைவூட்ட|ஞாபகப்படுத்த|గుర్తు ?చే|ನೆನಪಿಸ|ನೆನಪು ಮಾಡ|"
     r"ഓർമ്മിപ്പിക്ക|ഓർമിപ്പിക്ക|মনে করি|মনত পেলা|યાદ (?:કરાવ|અપાવ)|ਯਾਦ (?:ਕਰਵਾ|ਦਿਵਾ|ਕਰਾ)|ମନେ ପକା|یاد (?:دل|کرا)", re.I)
 
-_BARE = re.compile(r"^\W*(?:done|all done|all set|sorted|consider it done|it'?s done|you'?re all set|ho gaya|हो गया|"
-                   r"झाले|झालं)\W*$", re.I)
+_BARE = re.compile(r"^\W*(?:(?:yes|yeah|yep|sure|okay|ok|great|haan|ji|हाँ|हां|जी|हो)\W+)?(?:(?:it|that)(?:'?s| is|'?s all| is all) (?:now )?|all )?"
+                   r"(?:done|ready|set|sorted|consider it done|you'?re all set|ho gay[ai]|हो गया|हो गई|झाले|झालं|झाली)[^\w?]*$", re.I)
 _CLAUSE = re.compile(r",? (?:and|but) (?=(?:your|the|it|you|there|this|that)\b)|; ", re.I)
 _BULLET = re.compile(r"^(\s*(?:[-*•]|\d+[.)])\s+)")
 
@@ -171,8 +171,12 @@ def _not_done(kinds: set[str], done: set[str]) -> set[str]:
     return {k for k in kinds if k not in done and not (k in REMINDERS and done & REMINDERS)}
 
 
-def unsupported(text: str, done: set[str]) -> set[str]:
-    return _not_done(claimed(text), done)
+def unsupported(text: str, done: set[str], offered: set[str] = frozenset()) -> set[str]:
+    """What it says was done but was not. "Yes, it is done" names nothing: it is about the story or book whose card waits for a tap."""
+    out = _not_done(claimed(text), done)
+    if "made" in offered and not done and any(_BARE.match(_plain(s)) for s, _ in _sentences(text or "")):
+        out.add("made")
+    return out
 
 
 def wants(message: str) -> set[str]:
@@ -274,9 +278,23 @@ def _line(kind: str, offered: set[str], tongue: str) -> str:
     return (_TAP[tongue].get(key) if ready else None) or _NOT_YET[tongue][key]
 
 
+_KEEPS = re.compile(r"\b(?:keep|tap|card|preview|confirm|below|neeche|rakh\w*)\b|नीचे|कार्ड|रखें|खाल|ठेवा", re.I)
+
+
+def waits_for_keep(text: str, read: str, language: Optional[str] = "en") -> str:
+    """[text], the end of an answer about a change of the trip that is only on a card so far ([read] is what came before it). "Added the fort
+    at 5 pm" alone sounds as if it were in the trip: then one sentence says what is left to do."""
+    whole = f"{read} {text}"
+    if not whole.strip() or _KEEPS.search(_plain(whole)) or whole.rstrip().endswith("?") or re.search(r"[\u0980-\u0dff]", whole):
+        return text
+    gap = " " if text.strip() or not read[-1:].isspace() else ""
+    return f"{text.rstrip()}{gap}{_TAP[_tongue(whole, language or 'en')]['add_to_trip']}"
+
+
 def settle(text: str, done: set[str], offered: set[str], language: Optional[str] = "en") -> str:
     """The answer with every claim that is not true said as what it is: a button to tap, or not done."""
-    if not unsupported(text, done):
+    wrong_ones = unsupported(text, done, offered)
+    if not wrong_ones:
         return text
     out: list[tuple[str, str]] = []
     said: set[str] = set()
@@ -298,7 +316,8 @@ def settle(text: str, done: set[str], offered: set[str], language: Optional[str]
             out.append((lead + " ".join(lines), gap))
         elif out and not out[-1][1]:
             out[-1] = (out[-1][0], gap)
-    return "".join(s + g for s, g in out if not _BARE.match(s or "x")).strip()
+    left = "".join(s + g for s, g in out if not _BARE.match(_plain(s) or "x")).strip()
+    return left or _line(min(wrong_ones), offered, _tongue(text, language or "en"))
 
 
 # ---------------------------------------------------------------------------- numbers that must come from somewhere

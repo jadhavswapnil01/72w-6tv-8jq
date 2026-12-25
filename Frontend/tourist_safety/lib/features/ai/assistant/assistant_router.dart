@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../../../core/net/connectivity_service.dart';
+import '../../reminders/remind_on_phone.dart' show remindHint;
 import 'assistant_language.dart';
 import 'assistant_privacy.dart';
 import 'static_answers.dart';
@@ -74,11 +75,16 @@ class AssistantRouter {
     required this.online,
     required this.local,
     required this.isOnline,
+    this.onPhone,
   });
 
   final OnlineBackend online;
   final LocalBackend local;
   final bool Function() isOnline;
+
+  /// What the phone can do by itself when the server cannot be reached, before any model is asked:
+  /// the words for it, or null when the question is nothing of that kind.
+  final Future<String?> Function(String question, AssistantLanguage? language)? onPhone;
 
   Stream<AssistantChunk> ask(
     String question, {
@@ -116,8 +122,12 @@ class AssistantRouter {
         }
       }
     }
+    if (await onPhone?.call(question, replyLanguage) case final done?) {
+      yield AssistantChunk(done, AnswerSource.local);
+      return;
+    }
     if (!hasLocal) {
-      final canned = StaticAnswers.match(question);
+      final canned = remindHint(question) ?? StaticAnswers.match(question);
       if (canned != null) {
         yield AssistantChunk(canned, AnswerSource.none);
         return;

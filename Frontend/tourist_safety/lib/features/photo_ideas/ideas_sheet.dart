@@ -15,6 +15,8 @@ import '../../core/ui/presentation.dart';
 import '../../utils/app_colors.dart';
 import '../../widgets/loading_skeleton.dart';
 import '../ai/assistant/chat_cards.dart' show cardIcon;
+import '../feedback/helpful_bar.dart';
+import '../feedback/thumbs.dart';
 import '../flex/telling.dart';
 import '../flex/template.dart' show Role;
 import '../map/way_on_map.dart';
@@ -223,6 +225,18 @@ class _PhotoIdeasSheetState extends State<PhotoIdeasSheet> {
               padding: const EdgeInsets.only(bottom: AppSpacing.sm + 2),
               child: IdeaCard(i, solo: _solo, missing: _missing.contains(i.role), said: {...places, ...warnings}),
             ),
+          ),
+        if (s.ideas.isNotEmpty)
+          HelpfulBar(
+            place: SmartPlace.photoIdea,
+            subject: '${s.item ?? s.name}.${s.ideas.length}',
+            label: 'Do these ideas help?',
+            shown: () => {
+              'place': s.name,
+              'light': [s.weather?.text, s.stay].nonNulls.toList(),
+              'ideas': [for (final i in s.ideas) [i.title, i.at, i.light, i.where].nonNulls.join(', ')],
+              'first': ?s.first,
+            },
           ),
       ],
     );

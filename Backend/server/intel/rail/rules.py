@@ -93,8 +93,8 @@ def said() -> str:
     return f"""INDIAN RAILWAYS, rules as of December 2026 (up to date: do not search the web for them)
 - Charts: for trains leaving {r.morning_from} to {r.morning_to} the first is made by {r.evening_chart} the evening before, for others about {r.first_h:g} hours
   before departure; the last about {r.final_min} minutes before.
-- Waiting list: an e-ticket still fully waitlisted after the chart is cancelled by itself, the money comes back minus about {r.waitlist_charge} rupees
-  a person, and it does not allow boarding. RAC allows boarding with a shared berth.
+- Waiting list: an e-ticket still fully waitlisted after the chart is void by itself (the ticket, never the train: that runs), the money
+  comes back minus about {r.waitlist_charge} rupees a person, and it does not allow boarding. RAC allows boarding with a shared berth.
 - Boarding at a later station: allowed once the boarding station is changed online (RailOne or IRCTC), once, until about
   {r.boarding_until_min} minutes before departure; after that they cannot board at the first one. Without the change the seat may be given away.
 - Free seats are sold until {r.sold_until_min} minutes before departure. Tatkal opens the day before: AC {r.tatkal_ac}, sleeper {r.tatkal}.

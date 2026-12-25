@@ -13,6 +13,7 @@ import '../features/ai/models/download_events.dart';
 import '../features/ai/models/model_download_manager.dart';
 import '../features/ai/offline_setup.dart';
 import '../features/ai/rag/city_guides_service.dart';
+import '../features/ai/reader/phone_reader.dart';
 import '../features/feedback/thumbs.dart';
 import '../features/guardian/guardian_session.dart';
 import '../features/map/map_warmup.dart';
@@ -107,6 +108,7 @@ final StartupRunner _startup = StartupRunner([
       await CityGuidesService.start();
       await OfflineSetup.instance.resume();
     }),
+    StartupStep('offline reader', PhoneReader.instance.maybe, delay: const Duration(seconds: 8)),
     StartupStep('map', () async => unawaited(MapWarmup.whenQuiet()), delay: const Duration(seconds: 3)),
   ],
 ]);

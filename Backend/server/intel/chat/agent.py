@@ -282,7 +282,7 @@ async def _keep_word(ctx: tools.Ctx, text: str, contents: list[dict], system: st
     """[text], what they have not [read] yet of the answer, with its word kept. What it says was done but was not, is done or offered now: the model gets one
     more call in which it may only use the tool it spoke of. What is still not true after that is said as it is.
     [about_app]: they asked how to do something in the app, so the button that opens the screen belongs to the answer."""
-    missing = claims.unsupported(text, ctx.did)
+    missing = claims.unsupported(text, ctx.did, ctx.offered)
     ready = ctx.did | ctx.offered
     if ctx.wants and not ready & claims.REMINDERS and not (read + text).rstrip().endswith("?"):
         missing |= ctx.wants                               # asked for, and the answer passed over it
@@ -314,6 +314,8 @@ async def _keep_word(ctx: tools.Ctx, text: str, contents: list[dict], system: st
         logger.info("chat: said but not done: %s; now done %s, offered %s", sorted(missing), sorted(ctx.did),
                     sorted(ctx.offered))
     text = claims.settle(text, ctx.did, ctx.offered, ctx.language)
+    if "trip_preview" in ctx.offered:
+        text = claims.waits_for_keep(text, read, ctx.language)
     return claims.without_pointing(text) if no_button and not _tappable(ctx) else text
 
 
@@ -423,7 +425,7 @@ async def think(ctx: tools.Ctx, contents: list[dict], system: str, look: route.L
 
     async def settle(sentence: str, before: str) -> Optional[str]:
         """What a sentence says was done, and a button it speaks of, can only be judged when the model is through."""
-        if claims.unsupported(sentence, ctx.did) or (claims.points_down(sentence) and not _tappable(ctx)):
+        if claims.unsupported(sentence, ctx.did, ctx.offered) or (claims.points_down(sentence) and not _tappable(ctx)):
             return None
         return await right(sentence, before)
 

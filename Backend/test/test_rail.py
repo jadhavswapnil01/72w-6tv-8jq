@@ -127,7 +127,7 @@ def test_a_ticket_on_the_plan():
     assert seen["t"] == {"sms": "PNR 1234567890", "chart": "2026-11-20T09:15", "final": "2026-11-20T18:45", "boarding": "2026-11-20T18:45",
                          "back": [{"until": "2026-11-20T18:45", "share": 100, "flat": 60}]}
     said = ticket.lines(plan, now)
-    assert "chart by Friday 09:15" in said[0] and "100 % of the fare comes back less 60 rupees" in said[0] and said[1].startswith("If it does not confirm: ")
+    assert "chart by Friday 09:15" in said[0] and "give their ticket back themselves" in said[0] and "100 % of the fare is refunded less 60 rupees" in said[0] and said[1].startswith("If it does not confirm: ")
     assert ticket.find(plan, None, "PNR:1234567890 CNF").id == "t" and ticket.find(plan, None, "PNR 1111111111 CNF") is None
     assert ticket.find(plan, None, "P1 CNF B2 34") is None and ticket.find(Plan(items=plan.items[:1]), None, "P1 CNF B2 34").id == "t"
 

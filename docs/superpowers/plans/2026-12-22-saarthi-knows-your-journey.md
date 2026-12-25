@@ -91,25 +91,25 @@ Expected: no analyzer issue, no failure outside the baseline list. Tests that ne
 
 **Interfaces:** produces `Routes.scan = '/scan'` (opens `QRScannerScreen`); uses `GroupInvite.tokenFrom(String)`.
 
-- [ ] Tests first:
+- [x] Tests first:
   - `scan or join opens the scanner`: tapping the button in Messages leads to `QRScannerScreen`.
   - `join page without a code offers Scan and Paste`: finds "Scan a code" and "Paste a link", finds no "not valid".
   - `pasted invite link joins`: pasting `saarthi://join?invite_token=abc` calls `acceptInvite('abc')`.
   - `a wrong paste explains`: pasting `hello there` shows "That is not an invite. Copy the whole link and try again."
-- [ ] Run `flutter test test/screens/groups/scan_entry_test.dart`; expect failures.
-- [ ] Add the route, point both buttons at it, give the join page its two buttons when `inviteToken` is empty.
-- [ ] Tests pass; commit "Scan or join opens the camera again".
+- [x] Run `flutter test test/screens/groups/scan_entry_test.dart`; expect failures.
+- [x] Add the route, point both buttons at it, give the join page its two buttons when `inviteToken` is empty.
+- [x] Tests pass; commit "Scan or join opens the camera again".
 
 ### Task 1.2: The dot goes when the answer is on screen
 
 **Files:** modify `lib/features/ai/assistant/assistant_screen.dart` (`_inFront`, ~368); test
 `test/ai/assistant/assistant_seen_test.dart`.
 
-- [ ] Tests: `late answer shows the dot when Messages is in front`; `opening Saarthi clears the dot and its
+- [x] Tests: `late answer shows the dot when Messages is in front`; `opening Saarthi clears the dot and its
   notification`; `the dot does not appear when Saarthi is in front`.
-- [ ] Call `AssistantSession.markSeen()` whenever the section becomes `ChatSection.saarthi` with the tab in front, and
+- [x] Call `AssistantSession.markSeen()` whenever the section becomes `ChatSection.saarthi` with the tab in front, and
   when the app returns to the front there.
-- [ ] Commit "Reading Saarthi's answer clears its dot".
+- [x] Commit "Reading Saarthi's answer clears its dot".
 
 ### Task 1.3: No icon jumps
 
@@ -119,12 +119,12 @@ using `Iconsax.tick_circle5`; test `test/app/icon_code_points_test.dart`.
 **Interfaces:** `FlushIcon(IconData icon, {double? size, Color? color})`: a box of the icon's size with the glyph drawn
 from its left edge, so a glyph without width still sits right. (`Icon` centres it, which moves it by half.)
 
-- [ ] Test: read every `Iconsax.<name>` used under `lib/`, look up its code point in the package file; when
+- [x] Test: read every `Iconsax.<name>` used under `lib/`, look up its code point in the package file; when
   `RegExp(r'^\p{M}$', unicode: true)` matches the character, the name may appear only inside `FlushIcon(`. Before the fix
   it lists exactly `routing_25` and `tick_circle5`. (`routing5`, `tick_square5`, `briefcase5` have the same fault, so
   swapping to them does not help.)
-- [ ] The bottom bar and the six files draw these two through `FlushIcon`; the look stays the same.
-- [ ] Commit "Trip tab and tick icons stay in place".
+- [x] The bottom bar and the six files draw these two through `FlushIcon`; the look stays the same.
+- [x] Commit "Trip tab and tick icons stay in place".
 
 ### Task 1.4: Chat header, small buttons, sources, offline strip
 
@@ -137,13 +137,13 @@ from its left edge, so a glyph without width still sits right. (`Icon` centres i
 children})` (36 px signs, 44 px touch); `OfflineStrip({required OfflineStripState state, required VoidCallback onSetUp,
 required VoidCallback onClose})` with `enum OfflineStripState { setUp, downloading, ready }`.
 
-- [ ] Tests: `switch sits inside the header block` (switch rect lies within the bar rect; the bar starts at the top of
+- [x] Tests: `switch sits inside the header block` (switch rect lies within the bar rect; the bar starts at the top of
   the screen with a solid colour); `no message text is visible between header and switch`; `three buttons take at most
   116 px`; `sources stack ends 8 px or less above the bubble`; `strip shows when offline without a model, hides while
   the field has focus, returns after, stays away for 7 days after the cross`; `strip says Answering from your phone
   when the model is there`.
-- [ ] Implement: the switch moves into `below`; stack height `42 + layers * 6` and bottom padding 2.
-- [ ] Commit "One solid chat header, closer sources, offline strip".
+- [x] Implement: the switch moves into `below`; stack height `42 + layers * 6` and bottom padding 2.
+- [x] Commit "One solid chat header, closer sources, offline strip".
 
 ### Task 1.5: Map repairs
 
@@ -154,11 +154,11 @@ required VoidCallback onClose})` with `enum OfflineStripState { setUp, downloadi
 **Interfaces:** `List<Polyline> tripLines(List<TripRoad> roads, {required DateTime today, String? selectedDay})`;
 `PositionPill({required LocationFix fix, required bool saving, required VoidCallback onUseGps})`.
 
-- [ ] Tests: `every trip road is 3 wide and dashed`; `no white border lines`; `done legs are grey`; `pill reads Exact,
+- [x] Tests: `every trip road is 3 wide and dashed`; `no white border lines`; `done legs are grey`; `pill reads Exact,
   12 m` and `About 800 m, cell towers`; `only one position badge exists on the map`.
-- [ ] Use `GoogleMap(onPointOfInterestTap: (id) => ...)`: closes any open card, then opens the existing place card for
+- [x] Use `GoogleMap(onPointOfInterestTap: (id) => ...)`: closes any open card, then opens the existing place card for
   that id. The journey card also closes on `onTap`.
-- [ ] Commit "Thin dashed roads, one position pill, cards close on any tap".
+- [x] Commit "Thin dashed roads, one position pill, cards close on any tap".
 
 ### Task 1.6: Exact position is kept
 
@@ -173,14 +173,14 @@ second: still 0.1, walking 1.5, vehicle 15. Dart `Stream<ExactProgress> exactFix
 const Duration(seconds: 20), double goodM = 15, Duration settle = const Duration(seconds: 5)})`, `ExactProgress {
 LocationFix best; bool done; }`.
 
-- [ ] Kotlin tests: `cell change does not replace an exact fix while still` (exact 12 m, 20 min old, still, cell 800 m:
+- [x] Kotlin tests: `cell change does not replace an exact fix while still` (exact 12 m, 20 min old, still, cell 800 m:
   false); `in a vehicle the cell estimate wins after a while` (12 m, 10 min, vehicle: 12 + 9000 > 800: true); `a better
   fix always wins`; `nothing before: accepted`.
-- [ ] Dart tests with a fake source: `keeps the best of 80, 35, 60, 14 m and stops at 14`; `stops 5 s after the last
+- [x] Dart tests with a fake source: `keeps the best of 80, 35, 60, 14 m and stops at 14`; `stops 5 s after the last
   improvement`; `returns the best at the limit`; `every exact fix is handed to the guardian`.
-- [ ] Use the rule in `onCellChanged`, `onPositionHint`, `offerPeerHint`; add `EstimateSource.EXACT`; `precise()` and
+- [x] Use the rule in `onCellChanged`, `onPositionHint`, `offerPeerHint`; add `EstimateSource.EXACT`; `precise()` and
   `exactOnce()` both go through `exactFix` and `LocationCaps.injectFix`. The button shows "35 m, getting better".
-- [ ] Commit "Use GPS listens for the best fix and keeps it".
+- [x] Commit "Use GPS listens for the best fix and keeps it".
 
 ### Task 1.7: Saarthi knows how old its facts are
 
@@ -191,13 +191,13 @@ LocationFix best; bool done; }`.
 **Interfaces:** `ChatPoint.accuracy_m: Optional[int]`, `ChatPoint.at: Optional[datetime]`, `ChatIn.city_seen_at:
 Optional[datetime]`; `Ctx.pos_age_s`, `Ctx.city_age_s`; `def where_text(ctx, now) -> str`.
 
-- [ ] Python tests: fresh exact point gives `in Bengaluru, position 4 minutes old, 15 m`; a town seen 9 hours ago gives
+- [x] Python tests: fresh exact point gives `in Bengaluru, position 4 minutes old, 15 m`; a town seen 9 hours ago gives
   `last seen in Ooty 9 hours ago; where they are now is not known` and never contains `is in Ooty`; no data gives `where
   they are is not known; ask if it matters`.
-- [ ] Dart tests: `an old town is sent with its time`; `position is sent for every question about here, now, there or
+- [x] Dart tests: `an old town is sent with its time`; `position is sent for every question about here, now, there or
   how to get somewhere`; `medical shop near me does not send health data`.
-- [ ] Failed questions are removed from the history that is sent; two user messages in a row are not joined.
-- [ ] Commit "Saarthi is told how old a position is and no longer assumes the town".
+- [x] Failed questions are removed from the history that is sent; two user messages in a row are not joined.
+- [x] Commit "Saarthi is told how old a position is and no longer assumes the town".
 
 ### Task 1.8: A reminder promised is a reminder set
 
@@ -209,7 +209,7 @@ Optional[datetime]`; `Ctx.pos_age_s`, `Ctx.city_age_s`; `def where_text(ctx, now
 "share_location", "call", "booked"}`; `def unsupported(text: str, done: set[str]) -> set[str]`; `ChatIn.can_do:
 list[str]` (new app sends `["place_reminder", "reminder"]`); block `did(kind, title, params, undo)`.
 
-- [ ] Python tests:
+- [x] Python tests:
 
 ```python
 def test_promise_without_action_is_found():
@@ -222,10 +222,10 @@ def test_never_claims_a_booking():
     assert "booked" in claims.unsupported("I have booked the cab for you.", set())
 ```
 
-- [ ] With `can_do`, a missing reminder is created through the `did` block; otherwise the sentence is replaced by "Tap to
+- [x] With `can_do`, a missing reminder is created through the `did` block; otherwise the sentence is replaced by "Tap to
   set it" and the button. The app saves it with `PlaceReminders.instance.save`, shows "Reminder set" with Undo, and it is
   on the Reminders page. Dart test: `a did block creates one reminder, twice delivered still one`.
-- [ ] Commit "Saarthi only says done when it is done".
+- [x] Commit "Saarthi only says done when it is done".
 
 ### Task 1.9: Guides reach the phone
 
@@ -238,13 +238,13 @@ def test_never_claims_a_booking():
 places, tries_without_gain, last_step_at)`; `PackProblem { String city; String reason; }`; `GuideSync.problems:
 ValueNotifier<List<PackProblem>>`.
 
-- [ ] Python tests: `a town with 0 places and 2 empty tries is set aside for 7 days`; `a town with travellers soon comes
+- [x] Python tests: `a town with 0 places and 2 empty tries is set aside for 7 days`; `a town with travellers soon comes
   first, but no town gets more than 3 steps in a row`; `cite.at is seconds as a number` (`"3:42"` becomes 222).
-- [ ] Dart tests: `one bad fact is dropped, the guide stays`; `cite.at accepts 222 and "3:42"`; `the list names why a
+- [x] Dart tests: `one bad fact is dropped, the guide stays`; `cite.at accepts 222 and "3:42"`; `the list names why a
   guide is missing` ("Not made yet", "No internet", "Could not be read").
-- [ ] The closed-app download uses the same pack address and file name as the app. A locality with fewer than 15 known
+- [x] The closed-app download uses the same pack address and file name as the app. A locality with fewer than 15 known
   places is not registered; the nearest bigger town's guide is offered.
-- [ ] Commit "Guides are built fairly, read tolerantly, and say what is missing".
+- [x] Commit "Guides are built fairly, read tolerantly, and say what is missing".
 
 ### Task 1.10: Unrelated news stops becoming one zone
 
@@ -254,20 +254,20 @@ ValueNotifier<List<PackProblem>>`.
 **Interfaces:** `def alike(a: Story, b: Story) -> float` (0 to 1 from words, place, hours apart); joined only at 0.55 or
 more, whatever the kind.
 
-- [ ] Tests: `two scams in one town with different victims stay two events`; `the same crash in two papers joins`; `an
+- [x] Tests: `two scams in one town with different victims stay two events`; `the same crash in two papers joins`; `an
   event known only by its town makes no zone`; `the sheet has publisher and date for each source`.
-- [ ] Commit "A zone is one event, with its papers and dates".
+- [x] Commit "A zone is one event, with its papers and dates".
 
 ### Task 1.11: Forgotten background jobs run
 
 **Files:** modify `Backend/docker-compose.prod.yml` (168), `Backend/server/worker.py`; test
 `ops/deploy/test_worker_queues.py`.
 
-- [ ] Test: every queue named in `beat_schedule` and `task_routes` is read by the worker command in the production
+- [x] Test: every queue named in `beat_schedule` and `task_routes` is read by the worker command in the production
   compose file. Fails today for `geofence`, `notifications`, `default`, `medical`, `face`.
-- [ ] Look at each job before switching it on; remove the ones the newer code replaced (`cleanup_expired`,
+- [x] Look at each job before switching it on; remove the ones the newer code replaced (`cleanup_expired`,
   `check_inactivity` if the check-in timer covers it).
-- [ ] Commit "Every scheduled job has a worker".
+- [x] Commit "Every scheduled job has a worker".
 
 ### Task 1.12: The Trip page opens on today
 
@@ -279,9 +279,9 @@ A first, small step before the new page of R5: same cards, better order.
 **Interfaces:** `DayGroups groupDays(List<(DateTime?, List<TripItem>)> days, DateTime now)` with `today, coming, earlier,
 anyDay`.
 
-- [ ] Tests: `today comes first, coming days next, earlier days last and closed`; `before the trip nothing is earlier`;
+- [x] Tests: `today comes first, coming days next, earlier days last and closed`; `before the trip nothing is earlier`;
   `after the trip everything is earlier and open`; `items without a date stay visible`.
-- [ ] Number tiles move below the days. Commit "The trip opens on today".
+- [x] Number tiles move below the days. Commit "The trip opens on today".
 
 **R1 release:** version `3.1.0+31`, release notes, phone checklist (section "Phone checks").
 
@@ -297,10 +297,10 @@ anyDay`.
 **Interfaces:** case `{id, state, trip, history, question, must: [..], must_not: [..], depth, needs_tools: [..]}`;
 `async def run(cases, lane) -> Report(score, by_kind, worst)`.
 
-- [ ] Tests (no network): every case parses; each depth has at least 8 cases; 12 cases are "near me", 10 trains, 8 "where
+- [x] Tests (no network): every case parses; each depth has at least 8 cases; 12 cases are "near me", 10 trains, 8 "where
   am I" traps (old town name, no position).
-- [ ] `python -m server.intel.chat.evaluate --lane smart` prints a table; run by hand with keys, not in CI.
-- [ ] Commit "Sixty cases to judge answers with".
+- [x] `python -m server.intel.chat.evaluate --lane smart` prints a table; run by hand with keys, not in CI.
+- [x] Commit "Sixty cases to judge answers with".
 
 ### Task 2.2: First look
 
@@ -310,9 +310,9 @@ anyDay`.
 list[Literal["place","time","trip","live","near","rail"]]; ask: Optional[Ask]; lane: Literal["quick","smart","best"]`;
 `async def look(ctx, message, history) -> Look`; `def adjust(look, state, taste) -> Look`.
 
-- [ ] Tests with a fake model: `greeting is quick and one line without tools`; `on the move, normal becomes short`;
+- [x] Tests with a fake model: `greeting is quick and one line without tools`; `on the move, normal becomes short`;
   `emergency words skip the model`; `"plan my day" is best and plan`; `a failing model gives normal, smart`.
-- [ ] Commit "A quick first look chooses length, tools and model".
+- [x] Commit "A quick first look chooses length, tools and model".
 
 ### Task 2.3: Lanes and a monthly limit
 
@@ -322,6 +322,8 @@ list[Literal["place","time","trip","live","near","rail"]]; ask: Optional[Ask]; l
 **Interfaces:** tasks `chat_quick`, `chat_smart`, `chat_best`; settings `GEMINI_PAID_KEY`, `LLM_MONTHLY_INR` (default
 0 = free lanes only); `async def allow(task, est_tokens) -> bool`; `async def spent(month) -> float`; `def personal(task)
 -> bool`.
+
+**Not built: the owner decided for free models only (design 30). It is here for the day that changes.**
 
 - [ ] Tests: `no paid key: free lane, as today`; `limit reached: general questions go to the free lane without personal
   details, personal ones return "phone"`; `prices come from one table with dates` (3.8 Flash doubles on 2027-01-01).
@@ -335,12 +337,12 @@ list[Literal["place","time","trip","live","near","rail"]]; ask: Optional[Ask]; l
 **Interfaces:** `def system(look: Look, facts: Facts, language: str) -> str`; `Facts.from_state(state, trip, taste,
 screen)`.
 
-- [ ] Tests: `line asks for one sentence`; `plan asks for a dated list with times`; `every fact older than 10 minutes
+- [x] Tests: `line asks for one sentence`; `plan asks for a dated list with times`; `every fact older than 10 minutes
   carries its age`; `no sentence limit text from the old prompt remains`. Dart: chips "Shorter" and "More" resend with
   `want=shorter|more` and disappear after use.
-- [ ] Run the 60 cases on both candidate models for the smart lane and keep the better one; record both scores in the
+- [x] Run the 60 cases on both candidate models for the smart lane and keep the better one; record both scores in the
   commit message.
-- [ ] Commit "Answers as long as the question deserves".
+- [x] Commit "Answers as long as the question deserves".
 
 ### Task 2.5: Cards that belong
 
@@ -348,9 +350,9 @@ screen)`.
 
 **Interfaces:** `def pick(cards: list[dict], look: Look, shown: list[str], limit: int = 3) -> list[dict]`.
 
-- [ ] Tests: `a place card appears only when that place is asked about or suggested in the text`; `a card shown within
+- [x] Tests: `a place card appears only when that place is asked about or suggested in the text`; `a card shown within
   the last 10 messages is not repeated`; `never more than three`.
-- [ ] Commit "Only cards that answer the question".
+- [x] Commit "Only cards that answer the question".
 
 ### Task 2.6: Asking with buttons
 
@@ -360,9 +362,9 @@ screen)`.
 **Interfaces:** tool `ask_user(question: str, options: list[Option])`, `Option(label, do: Literal["share_ticket",
 "add_trip_item","open_screen","reply"], params)`; at most four options.
 
-- [ ] Tests: `a train mentioned without a ticket offers Share the ticket, Add it directly, Type the details`; Dart: `Add
+- [x] Tests: `a train mentioned without a ticket offers Share the ticket, Add it directly, Type the details`; Dart: `Add
   it directly opens the filled editor`; `a chosen option stays marked and the others fade`.
-- [ ] Commit "Saarthi asks with buttons".
+- [x] Commit "Saarthi asks with buttons".
 
 ### Task 2.7: Nearest places
 
@@ -374,17 +376,17 @@ emergency hub; tests `Backend/test/test_near.py`, `test/features/near/near_text_
 find(lat, lng, kind, limit=8) -> list[Near]`, `Near(name, lat, lng, distance_m, walk_min, open_now, gid, place_id,
 source)`; `GET /v2/near?lat&lng&kind&limit`; Dart `String distanceText(int m, int? walkMin)`.
 
-- [ ] Tests with recorded answers: `Google and own rows of one shop become one`; `sorted by distance`; `grows from 500 m
+- [x] Tests with recorded answers: `Google and own rows of one shop become one`; `sorted by distance`; `grows from 500 m
   to 1.5 km when fewer than five`; `Google down: own places, marked`; `daily limit for hours falls back to the plain
   search`; `position is used as given, not rounded`. Dart: `180 m, 3 min walk`, `1.4 km, 18 min walk`.
-- [ ] Google text is not written to the database; only the place id.
-- [ ] Commit "Near me finds what is really nearest".
+- [x] Google text is not written to the database; only the place id.
+- [x] Commit "Near me finds what is really nearest".
 
 ### Task 2.8: Claim check for every action
 
-- [ ] Extend `claims.py` to trip changes, calls, sharing, contacts, saved preferences; add the 60-case run rule "no
+- [x] Extend `claims.py` to trip changes, calls, sharing, contacts, saved preferences; add the 60-case run rule "no
   unsupported claim" as a hard fail. Tests: 20 sentences in English, 6 in Hindi written in Latin letters.
-- [ ] Commit "Claim check covers all actions".
+- [x] Commit "Claim check covers all actions".
 
 ### Task 2.9: The itinerary on the map, long press, Clear trip
 
@@ -408,8 +410,8 @@ tests `Backend/test/test_kb_guides_list.py`, `test/features/guide/guides_list_te
 **Interfaces:** `GuideRow {city_id, name, state, status: ready|part|writing, sections, of: 12, places, help, bytes, version,
 refreshed_at, legacy}`; Dart `class GuideListing` shared by both pages.
 
-- [ ] Find out why sections stay empty although hundreds of places are known, and fix that first.
-- [ ] Tests: `a guide with nothing in it is not offered as a download, it is shown as being written`; `one Get button
+- [x] Find out why sections stay empty although hundreds of places are known, and fix that first.
+- [x] Tests: `a guide with nothing in it is not offered as a download, it is shown as being written`; `one Get button
   fetches the guide and its passages for offline answers`; `a refused sign-in says "Sign in again"`; `both pages show the
   same towns in the same order: on this phone, your trip, near you, others`. Commit.
 
@@ -421,9 +423,9 @@ finger, `chapters.dart`); replaces `lib/app/screen_tour.dart` and the package `t
 **Interfaces:** `TourStop {GlobalKey target, TourHand hand: tap|swipe|hold|none, String title, String text, bool tryIt}`;
 `Tour.play(List<TourChapter>)`; `TourChapter {tab, stops}`.
 
-- [ ] The light follows its item every frame, with the item's own shape. One run through Home, Chat, Trip and Map; the
+- [x] The light follows its item every frame, with the item's own shape. One run through Home, Chat, Trip and Map; the
   swipe between Saarthi and Messages is shown by a moving finger and can be tried. A title and at most twelve words.
-- [ ] Tests: `the light stays on an item that moves`; `an item that is not there is skipped`; `a swipe on the page goes
+- [x] Tests: `the light stays on an item that moves`; `an item that is not there is skipped`; `a swipe on the page goes
   through and moves the tour on`; `Skip ends all chapters`; `less motion: no moving finger`. Commit.
 
 ### Task 2.13: Small models on our own server
@@ -444,12 +446,14 @@ used by `chat/route.py`, `chat/agent.py`, `chat/answers.py`, `kb/guide.py`, `nea
 **Interfaces:** a pack is a folder `model.onnx`, `tokenizer.json`, `labels.json`, `card.json` (version, data, licences,
 scores); the server takes a pack from `storage/models/small/own/<job>/` when its scores beat what runs now.
 
-- [ ] Reader: written, read twice, taught, compared with today's numbers per language and per question kind.
+- [x] Reader: written, read twice, taught, compared with today's numbers per language and per question kind.
+  Packed as `small4` (design 23.4); the server's own code gives the same numbers, 15 ms a message.
 - [x] The server uses the Reader and the Checker when their packs are there (`small/reader.py`, `small/grounded.py`), else
   works as today. The Reader also sees danger in every language, before anything is looked up.
 - [x] The way to the server: `pack.py bundle`, private storage, Actions > provision > "models"; no deploy.
-- [ ] Checker: the same way, against `tests/planted.json` and the real answers.
-- [ ] Tests: `no test sentence is in the teaching data`; `a pack that is worse is not taken`. Commit.
+- [x] Checker: the same way, against `tests/planted.json` and the real answers. 9 of 10 planted mistakes, no false alarm
+  (design 23.3).
+- [x] Tests: `no test sentence is in the teaching data`; `a pack that is worse is not taken`. Commit.
 
 ### Task 2.15: What the second measurement showed
 
@@ -494,7 +498,10 @@ is returned to the app as `flow_id`.
 - [x] Names and numbers a person wrote are hidden by the personal-data model before a flow is stored (design 23.2); the
   masks above stay as the first net. Test: `"I am Asha, call me on ..." is stored without both`.
 - [x] Used by chat, near, import.
-- [ ] Used by questions, replan, safety score, zones: with 3.2, when a thumb can point at them.
+- [x] Questions, new times for the day, safety score and zones: these are worked out on the phone or kept with the thing
+  itself, so the thumb takes along what was shown (`shown`) instead of a flow of the server. Thumbs now also stand under new
+  times, trip plans, photo ideas and what was made of a trip; a question that is put away offers "Why?" instead of thumbs.
+  "Not needed" under a question makes Saarthi ask less, "Too much for a day" makes plans calmer (`me/likes.py _THUMB`).
 
 ### Task 3.2: Thumbs everywhere
 
@@ -617,17 +624,17 @@ start, end, *, here, way, most) -> Day(visits, left)`; `async def draft(s, city,
 `day_timeline` with `city`, `days`, `totals`, `more`, `replaces` and per stop `km`, `closes`, `ticket`, `image`, `fixed`;
 `POST /v2/plan/day` works a day out again after a change; an app that draws all of it says `"plan"` in `can_render`.
 
-- [ ] The plan by code, the words by the model: a question for a day gets its day worked out while the guide is searched. The
+- [x] The plan by code, the words by the model: a question for a day gets its day worked out while the guide is searched. The
   model may ask for another one (slower, without temples, two more places); it writes two or three sentences, never the steps.
-- [ ] Tests: `closed on Monday is left out on Monday`; `nothing before it opens or after it closes`; `the train at 17:40 is
+- [x] Tests: `closed on Monday is left out on Monday`; `nothing before it opens or after it closes`; `the train at 17:40 is
   caught`; `lunch lies between 12 and half past 2`; `a viewpoint is there at sunset`; `the best of all orders in small days`;
   opening hours as the map and as people write them; `kal`, `Sunday`, `25 Dec`, `three days`.
-- [ ] Add to my trip: one tap with Undo when nothing clashes, else the preview first. Adding twice changes nothing; a new plan
+- [x] Add to my trip: one tap with Undo when nothing clashes, else the preview first. Adding twice changes nothing; a new plan
   for the same hours takes the place of the one before. Then the card says "In your trip".
-- [ ] Change the day on a page of its own: order, start, day, remove, add one that would fit; times and opening are worked out
+- [x] Change the day on a page of its own: order, start, day, remove, add one that would fit; times and opening are worked out
   again. Without internet the phone estimates.
-- [ ] "Make it slower" changes the plan on their screen; it stands in the facts of the next answer.
-- [ ] No sentence and no place twice in an answer; the answers test asks whether a plan question has its card. Commit.
+- [x] "Make it slower" changes the plan on their screen; it stands in the facts of the next answer.
+- [x] No sentence and no place twice in an answer; the answers test asks whether a plan question has its card. Commit.
 
 ---
 
@@ -693,13 +700,28 @@ moves, DateTime nowIndia)`; `DateTime indiaNow([DateTime? device])`.
 
 - [x] Tests: `the six journeys give the same phase as the server`; `a phone set to London time gives the same day plan`
   (review focus 5); `no fixes: from plan and clock, marked unsure`.
-- [ ] The Reader on the phone (int8, only the letters of Indian languages and English kept) with the same test messages as on
+- [x] The Reader on the phone (int8, only the letters of Indian languages and English kept) with the same test messages as on
   the server; photos: kind of picture and monument by the Eyes model. Newer phones may use ML Kit Decisions; it is never
   needed. Test: `phone and server agree on 95 of 100 messages`.
-- [ ] `lib/features/ai/models/small_models.dart`: helpers of 10 MB or less download by themselves on Wi-Fi with a checksum
-  and are listed in Settings; larger ones ask as today. First one: ML Kit entity reading, so dates, times and flight
-  numbers in a chat are understood without internet. Tests: `on mobile data it waits`; `a wrong checksum is thrown away`;
-  `"tomorrow 4 pm" without internet gives the right time`. Commit.
+  Built as `training/phone.py`: 46,359 of 256,000 word pieces kept, weights in blocks of 8 and 4 bits (shrinking the usual
+  way lost 8 of 23 danger messages), 57 MB instead of 270. It answers like the server's in 98 of 100 of the 418 messages
+  written by hand, sees 24 of 26 dangers with 1 false alarm in 27, 19 ms on two laptop threads (a phone is not measured yet).
+  App: `features/ai/reader/` cuts the text into the same pieces (422 of 422) and runs it with the engine the picture model
+  already brought; it loads by itself on Wi-Fi for people with a trip or a guide on the phone (`GET /models/small/reader`,
+  behind the switch `own_reader`), and has a row in Settings > Storage. Pictures: decided in 10.5 (TinyCLIP, 24 MB).
+  What the phone answers itself without internet and without a big model (`assistant/alone.dart`): danger (112, SOS, nearest
+  police and hospital), help nearby, the trip, safety here, and the closest passages of the guide; by the Reader where it is,
+  else by the words of the near list and of an emergency. "Open SOS" and "Call 112" stand under a message that sounds like
+  danger at once, also while the server is still writing. The offline model gets the right tools for questions in Indian languages.
+- [x] Small helpers download by themselves with a checksum and are listed in Settings: built with the picture model of 10.5.
+  Dates and times without internet: `lib/features/reminders/when_said.dart`, **by rules and not by ML Kit entity reading**
+  (it knows no Indian language, is a beta and adds up to 5.6 MB:
+  https://developers.google.com/ml-kit/language/entity-extraction ). It reads English, Hindi, Hinglish and Marathi, and the
+  days, parts of the day and hours of the other languages the server knows; 84 ways of saying a time were tried, 84 right.
+  Without the server a reminder is set at once on the phone with the same card and Undo, also without an offline model
+  (`remind_on_phone.dart`); the offline model's `set_reminder` now has a day (before, "tomorrow at 4" was set for today).
+  A time that cannot be read for sure ("20 minutes before my train", "every day") is never guessed. Flight numbers are
+  read from tickets by the server only.
 
 ### Task 4.6: One state on every screen
 
@@ -898,7 +920,8 @@ zone|town_note|trip_note|nothing, why`; `def decide(story, now) -> Worth`; `LIMI
 
 ### Task 7.2: Same event with a model, patterns
 
-- [ ] The news judge (2.14) reads every headline first; only what it is unsure about goes to a Google model.
+- [x] The news judge (2.14) reads every headline first; only what it is unsure about goes to a Google model
+  (`training/news.py`, `small/news.py`, switch `own_news`; design 23.3).
 - [x] `same_event.py`: near pairs (0.4 to 0.7) go to task `same_event`; different events of one kind join as
   `Pattern(count, first, last)`; text "3 thefts reported here since October". Tests: wire copies count once; certainty no
   longer rises with unrelated stories. Commit.

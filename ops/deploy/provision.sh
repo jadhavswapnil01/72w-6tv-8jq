@@ -62,7 +62,7 @@ case "$what" in
     say "Model weights placed in $REPO/Backend. Deploy again (force) to bake them into the image."
     ;;
   models)
-    # training/pack.py made them: <job>/{card.json, model.onnx, tokenizer.json, labels.json}, the card names every file's sum.
+    # training/pack.py and phone.py made them: <job>/{card.json, model.onnx, ...}, the card names every file's sum.
     [ -f "$UP/own-models.tar" ] || die "$UP/own-models.tar is missing."
     own="$DATA/storage/models/small/own"
     mkdir -p "$own"
@@ -70,7 +70,7 @@ case "$what" in
     trap 'rm -rf "$work"' EXIT
     tar --force-local --no-same-owner -xf "$UP/own-models.tar" -C "$work" || die "own-models.tar is not readable."
     jobs=""
-    for job in reader checker; do
+    for job in reader checker reader-phone news; do
       [ -d "$work/$job" ] || continue
       python3 - "$work/$job" <<'PY' || die "$job: its files are not the ones that were packed; nothing was changed."
 import hashlib, json, pathlib, sys
@@ -81,7 +81,7 @@ sys.exit(sums != card["files"] or "model.onnx" not in sums)
 PY
       jobs="$jobs $job"
     done
-    [ -n "$jobs" ] || die "own-models.tar holds neither reader nor checker."
+    [ -n "$jobs" ] || die "own-models.tar holds none of our models."
     for job in $jobs; do
       chmod -R a+rX "$work/$job"
       if [ -d "$own/$job" ]; then mv "$own/$job" "$work/old-$job"; fi

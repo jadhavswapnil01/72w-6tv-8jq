@@ -62,9 +62,14 @@ def lines(plan: Plan, now: datetime) -> list[str]:
         dep = at(it.start)
         first = chart_times(dep).first
         step = next((b for b in back(it.status, class_of(it), dep) if now < b.until), None)
-        out.append(f"{it.label()}: chart {'made since' if first <= now else 'by'} {first:%A %H:%M}. Cancelled now, " + (
-            f"{step.share} % of the fare comes back" + (f" less {step.flat} rupees a person" if step.flat else "") + f", until {step.until:%A %H:%M}."
-            if step else "nothing comes back."))
+        # "Cancelled now, 50 % comes back" was read as "the train is cancelled now": say who would cancel what
+        out.append(f"{it.label()}: chart {'made since' if first <= now else 'by'} {first:%A %H:%M}. "
+                   "If they give their ticket back themselves, " + (
+            f"{step.share} % of the fare is refunded" + (f" less {step.flat} rupees a person" if step.flat else "") + f", until {step.until:%A %H:%M}."
+            if step else "nothing is refunded."))
+        if it.status in ("waitlist", "rac") and first <= now:
+            out.append("That status is from before the chart and nobody has looked since: it may have confirmed or not, say neither. "
+                       "\"Check for me\" on the Trip page, 139 or RailOne tells it now.")
         if it.status == "waitlist" and soon(it, now):
             out.append("If it does not confirm: " + "; ".join(f"{o.title} ({o.line})" for o in works_now(it, now)) + ".")
     return out[:4]

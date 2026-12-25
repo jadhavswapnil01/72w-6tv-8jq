@@ -328,6 +328,23 @@ def _reckoned(value: float, amounts: set[float], counts: set[int]) -> bool:
     return left(value, sorted(amounts)[:40], 3)
 
 
+def _told(facts: str, question: str, plain: str) -> tuple[list[re.Match], set[float], set[int]]:
+    """The numbers of the facts, the prices among them, and how many people, nights or tickets are spoken of."""
+    told = [m for m in _NUMBER.finditer(f"{facts}\n{question}")]
+    return told, {v for m in told for v in _values(m) if 5 <= v < 1e5 and ":" not in m["n"]}, _counts_said(f"{question}\n{plain}")
+
+
+def to_ask(facts: str, question: str, plain: str, at: int = 0) -> tuple[list[tuple[int, int]], set[tuple[int, int]]]:
+    """(what of an answer our own checker is asked about, what the record of the very place says already). Estimates, helplines and
+    right sums need no model. Teaching chooses on the same ones from when a doubt counts."""
+    _, amounts, counts = _told(facts, question, plain)
+    spans = [(s, e) for s, e in checkable(plain) if s >= at and not ((m := _NUMBER.match(plain, s)) and (
+        _ABOUT.search(plain[max(0, s - 40):s]) or not m["unit"] and not m["money"] and _values(m) & _HELPLINES
+        or m["money"] and any(_reckoned(v, amounts, counts) for v in _values(m) if v not in amounts)))]
+    true = _on_record(plain, spans, facts)
+    return [x for x in spans if x not in true], true
+
+
 async def wrong(facts: str, question: str, answer: str, before: str = "") -> list[str]:
     """Numbers and "open", "closed", "free" of the answer that the checker doubts; with the ready-made one only those the
     facts do not have, with our own also a number that belongs to something else, and the day. Numbers said as an estimate
@@ -335,10 +352,11 @@ async def wrong(facts: str, question: str, answer: str, before: str = "") -> lis
     it tells what "it" is, and how many."""
     before = before.replace("*", "")[-BEFORE:]
     plain, at = before + answer.replace("*", ""), len(before)
-    told = [m for m in _NUMBER.finditer(f"{facts}\n{question}")]
+    spans, true = to_ask(facts, question, plain, at)
+    if (made_up := await _by_own(facts, question, plain, spans)) is not None:
+        return list(dict.fromkeys(plain[s:e].strip(" .") for (s, e), bad in zip(spans, made_up) if bad))
+    told, amounts, counts = _told(facts, question, plain)
     have = {_MIDNIGHT} | {v for m in told for v in _values(m)}
-    amounts = {v for m in told for v in _values(m) if 5 <= v < 1e5 and ":" not in m["n"]}
-    counts = _counts_said(f"{question}\n{plain}")
 
     def known(m: re.Match) -> bool:
         values, price = _values(m), bool(m["money"]) or (m["unit"] or "").lower().startswith(("r", "र", "/"))
@@ -346,13 +364,6 @@ async def wrong(facts: str, question: str, answer: str, before: str = "") -> lis
             or price and any(_reckoned(v, amounts, counts) for v in values)
     new = [m for m in _NUMBER.finditer(plain) if m.start() >= at and _counts(m) and not known(m)
            and not _ABOUT.search(plain[max(0, m.start() - 40):m.start()])]
-    spans = [(s, e) for s, e in checkable(plain) if s >= at and not ((m := _NUMBER.match(plain, s)) and (
-        _ABOUT.search(plain[max(0, s - 40):s]) or not m["unit"] and not m["money"] and _values(m) & _HELPLINES
-        or m["money"] and any(_reckoned(v, amounts, counts) for v in _values(m) if v not in amounts)))]
-    true = _on_record(plain, spans, facts)
-    spans = [x for x in spans if x not in true]
-    if (made_up := await _by_own(facts, question, plain, spans)) is not None:
-        return list(dict.fromkeys(plain[s:e].strip(" .") for (s, e), bad in zip(spans, made_up) if bad))
     if not new and not any(m.span() not in true for rx in (_NOT_THAT, _OPEN_OR_NOT) for m in rx.finditer(plain, at)):
         return []                                       # nothing in it that would count: the checker need not read it
     found = [d for d in await doubts(facts, question, plain) if d.end > at and not any(s <= d.start and d.end <= e for s, e in true)]

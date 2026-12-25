@@ -27,7 +27,7 @@ class NotYours(Exception):
 @dataclass
 class Said:
     id: str                                      # made by the phone: the same thumb again changes what was said
-    place: str                                   # answer | near | zone | score | guide | directions | import | ...
+    place: str                                   # answer | near | zone | score | guide | directions | import | question | replan | plan | photo_idea | flex
     up: bool
     reason: Optional[str] = None                 # one of the reasons the app offers there
     text: Optional[str] = None                   # a line in their own words

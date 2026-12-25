@@ -32,7 +32,7 @@ df -BM --output=avail / 2>/dev/null | awk 'NR==2 {printf "[diagnose] disk: %s fr
 small="$DATA/storage/models/small"
 if [ -d "$small" ]; then
   have="$(find "$small" -mindepth 1 -maxdepth 1 -type d ! -name own ! -name heads -printf '%f ' 2>/dev/null || true)"
-  for job in reader checker; do
+  for job in reader checker news; do
     version="$(grep -om1 '"version": "[^"]*"' "$small/own/$job/card.json" 2>/dev/null | cut -d'"' -f4 || true)"
     have="$have| our $job: ${version:-not here} "
   done

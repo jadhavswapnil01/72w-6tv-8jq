@@ -938,12 +938,25 @@ builders, the training and the tests, so any computer with such a card can do it
 |---|---|---|---|
 | **Reader**: one pass gives what is asked, length, lookups, kind of place, town, dates, feeling, "we arrived", likes | Our sentences; sentences made from patterns with 1,500 towns; MASSIVE and CLINC150; sentences written by a free model on the laptop in 13 languages and checked by a second pass | The deciding part above | Better on the hand-labelled messages in every language, and as fast |
 | **Checker**: marks words the facts do not support | RAGTruth, PsiloQA (14 languages), and our own facts with planted mistakes: wrong price, time, day, name, platform | Groundedness Guard | More mistakes found with no more false alarms |
-| **News judge**: worth a zone or not, kind, how bad, for whom | Indian headlines (CC0) labelled in two passes | Part of the Google calls in R7 | Agrees with 200 headlines labelled by hand |
+| **News judge**: worth a zone or not, what to do, for whom | Invented stories of 91 descriptions, written by a free model and sorted by a second reading; no real news | Most of the Google calls in R7 | Right on stories labelled by hand and never taught, and surer where it says so |
 | **Eyes**: monuments, dishes, tickets, signs | Free photos of Indian sights and dishes | Nothing, new | Right on photos it never saw, and says "not sure" for others |
 
 Rules: a sentence used for testing is never used for teaching; the test sets are large and split by language; the
 certainty is tested too, not only the answers; nothing from travellers is used. The trained files go to the owner's private
 storage and from there to the server, never into git.
+
+Measured on 25 December through the server's own code, on what was never taught:
+
+| Model | Result | Before |
+|---|---|---|
+| Checker (135 MB) | 9 of 10 planted mistakes found, 0 of 10 right answers doubted; 40 of 48 false claims in 13 languages, 5 of 63 right ones doubted | The ready-made one: 31 of 48 and 15 of 63 |
+| News judge (323 MB, 0.05 to 0.07 s a story) | 147 of the 151 stories of the server's test; 72 of 73 written by hand afterwards and only opened at the end. From 0.9 sure: 193 of 195 right, nine stories in ten | The word lists: 131 and 44. Google's Flash-Lite: 149 of 151 |
+
+What made the difference: the Checker got three times the examples and, from right answers, twins with another day, "closed"
+for "open" and "free" for a price. The news judge got a better second reading: a small model is unsure whether a story is
+"over" or "no event", but finds the description a story was written after among all of its kind. It is asked for what the app
+would do with a story now, in two and in twelve days; answers that lead to the same count together. Shrinking the weights in
+blocks (`MatMulNBits`) halves both without a change; the usual way (`quantize_dynamic`) cost the news judge 3 in 100.
 
 ### 23.4 Fast or careful: every moment has its budget
 

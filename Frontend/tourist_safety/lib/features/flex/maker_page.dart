@@ -18,6 +18,8 @@ import '../../core/ui/presentation.dart';
 import '../../utils/app_colors.dart';
 import '../../widgets/app_feedback.dart';
 import '../../widgets/app_page.dart';
+import '../feedback/helpful_bar.dart';
+import '../feedback/thumbs.dart';
 import 'export.dart';
 import 'maker.dart';
 import 'maker_parts.dart';
@@ -312,7 +314,19 @@ class _MakerPageState extends State<MakerPage> with TickerProviderStateMixin {
   Future<void> _share() async {
     final t = _t, path = await _make();
     if (path == null || !mounted) return;
-    final went = await showOutSheet(context, path, _mime(path), onSave: _save);
+    final went = await showOutSheet(
+      context,
+      path,
+      _mime(path),
+      onSave: _save,
+      thumbs: HelpfulBar(
+        place: SmartPlace.flex,
+        subject: '${t.id}.${_m.telling.halts.firstOrNull?.at}',
+        label: 'Did Saarthi make it well?',
+        // Never a photo, nor where one was taken.
+        shown: () => {'template': t.id, 'film': _mime(path) == FlexExport.filmMime, 'asked': _m.wish?.label, 'photos': _m.photos.length},
+      ),
+    );
     if (went) unawaited(_m.went([t]));
   }
 

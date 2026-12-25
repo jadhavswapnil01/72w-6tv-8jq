@@ -32,7 +32,8 @@ def test_patterns_and_orders_mean_what_our_examples_mean():
 
 def test_kinds_are_the_servers():
     source = (write.ROOT / "Backend" / "server" / "intel" / "near.py").read_text(encoding="utf-8")
-    assert re.findall(r'^    "([a-z]+)": Kind\(', source, re.M) + ["other", "none"] == L.KINDS
+    since = ["view", "market"]                    # not taught yet; the server and the phone know them by their words
+    assert [k for k in re.findall(r'^    "([a-z]+)": Kind\(', source, re.M) if k not in since] + ["other", "none"] == L.KINDS
     assert set(write.KIND_SAYS) == set(L.KINDS) - {"none"}
 
 

@@ -69,8 +69,57 @@ def with_words(answer: str, points: list[tuple[int, int, int]]) -> list[tuple[in
                               and not any(s < b and a < e for a, b, _ in points))])
 
 
+_FREE = {"en": "free", "hing": "free", "tanglish": "free", "hi": "मुफ़्त", "mr": "मोफत", "gu": "મફત", "pa": "ਮੁਫ਼ਤ", "bn": "বিনামূল্যে", "ta": "இலவசம்", "te": "ఉచితం",
+         "kn": "ಉಚಿತ", "ml": "സൗജന്യം", "ur": "مفت"}
+_DAYS = {w: (lang, i) for lang, words in grounded.DAYS.items() for i, w in enumerate(words.split())}
+_STATES = {w: (lang, state) for state, by in ((True, grounded.OPEN), (False, grounded.CLOSED)) for lang, words in by.items() for w in words.split()}
+_WHOLE = {("gu", True): "ખુલ્લું", ("gu", False): "બંધ", ("pa", True): "ਖੁੱਲ੍ਹਾ", ("pa", False): "ਬੰਦ"}      # their endings do not fit the other word
+_REST = re.compile(r"[^\s.,;:!?।()]*")
+_RUPEES = re.compile(r"\s*(?:रुप|રૂપિ|ਰੁਪ|টাকা|ரூபா|రూపా|ರೂಪಾ|രൂപ|روپ|rup|rs\b)", re.I)
+_SENTENCE = re.compile(r"[^.!?।\n]+")
+
+
+def _day_of(word: str) -> tuple[str, int] | None:
+    word = word.lower()
+    if word in _DAYS:
+        return _DAYS[word]
+    if word.isascii():                              # "mondays", "somvaar"
+        i = next((i for i, w in enumerate(("mon", "tue", "wed", "thu", "fri", "sat", "sun")) if word.startswith(w) and "day" in word), None)
+        return ("en", i) if i is not None else next((("hing", i) for i, w in enumerate(
+            ("som", "mangal", "budh", "guru", "shukra", "shani", "ravi")) if word.startswith(w)), None)
+    return None
+
+
+def word_twins(r: dict, given: list[tuple[int, int]], rng: random.Random) -> list[tuple[int, int, str]]:
+    """What else a right answer can be made to say wrongly: another day, "open" for "closed", "free" for a price. (start, end, new words)"""
+    answer, facts, out = r["answer"], r["facts"].lower(), []
+    named = {i for i, d in enumerate(grounded.DAYS["en"].split()) if d in f"{facts} {r['question'].lower()}"}
+    for m in grounded._DAY.finditer(answer):
+        lang, i = _day_of(m.group()) or (None, None)
+        others = [n for n in range(7) if n not in named]
+        if i in named and others and grounded.DAYS["en"].split()[i] in facts:
+            new = grounded.DAYS[lang].split()[rng.choice(others)]
+            if lang == "en":
+                new = new.capitalize() + ("s" if m.group().lower().endswith("s") else "")
+            out.append((*m.span(), new))
+    if re.search(r"open|clos|timings|\d:\d\d", facts):
+        for m in re.finditer(grounded._any_of(grounded.OPEN, grounded.CLOSED), answer, re.I):
+            lang, is_open = _STATES.get(m.group().lower(), (None, None))
+            by = grounded.CLOSED if is_open else grounded.OPEN
+            if lang == "mr" or lang == "hi" and r["lang"] == "mr":
+                by = {"hi": "उघडे"} if not is_open else {"hi": "बंद", "mr": "बंद"}
+            if (lang, not is_open) in _WHOLE:
+                out.append((m.start(), _REST.match(answer, m.end()).end(), _WHOLE[lang, not is_open]))
+            elif by.get(lang):
+                out.append((*m.span(), rng.choice(by[lang].split())))
+    if "free" not in facts and r["lang"] in _FREE:
+        out += [(s, e, _FREE[r["lang"]]) for s, e in given if (m := grounded._NUMBER.match(answer, s)) and m["money"]
+                and not _RUPEES.match(answer, e) and rng.random() < .3]
+    return out
+
+
 def examples(seed: int = 1) -> list[dict]:
-    """{"job", "lang", "facts", "question", "answer", "points": [(start, end, made up?)]}"""
+    """{"job", "lang", "facts", "question", "answer", "points": [(start, end, made up?)]}, -1 for what is not judged."""
     rng, out = random.Random(seed), []
     for path in sorted((OUT / "data").glob("claims-*.jsonl")):
         weighed = {}
@@ -112,6 +161,14 @@ def examples(seed: int = 1) -> list[dict]:
                     out.append(base | {"answer": answer, "points": with_words(answer, [
                         *((a, b, 0) if b <= s else (a + shift, b + shift, 0) for a, b, *_ in points if (a, b) != (s, e)),
                         (s, s + len(new), 1)])})
+            twins = word_twins(r, [(s, e) for s, e, *_ in given], rng)
+            for s, e, new in rng.sample(twins, min(2, len(twins))):
+                answer = r["answer"][:s] + new + r["answer"][e:]
+                a, b = next(((m.start(), m.end()) for m in _SENTENCE.finditer(answer) if m.start() <= s < m.end()), (s, s))
+                # "closed on Fridays" for "closed on Mondays": the day is wrong, and nobody can say whether "closed" is.
+                out.append(base | {"answer": answer, "points": [(x, y, k if k or not a <= x < b or grounded._NUMBER.match(answer, x) else -1) for x, y, k in
+                           with_words(answer, [*((x, y, 0) if y <= s else (x + len(new) - e + s, y + len(new) - e + s, 0) for x, y, *_ in points
+                                                 if (x, y) != (s, e)), (s, s + len(new), 1)])]})
     return out
 
 
@@ -124,8 +181,9 @@ def encode(tok, x: dict) -> dict:
     for i, (s, t) in enumerate(e["offset_mapping"]):
         hit = next((j for j, (a, b, _) in enumerate(x["points"]) if part[i] == 1 and s < b and t > a), None)
         where.append(-1 if hit is None else hit)
-        y.append(0 if hit is None else x["points"][hit][2])
-        w.append(0.0 if part[i] != 1 else ELSEWHERE if hit is None else 1.0)
+        k = 0 if hit is None else x["points"][hit][2]
+        y.append(max(k, 0))
+        w.append(0.0 if part[i] != 1 or k < 0 else ELSEWHERE if hit is None else 1.0)
     return {"ids": e["input_ids"], "y": y, "w": w, "where": where, "points": [k for *_, k in x["points"]]}
 
 
@@ -165,9 +223,18 @@ def chances(model, items, pad, device) -> list[list[float]]:
 
 def balance(p: list[list[float]], items: list[dict], at: float) -> tuple[float, float]:
     """(share of the made-up ones found, share of the others doubted)."""
-    flat = [(x >= at, k) for ps, i in zip(p, items) for x, k in zip(ps, i["points"])]
+    flat = [(x >= at, k) for ps, i in zip(p, items) for x, k in zip(ps, i["points"]) if k >= 0]
     bad, good = [x for x, k in flat if k], [x for x, k in flat if not k]
     return float(np.mean(bad)) if bad else 0.0, float(np.mean(good)) if good else 0.0
+
+
+def asked(items: list[dict], cases: list[dict]) -> list[dict]:
+    """The same answers with only those points the server would ask about: it knows sums, estimates and the hours on record itself."""
+    out = []
+    for i, x in zip(items, cases):
+        spans, _ = grounded.to_ask(x["facts"], x["question"], x["answer"])
+        out.append({"points": [k if any(s < b and a < e for s, e in spans) else -1 for a, b, k in x["points"]]})
+    return out
 
 
 def hand_items(tok) -> tuple[list[dict], list[dict]]:
@@ -200,7 +267,7 @@ def main(base: str, epochs: int, name: str, size: int, rate: float, rows: int) -
     train = train[:rows] if rows else train
     items, check = [encode(tok, x) for x in train], [encode(tok, x) for x in val]
     hand, cases = hand_items(tok)
-    n = [sum(k for i in items for k in i["points"]), sum(1 - k for i in items for k in i["points"])]
+    n = [sum(k == 1 for i in items for k in i["points"]), sum(k == 0 for i in items for k in i["points"])]
     print(f"{name}: {len(items)} answers to teach ({n[0]} made-up numbers and words, {n[1]} others), {len(check)} to check with", flush=True)
     before = chances(model, hand, tok.pad_token_id, device)
     print("  before teaching, on the hand-written claims: " + ", ".join("from %.1f: %.0f%% found, %.0f%% doubted" % (
@@ -236,7 +303,7 @@ def main(base: str, epochs: int, name: str, size: int, rate: float, rows: int) -
             best = (found - 3 * doubted, {key: v.detach().cpu().clone() for key, v in model.state_dict().items()})
     model.load_state_dict(best[1])
     p = chances(model, check, tok.pad_token_id, device)
-    at = next((t for t in np.arange(.3, .99, .02) if balance(p, check, t)[1] <= .02), .98)      # two in a hundred doubted wrongly
+    at = next((t for t in np.arange(.3, .99, .02) if balance(p, asked(check, val), t)[1] <= .02), .98)      # two in a hundred doubted wrongly
     q = chances(model, hand, tok.pad_token_id, device)
     print(f"  doubts count from {at:.2f}; the hand-written claims, never taught:")
     for t in (.5, float(at), .9):

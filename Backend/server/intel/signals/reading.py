@@ -1,7 +1,8 @@
 """A model reads each story once and says what it is (design 13); worth.py decides what the app does with it.
 
-Ten events go into one call, so a town costs a handful of small calls a day. The answer is kept with the event and asked
-for again only when its story went on. While no model answers, the word lists in worth.py stand in: nothing waits for it.
+Our own news judge (small/news.py) reads every story first. Only what it is not sure about goes to a Google model, ten events in one
+call, so a town costs a handful of small calls a day; until that has answered, its own first reading counts. The answer is kept with
+the event and asked for again only when its story went on. Without any model the word lists in worth.py stand in: nothing waits.
 """
 from __future__ import annotations
 
@@ -22,10 +23,12 @@ from pydantic import BaseModel, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ... import switches
 from ..llm import LLMError, run_json
 from ..llm.run import whole
 from ..llm.tasks import TASKS
 from ..models import City, Event
+from ..small import news
 from . import worth
 from .events import OFFICIAL
 
@@ -136,9 +139,9 @@ def is_new(ev: Event) -> bool:
     return (_last(ev) or {}).get("of") != story_key(ev)
 
 
-def entry(ev: Event, r: worth.Reading, model: Optional[str], now: datetime) -> dict:
-    """What is kept with the event."""
-    return {"kind": "worth", "of": story_key(ev), "at": now.isoformat(), "model": model,
+def entry(ev: Event, r: worth.Reading, model: Optional[str], now: datetime, for_now: bool = False) -> dict:
+    """What is kept with the event. [for_now]: it is asked about again."""
+    return {"kind": "worth", "of": "" if for_now else story_key(ev), "at": now.isoformat(), "model": model,
             **{k: getattr(r, k) for k in worth.Reading.model_fields}}
 
 
@@ -169,11 +172,38 @@ async def unread(s: AsyncSession, city: City, now: datetime) -> list[Event]:
     return [ev for ev in rows if is_new(ev) and not any((x.get("r") or 0) >= OFFICIAL for x in ev.sources or [])]
 
 
+def _keep(ev: Event, r: worth.Reading, model: Optional[str], now: datetime, for_now: bool = False) -> None:
+    ev.evidence = [e for e in ev.evidence or [] if e.get("kind") != "worth"] + [entry(ev, r, model, now, for_now)]
+
+
+async def by_our_own(events: list[Event], now: datetime) -> tuple[list[news.Judged], float]:
+    """(what our own judge says of each, from how sure on that counts); nothing while it is not on the server or fails."""
+    await switches.look()
+    if not events or not news.here():
+        return [], 1.0
+    try:
+        return await asyncio.to_thread(news.read, [(ev, news.as_text(ev.category, ev.place_text, ev.summary or ev.title or "", _heads(ev))) for ev in events], now)
+    except Exception as exc:  # noqa: BLE001 - a Google model reads them all, as before
+        logger.info("news judge: %s", str(exc)[:200])
+        return [], 1.0
+
+
 async def read_new(s: AsyncSession, city: City, now: Optional[datetime] = None) -> int:
     """Reads what is [unread], a part of it at a time. Commits."""
     now = now or datetime.now(timezone.utc)
-    todo = (await unread(s, city, now))[:PER_RUN]
+    todo = await unread(s, city, now)
     n, town = 0, city.name
+    said, sure = await by_our_own(todo, now)
+    mine = {i: j for i, j in enumerate(said) if j.sure >= sure}
+    if said and switches.who("own_news") == "everyone":
+        for i, (ev, j) in enumerate(zip(todo, said)):       # where it is not sure it is still better than the word lists
+            j.reading.why = news.in_words(j.reading)
+            _keep(ev, j.reading, news.NAME, now, for_now=i not in mine)
+        await s.commit()
+        logger.info("news judge: sure of %d of %d stories", len(mine), len(todo))
+        n, todo, mine = len(mine), [ev for i, ev in enumerate(todo) if i not in mine], {}
+    todo, same = todo[:PER_RUN], [0, 0]
+    total = n + len(todo)
     for i in range(0, len(todo), BATCH):
         part = todo[i:i + BATCH]
         try:
@@ -183,11 +213,15 @@ async def read_new(s: AsyncSession, city: City, now: Optional[datetime] = None) 
             break
         for j, (r, model) in answers.items():
             ev = part[j]
-            ev.evidence = [e for e in ev.evidence or [] if e.get("kind") != "worth"] + [entry(ev, r, model, now)]
+            _keep(ev, r, model, now)
             n += 1
+            if own := mine.get(i + j):           # it only reads along so far: does it say the same?
+                same = [same[0] + (worth.decide(ev, r, now).outcome == own.outcome), same[1] + 1]
         await s.commit()
+    if same[1]:
+        logger.info("news judge: reads along, %d of %d as the Google model", *same)
     if todo:
-        logger.info("worth %s: %d of %d stories read", town, n, len(todo))
+        logger.info("worth %s: %d of %d stories read", town, n, total)
     return n
 
 

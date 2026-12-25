@@ -15,6 +15,8 @@ import '../../utils/app_colors.dart';
 import '../../widgets/app_feedback.dart';
 import '../ai/assistant/assistant_screen.dart';
 import '../dev/dev_access.dart';
+import '../feedback/helpful_bar.dart';
+import '../feedback/thumbs.dart';
 import '../trips/rail_card.dart';
 import '../trips/trip_editor.dart';
 import '../trips/trip_plan.dart';
@@ -125,6 +127,9 @@ class _QuestionBoxState extends State<QuestionBox> {
       if (messenger != null) AppFeedback.showOn(messenger, text, kind: kind, action: action, haptic: false);
     }
 
+    // Read now: the box is gone when they tap "Why?".
+    final over = Navigator.maybeOf(context, rootNavigator: true)?.context, me = MeStore.instance.state.value;
+    final shown = {'text': q.text, 'line': ?q.line, 'phase': ?me?.phase.name, 'because': [for (final b in me?.because ?? const <Why>[]) b.toJson()]};
     setState(() => _answering = word ?? '');
     try {
       final did = await MeStore.instance.answer(q, word);
@@ -139,6 +144,8 @@ class _QuestionBoxState extends State<QuestionBox> {
             ),
           ),
         );
+      } else if (word == null && over != null) {
+        tell('Put away', FeedbackKind.info, SnackBarAction(label: 'Why?', onPressed: () => unawaited(tellWhy(over, SmartPlace.question, q.key, shown: shown))));
       }
     } catch (e) {
       debugPrint('[me] answer: $e');

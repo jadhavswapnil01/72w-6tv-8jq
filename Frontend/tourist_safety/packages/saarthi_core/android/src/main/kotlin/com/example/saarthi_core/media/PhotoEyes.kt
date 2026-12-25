@@ -23,7 +23,7 @@ import kotlin.math.sqrt
  * third, for what a photo is of; it is only asked while it is open.
  */
 internal class PhotoEyes {
-    val small = Eyes.Holder()
+    val small = Held(Eyes::open)
 
     private val faces: FaceDetector by lazy {
         FaceDetection.getClient(

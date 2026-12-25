@@ -22,3 +22,10 @@ accelerate
 num2words
 einops
 httpx
+# the server's own news code, which news.py measures with
+sqlalchemy==2.0.43
+redis==5.2.1
+geoalchemy2==0.18.0
+pgvector==0.5.1
+shapely
+tzdata

@@ -162,6 +162,7 @@ def canned(case: dict):
         ctx.did |= {"remembered"} if name == "remember" else set()
         if name in given:
             ctx.offered |= set(case.get("offered", [])) if name in ("trip_change", "profile_change") else set()
+            ctx.offered |= {"trip_preview"} if name == "trip_change" and "add_to_trip" in ctx.offered else set()
             if name == "nearby" and not given[name].get("places"):                       # as t_nearby does
                 ctx.offered.add("open_map")
                 return given[name] | {"note": given[name].get("note", "") + tools.NONE_NEAR}
