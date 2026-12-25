@@ -57,7 +57,7 @@ class DownloadNotifier {
           embedder ? 'Smart search is ready' : '$name is ready',
           embedder
               ? 'Saarthi can now find the right part of a city guide by meaning.'
-              : 'Open On-device AI and tap Use to answer offline with it.',
+              : 'Saarthi can use it to answer without internet.',
         );
       case DownloadPhase.failed:
         _show(tag, '$name did not download', now.error ?? failureText(null));

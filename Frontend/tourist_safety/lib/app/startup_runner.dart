@@ -20,13 +20,16 @@ class StartupStep {
 }
 
 /// Runs post-first-frame startup work: steps within a lane run in order, lanes run in
-/// parallel (so network work never holds up local work), and a failing step is logged
+/// parallel (so network work never holds up local work), and a failing or stuck step is logged
 /// without stopping the rest. Runs once until [reset].
 class StartupRunner {
   StartupRunner(this.lanes);
 
   final List<List<StartupStep>> lanes;
   Future<void>? _run;
+
+  /// A step still at work after this long goes on by itself, and the next ones of its lane begin.
+  static const _patience = Duration(seconds: 20);
 
   Future<void> runOnce() =>
       _run ??= Future.wait(lanes.map(_runLane)).then((_) {});
@@ -43,7 +46,7 @@ class StartupRunner {
       }
       final watch = Stopwatch()..start();
       try {
-        await step.run();
+        await step.run().timeout(_patience);
         debugPrint('[startup] ${step.name}: ${watch.elapsedMilliseconds} ms');
       } catch (e) {
         debugPrint(

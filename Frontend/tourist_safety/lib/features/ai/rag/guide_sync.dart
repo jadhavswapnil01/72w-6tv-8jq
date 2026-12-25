@@ -277,6 +277,7 @@ class GuideSync {
     _lastRun = now;
     final fetched = <String>[];
     try {
+      await guides.restore();
       final dir = await shared?.call();
       if (dir != null) {
         fetched.addAll(await guides.importFrom(Directory('${dir.path}/inbox')));

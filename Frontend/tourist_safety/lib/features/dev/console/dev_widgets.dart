@@ -139,11 +139,14 @@ class StateMark extends StatelessWidget {
 
 /// A page of the section: loads, can be pulled to load again, and says so when the server does not answer.
 class DevPage extends StatefulWidget {
-  const DevPage({super.key, required this.title, required this.load, required this.builder, this.actions, this.busy});
+  const DevPage({super.key, required this.title, required this.load, required this.builder, this.always = const [], this.actions, this.busy});
 
   final String title;
   final Future<Json> Function() load;
   final List<Widget> Function(BuildContext context, Json data, Future<void> Function() again) builder;
+
+  /// Stands below, also when the server says nothing.
+  final List<Widget> always;
   final List<Widget> Function(Json data)? actions;
 
   /// While this says so the page asks again by itself, every three seconds.
@@ -205,9 +208,9 @@ class _DevPageState extends State<DevPage> {
           physics: const AlwaysScrollableScrollPhysics(),
           padding: inset + const EdgeInsets.only(top: AppSpacing.sm),
           children: data != null
-              ? staggered(widget.builder(context, data, _load))
+              ? staggered([...widget.builder(context, data, _load), ...widget.always])
               : _error != null
-              ? [DevNote(Iconsax.cloud_cross, 'Nothing came back', _error!, action: 'Try again', onTap: _load)]
+              ? [DevNote(Iconsax.cloud_cross, 'Nothing came back', _error!, action: 'Try again', onTap: _load), ...widget.always]
               : const [_Waiting()],
         ),
       ),
