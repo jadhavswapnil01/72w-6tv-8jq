@@ -1275,7 +1275,11 @@ async def t_make_media(ctx: Ctx, kind: str = "story", day: Optional[str] = None,
         mood=mood if mood in wish.MOODS else None, people=people if people in wish.PEOPLE[1:] else None, focus=focus if focus in wish.FOCUS else None,
         seconds=length, title=" ".join((title or "").split())[:48] or None, words=" ".join((words or "").split())[:60] or None,
         pace=pace if pace in wish.PACES else None))
-    known = photos.said(await photos.of(ctx.account_id, a.trip.id), a.items)
+    try:
+        known = photos.said(await photos.of(ctx.account_id, a.trip.id), a.items)
+    except Exception as exc:  # noqa: BLE001 - the phone counts them itself; here they only help to say something
+        logger.warning("chat: the photo counts could not be read: %s", exc)
+        known = None
     return {"made_of": a.label, "when": a.when, "places": a.places[:12], "photos_on_their_phone": known or "not read yet", "notes": [x for x in (other, cut) if x],
             "note": "They see a card under your text with a button that makes it on their phone. It is not made yet: never say that it is. Say in one or two "
                     "sentences what it will show, naming one or two of the places. " + ("" if pace else "The card asks how long they can wait. ") +
