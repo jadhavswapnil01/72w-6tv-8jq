@@ -1,9 +1,7 @@
 # Notes shown in the app's "Update available" for the release that changes this file.
 # One per line: title :: detail :: icon (icons: chat sos map bluetooth shield speed battery location
 # notification assistant group health offline update). At most eight lines are used.
-Found without GPS :: Saarthi now knows the phone towers of all of India, not only around a few towns :: location
-Open data, named :: About Saarthi shows whose maps, guides and pictures it is made with :: update
-Risk areas, clearer :: Each one says what happened, how far away it is, when and for whom it matters, and which paper said so :: shield
-A guide within minutes :: A town you add to your trip gets its first pages at once: sights, the way there and hospitals nearby. The list shows how it grows :: offline
-Walks with stories :: Open a city guide, start a walk and put the phone in your pocket: each story begins when you reach its stop, also without internet :: location
-What you like :: Saarthi learns your taste from what you add, visit and rate. Settings shows it with reasons, to change, pause or delete :: assistant
+Found without GPS :: Phone towers around your towns load again, and one your phone does not know is looked up at once :: location
+Trip plans :: Whole days for a town, with times, the way, half a day or two, for parents or children. From Home, Trip, the guide or the chat :: map
+The right day :: Seven days side by side: rain, closing days, holidays, areas to avoid :: assistant
+A poster of a tour :: Photograph it, and Saarthi makes a day of it. The photo is not kept :: assistant

@@ -12,7 +12,7 @@ from . import blocks
 from .route import Look
 
 KEEP = ("did", "ask", "trip_change", "profile_change", "checklist", "phrase_card")      # results of what was asked for
-ORDER = ("day_timeline", "route_compare", "fare_check", "price_check", "place_list", "safety_brief", "place_card", "tour_card",
+ORDER = ("day_timeline", "best_plans", "route_compare", "fare_check", "price_check", "place_list", "safety_brief", "place_card", "tour_card",
          "weather_strip", "map_preview")
 _WEATHER = re.compile(r"\b(?:rain\w*|sunny|weather|cloud\w*|temperature|umbrella|degrees|storm\w*|wind\w*|fog\w*|humid|heat|"
                       r"jacket|warm|chilly|cold)\b|°", re.I)
@@ -97,7 +97,7 @@ def pick(cards: list[dict], look: Look, text: str, *, message: str = "", shown: 
     asked, shown = f"{message} {look.query}", set(shown)
     kept = [c for c in cards if c["type"] in KEEP]
     fit = [c for c in cards if c["type"] in ORDER and _fits(c, look, text, asked)
-           and (c["id"] not in shown or c["type"] == "day_timeline" or named(c.get("name") or "", message))]
+           and (c["id"] not in shown or c["type"] in ("day_timeline", "best_plans") or named(c.get("name") or "", message))]
     if days := [c for c in fit if c["type"] == "day_timeline"]:       # a plan has its places, the weather and the map on it
         fit = days + [c for c in fit if c["type"] == "map_preview"]
     places = [c for c in fit if c["type"] == "place_card"]

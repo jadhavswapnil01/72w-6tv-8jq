@@ -130,3 +130,11 @@ def about(text: str) -> Optional[Town]:
         if _TO.search(text[:at]):
             return town
     return hits[0][1]
+
+
+def near(lat: float, lng: float, within_km: float) -> Optional[Town]:
+    """The known town or spot closest to a point."""
+    def off(t: Town) -> float:
+        return math.hypot((t.lat - lat) * 111.0, (t.lng - lng) * 111.0 * math.cos(math.radians(lat)))
+    best = min({*_table()[0].values()}, key=off, default=None)
+    return best if best is not None and off(best) <= within_km else None

@@ -1,29 +1,14 @@
-"""OpenCelliD rows become cell keys.
+"""OpenCelliD's towers become cell keys as phones know them.
 
     docker exec -w /app dtid_backend python -m pytest test/test_cells_import.py -q
 """
-from server.cells.country import rows
+from server.cells.seed import rows_of
 
-SAMPLE = [
-    "radio,mcc,net,area,cell,unit,lon,lat,range,samples,changeable,created,updated,averageSignal",
-    "LTE,404,22,65010,63461449,0,73.85,18.52,1200,40,1,0,0,0",
-    "CDMA,404,1,1,1,0,1,1,1,1,1,0,0,0",
-    "GSM,404,05,123,456,0,73.0,18.0,100,3,1,0,0,0",
-]
+LTE = {"radio": "LTE", "mcc": 404, "mnc": 22, "lac": 65010, "cellid": 63461449, "lat": 18.52, "lon": 73.85, "range": 1200, "samples": 40}
+SAMPLE = [LTE, {**LTE, "radio": "CDMA"}, {**LTE, "radio": "GSM", "mnc": "05", "lac": 123, "cellid": 456, "range": 0}]
 
 
-def test_lte_row_key_and_accuracy():
-    assert next(rows(SAMPLE, 0)) == {
-        "key": "lte:404:22:65010:63461449", "lat": 18.52, "lon": 73.85, "accuracy_m": 1200, "samples": 40,
-    }
-
-
-def test_cdma_skipped_and_mnc_has_no_leading_zero():
-    keys = [r["key"] for r in rows(SAMPLE, 0)]
-    assert keys == ["lte:404:22:65010:63461449", "gsm:404:5:123:456"]
-
-
-def test_a_rounded_position_is_not_said_to_be_exact():
-    assert list(rows(SAMPLE, 0))[1]["accuracy_m"] == 800
-    exact = SAMPLE[3].replace("73.0,18.0", "73.01234,18.01234")
-    assert next(rows([exact], 0))["accuracy_m"] == 300
+def test_keys_and_accuracy():
+    lte, gsm = rows_of(SAMPLE)                                       # phones never key CDMA
+    assert (lte["key"], lte["accuracy_m"], lte["samples"]) == ("lte:404:22:65010:63461449", 1200, 40)
+    assert (gsm["key"], gsm["accuracy_m"]) == ("gsm:404:5:123:456", 800)     # rounded to about a kilometre: never said to be exact

@@ -16,7 +16,7 @@ CATALOGUE = {
     "place_card": 1, "place_list": 1, "map_preview": 1, "safety_brief": 1, "weather_strip": 1,
     "day_timeline": 1, "checklist": 1, "phrase_card": 1, "source_list": 1, "trip_change": 1,
     "profile_change": 1, "tour_card": 1, "fare_check": 1, "route_compare": 1,
-    "price_check": 1, "did": 1, "ask": 1,
+    "price_check": 1, "did": 1, "ask": 1, "best_plans": 1,
 }
 
 CATEGORY_ICONS = {
@@ -103,6 +103,14 @@ def day_timeline(title: str, date: Optional[str], stops: list[dict], notes: Opti
     fb = "; ".join(f"{s['start']} {s['name']}" for s in stops)
     return _block("day_timeline", f"{title}: {fb}", title=title, date=date, stops=stops, notes=notes or [], **more,
                   editable=True)
+
+
+def best_plans(city: dict, plans: list[dict], holiday: Optional[dict] = None) -> dict:
+    """Ready plans of a town as plans/shelf.py lists them; each opens with its map, times and how to arrange it."""
+    kept = [{**{k: p[k] for k in ("id", "title", "icon", "start", "end", "km", "from", "verdict", "why") if p.get(k) is not None},
+             "stops": [{k: x[k] for k in ("place_id", "name", "category", "picture", "lat", "lng") if x.get(k) is not None} for x in p["stops"][:6]],
+             "places": len(p["stops"])} for p in plans]
+    return _block("best_plans", f"Ready plans for {city['name']}: " + "; ".join(p["title"] for p in plans), city=city, plans=kept, holiday=holiday)
 
 
 def checklist(title: str, items: list[str]) -> dict:

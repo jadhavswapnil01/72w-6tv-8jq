@@ -439,7 +439,8 @@ wins. Thumbs down cases join the set.
 - If only approximate location is allowed, the app explains it and asks for exact. (Android 17's own location button
   exists, but its library is still a first test version.)
 - Cell tower data: the server uses 8 to 10 times OpenCelliD's standard daily allowance (1,000 credits) because it asks
-  area by area. Whole-country files replace that, read once a week into a small file beside the databases.
+  area by area. Whole-country files were to replace that, but they hold no tower of India (seen on
+  25 December), so it stays area by area, and a tower a phone asks about is looked up at once.
 
 ---
 
@@ -593,6 +594,26 @@ point. That is what Saarthi adds.
 timeline, cost list, **How to arrange it** (call, WhatsApp, book, do it yourself) with where the number was found and
 when. Buttons: change it (remove, add, reorder, start time, budget slider), save, or **Add to my trip** on a chosen
 day with a preview of clashes. A plan stays a separate draft until then.
+
+**As built (25 December 2026).**
+
+- *Two sources, kept apart.* The days themselves are worked out from our own guide of a town (its best, one theme, a rainy
+  day) and are there for everyone. What is sold there (tours, cars by the day) is read from the web and stands behind the
+  switch "Tours and cars from the web", first only for the developer, until the owner has looked at real ones.
+- *Read by a model, believed by rules.* A small model fills the form; an amount, a phone number and a business name count
+  only when they stand on the page. Per person or per car is told by the words beside the amount. A page whose newest year
+  is older than last year is left out. Robots rules hold; kept are facts and the link, never the words of a page.
+- *What goes live by itself:* an offer that passes every check. A doubtful one, and everything from a poster, waits under
+  Developer > Trip plans.
+- *Versions:* half a day, one day, two days; everyone, parents, children; a rainy day is a plan of its own. Instead of
+  saver, comfortable and premium there is the number of people and the way of going: a car for ₹2,800 is ₹1,400 each for two.
+- *A theme holds what is mainly that:* gardens and treks take no place that is only "also" a garden.
+- *Is it a day for it?* Rain, closing days, holidays and areas to avoid, for each of the next seven days; the better day is
+  one tap away.
+- *Wrong* after two different travellers say so: hidden for everyone and shown to the developer.
+- *A poster's photo is read and not kept.* Its offer becomes a day of one's own at once; others see it only after the
+  traveller's yes and the developer's.
+- *Left out:* how busy a place is by the hour (Chronos-2 needs a history we do not have yet); Viator until there is a key.
 
 **Honesty.** Prices carry their date; only numbers that businesses publish for bookings; "wrong number" can be
 reported; Saarthi takes no money. Viator's basic partner access is free and immediate (tours

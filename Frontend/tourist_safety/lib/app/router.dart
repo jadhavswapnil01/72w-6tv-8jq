@@ -7,6 +7,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/deeplinks/deep_link_service.dart';
+import '../features/best_plans/best_plan_page.dart';
+import '../features/best_plans/best_plans.dart' show ReadyPlan;
+import '../features/best_plans/best_plans_page.dart';
 import '../features/dev/console/answers_page.dart';
 import '../features/dev/console/console_screen.dart';
 import '../features/dev/console/switches_page.dart';
@@ -429,6 +432,19 @@ GoRouter buildRouter(AuthState auth) {
           walkId: int.tryParse(state.pathParameters['walkId'] ?? '') ?? 0,
           pack: state.extra is CityPack ? state.extra! as CityPack : null,
         ),
+      ),
+      screen(
+        Routes.plans,
+        (state) => BestPlansPage(cityId: int.tryParse(state.uri.queryParameters['city'] ?? ''), city: state.uri.queryParameters['name']),
+        routes: [
+          GoRoute(
+            path: ':planId',
+            builder: (context, state) => BestPlanPage(
+              id: int.tryParse(state.pathParameters['planId'] ?? '') ?? 0,
+              plan: state.extra is ReadyPlan ? state.extra! as ReadyPlan : null,
+            ),
+          ),
+        ],
       ),
       // From a place notification's "Listen": the same tour, read aloud as soon as it is ready.
       screen('/tour/:placeId/listen', (state) {

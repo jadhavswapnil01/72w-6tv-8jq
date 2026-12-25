@@ -84,6 +84,9 @@ TASKS: dict[str, TaskSpec] = {
     # What people go to a sight for (kb/serves.py), forty sights to a question.
     # On 245 sights marked by hand 3.1 is right in 83 % of what it says and finds 74 %, 3.5 in 75 % and 75 %, words alone 92 % and 55 %.
     "kb_serves": TaskSpec([LITE[1], LITE[0]] + SMALL, max_tokens=3500, temperature=0.0, cache_ttl=30 * 86400, timeout_s=90),
+    # Offers for a day out on a page of the web, and on a poster somebody photographed (plans/read.py).
+    "plan_offers": TaskSpec(LITE[:2] + SMALL[1:], max_tokens=6000, temperature=0.0, cache_ttl=20 * 86400, timeout_s=90),
+    "plan_poster": TaskSpec(LITE[:2] + FLASH[:1], max_tokens=4000, temperature=0.0, priority="interactive", timeout_s=60),
     "kb_essentials": TaskSpec(SMALL + LITE[:1], max_tokens=2200, temperature=0.3, cache_ttl=7 * 86400,
                               timeout_s=90),
     "kb_arrival": TaskSpec(SMALL + LITE[:1], max_tokens=1600, temperature=0.3, cache_ttl=7 * 86400,

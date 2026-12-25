@@ -303,6 +303,64 @@ class KindIn(BaseModel):
     name: Optional[str] = Field(default=None, max_length=120)
 
 
+@router.get("/plans")
+async def plan_towns(s: AsyncSession = Depends(intel_db.get_session)):
+    """The towns with ready plans, and what was read about tours there."""
+    from ..intel.plans import desk
+    return {"towns": await desk.towns(s), "offers": switches.who("offers")}
+
+
+@router.get("/plans/{city_id}")
+async def plan_town(town: City = Depends(_town), s: AsyncSession = Depends(intel_db.get_session)):
+    from ..intel.plans import desk
+    return await desk.town(s, town)
+
+
+@router.post("/plans/{city_id}/look")
+async def plan_look(town: City = Depends(_town)):
+    """Makes the plans anew, searches again and reads the next pages; the worker does it."""
+    from ..tasks import intel_tasks
+    try:
+        await asyncio.to_thread(intel_tasks.plans_town.apply_async, args=[town.id], queue="intel", expires=1800)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(503, "The worker cannot be reached") from exc
+    return {"asked": True}
+
+
+class PlanIn(BaseModel):
+    title: Optional[str] = Field(None, min_length=3, max_length=120)
+    hidden: Optional[bool] = None
+    anew: bool = False
+
+
+@router.post("/plans/plan/{plan_id}")
+async def plan_change(plan_id: int, body: PlanIn, s: AsyncSession = Depends(intel_db.get_session)):
+    from ..intel.plans import desk
+    if (city_id := await desk.change_plan(s, plan_id, title=body.title, hidden=body.hidden, anew=body.anew)) is None:
+        raise HTTPException(404, "This plan is not there any more")
+    return await desk.town(s, await s.get(City, city_id))
+
+
+class SourceIn(BaseModel):
+    state: Optional[Literal["live", "hidden"]] = None
+    offer: Optional[int] = Field(None, ge=0, le=20)
+    hidden: Optional[bool] = None
+    amount: Optional[int] = Field(None, ge=1)
+    phone: Optional[str] = Field(None, max_length=20)
+
+
+@router.post("/plans/source/{source_id}")
+async def source_change(source_id: int, body: SourceIn, s: AsyncSession = Depends(intel_db.get_session)):
+    from ..intel.plans import desk
+    try:
+        got = await desk.change_source(s, source_id, state=body.state, offer=body.offer, hidden=body.hidden, amount=body.amount, number=body.phone)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    if got is None:
+        raise HTTPException(404, "This page is not there any more")
+    return await desk.town(s, await s.get(City, got))
+
+
 @router.get("/kinds")
 async def kinds_found(s: AsyncSession = Depends(intel_db.get_session)):
     """Kinds of travellers that were found, and which of them are used."""

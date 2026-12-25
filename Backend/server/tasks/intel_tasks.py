@@ -125,6 +125,29 @@ async def kb_tick():
     return await build.tick()
 
 
+@job("plans", "Trip plans", "Ready plans for towns in use, and the tours and cars sold there: read page by page, each once a month", every=20 * 60, timeout_s=840,
+     task="intel.plans.tick", off="Ready plans stay as they are; no new tours, no new prices.")
+async def plans_tick():
+    """Ready plans (intel/plans/best.py) and one round of reading about tours (research.py)."""
+    from server.intel.plans import research
+    return await research.tick()
+
+
+@celery_app.task(name="intel.plans.town", ignore_result=True, time_limit=900, soft_time_limit=840)
+def plans_town(city_id: int):
+    """The developer asks for a look at one town now."""
+    async def go():
+        if await _ready():
+            from server.intel import db
+            from server.intel.models import City
+            from server.intel.plans import best, research
+            async with db.session() as s:
+                if (city := await s.get(City, int(city_id))) is not None:
+                    await best.make(s, city)
+                    return await research.town(s, city, search_now=True, limit_s=700)
+    return _run(go())
+
+
 @celery_app.task(name="intel.kb.city", ignore_result=True, time_limit=2400, soft_time_limit=2300)
 def kb_city(city_id: int, force=None, section=None, asked=None):
     """A step somebody asked for: on the whole guide, or only [section] written again."""
@@ -155,12 +178,12 @@ def investigate_one(event_id: int):
     return _run(go())
 
 
-@job("cells", "Cell towers", "The towers of India, new once a week, so that phones find themselves without GPS", at="01:43", timeout_s=2000,
-     task="intel.cells.country", off="Phones keep the towers they have; new ones are not learned.")
-async def cells_country():
-    """Cell towers from OpenCelliD's country files, so phones can place themselves by cell everywhere in India."""
-    from server.cells import country
-    return await country.tick()
+@job("cells", "Cell towers", "Towers around towns in use, so that phones find themselves without GPS", every=30 * 60, timeout_s=2000,
+     task="intel.cells.seed", off="Phones keep the towers they have; new ones are learned only when a phone asks.")
+async def cells_seed():
+    """Cell towers from OpenCelliD around pilot and trip cities, so phones can place themselves by cell there."""
+    from server.cells import seed
+    return await seed.tick()
 
 
 @job("brief", "Morning brief", "One message between 7:15 and 9:30 for whoever has something to know today", every=15 * 60, timeout_s=840,

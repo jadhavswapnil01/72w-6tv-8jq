@@ -865,6 +865,8 @@ done, metresLeft, left, rough}`; `LiveWay.instance {start, end, resume, again, a
 
 ### Task 6.6: Cell towers from country files
 
+> 25 December: the files hold no tower of India. The area requests are back; see the progress file.
+
 **Files:** `Backend/server/cells/country.py` (`rows`, `build`, `load`, `find(keys)`, `within(tile)`, `tick`), `packs.py`,
 `routers/cells.py`; `lib/features/settings/about_card.dart` (`showAbout(context, version)`).
 
@@ -975,6 +977,9 @@ float, at) -> Belief`; `def fit(item, taste, ctx) -> Fit(score, reason)`; `def t
 
 # R9. Best trip plans (3.9)
 
+Built on 25 December 2026, in 3.7.0. What was decided differently on the way is in design 15, "As built". By the owner's rule the
+tests named below were run as trials and not kept; the measuring of the readers stays (`evaluate.py --plans`).
+
 ### Task 9.1: One form for every plan
 
 **Files:** `plans/schema.py`, `BestPlan`, `PlanSource` models; test `Backend/test/test_plan_schema.py`.
@@ -982,31 +987,31 @@ float, at) -> Belief`; `def fit(item, taste, ctx) -> Fit(score, reason)`; `def t
 seen_on), includes, excludes, contacts: list[Contact(name, kind: government|operator|stay|market, phone, whatsapp, url,
 seen_at, seen_on)], for_whom, months, versions)`.
 
-- [ ] Tests: `a price without a date is refused`; `per person and per car are never mixed`; `a contact needs a source`.
+- [x] Tests: `a price without a date is refused`; `per person and per car are never mixed`; `a contact needs a source`.
   Commit.
 
 ### Task 9.2: Finding and reading
 
-- [ ] `research.py` (searches per town and theme, respects robots rules, at most 40 pages a town a month), `read.py` for
+- [x] `research.py` (searches per town and theme, respects robots rules, at most 40 pages a town a month), `read.py` for
   pages and for posters photographed by a traveller. Tests: two invented posters and three saved pages give the expected
   stops; `phone numbers only next to a business name and an offer`; `a poster can become "my plan" without publishing`.
   Commit.
 
 ### Task 9.3: The day calculated
 
-- [ ] `plans/day.py` of Task 3.8 (no OR-Tools: a day of 15 places is worked out in a few milliseconds without it) also for
+- [x] `plans/day.py` of Task 3.8 (no OR-Tools: a day of 15 places is worked out in a few milliseconds without it) also for
   the stops of a researched plan; how busy a place is at which hour comes from Chronos-2 where there is a history of it.
   Tests: `half a day keeps the most valuable stops`; `closed on Friday is left out on Friday`. Commit.
 
 ### Task 9.4: Versions and today's fit
 
-- [ ] Saver, comfortable, premium; half, one, two days; rain; parents; children; photos. `live.py`: `def today(plan, wx,
+- [x] Saver, comfortable, premium; half, one, two days; rain; parents; children; photos. `live.py`: `def today(plan, wx,
   zones, holidays) -> Verdict(good|better_on|avoid, why)`. Tests: `rain moves viewpoints down`; `a local holiday closes the
   museum stop`. Commit.
 
 ### Task 9.5: In the app
 
-- [ ] `lib/features/best_plans/`: list with chips (time, budget, for whom), detail (map, timeline, cost, how to arrange),
+- [x] `lib/features/best_plans/`: list with chips (time, budget, for whom), detail (map, timeline, cost, how to arrange),
   draft editor (remove, add, reorder, start time, budget slider), "Add to my trip" on a day with a preview of clashes.
   Entry from Explore, Trip, guide and chat (tool `best_plans`). Tests: `a draft never changes the trip until added`;
   `removing a stop recalculates times and cost`; `Call and WhatsApp open with a ready text`; `wrong number can be reported
@@ -1014,7 +1019,7 @@ seen_at, seen_on)], for_whom, months, versions)`.
 
 ### Task 9.6: Developer page and partner tours
 
-- [ ] Drafts, sources, publish, edit; Viator tours when `VIATOR_KEY` is set. Test: `nothing unpublished is served`. Commit.
+- [x] Drafts, sources, publish, edit; Viator tours when `VIATOR_KEY` is set. Test: `nothing unpublished is served`. Commit.
 
 ---
 

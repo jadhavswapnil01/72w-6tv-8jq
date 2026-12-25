@@ -113,6 +113,7 @@ class Ctx:
     last_day: Optional[dict] = None                    # the newest day plan of this chat, as it stands on their screen (day_plan.py)
     shown: list[dict] = field(default_factory=list)    # the cards of the last answers, the newest first (thread.cards)
     draws_plan: bool = False                           # this app draws a plan with its own map and puts it into the trip
+    draws: Optional[set[str]] = None                   # the cards this app draws; None: all of them
     in_english: str = ""                               # what they asked for, in English, from the first look
     about_them: dict[str, str] = field(default_factory=dict)       # what Saarthi remembers, by kind (memory.KEYS)
     taste: Optional[Taste] = None          # what they like, from what they did (me/likes.py)
@@ -174,6 +175,10 @@ DECLARATIONS = [
                       without={"type": "array", "items": STR, "description": "places they do not want or have seen"},
                       stay={"type": "array", "items": STR, "description": "how long they want to be somewhere, in minutes: 'Old Fort 120'"},
                       keep_order={"type": "boolean", "description": "true: exactly these places in this order"})},
+    {"name": "best_plans", "description": "Ready day plans of a town with their stops, hours, whether today is a good day for them, and what the "
+     "tours and day cars sold there cost. For questions about sightseeing tours, packages, a cab for the day, or which plan is best; "
+     "plan_day works out a day of their own.",
+     "parameters": _s("", city={**STR, "description": "empty means the town they are in"})},
     {"name": "checklist", "description": "Show an editable checklist (packing, documents, things to do).",
      "parameters": _s("", title_=STR, items_={"type": "array", "items": STR})},
     {"name": "phrase_card", "description": "Show big text in the local language for the traveller to show someone "
@@ -285,10 +290,13 @@ _ASKS = {k: re.compile(rx, re.I) for k, rx in {
     "forget": r"\b(?:forget|delete|remove|clear)\b|भूल",
     "fare_check": r"fare|\bautos?\b|\bcabs?\b|taxi|rickshaw|uber|\bola\b|rapido|₹|\brs\b|rupee",
     "start_tour": r"guide|tour|show (?:me|us) around|story|history",
+    "best_plans": r"\b(?:packages?|sight ?seeing|day (?:tours?|trips?)|(?:bus|city|local|half|full|one|1)[ -](?:day )?tours?|tour operators?|(?:ready|best) (?:day )?plans?"
+                  r"|(?:cab|taxi|car|jeep|auto|driver) (?:for|hire)\b.{0,20}\bday|(?:kstdc|ttdc|mtdc|ktdc|hptdc|rtdc|gtdc|tourism (?:dept|department|corporation)))\b",
 }.items()}
 _FOR = {
     "price_check": ("trouble",), "profile_change": ("do", "app"), "checklist": ("plan", "do", "trip"),
     "phrase_card": ("way", "trouble", "do"), "forget": (), "fare_check": ("way", "plan", "trouble"), "start_tour": ("idea", "do"),
+    "best_plans": (),
     "safe_route": ("way", "near", "safety", "plan", "trouble", "idea"), "plan_day": ("plan", "idea", "trip", "trouble"),
 }
 
@@ -1181,13 +1189,38 @@ async def t_ask_user(ctx: Ctx, question: str, options: list) -> dict:
     return {"question_shown": True, "note": "The question and its buttons are under your answer: do not write them out again."}
 
 
+async def t_best_plans(ctx: Ctx, city: Optional[str] = None) -> dict:
+    from ... import switches
+    from ..plans import shelf
+    town = await find_city(ctx, city)
+    if town is None or getattr(town, "id", None) is None:
+        return {"error": f"No ready plans for {city}. plan_day can work out a day there." if city else "Ask which town they mean."}
+    got = await shelf.listing(ctx.s, town, ctx.now, ctx.taste, switches.on("offers"))
+    if not got["plans"]:
+        return {"city": town.name, "plans": [], "note": "There are none yet. plan_day can work out a day there."}
+    ctx.add_block(blocks.best_plans(got["city"], got["plans"][:4], got.get("holiday")))
+
+    def costs(p: dict) -> str:
+        return f"₹{p['amount']:,}" + (f" to {p['top']:,}" if p.get("top") else "") + f" per {p['per']}" + (f", {p['car']}" if p.get("car") else "")
+    return {"city": town.name, "holiday": (got.get("holiday") or {}).get("text"),
+            "plans": [{k: v for k, v in {"title": p["title"], "places": [x["name"] for x in p["stops"]], "hours": f"{p['start']} to {p['end']}",
+                                         "today": (p.get("verdict") or {}).get("text"), "suits_them": p.get("why")}.items() if v} for p in got["plans"][:4]],
+            "sold_there": [{k: v for k, v in {"title": o["title"], "by": (o.get("contact") or {}).get("name") or o["site"], "how": o.get("how"),
+                                              "price": costs(o["prices"][0]) if o.get("prices") else None, "price_seen_on": o.get("seen_on")}.items() if v}
+                           for o in got["offers"][:5]],
+            "note": ("They see the plans as cards under your text; each opens with a map, times and who sells it. " if ctx.draws is None or "best_plans" in ctx.draws
+                     else "Their app shows no cards for this: name the places of the one you suggest. ") +
+                    "Say which one fits them and why, and what "
+                    "it costs with the date the price was seen if you know one. Two or three sentences, no list. A price you were not given is not known."}
+
+
 RUN = {
     "search_guide": t_search_guide, "place_info": t_place_info, "nearby": t_nearby, "safety_check": t_safety_check,
     "weather": t_weather, "web_search": t_web_search, "plan_day": plans_of_a_day.make, "checklist": t_checklist,
     "phrase_card": t_phrase_card, "remember": t_remember, "forget": t_forget, "app_action": t_app_action,
     "trip_read": t_trip_read, "trip_change": t_trip_change, "profile_change": t_profile_change,
     "start_tour": t_start_tour, "fare_check": t_fare_check, "safe_route": t_safe_route,
-    "price_check": t_price_check, "ask_user": t_ask_user,
+    "price_check": t_price_check, "ask_user": t_ask_user, "best_plans": t_best_plans,
 }
 
 LABELS = {
@@ -1198,12 +1231,12 @@ LABELS = {
     "trip_read": "Reading your trip", "trip_change": "Preparing the change",
     "profile_change": "Preparing the change",
     "start_tour": "Preparing your tour", "fare_check": "Checking the fare", "safe_route": "Finding the safest way",
-    "price_check": "Checking the prices", "ask_user": "Asking you",
+    "price_check": "Checking the prices", "ask_user": "Asking you", "best_plans": "Looking at ready plans",
 }
 
 
 # What these bring comes from maps, guides and the web; the others speak of the traveller.
-OF_THE_WORLD = {"search_guide", "place_info", "nearby", "safety_check", "weather", "web_search", "fare_check", "safe_route", "price_check"}
+OF_THE_WORLD = {"search_guide", "place_info", "nearby", "safety_check", "weather", "web_search", "fare_check", "safe_route", "price_check", "best_plans"}
 
 
 async def call(ctx: Ctx, name: str, args: dict[str, Any]) -> dict:

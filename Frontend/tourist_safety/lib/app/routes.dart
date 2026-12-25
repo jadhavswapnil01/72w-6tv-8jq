@@ -84,6 +84,14 @@ abstract final class Routes {
   /// A walk past some sights of a town, with a story at each.
   static String walk(int cityId, int walkId) => '/walk/$cityId/$walkId';
 
+  /// Ready trip plans: of a town, else of where they are. One of them.
+  static const plans = '/plans';
+  static String plansOf(int? cityId, [String? name]) => Uri(
+    path: plans,
+    queryParameters: cityId == null && name == null ? null : {if (cityId != null) 'city': '$cityId', 'name': ?name},
+  ).toString();
+  static String plan(int planId) => '/plans/$planId';
+
   /// The trip: journeys, stays and places by day, with what needs a look.
   static const trip = '/trip';
 
@@ -165,6 +173,7 @@ abstract final class Routes {
     RegExp(r'^/arrival/[0-9]+$'),
     RegExp(r'^/tour/[0-9]+(/listen)?$'),
     RegExp(r'^/walk/[0-9]+/[0-9]+$'),
+    RegExp(r'^/plans(/[0-9]+)?$'),
     RegExp(r'^/sos/(countdown|mesh(/[0-9a-fA-F]{8})?)$'),
   ];
 
