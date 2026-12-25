@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'guide_vectors.dart' show GuideVectors;
 import 'kb_chunker.dart';
 import 'keyword_search.dart';
 
@@ -410,10 +411,51 @@ class CityGuides {
     return ((body['guides'] as List?) ?? const []).cast<Map<String, Object?>>();
   }
 
+  static const _vectorsKey = 'ai_guide_vectors';
+
+  /// The vector files on the phone (guide_vectors.dart): city id to the stamp of the file.
+  Future<Map<int, String>> vectorStamps() async {
+    final raw = (await SharedPreferences.getInstance()).getString(_vectorsKey);
+    if (raw == null) return {};
+    return {
+      for (final MapEntry(:key, :value) in (jsonDecode(raw) as Map<String, Object?>).entries)
+        if (int.tryParse(key) case final id?) id: '$value',
+    };
+  }
+
+  Future<void> _stampVectors(int cityId, String? stamp) async {
+    final stamps = await vectorStamps();
+    if (stamp == null && stamps.remove(cityId) == null) return;
+    if (stamp != null) stamps[cityId] = stamp;
+    await (await SharedPreferences.getInstance()).setString(_vectorsKey, jsonEncode({for (final e in stamps.entries) '${e.key}': e.value}));
+  }
+
+  Future<File> vectorFile(int cityId) async => File('${(await packFile(cityId)).path.replaceFirst(RegExp(r'\.json$'), '')}.vec.json');
+
+  /// Downloads the vector file of a guide when the server has another one than the phone. True when there is one now.
+  Future<bool> downloadVectors(int cityId) async {
+    final have = (await vectorStamps())[cityId];
+    final res = await _client
+        .get(Uri.parse('${_baseUrl()}/v2/cities/$cityId/kb/vectors?have=${have ?? ''}'), headers: await _headers())
+        .timeout(const Duration(seconds: 45));
+    if (res.statusCode == 304) return true;
+    if (res.statusCode == 404) return have != null; // none yet, or a server from before
+    if (res.statusCode != 200) throw http.ClientException('guide vectors $cityId: ${res.statusCode}');
+    final read = await compute(GuideVectors.read, res.bodyBytes);
+    final file = await vectorFile(cityId), tmp = File('${file.path}.tmp');
+    await tmp.writeAsBytes(res.bodyBytes);
+    await tmp.rename(file.path);
+    await _stampVectors(cityId, res.headers['x-kb-stamp'] ?? '${DateTime.now().millisecondsSinceEpoch}');
+    debugPrint('[guides] vectors for city $cityId: ${read.notes.length} statements (${res.bodyBytes.length} bytes)');
+    return true;
+  }
+
   /// Takes a city's offline pack off the phone.
   Future<void> removePack(int cityId) async {
-    final file = await packFile(cityId);
+    final file = await packFile(cityId), vectors = await vectorFile(cityId);
     if (await file.exists()) await file.delete();
+    await _stampVectors(cityId, null);
+    if (await vectors.exists()) await vectors.delete();
     final versions = await packVersions()
       ..remove(cityId);
     await (await SharedPreferences.getInstance()).setString(

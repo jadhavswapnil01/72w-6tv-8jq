@@ -62,8 +62,8 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                 pinned: true,
                 delegate: _TabsHeader(
                   TabBar(
-                    isScrollable: true,
-                    tabAlignment: TabAlignment.start,
+                    // All three in sight: a tab beyond the edge is not found.
+                    labelPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
                     labelColor: AppColors.primary,
                     unselectedLabelColor: AppColors.textSecondary,
                     indicatorColor: AppColors.primary,
@@ -71,7 +71,7 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                     labelStyle: const TextStyle(fontWeight: FontWeight.w600),
                     tabs: const [
                       Tab(text: 'For this phone'),
-                      Tab(text: 'Search Hugging Face'),
+                      Tab(text: 'Hugging Face'),
                       Tab(text: 'City guides'),
                     ],
                   ),

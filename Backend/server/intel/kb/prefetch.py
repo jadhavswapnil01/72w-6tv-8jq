@@ -20,7 +20,7 @@ from ..cities import ATTACH_KM, km, parse_day
 from ..common import cache
 from ..geo import towns
 from ..models import City
-from . import build, skeleton
+from . import build, skeleton, vectors
 
 logger = logging.getLogger(__name__)
 NEAR_KM = 150.0
@@ -167,7 +167,8 @@ async def plan(s: AsyncSession, lat: Optional[float], lng: Optional[float], trip
             "city": {"id": c.id, "name": c.name, "state": c.state, "lat": c.lat, "lng": c.lng,
                      "aliases": c.aliases or []},
             "kb": {"status": c.kb_status, "version": c.kb_version or 0, "bytes": m.get("kb_pack_bytes"),
-                   "refreshed_at": c.kb_refreshed_at.isoformat() if c.kb_refreshed_at else None},
+                   "refreshed_at": c.kb_refreshed_at.isoformat() if c.kb_refreshed_at else None,
+                   "vectors": vec.get("stamp") if (vec := m.get("kb_vec") or {}).get("bytes") else None},
             "current": ready and have.get(c.id, 0) >= c.kb_version,
             "pack_url": f"/v2/cities/{c.id}/kb/pack" if ready else None,
             # The same guide under /knowledge-base (the assistant's offline search on current app versions).
@@ -183,4 +184,4 @@ async def plan(s: AsyncSession, lat: Optional[float], lng: Optional[float], trip
     # Phones check again sooner while a guide they need is being built, or when the next stop is close.
     near_next = any(x["reason"] == "next" and x["download"] != "now" for x in items) and lat is not None
     return {"cities": items, "check_again_s": 900 if building else (1800 if near_next else 6 * 3600),
-            "gone": gone, "gone_names": sorted(names), "near_km": NEAR_KM, "server_time": datetime.now(timezone.utc).isoformat()}
+            "gone": gone, "gone_names": sorted(names), "basics": vectors.basics_stamp(), "near_km": NEAR_KM, "server_time": datetime.now(timezone.utc).isoformat()}

@@ -1199,3 +1199,75 @@ Wishes added the same day, all part of 3.2: the itinerary on the map by day with
 "Clear trip" with Undo; Home buttons that do what they say; one tidy list of city guides that are really filled; a new
 tour that points at the right thing and lets people try the swipe; free models of every kind (section 23), trained and
 tested on large data on the owner's laptop (23.3).
+
+---
+
+## 31. Asking the guide without internet: found by meaning (26 December 2026)
+
+Word search over long passages gave wrong answers ("is it cold there in December" brought a passage about another town). The guide
+on the phone, its pages and its map stay as they are; a second small file comes along with it.
+
+**How it works**
+
+| Step | Where | What |
+|---|---|---|
+| Cut | Server, `kb/vectors.py`, whenever a guide is published | Every guide becomes single statements that stand by themselves: key points, sentences, tickets, hours, tour facts, manners, arrival, fares. Lists and distances no sentence says are written from the data |
+| File | Server | Each statement, under "town, place or part", becomes 256 whole numbers with EmbeddingGemma 2 (270M, Apache 2.0). What did not change is taken over from the last file |
+| Try | Server | The file is asked for its own prices, hours and ways; below 60 % found it is kept back and the last one stays |
+| Fetch | Phone, `guide_sync.dart` | `GET /v2/cities/{id}/kb/vectors`, 3 to 280 KB a town |
+| Ask | Phone, `guide_vectors.dart` | The same model (165 MB, "Guide search") turns only the question into numbers; all statements are compared, some milliseconds |
+| Choose | Phone, `guide_answer.dart` | Towns named in the question only; else where they are and where the trip goes come first |
+| Say | Phone, `alone.dart`, `local_llm.dart` | See below |
+
+**What is shown.** A phone whose model writes at least 8 pieces a second with the first word within 4 seconds lets it write from
+the statements found. A slower one shows the guide's own statements at once. Under every answer from the guide stand "Write an
+answer" (the model, from the statements found) and "More from the guide" (what else came close). Where the match is not sure, the
+closest statements stand there at once and the model then writes below them without being asked: it reads the question better than
+the search does. What stands there never changes. An answer of the model says that it is one.
+
+**What a small model may say.** Only sentences that hold no number the statements do not have, and that do not claim something about
+a word of the question the statements never mention. "The guide does not say this" ends the answer. The same sentence twice ends it too.
+
+**What holds everywhere.** About a hundred statements for travelling in India (health, first aid, water, money, manners, trains,
+rules, helplines), each checked by hand against its source, come as a guide of their own (`kb/basics.py`, city number 0). They are
+filed under the questions people ask, may answer beside any town, and only when they fit well. What changes by the hour (scores,
+running trains) says that it needs internet. First aid also stands under the answer that shows 112.
+
+**When it is sure.** Asked through the phone's own code, standing in one of the towns and with no trip: 119 questions in English,
+Hinglish, Hindi and Marathi the rules were made with, then 40 new ones read by hand. A statement can be about the right place and
+still not say what was asked ("are dogs allowed in the park"). How close it is tells that better than its lead over other
+statements or over the bare name of the place.
+
+| Closeness of the first | Rule |
+|---|---|
+| 0.83 and more | Shown as the answer: 80 questions, all right |
+| 0.74 to 0.83 | "The closest the guide comes to this": 55 questions, 43 right. A town they neither named nor are in nor go to needs 0.76 |
+| below | "I found nothing about this in the guides on your phone", or the model from what it knows: all 14 questions of the first set no guide can answer end here |
+
+**What was compared** (105 questions a guide can answer, about twelve guides)
+
+| Way | Right first | Among three |
+|---|---|---|
+| EmbeddingGemma 2 on single statements, 256 numbers (3,700 statements) | 90 | 101 |
+| Words (BM25) | 62 | 70 |
+| Words and meaning mixed by rank | 82 | 92 |
+| BGE-M3, 2.2 GB | 77 | 89 |
+| The best twenty read again by a reranker, 2.3 GB | 86 | 98 |
+| Lists filed only under what people ask | 82 | 93 |
+| **The same with manners, what to look for, time needed and the rest of the tours and arrivals (4,200 statements)** | **92** | **103** |
+| That, with questions written ahead and filed as well | 92 to 95 | 102 to 103 |
+
+So there is no word search, no reranker and no second model: what was missing was not a better search but the rest of the guide. Read for it: headings added to each piece help most
+(arXiv 2504.19754); questions written ahead help long dry passages and not short ones (2607.29402); told to say "I do not know",
+a model of 1B does it 2 % of the time (2606.00683) and answers from wrong notes in most cases (2608.22228), which is why the
+search decides what is unknown and weak matches never reach the model.
+
+**Danger comes before all of it.** "A snake bit my friend what to do" once brought a day plan: the emergency words knew neither
+bites nor fainting, breath, drowning, fire or a missing child, and every "what to do" was a wish for ideas. The words now stand in
+one list on both sides (`intel/chat/danger.py`, `danger.dart`) and are tried with the same sentences (`Backend/test/danger.json`:
+English, Hinglish, Hindi, Marathi; words about avoiding, history or other people are no emergency). Without internet the answer
+shows 112, where they are to say it on the phone (place, town and coordinates when they are exact), and first aid from the travel
+basics. "What to do" is a wish for ideas by itself or for a place or time; behind something that has happened it asks for advice.
+
+**The safety score without internet** goes on from what the server said last (three hours, ten kilometres) and counts only the
+zones that are different where they are now. Losing the signal makes no place more dangerous, and neither does the night alone.

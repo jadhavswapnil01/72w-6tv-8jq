@@ -9,6 +9,7 @@ import '../engine/active_model.dart';
 import '../engine/backend_policy.dart';
 import '../engine/model_lifecycle.dart';
 import '../engine/model_stats.dart';
+import '../models/model_bench.dart';
 import '../models/model_download_manager.dart';
 import '../models/model_entry.dart';
 import '../models/model_presets.dart';
@@ -19,6 +20,7 @@ import 'assistant_language.dart';
 import 'assistant_prompt.dart';
 import 'assistant_router.dart';
 import 'city_context.dart';
+import 'guide_answer.dart';
 import 'assistant_prefs.dart';
 import 'assistant_tools.dart';
 import 'photo_picker.dart' show localModelSees;
@@ -104,6 +106,9 @@ class ThoughtTooLong implements Exception {
       'The model used all its room thinking and wrote no answer.';
 }
 
+/// Little pictures some models like to add; the app has icons.
+final _pictures = RegExp(r'[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{E0020}-\u{E007F}]', unicode: true);
+
 /// The answer text of a turn: reasoning is left out, whether the engine streams it apart or the
 /// model writes it inline. Throws [ThoughtTooLong] when there was reasoning and no answer.
 Stream<String> answerOf(Stream<ModelResponse> responses) async* {
@@ -121,7 +126,7 @@ Stream<String> answerOf(Stream<ModelResponse> responses) async* {
       });
   await for (final t in withoutSpeakerLabel(withoutThinking(text))) {
     answered = true;
-    yield t;
+    yield t.replaceAll(_pictures, '');
   }
   if (thought && !answered) throw const ThoughtTooLong();
 }
@@ -153,7 +158,8 @@ class LocalLlm {
   /// Thinking blocks are left out. Cancelling the subscription ends the turn.
   ///
   /// [tools] lets a model that supports function calls use them (see [AssistantTools]); [images] go
-  /// to a model that can see; [style] sets how long the answer may run.
+  /// to a model that can see; [style] sets how long the answer may run; [exact] keeps it close to the
+  /// notes it was given, with little choice of words.
   Stream<String> generate(
     String prompt, {
     String? system,
@@ -161,6 +167,7 @@ class LocalLlm {
     List<Tool>? toolSpecs,
     List<Uint8List> images = const [],
     AnswerStyle style = AnswerStyle.balanced,
+    bool exact = false,
   }) async* {
     final epoch = _epoch;
     final release = await _acquire();
@@ -189,8 +196,8 @@ class LocalLlm {
           thinking: turn.enableThinking,
         ),
         enableThinking: turn.enableThinking,
-        temperature: preset.temperature,
-        topK: preset.topK,
+        temperature: exact ? math.min(preset.temperature, 0.2) : preset.temperature,
+        topK: exact && isSmall(entry) ? 1 : preset.topK,
         topP: preset.topP,
       );
       _chat = chat;
@@ -257,6 +264,21 @@ class LocalLlm {
   }
 }
 
+String byTheModel(String language, {required bool small}) => switch (language) {
+  'hi' => small ? 'गाइड से, फ़ोन के छोटे मॉडल ने लिखा (ग़लती हो सकती है):' : 'गाइड से, फ़ोन के मॉडल ने लिखा:',
+  'hi-Latn' => small ? 'Guide se, phone ke chhote model ne likha (galti ho sakti hai):' : 'Guide se, phone ke model ne likha:',
+  _ => small ? 'Written from the guide by the small model on your phone, it can be wrong:' : 'Written from the guide by the model on your phone:',
+};
+
+/// "The guide does not say this", as a small model words it.
+final _saysNo = RegExp(r"\b(?:guide|notes?) (?:does not|doesn['’]t|do not|don['’]t) (?:say|mention|provide|contain|tell|answer)", caseSensitive: false);
+
+String notInTheGuide(String language) => switch (language) {
+  'hi' => 'गाइड में इसका सीधा जवाब नहीं है।',
+  'hi-Latn' => 'Guide mein iska seedha jawab nahi hai.',
+  _ => 'The guide does not say this.',
+};
+
 /// Offline answers: the city guide passages that fit the question, the conversation so far and what
 /// the phone knows about the traveller, then the phone's model.
 class LocalAssistant implements LocalBackend {
@@ -277,6 +299,18 @@ class LocalAssistant implements LocalBackend {
     final entry? => isSmall(entry),
     null => false,
   };
+
+  /// It writes soon and fast enough on this phone to be waited for, as measured on its answers here, else by the speed test.
+  Future<bool> quick() async {
+    final entry = ActiveModel.instance.state.value.entry;
+    if (entry == null) return false;
+    await ModelBench.instance.load();
+    final stat = await ModelStats.instance.of(entry.variantId);
+    return quickEnough(stat?.tokensPerSec ?? ModelBench.instance.tpsMap[entry.variantId], stat?.ttftMs);
+  }
+
+  /// Faster than people read, and the first word within some seconds.
+  static bool quickEnough(double? perSecond, int? firstMs) => (perSecond ?? 0) >= 8 && (firstMs ?? 0) <= 4000;
 
   /// A photo needs a model that sees: another one would answer without having looked at it.
   @override
@@ -314,6 +348,17 @@ class LocalAssistant implements LocalBackend {
     List<HistoryTurn> history = const [],
     bool personal = true,
     AssistantLanguage? replyLanguage,
+  }) => _answer(question, history: history, personal: personal, replyLanguage: replyLanguage);
+
+  /// What the guide says to [question] already stands there in its own words; this is the model's answer from it, said to be that.
+  Stream<String> fuller(String question, {AssistantLanguage? replyLanguage}) => _answer(question, replyLanguage: replyLanguage, fuller: true);
+
+  Stream<String> _answer(
+    String question, {
+    List<HistoryTurn> history = const [],
+    bool personal = true,
+    AssistantLanguage? replyLanguage,
+    bool fuller = false,
   }) async* {
     final entry = ActiveModel.instance.state.value.entry;
     final language = replyLanguage ?? AssistantLanguage.detect(question);
@@ -328,9 +373,13 @@ class LocalAssistant implements LocalBackend {
         images.isNotEmpty &&
         entry != null &&
         entry.caps.contains(ModelCap.vision);
-    // What the guide knows was already said without a small model ([answerAlone]); passages that hardly fit only cost it time.
     final small = entry != null && isSmall(entry);
-    final passages = withPhotos || small
+    // By meaning; null while the phone cannot do that yet. Words alone find too much that does not belong for a small model to sort out.
+    final found = withPhotos ? null : await askGuides(retrievalQuery(question, history), tools?.host ?? const ToolHost());
+    final said = found?.forModel(math.min(budget.guideChars, small ? 650 : 2400)) ?? '';
+    final passages = said.isNotEmpty
+        ? [KbChunk(id: 'found', city: where.city ?? '', section: '', text: said)]
+        : withPhotos || small || found != null
         ? const <KbChunk>[]
         : await CityGuidesService.instance.search(
             retrievalQuery(question, history),
@@ -362,7 +411,7 @@ class LocalAssistant implements LocalBackend {
         '[assistant] tools offered: ${offered.map((t) => t.name).join(', ')}',
       );
     }
-    yield* _llm.generate(
+    final written = _llm.generate(
       // Earlier turns stay out of a photo question: a small model copies an earlier "please send the
       // photo" instead of looking at the one it was given.
       localPrompt(
@@ -370,10 +419,16 @@ class LocalAssistant implements LocalBackend {
         passages,
         history: withPhotos
             ? const []
+            // The notes are what a small model shall look at; what was said before only where the question leans on it.
+            : small && said.isNotEmpty && retrievalQuery(question, history) == question
+            ? const []
             : small && history.length > 2
             ? history.sublist(history.length - 2)
             : history,
         budget: budget,
+        small: small,
+        // Told how to say no, the smallest ones say little else.
+        sure: (found?.sure ?? true) || (entry?.sizeBytes ?? 0) < 300 * 1000 * 1000,
       ),
       system: localSystemPrompt(
         where: where.sentence(),
@@ -383,13 +438,36 @@ class LocalAssistant implements LocalBackend {
         style: style,
         compact: entry != null && contextFor(entry) < 2048,
         small: small,
+        noted: said.isNotEmpty,
         photos: withPhotos,
       ),
       tools: tools,
       toolSpecs: offered,
       images: withPhotos ? images : const [],
-      style: style,
+      style: fuller ? AnswerStyle.detailed : style,
+      exact: said.isNotEmpty,
     );
+    if (!small || said.isEmpty) {
+      if (fuller) yield '_${byTheModel(language.code, small: false)}_\n\n';
+      yield* written;
+      return;
+    }
+    // A small model puts in prices and hours of its own and likes to say yes: what no note says does not come out.
+    var any = false;
+    await for (final s in onlyFromNotes(
+      written,
+      '$said $question ${where.sentence() ?? ''} ${notes ?? ''} ${DateTime.now().year}',
+      strange: language.code == 'en' ? notInNotes(question, said) : const {},
+    )) {
+      if (_saysNo.hasMatch(s)) {
+        if (any) continue;
+        break;
+      }
+      if (!any && fuller) yield '_${byTheModel(language.code, small: true)}_\n\n';
+      any = true;
+      yield s;
+    }
+    if (!any) yield fuller ? notInTheGuide(language.code) : found!.notes.first.text;
   }
 
   Future<void> stop() => _llm.stop();

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from datetime import date, datetime, timezone
 from typing import Literal, Optional
 
@@ -208,11 +209,17 @@ async def put_trip(body: SaveIn, user: Tourist = Depends(get_current_user), db: 
     current, profile, dek, master = await load(user)
     if body.rev != current.rev and not body.force:
         raise HTTPException(409, "The trip changed on another device or in chat. Look at it again.")
+    took = [time.monotonic()]
     new = marks.carry(current, plan_mod.tidy(body.plan))
     missing = await _place_missing(new)
+    took.append(time.monotonic())
     towns.settle(current, new)
     saved = await save(user, db, profile, dek, master, new)
-    return {**await _view(saved, user), "missing": missing}
+    took.append(time.monotonic())
+    out = {**await _view(saved, user), "missing": missing}
+    took.append(time.monotonic())
+    logger.info("trip kept: %d things, places %d ms, saving %d ms, checks %d ms", len(new.items), *(round((b - a) * 1000) for a, b in zip(took, took[1:])))
+    return out
 
 
 class PreviewIn(BaseModel):

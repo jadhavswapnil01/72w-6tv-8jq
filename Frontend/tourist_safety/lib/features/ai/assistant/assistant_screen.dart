@@ -33,6 +33,7 @@ import '../../../utils/app_colors.dart';
 import '../engine/active_model.dart';
 import '../models/model_download_manager.dart';
 import '../rag/city_guides_service.dart';
+import '../rag/guide_vectors.dart' show GuideNotes;
 import '../ui/offline_setup_sheet.dart';
 import 'alone.dart';
 import 'assistant_export.dart';
@@ -136,8 +137,14 @@ class _AssistantScreenState extends State<AssistantScreen>
         if (done.card case final card?) _turn?.addCard(card);
         return done.text;
       }
-      final alone = await answerAlone(question, language: code, before: _before(), hasModel: await _local.available(), small: _local.small);
-      if (alone == null) return null;
+      final hasModel = await _local.available();
+      final alone = await answerAlone(question, language: code, before: _before(), hasModel: hasModel, small: _local.small, quick: hasModel && !_local.small && await _local.quick());
+      if (alone == null) {
+        _ofGuide = hasModel ? byModel : null;
+        return null;
+      }
+      _ofGuide = alone.more ? ofGuide(model: hasModel, further: alone.further) : null;
+      _judge = alone.more && !alone.sure && hasModel;
       alone.actions.forEach(_turn?.addAction ?? (_) {});
       alone.cards.forEach(_turn?.addCard ?? (_) {});
       return alone.text;
@@ -167,6 +174,15 @@ class _AssistantScreenState extends State<AssistantScreen>
   /// Cards, buttons and suggestions of the online answer being written.
   RichTurn? _turn;
   VoidCallback? _turnListener;
+
+  /// Where the answer being written comes from when the phone answers: what can follow the guide's words ([ofGuide]), or [byModel].
+  String? _ofGuide;
+
+  /// The guide's words are about it and may still not answer it: the phone's model reads them and writes below by itself.
+  bool _judge = false;
+
+  /// The answer the model is adding to by itself; a new question does not wait for it.
+  AssistantMessage? _adding;
 
   /// The answer that "Shorter" or "More" is asking again; it comes back when nothing better does.
   _Again? _again;
@@ -221,9 +237,10 @@ class _AssistantScreenState extends State<AssistantScreen>
     MainShell.currentTab.addListener(_onTab);
     ChatSections.current.addListener(_onTab);
     _scroll.addListener(_onScroll);
-    _netSub = ConnectivityService.instance.states.listen(
-      (_) => _refreshSuggestions(),
-    );
+    _netSub = ConnectivityService.instance.states.listen((_) {
+      _refreshSuggestions();
+      _warmGuides();
+    });
     CityGuidesService.instance.states.addListener(_refreshSuggestions);
     ActiveModel.instance.state.addListener(_refreshSuggestions);
     unawaited(AssistantPrivacy.instance.load());
@@ -550,10 +567,16 @@ class _AssistantScreenState extends State<AssistantScreen>
     _onChatTab = here;
     if (here) {
       _focusTimer = Timer(AppMotion.medium, _arrive);
+      _warmGuides();
     } else {
       _intent.left(keyboardOpen: _keyboardOpen && _focus.hasFocus);
       _focus.unfocus();
     }
+  }
+
+  /// Without internet the guides on the phone answer: what searches them takes a slow phone some seconds to open, so it opens while they type.
+  void _warmGuides() {
+    if (_onChatTab && ConnectivityService.instance.current.offline) unawaited(GuideNotes.instance.warm());
   }
 
   // --- Asking -------------------------------------------------------------------------------
@@ -612,6 +635,8 @@ class _AssistantScreenState extends State<AssistantScreen>
   Future<void> _send([String? preset]) async {
     var text = (preset ?? _input.text).trim();
     if (text.isEmpty && _images.isNotEmpty) text = 'What is this?';
+    // What the model adds by itself steps aside for the next question.
+    if (text.isNotEmpty && _adding != null && _adding == _running) await _stop();
     if (text.isEmpty || _busy) return;
     HapticFeedback.selectionClick();
     setState(() => _preparing = true);
@@ -648,12 +673,19 @@ class _AssistantScreenState extends State<AssistantScreen>
     _Again? again,
   }) {
     final cid = _conversationId!;
-    final old = again?.want == AnswerWant.shorter ? again!.old : null;
+    final offline = ConnectivityService.instance.current.offline;
+    // Without internet the phone writes on under what it found: that stays where it is.
+    final below = again != null && isOfGuide(again.old.depth) && offline;
+    final old = again?.want == AnswerWant.shorter || below ? again!.old : null;
+    _ofGuide = null;
+    _judge = false;
     final answer = AssistantMessage(
       id: again?.old.id ?? AssistantStore.newId(),
       conversationId: cid,
       role: AssistantRole.assistant,
       streaming: true,
+      text: below ? '${again.old.text}\n\n' : '',
+      source: below ? AnswerSource.local : AnswerSource.online,
       cards: old?.cards ?? const [],
       actions: old?.actions ?? const [],
       steps: old?.steps ?? const [],
@@ -700,11 +732,11 @@ class _AssistantScreenState extends State<AssistantScreen>
               {'mime': imageMime(p), 'data': base64Encode(p)},
           ],
         if (again != null) ...{
-          'want': again.want.name,
+          'want': (again.want == AnswerWant.shorter ? again.want : AnswerWant.more).name,
           'previous': again.old.text.length > 8000
               ? again.old.text.substring(0, 8000)
               : again.old.text,
-          'depth': ?again.old.depth,
+          if (!isOfGuide(again.old.depth)) 'depth': ?again.old.depth,
         },
       };
     _turnListener = () {
@@ -736,7 +768,11 @@ class _AssistantScreenState extends State<AssistantScreen>
     final language = AssistantLanguage.detect(question);
     _answer =
         // Only the server can change the answer it gave: the phone's own model does not step in here.
-        (again == null
+        (below && again.want == AnswerWant.further
+                ? Stream.fromFuture(guideGoesOnWith(question, language.code, const AssistantTools())).map((t) => AssistantChunk(t, AnswerSource.local))
+                : below
+                ? _local.fuller(question, replyLanguage: language).map((t) => AssistantChunk(t, AnswerSource.local))
+                : again == null
                 ? _router.ask(
                     question,
                     history: history,
@@ -777,6 +813,7 @@ class _AssistantScreenState extends State<AssistantScreen>
           onError: (Object e) {
             debugPrint('[assistant] answer failed: $e');
             pump.flush();
+            if (below) answer.update(text: '');
             answer.update(
               failed: true,
               text: answer.text.isEmpty ? answerFailureText(e) : null,
@@ -785,6 +822,8 @@ class _AssistantScreenState extends State<AssistantScreen>
           },
           onDone: () async {
             await pump.finish();
+            // It wrote nothing: what stood there is all there is.
+            if (below && answer.text.trim() == again.old.text.trim()) answer.update(text: '');
             if (_running == answer) _finish(answer);
           },
           cancelOnError: true,
@@ -836,10 +875,29 @@ class _AssistantScreenState extends State<AssistantScreen>
     if (answer.source == AnswerSource.online && !answer.failed) {
       answer.flow = turn?.flow;
       if (again == null) answer.depth = turn?.depth;
+    } else if (again != null && !answer.failed) {
+      // One of the two has been written; the other one can still follow.
+      answer.depth = ofGuide(
+        model: again.want != AnswerWant.more && again.old.depth != guideGoesOn,
+        further: again.want != AnswerWant.further && again.old.depth != fromGuide,
+      );
+    } else if (_ofGuide != null && !answer.failed) {
+      answer.depth = _ofGuide;
     }
     answer.update(streaming: false);
     if (mounted) setState(() => _answer = null);
     unawaited(_store.save(answer));
+    _adding = null;
+    if (_judge && !answer.failed && mounted) {
+      _judge = false;
+      final i = _messages.indexOf(answer);
+      if (i > 0 && i == _messages.length - 1 && ConnectivityService.instance.current.offline) {
+        setState(() => _messages.removeLast());
+        _start(_messages[i - 1].text, userIndex: i - 1, share: ShareDecision.none, again: (want: AnswerWant.more, old: answer));
+        _adding = _running;
+        return;
+      }
+    }
     // Asked, then went elsewhere: the answer was written all the same; say so, with a tap back.
     if (!mounted || !_inFront) _announce(answer);
     if (again?.want == AnswerWant.shorter) return; // the follow-ups still fit
@@ -990,14 +1048,21 @@ class _AssistantScreenState extends State<AssistantScreen>
     if (old.fromUser || !asked.fromUser) return;
     HapticFeedback.selectionClick();
     if (ConnectivityService.instance.current.offline) {
+      if (isOfGuide(old.depth)) {
+        setState(() => _messages.removeLast());
+        _start(asked.text, userIndex: _messages.length - 1, share: ShareDecision.none, again: (want: want, old: old));
+        return;
+      }
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('This needs the internet.')),
       );
       return;
     }
-    unawaited(
-      AssistantPrefs.instance.tapped(longer: want == AnswerWant.more),
-    );
+    if (!isOfGuide(old.depth)) {
+      unawaited(
+        AssistantPrefs.instance.tapped(longer: want == AnswerWant.more),
+      );
+    }
     setState(() => _preparing = true);
     ShareDecision share = ShareDecision.none;
     try {
@@ -1340,6 +1405,7 @@ class _AssistantScreenState extends State<AssistantScreen>
                         shown: _shown,
                         focus: _focus,
                         busy: _busy,
+                        waits: _adding == null || _adding != _running,
                         onSend: _send,
                         onStop: _stop,
                         onMic: _mic,
@@ -1840,7 +1906,7 @@ class _Footer extends StatelessWidget {
         children: [
           Icon(Iconsax.cpu, size: 12, color: AppColors.textSecondary),
           const SizedBox(width: AppSpacing.xxs),
-          Text('Answered on this phone', style: style),
+          Text(message.depth == byModel ? 'Written by the model on this phone, it can be wrong' : 'Answered on this phone', style: style),
         ],
       ),
       AnswerSource.none => TextButton.icon(
@@ -1904,7 +1970,14 @@ class _Footer extends StatelessWidget {
       if (last) ...[
         action(Icons.refresh, message.failed ? 'Try again' : 'Write again', onRegenerate),
         if (canShorten(message.depth)) _LengthChip('Shorter', () => onAgain(AnswerWant.shorter)),
-        if (canSayMore(message.depth)) _LengthChip('More', () => onAgain(AnswerWant.more)),
+        if (!isOfGuide(message.depth)) ...[
+          if (canSayMore(message.depth)) _LengthChip('More', () => onAgain(AnswerWant.more)),
+        ] else if (!ConnectivityService.instance.current.offline)
+          _LengthChip('Write a fuller answer', () => onAgain(AnswerWant.more))
+        else ...[
+          if (message.depth != guideGoesOn) _LengthChip('Write an answer', () => onAgain(AnswerWant.more)),
+          if (message.depth != fromGuide) _LengthChip('More from the guide', () => onAgain(AnswerWant.further)),
+        ],
       ],
     ];
     // Under the newest answer the buttons have their own line; under older ones everything fits on one.
@@ -1943,20 +2016,25 @@ class _LengthChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(left: AppSpacing.xs),
-    child: Material(
-      color: AppColors.primary.withValues(alpha: 0.1),
-      shape: const StadiumBorder(),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w600,
-              color: AppColors.primary,
+    // A button of its own for a screen reader, not one text with the line below it.
+    child: Semantics(
+      container: true,
+      button: true,
+      child: Material(
+        color: AppColors.primary.withValues(alpha: 0.1),
+        shape: const StadiumBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: AppColors.primary,
+              ),
             ),
           ),
         ),
@@ -2061,6 +2139,7 @@ class _InputBar extends StatelessWidget {
     required this.focus,
     required this.busy,
     required this.onSend,
+    this.waits = true,
     required this.onStop,
     required this.onMic,
     required this.onMicLong,
@@ -2077,6 +2156,8 @@ class _InputBar extends StatelessWidget {
   final FocusNode focus;
   final bool busy;
   final VoidCallback onSend;
+  /// The next question waits until the answer is written; not when only the phone's model adds to it by itself.
+  final bool waits;
   final VoidCallback onStop;
   final VoidCallback onMic;
   final VoidCallback onMicLong;
@@ -2211,22 +2292,22 @@ class _InputBar extends StatelessWidget {
             ),
             Padding(
               padding: const EdgeInsets.all(AppSpacing.xxs),
-              child: busy
-                  ? IconButton.filledTonal(
-                      tooltip: 'Stop',
-                      onPressed: onStop,
-                      icon: const Icon(Iconsax.stop, size: 20),
-                    )
-                  : ValueListenableBuilder<TextEditingValue>(
-                      valueListenable: controller,
-                      builder: (context, value, _) => IconButton.filled(
+              child: ValueListenableBuilder<TextEditingValue>(
+                valueListenable: controller,
+                builder: (context, value, _) => busy && (waits || value.text.trim().isEmpty)
+                    ? IconButton.filledTonal(
+                        tooltip: 'Stop',
+                        onPressed: onStop,
+                        icon: const Icon(Iconsax.stop, size: 20),
+                      )
+                    : IconButton.filled(
                         tooltip: 'Send',
                         onPressed: value.text.trim().isEmpty && images.isEmpty
                             ? null
                             : onSend,
                         icon: const Icon(Iconsax.send_1, size: 20),
                       ),
-                    ),
+              ),
             ),
           ],
         ),

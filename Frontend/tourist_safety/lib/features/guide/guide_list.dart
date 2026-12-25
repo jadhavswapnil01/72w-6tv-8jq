@@ -146,7 +146,8 @@ List<(GuideGroup, List<GuideListing>)> arrangeGuides({
           : GuideFill.values.asNameMap()['${r['status']}'] ?? GuideFill.writing,
       sections: (r?['sections'] as num?)?.toInt() ?? pack?.sections.length ?? 0,
       of: (r?['of'] as num?)?.toInt() ?? 12,
-      places: (r?['places'] as num?)?.toInt() ?? pack?.places.length ?? 0,
+      // What can be opened here counts, not how far the server has got since.
+      places: pack?.places.length ?? (r?['places'] as num?)?.toInt() ?? 0,
       bytes: (r?['bytes'] as num?)?.toInt(),
       version: (r?['version'] as num?)?.toInt() ?? pack?.version ?? 0,
       have: pack?.version,

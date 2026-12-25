@@ -47,11 +47,42 @@ final _toWear = RegExp(r'\b(?:cloth\w*|jackets?|sweaters?|umbrellas?|raincoats?|
 final _asSeen = RegExp(r',?\s*\(?\b(?:when |as |last )?(?:noted|seen)(?: in)? (?:\d+ )?[A-Z][a-z]+ \d{4}\)?');
 
 /// "Food in Hyderabad" is not answered with the food of where they stand: a place after such a word that no guide here knows.
-final _where = RegExp(r'\b(?:in|of|to|at|near)\s+(?:the\s+)?([a-z]{3,})\W*$', caseSensitive: false);
+final _where = RegExp(r'\b(?:in|of|to|at|near|reach|visit)\s+(?:the\s+)?([a-z]{3,})\W*$', caseSensitive: false);
 final _general = _words(
   r'here|there|this|town|city|area|place|india|general|day|today|tonight|tomorrow|morning|afternoon|evening|night|hills?|mountains?|temples?|advance|cash|'
   r'january|february|march|april|may|june|july|august|september|october|november|december|winter|summer|monsoon|rain|season|see|visit|eat|do|buy|wear|pack|carry|avoid',
 );
+
+const _signs = {
+  'अ': 'a', 'आ': 'a', 'इ': 'i', 'ई': 'i', 'उ': 'u', 'ऊ': 'u', 'ए': 'e', 'ऐ': 'ai', 'ओ': 'o', 'औ': 'au', 'ऑ': 'o', 'ऋ': 'ri', //
+  'ा': 'a', 'ि': 'i', 'ी': 'i', 'ु': 'u', 'ू': 'u', 'े': 'e', 'ै': 'ai', 'ो': 'o', 'ौ': 'au', 'ॉ': 'o', 'ृ': 'ri', '्': '', 'ं': 'n', 'ँ': 'n',
+};
+const _letters = {
+  'क': 'k', 'ख': 'kh', 'ग': 'g', 'घ': 'gh', 'ङ': 'n', 'च': 'ch', 'छ': 'chh', 'ज': 'j', 'झ': 'jh', 'ञ': 'n', 'ट': 't', 'ठ': 'th', 'ड': 'd', //
+  'ढ': 'dh', 'ण': 'n', 'त': 't', 'थ': 'th', 'द': 'd', 'ध': 'dh', 'न': 'n', 'प': 'p', 'फ': 'ph', 'ब': 'b', 'भ': 'bh', 'म': 'm', 'य': 'y', //
+  'र': 'r', 'ल': 'l', 'ळ': 'l', 'व': 'v', 'श': 'sh', 'ष': 'sh', 'स': 's', 'ह': 'h',
+};
+final _hindi = RegExp(r'[\u0900-\u097F]');
+
+/// What Marathi hangs on to a name: "in Pune", "to Pune", "of Pune".
+final _hung = RegExp(r'(?:मधील|मध्ये|मधून|पासून|जवळ|च्या|हून|ला|चा|ची|चे)$');
+
+/// A name in Hindi or Marathi in Latin letters, as it is said: "मैसूर" is "maisur".
+String _latin(String word) {
+  if (!_hindi.hasMatch(word)) return word;
+  final out = StringBuffer(), c = word.replaceFirst(_hung, '').split('');
+  for (var i = 0; i < c.length; i++) {
+    if (_letters[c[i]] case final l?) {
+      out.write(l);
+      // The vowel within, which is written nowhere and not said at the end.
+      if (i + 1 < c.length && !_signs.containsKey(c[i + 1])) out.write('a');
+      if (i + 1 < c.length && const {'ं', 'ँ'}.contains(c[i + 1])) out.write('a');
+    } else {
+      out.write(_signs[c[i]] ?? '');
+    }
+  }
+  return out.toString();
+}
 
 /// A name is written in many ways (ee and i, in one word or in two): how it sounds, and for long names its consonants.
 String _sound(String name) => name
@@ -60,21 +91,43 @@ String _sound(String name) => name
     .replaceAll('ee', 'i')
     .replaceAll('oo', 'u')
     .replaceAll('w', 'v')
+    .replaceAll('y', 'i')
     .replaceAllMapped(RegExp(r'(.)\1+'), (m) => m[1]!);
 String _bones(String sound) => sound.replaceAll(RegExp('[aeiouy]'), '');
 
 /// The guides of the towns they name.
 List<CityPack> townsSaid(List<CityPack> packs, String said) {
-  final words = said.split(RegExp(r'[^\p{L}\p{M}]+', unicode: true)).where((w) => w.isNotEmpty).toList();
+  final raw = said.split(RegExp(r'[^\p{L}\p{M}]+', unicode: true)).where((w) => w.isNotEmpty), words = [for (final w in raw) _latin(w)];
   final sounds = {
     for (var i = 0; i < words.length; i++)
       for (var n = 1; n <= 3 && i + n <= words.length; n++) _sound(words.sublist(i, i + n).join()),
   };
-  final bones = {for (final s in sounds) if (_bones(s).length > 5) _bones(s)};
+  final bones = {
+    for (final s in sounds)
+      if (_bones(s).length > 5) _bones(s),
+    // Vowels are written another way in Hindi: "maisur" for "mysuru".
+    for (final w in raw)
+      if (_hindi.hasMatch(w) && _bones(_sound(_latin(w))).length > 2) _bones(_sound(_latin(w))),
+  };
   return [
     for (final p in packs)
       if ([p.name, ...p.aliases].map(_sound).any((n) => n.length > 2 && (sounds.contains(n) || bones.contains(_bones(n))))) p,
   ];
+}
+
+/// It names a place after "in" or "reach" that no guide here has: "how do I reach Goa".
+bool namesElsewhere(String said, List<CityPack> packs) {
+  final where = _where.firstMatch(said)?[1];
+  if (where == null || _general.hasMatch(where)) return false;
+  final sound = _sound(where), low = where.toLowerCase();
+  for (final p in packs) {
+    for (final n in [p.name, ...p.aliases, for (final pl in p.places) pl.name]) {
+      // "in Cubbon", but not "to Goa" because of a goat farm.
+      if (n.toLowerCase().split(RegExp('[^a-z]+')).any((w) => w == low || (low.length > 4 && w.startsWith(low)))) return false;
+    }
+    if ([p.name, ...p.aliases, for (final pl in p.places) if (pl.about != null) pl.name].any((n) => n.split(' ').any((w) => _sound(w) == sound))) return false;
+  }
+  return true;
 }
 
 /// Null when it is about nothing a guide has a part for, or no guide here has it. [ahead]: where the coming days of their trip are.
@@ -82,10 +135,7 @@ String? guideTopic(String said, List<CityPack> packs, {LatLng? at, List<LatLng> 
   final topic = _topics.where((t) => t.$2.hasMatch(said)).firstOrNull?.$1;
   if (topic == null) return null;
   final named = townsSaid(packs, said);
-  if (named.isEmpty) {
-    final where = _where.firstMatch(said)?[1];
-    if (where != null && !_general.hasMatch(where)) return null;
-  }
+  if (named.isEmpty && namesElsewhere(said, packs)) return null;
   // The guide that tells most stands for a town and the villages around it.
   List<CityPack> of(LatLng p) => [
     for (final g in packs)

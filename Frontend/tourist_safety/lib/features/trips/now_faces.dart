@@ -276,7 +276,7 @@ NowFace faceOf(TripSections s, DateTime now, {MeState? me, bool Function(TripIte
   final first = s.coming.firstOrNull;
   final tomorrow = first != null && daysBetween(s.day, first.$1) == 1 ? first.$2.where((i) => i.kind != ItemKind.stay).firstOrNull : null;
   final wake = tomorrow == null ? null : 'First tomorrow: ${hasClock(tomorrow.start) ? '${clockText(tomorrow.start)}, ' : ''}${tomorrow.label}';
-  if (m?.phase == MePhase.night || ((now.hour >= 20 || now.hour < 4) && s.left == 0)) {
+  if (m?.phase == MePhase.night || ((now.hour >= 20 || now.hour < 4) && s.today.every((i) => s.behind.contains(i.id) || shutNow(i, now)))) {
     final bed = s.tonight;
     return NowFace(
       Iconsax.moon,
@@ -300,7 +300,7 @@ NowFace faceOf(TripSections s, DateTime now, {MeState? me, bool Function(TripIte
   // What is next today, or free time. A sight for any time of these days waits while they are in another part of the country.
   final far = next != null && n != null && !n.clock && next.isSight && placed(next.spot) && m?.town?.lat != null && m?.town?.lng != null
       && metres(m!.town!.lat!, m.town!.lng!, next.spot!.lat!, next.spot!.lng!) > 60000;
-  if (next != null && n != null && n.today && !far && next.id != s.tonight?.id) {
+  if (next != null && n != null && n.today && !far && !shutNow(next, now) && next.id != s.tonight?.id) {
     final it = next, away = n.time.difference(now), to = it.kind == ItemKind.travel ? it.from : it.place;
     if (n.clock && away > const Duration(minutes: 100)) {
       return NowFace(

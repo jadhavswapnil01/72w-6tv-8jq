@@ -71,7 +71,11 @@ String localSystemPrompt({
   bool compact = false,
   bool photos = false,
   bool small = false,
-}) => small && !photos
+  bool noted = false,
+}) => small && !photos && noted
+    // What to do with the notes stands behind them, in [localPrompt]. Where they are stays out: it took that for the town the notes are about.
+    ? ['You are Saarthi, a friendly travel companion in India.', ?languageInstruction].join(' ')
+    : small && !photos
     // Every line costs a slow phone seconds before the first word, and a small model follows few of them.
     ? [
         'You are Saarthi, a friendly travel companion in India. Answer in one or two short sentences.',
@@ -94,7 +98,9 @@ String localSystemPrompt({
   },
   if (photos)
     'The traveller attached photos. Look at them and answer about what they show: what it is, any text on it, and anything unsafe. Say so if the photo is unclear.',
-  if (!compact)
+  if (noted)
+    'The notes of the city guide were picked for this question. Take facts, names and numbers from them exactly as they stand there, and leave out notes that do not answer it. Never add a price, an hour, a distance or a ticket rule that is not in them. Where they do not answer the question, say that in a few words first.'
+  else if (!compact)
     'Use the city guide notes when they help. If you are not sure, say so instead of guessing.',
   if (!compact)
     'Take earlier messages of the conversation into account when the question refers to them.',
@@ -145,13 +151,16 @@ String localPrompt(
   List<KbChunk> passages, {
   List<HistoryTurn> history = const [],
   PromptBudget budget = PromptBudget.standard,
+  bool small = false,
+  bool sure = true,
 }) {
   var q = question.trim();
   if (q.length > budget.questionChars) q = q.substring(0, budget.questionChars);
   final notes = StringBuffer();
   var n = 0;
   for (final p in passages) {
-    final line = '[${n + 1}] ${p.text}\n';
+    // Statements found by meaning come as one list ([GuideFound.forModel]), already cut to size.
+    final line = p.id == 'found' ? '${p.text}\n' : '[${n + 1}] ${p.text}\n';
     if (notes.length + line.length > budget.guideChars) break;
     notes.write(line);
     n++;
@@ -159,5 +168,12 @@ String localPrompt(
   final past = historyBlock(history, budget.historyChars);
   final guide = n == 0 ? '' : 'Notes from the city guide:\n$notes\n';
   if (past.isEmpty && guide.isEmpty) return q;
+  // Six small models with 36 questions each: told so at the end, after few notes, every one of them kept to the notes best.
+  // Where the notes may not answer it, the way out has to be offered: it takes two more right answers of 26 along, and nearly all wrong ones.
+  if (small && guide.isNotEmpty) {
+    return sure
+        ? '$past${guide}Answer this question in one or two short sentences, only with facts from these notes: $q'
+        : '$past${guide}Question: $q\nAnswer in one or two short sentences, only with facts from these notes. If they say nothing about it, answer: The guide does not say this.';
+  }
   return '$past${guide}Question: $q';
 }

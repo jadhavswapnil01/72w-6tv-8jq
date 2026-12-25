@@ -35,7 +35,7 @@ RETRY_HOURS = 6
 
 # Rules from official sources, by state or district. Each: (icon, text, source title, url).
 ALL_INDIA = [
-    ("photo_camera", "Drones over 250 g need registration; check the no-fly zones before flying",
+    ("photo_camera", "Drones need registration above 250 g; check the no-fly zones",
      "Digital Sky", "https://digitalsky.dgca.gov.in"),
     ("local_atm", "Foreign visitors can pay by UPI with UPI One World at the airport",
      "NPCI UPI One World", "https://www.npci.org.in/what-we-do/upi/upi-one-world"),

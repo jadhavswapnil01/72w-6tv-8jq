@@ -14,6 +14,7 @@ import '../../../core/places/free_picture.dart';
 import '../assistant/city_context.dart';
 import '../assistant/user_context.dart';
 import 'city_guides.dart';
+import 'guide_vectors.dart' show everywhere;
 
 /// Why a guide is worth having on the phone.
 enum GuideReason {
@@ -369,6 +370,7 @@ class GuideSync {
             }
           }
         }
+        if (may) await _fetchVectors(plan);
         final again = (plan['check_again_s'] as num?)?.toInt() ?? 6 * 3600;
         _schedule(Duration(seconds: again.clamp(600, 6 * 3600)));
       }
@@ -423,6 +425,31 @@ class GuideSync {
       _running = false;
     }
     return fetched;
+  }
+
+  /// The vector file of each guide on the phone, so its words are found by meaning (some 20 to 300 KB). One of an older version stays until
+  /// the server has the new one: it is made some minutes after the guide.
+  Future<void> _fetchVectors(Map<String, Object?> plan) async {
+    final have = await guides.vectorStamps();
+    if (plan['basics'] case final String stamp when have[everywhere] != stamp) {
+      try {
+        await guides.downloadVectors(everywhere);
+      } catch (e) {
+        debugPrint('[guides] sync: the basics failed: $e');
+      }
+    }
+    final there = {
+      for (final c in (plan['cities'] as List? ?? const []).whereType<Map>())
+        if ((c['city'], c['kb']) case ({'id': final num id}, {'vectors': final String stamp})) id.toInt(): stamp,
+    };
+    for (final MapEntry(key: id, value: version) in (await guides.packVersions()).entries) {
+      if (have[id] case final h? when there[id] == h || !there.containsKey(id) && h.startsWith('v${version}c')) continue;
+      try {
+        await guides.downloadVectors(id);
+      } catch (e) {
+        debugPrint('[guides] sync: vectors of $id failed: $e');
+      }
+    }
   }
 
   /// The small pictures of the best known sights in the guides they need: then they show at once, and without internet. A guide

@@ -259,7 +259,7 @@ GuidePlace? placeSaid(List<CityPack> packs, String said) {
     for (final pl in p.places) {
       final name = _norm(pl.name);
       // A sight may stand in the guide of its town and in that of the city beside it: the entry that tells more.
-      if (name.length < most || !text.contains(' $name ') || name.length == most && tells(pl) <= tells(best!.place)) continue;
+      if (name.isEmpty || name.length < most || !text.contains(' $name ') || name.length == most && tells(pl) <= tells(best!.place)) continue;
       if (name.split(' ').every((w) => _generic.contains(w) || w.length < 3)) continue;
       best = (pack: p, place: pl, km: null);
       most = name.length;

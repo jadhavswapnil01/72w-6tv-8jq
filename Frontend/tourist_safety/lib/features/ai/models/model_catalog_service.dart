@@ -47,9 +47,9 @@ class ModelCatalogService {
   static bool _hasBackendHere(CatalogVariant variant) =>
       variant.backendsHere.isNotEmpty;
 
-  /// The embedder that indexes city guides: EmbeddingGemma 2 text 270M (open,
-  /// carries its own tokenizer). LiteRT-LM only, so none below Android 11, where
-  /// guides are searched by keyword.
+  /// What turns a question into numbers so the guides on the phone are found by meaning (../rag/guide_vectors.dart):
+  /// EmbeddingGemma 2 text 270M (open, carries its own tokenizer), the model the server filed them with. LiteRT-LM only, so none below
+  /// Android 11, where guides are searched by keyword.
   static ModelEntry? embedderEntry(int sdkInt) {
     if (sdkInt < 30) return null;
     const model = LiteRtEmbedders.embeddinggemma2Text270m;
@@ -57,7 +57,7 @@ class ModelCatalogService {
     final file = variant.model;
     return ModelEntry(
       id: model.id,
-      displayName: model.displayName,
+      displayName: 'Guide search',
       family: 'embeddinggemma',
       variantId: variant.id,
       sizeBytes: file.sizeBytes,

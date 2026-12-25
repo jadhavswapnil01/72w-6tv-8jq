@@ -160,6 +160,18 @@ class ScorePolicyTest {
     }
 
     @Test
+    fun losingTheSignalMakesNoPlaceMoreDangerous() {
+        val night = Instant.parse("2026-12-03T17:00:00Z").toEpochMilli()
+        val said = SafetyScoreSnapshot(96, "Low risk", night - 20 * MIN, ScoreSource.ONLINE, LAT, LON, 20.0, listOf("Good air"), null)
+        assertEquals(96, ScorePolicy.offlineEstimate(LAT, LON, emptyList(), night, batteryPercent = 60, last = said).score)
+        // Into a zone from there: that counts. Too long ago or too far away: what the server said is no help.
+        val zone = listOf(DangerZone("ahead", north(3000.0), LON, 300.0, 0.5))
+        assertEquals(76, ScorePolicy.offlineEstimate(north(3000.0), LON, zone, night, batteryPercent = 60, last = said).score)
+        assertEquals(70, ScorePolicy.offlineEstimate(LAT, LON, emptyList(), night + 4 * 60 * MIN, batteryPercent = 60, last = said).score)
+        assertEquals(70, ScorePolicy.offlineEstimate(north(30_000.0), LON, emptyList(), night, batteryPercent = 60, last = said).score)
+    }
+
+    @Test
     fun offlineEstimateIsClampedToZero() {
         val zones = List(4) { DangerZone("z$it", LAT, LON, 500.0, 1.0) }
         assertEquals(0, ScorePolicy.offlineEstimate(LAT, LON, zones, NOON_IST, batteryPercent = 50).score)

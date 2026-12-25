@@ -138,7 +138,7 @@ List<TourStop> appTips() => const [
   ),
   TourStop(
     Spots.explore,
-    title: 'Good at this hour',
+    title: 'Places near you',
     text: 'Tap a place for its photos, its story and the way there.',
     hand: TourHand.tap,
     live: true,

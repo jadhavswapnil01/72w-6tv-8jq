@@ -19,6 +19,7 @@ import 'package:saarthi_core/saarthi_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../app/routes.dart';
+import '../../core/net/connectivity_service.dart';
 import '../../core/net/wifi_only.dart';
 import '../../core/notifications/app_event.dart';
 import '../../core/notifications/app_events.dart';
@@ -142,6 +143,7 @@ class OfflineSetup {
     model ??= starterFromPlan(await _plan(await SaarthiCore.getDeviceStats()));
     if (model == null) return null;
     await ModelDownloadManager.instance.initialize();
+    if (guides) unawaited(_guideSearch());
     if (ModelDownloadManager.instance.readyIds.contains(model.variantId)) {
       await ActiveModel.instance.select(model);
       if (guides) {
@@ -157,14 +159,39 @@ class OfflineSetup {
     await prefs.setString(_pendingKey, model.variantId);
     unawaited(_useWhenReady(model));
 
-    // City guides are searched by keyword (BM25) from the downloaded passages: no embedding model is fetched and
-    // no "smart search" index is built on the phone.
     if (guides) {
       await prefs.setBool(_guidesPendingKey, true);
       unawaited(ensureGuides());
     }
     debugPrint('[setup] queued ${model.variantId}');
     return model;
+  }
+
+  /// The model that finds what the guides say by meaning (165 MB); null when it is here already or this phone cannot run it.
+  Future<ModelEntry?> guideSearch() async {
+    final entry = await CityGuidesService.embedderEntry();
+    await ModelDownloadManager.instance.initialize();
+    return entry == null || ModelDownloadManager.instance.readyIds.contains(entry.variantId) ? null : entry;
+  }
+
+  Future<void> _guideSearch() async {
+    try {
+      final entry = await guideSearch();
+      if (entry == null || ModelDownloadManager.instance.current(entry.variantId).phase != DownloadPhase.none) return;
+      DownloadEvents.instance.mute(entry.variantId);
+      await ModelDownloadManager.instance.start(entry);
+    } catch (e) {
+      debugPrint('[setup] guide search not queued: $e');
+    }
+  }
+
+  /// For those who set up a model before guides were searched by meaning: it comes on Wi-Fi by itself, on mobile data only when asked for.
+  Future<void> _catchUp() async {
+    final net = ConnectivityService.instance.current;
+    if (net.offline || net.transport != Transport.wifi) return;
+    await ActiveModel.instance.restore();
+    if (ActiveModel.instance.state.value.entry == null || (await CityGuidesService.instance.packVersions()).isEmpty) return;
+    await _guideSearch();
   }
 
   /// After a restart: chooses the setup's model once its download is done, and retries the
@@ -178,6 +205,7 @@ class OfflineSetup {
       if (entry != null) unawaited(_useWhenReady(entry));
     }
     if (prefs.getBool(_guidesPendingKey) ?? false) unawaited(ensureGuides());
+    unawaited(_catchUp());
   }
 
   Future<void> _useWhenReady(ModelEntry model) async {

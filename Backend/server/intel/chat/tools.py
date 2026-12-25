@@ -1231,8 +1231,21 @@ async def t_trip_change(ctx: Ctx, summary: str, changes: Optional[list] = None, 
     return {k: v for k, v in out.items() if v}
 
 
+_KINDS = {"temple": r"temple|mandir|devalaya|kovil|gudi", "mosque": r"mosque|masjid|dargah", "church": r"church|cathedral|basilica",
+          "fort": r"fort|kil[ae]|qila", "palace": r"palace|mahal", "museum": r"museum", "garden": r"garden|park|bagh", "lake": r"lake|jheel|talav",
+          "gurdwara": r"gurudwara|gurdwara", "monastery": r"monastery|stupa|vihara"}
+
+
+def _of_kind(p: Place, said: str) -> bool:
+    """Whether [p] is the "temple" or the "fort" they speak of."""
+    kinds = [w for w in _KINDS.values() if re.search(rf"\b(?:{w})\b", said, re.I)]
+    told = f"{p.name} {(p.summary or '')[:160]}"
+    return any(re.search(rf"\b(?:{w})s?\b", told, re.I) for w in kinds)
+
+
 async def _sight_here(ctx: Ctx, said: str) -> Optional[Place]:
-    """The sight they stand at: of several the one they name, else the nearest."""
+    """The sight they stand at: the one they name; "this temple" is the temple here about which most is known; else what a visitor
+    comes here for, not the nearest statue in its garden."""
     from ..kb import tour
     from .cards import named
     if ctx.lat is None:
@@ -1241,7 +1254,10 @@ async def _sight_here(ctx: Ctx, said: str) -> Optional[Place]:
         Place.status == "active", Place.category.in_(tour.TOUR_KINDS), Place.lat.between(ctx.lat - 0.008, ctx.lat + 0.008),
         Place.lng.between(ctx.lng - 0.008, ctx.lng + 0.008)).limit(60))).scalars().all()
     near = sorted((p for p in near if km(ctx.lat, ctx.lng, p.lat, p.lng) <= 0.7), key=lambda p: km(ctx.lat, ctx.lng, p.lat, p.lng))
-    return next((p for p in near if named(p.name, said)), near[0] if near and km(ctx.lat, ctx.lng, near[0].lat, near[0].lng) <= 0.25 else None)
+    known = lambda p: (tour.current(p) is not None, len(p.summary or ""))         # noqa: E731
+    return next((p for p in near if named(p.name, said)), None) \
+        or max((p for p in near if _of_kind(p, said)), key=known, default=None) \
+        or max((p for p in near if km(ctx.lat, ctx.lng, p.lat, p.lng) <= 0.25), key=known, default=None)
 
 
 async def t_start_tour(ctx: Ctx, place: str = "", city: Optional[str] = None, here: bool = False) -> dict:
@@ -1256,11 +1272,14 @@ async def t_start_tour(ctx: Ctx, place: str = "", city: Optional[str] = None, he
     p = await tour.fuller(ctx.s, p)
     t = tour.current(p)
     ctx.add_block(blocks.tour_card(p, t))
+    hours = ((p.details or {}).get("card") or {}).get("hours") or (p.details or {}).get("opening_hours")
+    seen = {"card_shown": True, "place": p.name, **({"open": str(hours)[:120], "now": f"{ctx.now.astimezone(IST):%H:%M}"} if hours else {})}
     if t is None:
-        return {"card_shown": True, "ready": False,
-                "note": "The tour is written when they open it (under a minute). Say so briefly."}
-    return {"card_shown": True, "ready": True, "hook": t.get("hook"), "stops": [x["title"] for x in t["stops"]],
-            "note": "Say in one line what the tour covers; the card opens it."}
+        return {**seen, "ready": False, "note": "The tour is written when they tap the card (under a minute). Say so briefly, with the "
+                                                "name of the place; if it is shut now, say that first."}
+    return {**seen, "ready": True, "hook": t.get("hook"), "stops": [x["title"] for x in t["stops"]],
+            "note": "Name the place and say in one line what the tour covers. The card opens it with their tap: it is not open yet. If "
+                    "the place is shut now, say that first."}
 
 
 async def t_profile_change(ctx: Ctx, summary: str, changes: list) -> dict:

@@ -41,14 +41,23 @@ const chatCardTypes = {
 const chatCanDo = ['place_reminder', 'reminder'];
 
 /// The same question again from the buttons under an answer.
-enum AnswerWant { shorter, more }
+enum AnswerWant { shorter, more, further }
 
 /// How long an answer can be, shortest first (the server's words; a plan is as long as the plan is).
 const answerDepths = ['line', 'short', 'normal', 'detailed'];
 
 /// Whether an answer of [depth] can still be said in fewer words, or tell more.
 bool canShorten(String? depth) => depth == 'normal' || depth == 'detailed' || depth == 'plan';
-bool canSayMore(String? depth) => depth == 'line' || depth == 'short' || depth == 'normal';
+
+/// What the guide on the phone says stands there in its own words. Below it the phone's model can write an answer from it ([fromGuide]), the
+/// guide itself has more to say ([guideGoesOn]), or both.
+const fromGuide = 'guide', guideGoesOn = 'guide-more', guideBoth = 'guide-both';
+bool isOfGuide(String? depth) => depth == fromGuide || depth == guideGoesOn || depth == guideBoth;
+String? ofGuide({required bool model, required bool further}) => model ? (further ? guideBoth : fromGuide) : (further ? guideGoesOn : null);
+
+/// The phone's model wrote it from what it was taught, with nothing of a guide under it.
+const byModel = 'model';
+bool canSayMore(String? depth) => isOfGuide(depth) || depth == 'line' || depth == 'short' || depth == 'normal';
 
 /// A button Saarthi offers under an answer. Nothing happens until the traveller taps it, and every
 /// kind except opening the map asks first ([confirm]).

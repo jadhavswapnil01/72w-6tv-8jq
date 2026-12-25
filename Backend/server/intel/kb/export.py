@@ -74,6 +74,19 @@ def place_entry(p: Place, tour: bool = True) -> dict:
             "tour": {k: v for k, v in d["tour"].items() if k not in ("fact_ids", "model")} if tour and d.get("tour") else None}
 
 
+_AMOUNT = r"(\d[\d,]*(?:\.\d+)?)"
+_RUPEES = re.compile(rf"(?:\bINR\s*{_AMOUNT})|(?:(?<![\w₹.,]){_AMOUNT}((?:\s*[-–]\s*|\s+(?:to|and|or)\s+){_AMOUNT})?\s*INR\b)")
+
+
+def rupees(data):
+    """The same with "₹16,000 to 17,500" for "16000 to 17500 INR", in every text of it: sources and models write the bank's word."""
+    if isinstance(data, str):
+        return _RUPEES.sub(lambda m: f"₹{m[1]}" if m[1] else f"₹{m[2]}{m[3] or ''}", data) if "INR" in data else data
+    if isinstance(data, dict):
+        return {k: rupees(v) for k, v in data.items()}
+    return [rupees(v) for v in data] if isinstance(data, list) else data
+
+
 async def pack_data(s: AsyncSession, city: City) -> dict:
     places = list((await s.execute(select(Place).where(Place.city_id == city.id, Place.status == "active")))
                   .scalars().all())
@@ -85,7 +98,7 @@ async def pack_data(s: AsyncSession, city: City) -> dict:
     sights = [p for p in places if p.category not in SERVICE_KINDS]
     services = [p for p in places if p.category in SERVICE_KINDS]
     first_from = (city.meta or {}).get("kb_first_from") or {}
-    return {
+    return rupees({
         "format": 1,
         "city": {"id": city.id, "name": city.name, "state": city.state, "lat": city.lat, "lng": city.lng,
                  "bbox": city.bbox, "aliases": city.aliases, "languages": city.languages, "official": (city.meta or {}).get("kb_official")},
@@ -109,7 +122,7 @@ async def pack_data(s: AsyncSession, city: City) -> dict:
                      "author": x.author} for x in sources],
         "attribution": sorted({ATTRIBUTION[x.kind] for x in sources if x.kind in ATTRIBUTION} | (
             {PICTURES} if any(pictures.shown(p) for p in sights) else set())),
-    }
+    })
 
 
 def _hash(data: dict) -> str:

@@ -553,7 +553,8 @@ class _TripImportScreenState extends State<TripImportScreen> {
             ? null
             : SafeArea(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.sm, AppSpacing.lg, AppSpacing.md),
+                  // Over the keyboard: whoever has typed a plan looks for this button.
+                  padding: EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.sm, AppSpacing.lg, AppSpacing.md + MediaQuery.viewInsetsOf(context).bottom),
                   child: FilledButton.icon(
                     style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
                     onPressed: _ready && !_recording ? _read : null,

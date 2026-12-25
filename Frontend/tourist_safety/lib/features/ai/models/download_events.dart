@@ -74,7 +74,7 @@ class DownloadEvents {
               severity: AppEventSeverity.success,
               title: '$name is ready',
               body: embedder
-                  ? 'City guides can now be searched without internet.'
+                  ? 'Without internet, Saarthi now finds the right part of your city guides.'
                   : 'Saarthi can use it to answer without internet.',
               channelId: PushChannels.downloads,
               route: Routes.models,
