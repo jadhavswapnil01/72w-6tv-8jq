@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../trips/trip_plan.dart';
 import 'telling.dart';
+import 'wish.dart';
 
 @immutable
 class Scope {
@@ -16,7 +17,7 @@ class Scope {
 
 @immutable
 class MakerArgs {
-  const MakerArgs(this.scopes, {this.at = 0, this.template});
+  const MakerArgs(this.scopes, {this.at = 0, this.template, this.wish});
 
   /// Of a trip as far as it is behind them. [day] or [item]: with what it opens.
   factory MakerArgs.trip(
@@ -47,11 +48,29 @@ class MakerArgs {
     return MakerArgs(scopes, at: at < 0 ? 0 : at);
   }
 
+  /// What was asked for in the chat, on the [items] of the trip it is about.
+  factory MakerArgs.wish(Wish w, Iterable<TripItem> items, {required DateTime now, String? trip, String? name, bool named = false}) {
+    final all = MakerArgs.trip(items, now: now, trip: trip, name: name, named: named);
+    final own = [
+      for (final i in items)
+        if (w.items.contains(i.id)) i,
+    ];
+    if (own.isEmpty || w.whole && !all.empty) return MakerArgs(all.scopes, wish: w);
+    final t = own.length == 1 && own.single.kind == ItemKind.visit
+        ? Telling.place(own.single, trip: trip)
+        : Telling.of(own, now: now, trip: trip, here: w.items);
+    if (t.halts.isEmpty && t.rides.isEmpty) return MakerArgs(all.scopes, wish: w);
+    // A day of the trip is among them already.
+    final same = all.scopes.indexWhere((s) => s.telling.from == t.from && s.telling.until == t.until && s.telling.halts.length == t.halts.length);
+    return same >= 0 ? MakerArgs(all.scopes, at: same, wish: w) : MakerArgs([Scope(w.label, t), ...all.scopes], wish: w);
+  }
+
   final List<Scope> scopes;
   final int at;
 
   /// Its id: opens with this one.
   final String? template;
+  final Wish? wish;
 
   bool get empty => scopes.isEmpty;
 }

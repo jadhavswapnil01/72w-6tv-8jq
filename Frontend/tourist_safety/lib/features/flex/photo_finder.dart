@@ -55,7 +55,15 @@ List<PhotoFacts> worthALook(List<PhotoFacts> all, int most) {
 }
 
 /// The best photo for every slot; null where nothing fits. [keep] holds what the person chose themselves, by slot.
-List<Pick?> choose(List<Slot> slots, List<PhotoFacts> all, {Map<int, PhotoFacts> keep = const {}, bool inOrder = false, int shuffle = 0}) {
+/// [lean]: what a photo gains for showing what was asked for.
+List<Pick?> choose(
+  List<Slot> slots,
+  List<PhotoFacts> all, {
+  Map<int, PhotoFacts> keep = const {},
+  bool inOrder = false,
+  int shuffle = 0,
+  double Function(PhotoFacts)? lean,
+}) {
   final from = mayUse(all), out = List<Pick?>.filled(slots.length, null), taken = <PhotoFacts>[];
   for (final MapEntry(key: i, value: p) in keep.entries) {
     if (i >= slots.length) continue;
@@ -78,7 +86,7 @@ List<Pick?> choose(List<Slot> slots, List<PhotoFacts> all, {Map<int, PhotoFacts>
       if (taken.any((t) => t.id == p.id || twins(t, p))) continue;
       final show = shows(p, slot.role);
       if (show < (slot.optional ? 0.3 : 0.12) && slot.role != Role.any) continue;
-      found.add((fits(p, slot) - (seenAt[p.item] ?? 0) * 0.06, p));
+      found.add((fits(p, slot) - (seenAt[p.item] ?? 0) * 0.06 + (lean?.call(p) ?? 0), p));
     }
     if (found.isEmpty) continue;
     found.sort((a, b) => b.$1.compareTo(a.$1));

@@ -24,14 +24,19 @@ import 'look.dart';
 import 'maker.dart';
 import 'maker_scope.dart';
 import 'maker_sheets.dart';
+import 'maker_work.dart';
+import 'making.dart';
 import 'media.dart';
 import 'scene.dart';
 import 'template.dart';
 
 class MakerPage extends StatefulWidget {
-  const MakerPage({super.key, required this.args});
+  const MakerPage({super.key, required this.args, this.maker});
 
   final MakerArgs args;
+
+  /// What is being made of a wish; it goes on without this page.
+  final Maker? maker;
 
   @override
   State<MakerPage> createState() => _MakerPageState();
@@ -39,8 +44,9 @@ class MakerPage extends StatefulWidget {
 
 class _MakerPageState extends State<MakerPage> with TickerProviderStateMixin {
   late int _scope = widget.args.at;
-  late Maker _m = _new();
-  late final _pages = PageController(viewportFraction: 0.76, initialPage: _at);
+  late Maker _m = _first();
+  late PageController _pages = PageController(viewportFraction: 0.76, initialPage: _at);
+  bool _worked = false;
   late int _at = math.max(0, _m.offered.indexWhere((t) => t.id == widget.args.template));
   late final _clock = AnimationController(vsync: this)..addStatusListener(_onClock);
 
@@ -54,12 +60,47 @@ class _MakerPageState extends State<MakerPage> with TickerProviderStateMixin {
 
   Template get _t => _m.offered[_at.clamp(0, _m.offered.length - 1)];
 
+  Maker _first() {
+    final m = widget.maker;
+    if (m == null) return _new();
+    m.addListener(_onMaker);
+    _worked = m.working;
+    Making.instance.opened(m);
+    return m;
+  }
+
+  /// One that belongs to a wish goes on without the page.
+  void _letGo(Maker m) {
+    m.removeListener(_onMaker);
+    identical(m, Making.instance.maker) ? Making.instance.left(m) : m.dispose();
+  }
+
   Maker _new({SceneShape shape = SceneShape.story, bool moving = false}) => Maker(widget.args.scopes[_scope].telling, shape: shape, moving: moving)
     ..addListener(_onMaker)
     ..start();
 
   void _onMaker() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    if (_worked && !_m.working) {
+      // There it is: the best one stands in front, and a film plays once.
+      _worked = false;
+      if (_m.stage == MakerStage.ready) unawaited(HapticFeedback.mediumImpact());
+      final old = _pages;
+      _at = 0;
+      _pages = PageController(viewportFraction: 0.76, keepPage: false);
+      WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+      _showOnce();
+    } else {
+      _worked = _m.working;
+    }
+    setState(() {});
+  }
+
+  /// A film shows what it is once, by itself; after that by a tap.
+  void _showOnce() {
+    final i = _at;
+    if (!_m.moves(_t) || _m.stage == MakerStage.asking || MediaQuery.disableAnimationsOf(context)) return;
+    unawaited(Future<void>.delayed(AppMotion.long, () => mounted && _at == i && _making == null && !_m.working ? _play() : null));
   }
 
   void _onClock(AnimationStatus s) {
@@ -69,9 +110,7 @@ class _MakerPageState extends State<MakerPage> with TickerProviderStateMixin {
   @override
   void dispose() {
     _stop = true;
-    _m
-      ..removeListener(_onMaker)
-      ..dispose();
+    _letGo(_m);
     _pages.dispose();
     _clock.dispose();
     super.dispose();
@@ -97,10 +136,7 @@ class _MakerPageState extends State<MakerPage> with TickerProviderStateMixin {
     unawaited(HapticFeedback.selectionClick());
     _clock.reset();
     setState(() => _at = i);
-    // A film shows what it is once, by itself; after that by a tap.
-    if (_m.moves(_t) && !MediaQuery.disableAnimationsOf(context)) {
-      unawaited(Future<void>.delayed(AppMotion.medium, () => mounted && _at == i && _making == null ? _play() : null));
-    }
+    _showOnce();
   }
 
   // What they change -------------------------------------------------------------------------------------------------------------------
@@ -114,9 +150,7 @@ class _MakerPageState extends State<MakerPage> with TickerProviderStateMixin {
       _m = _new(shape: shape, moving: moving);
       _at = math.max(0, _m.offered.indexWhere((t) => t.id == id));
     });
-    old
-      ..removeListener(_onMaker)
-      ..dispose();
+    _letGo(old);
     _pages.jumpToPage(_at);
   }
 
@@ -150,7 +184,7 @@ class _MakerPageState extends State<MakerPage> with TickerProviderStateMixin {
       context,
       title: 'Your words',
       hint: 'One line for the picture',
-      initial: _m.telling.words,
+      initial: _m.tellingOf(_t).words,
       maxLength: 60,
       action: 'Use',
     );
@@ -158,8 +192,13 @@ class _MakerPageState extends State<MakerPage> with TickerProviderStateMixin {
   }
 
   Future<void> _title() async {
-    final said = await showTextCard(context, title: 'Title', hint: 'Name of the trip', initial: _m.telling.title, maxLength: 48, action: 'Use');
+    final said = await showTextCard(context, title: 'Title', hint: 'Name of the trip', initial: _m.tellingOf(_t).title, maxLength: 48, action: 'Use');
     if (said != null && said.trim().isNotEmpty) _m.say(title: said.trim());
+  }
+
+  Future<void> _length() async {
+    final to = await showLengthSheet(context, _m.length);
+    if (to != null && mounted) _m.length = to.seconds;
   }
 
   Future<void> _scopes() async {
@@ -256,10 +295,27 @@ class _MakerPageState extends State<MakerPage> with TickerProviderStateMixin {
         if (!gone) _stop = true;
       },
       child: AppPage(
-        title: 'Story or post',
+        title: switch (_m.wish?.kind) {
+          'film' => 'Your film',
+          'post' => 'Your post',
+          'story' => 'Your story',
+          _ => 'Story or post',
+        },
         fallbackRoute: Routes.trip,
-        actions: [IconButton(tooltip: 'All templates', icon: const Icon(Iconsax.element_3), onPressed: making ? null : () => unawaited(_all()))],
-        bodyBuilder: (context, inset) => _body(inset, making),
+        actions: [
+          if (!_m.working)
+            IconButton(tooltip: 'All templates', icon: const Icon(Iconsax.element_3), onPressed: making ? null : () => unawaited(_all())),
+        ],
+        bodyBuilder: (context, inset) => AnimatedSwitcher(
+          duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : AppMotion.long,
+          child: _m.working
+              ? ListenableBuilder(
+                  key: const ValueKey('work'),
+                  listenable: Making.instance,
+                  builder: (_, _) => MakerWork(m: _m, inset: inset, battery: Making.instance.battery),
+                )
+              : KeyedSubtree(key: const ValueKey('made'), child: _body(inset, making)),
+        ),
       ),
     );
   }
@@ -274,7 +330,11 @@ class _MakerPageState extends State<MakerPage> with TickerProviderStateMixin {
       builder: (context, box) {
         final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0);
         // Everything on one screen; only a very low one scrolls.
-        final height = math.max(300.0, box.maxHeight - inset.vertical - 252 * scale - (_m.stage == MakerStage.asking ? 76 * scale : 0));
+        final idea = _m.cutOf(t)?.idea ?? '';
+        final height = math.max(
+          300.0,
+          box.maxHeight - inset.vertical - 252 * scale - (_m.stage == MakerStage.asking ? 76 * scale : 0) - (_m.cuts.isEmpty ? 0 : 20 * scale),
+        );
         return ListView(
           padding: EdgeInsets.only(top: inset.top - AppSpacing.xs, bottom: inset.bottom - AppSpacing.lg),
           children: [
@@ -305,6 +365,16 @@ class _MakerPageState extends State<MakerPage> with TickerProviderStateMixin {
                 children: [
                   if (_m.stage == MakerStage.asking) _ask() else const SizedBox(height: AppSpacing.sm),
                   _name(t, all.length),
+                  if (_m.cuts.isNotEmpty)
+                    SizedBox(
+                      height: 20 * scale,
+                      child: Text(
+                        idea,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 13, height: 1.4, color: AppColors.textSecondary),
+                      ),
+                    ),
                   const SizedBox(height: AppSpacing.sm),
                   _kinds(t, making),
                   const SizedBox(height: AppSpacing.sm),
@@ -344,7 +414,7 @@ class _MakerPageState extends State<MakerPage> with TickerProviderStateMixin {
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      SceneView(s, _m.assets, clock: here && _clock.value > 0 ? _clock : null, radius: 18),
+                      SceneView(s, _m.assets, clock: here && (_clock.isAnimating || _clock.value > 0) ? _clock : null, radius: 18),
                       if (here && film && _making == null) _player(),
                       if (here && _making != null) _progress(film),
                     ],
@@ -450,6 +520,7 @@ class _MakerPageState extends State<MakerPage> with TickerProviderStateMixin {
       MakerStage.looking => (Iconsax.magicpen, 'Choosing the best ones'),
       _ when _m.mapComing && _t.view != null => (Iconsax.map_1, 'Drawing the streets'),
       MakerStage.ready when _m.photos.isEmpty => (Iconsax.gallery_slash, 'No photos of these days on this phone'),
+      MakerStage.ready when _m.noneFits => (Iconsax.eye_slash, _m.blind ? 'Faces cannot be told apart yet' : 'Every photo has a face on it'),
       MakerStage.ready when !_changedOne && _m.picksOf(_t).nonNulls.isNotEmpty && _making == null && !_clock.isAnimating => (
         Iconsax.finger_cricle,
         'Tap a photo to change it',
@@ -577,6 +648,7 @@ class _MakerPageState extends State<MakerPage> with TickerProviderStateMixin {
       for (final (icon, label, tap) in [
         if (_m.photos.length > 1) (Iconsax.shuffle, 'Other mix', () => _m.remix(t)),
         if (_m.photos.isEmpty && _m.stage == MakerStage.ready) (Iconsax.gallery_add, 'Photos', () => unawaited(_m.pick())),
+        if (t.film) (Iconsax.timer_1, '${_m.sceneOf(t).seconds.round()} s', () => unawaited(_length())),
         (Iconsax.text_block, 'Title', () => unawaited(_title())),
         (Iconsax.edit_2, 'Words', () => unawaited(_words())),
         if (widget.args.scopes.length > 1) (Iconsax.calendar_1, 'Days', () => unawaited(_scopes())),

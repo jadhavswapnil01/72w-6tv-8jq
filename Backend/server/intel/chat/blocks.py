@@ -17,6 +17,7 @@ CATALOGUE = {
     "day_timeline": 1, "checklist": 1, "phrase_card": 1, "source_list": 1, "trip_change": 1,
     "profile_change": 1, "tour_card": 1, "fare_check": 1, "route_compare": 1,
     "price_check": 1, "did": 1, "ask": 1, "best_plans": 1,
+    "make_media": 1,
 }
 
 CATEGORY_ICONS = {
@@ -111,6 +112,14 @@ def best_plans(city: dict, plans: list[dict], holiday: Optional[dict] = None) ->
              "stops": [{k: x[k] for k in ("place_id", "name", "category", "picture", "lat", "lng") if x.get(k) is not None} for x in p["stops"][:6]],
              "places": len(p["stops"])} for p in plans]
     return _block("best_plans", f"Ready plans for {city['name']}: " + "; ".join(p["title"] for p in plans), city=city, plans=kept, holiday=holiday)
+
+
+def make_media(kind: str, label: str, when: str, places: list[str], **wish) -> dict:
+    """A story, post or film their phone makes from the photos on it (flex/wish.py). wish: trip, closed, items (ids of the plan), whole,
+    style, mood, people, focus, seconds, title, words, pace."""
+    what = {"story": "Story", "post": "Post", "film": "Film"}[kind]
+    return _block("make_media", f"{what}: {label}" + (f", {when}" if when and when != label else ""), kind=kind, label=label, when=when,
+                  places=len(places), names=places[:3], **wish)
 
 
 def checklist(title: str, items: list[str]) -> dict:

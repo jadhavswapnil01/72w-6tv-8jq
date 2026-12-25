@@ -68,12 +68,13 @@ class ChatV2Api {
     String path, {
     Object? body,
     Map<String, String>? query,
+    Duration patience = const Duration(seconds: 20),
   }) async {
     final uri = Uri.parse('$_base$path').replace(queryParameters: query);
     final req = http.Request(method, uri)..headers.addAll(await _headers());
     if (body != null) req.body = jsonEncode(body);
     final res = await http.Response.fromStream(
-      await _client.send(req).timeout(const Duration(seconds: 20)),
+      await _client.send(req).timeout(patience),
     );
     if (res.statusCode == 503)
       throw const ChatV2Exception(
@@ -99,7 +100,8 @@ class ChatV2Api {
     String path, {
     Object? body,
     Map<String, String>? query,
-  }) => _call(method, path, body: body, query: query);
+    Duration patience = const Duration(seconds: 20),
+  }) => _call(method, path, body: body, query: query, patience: patience);
 
   /// What Saarthi remembers, and the labels of the kinds it can remember.
   Future<(List<MemoryItem>, Map<String, String>)> memory() async {

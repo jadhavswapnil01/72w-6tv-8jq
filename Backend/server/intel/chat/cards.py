@@ -11,7 +11,7 @@ from ..geo.names import COMMON
 from . import blocks
 from .route import Look
 
-KEEP = ("did", "ask", "trip_change", "profile_change", "checklist", "phrase_card")      # results of what was asked for
+KEEP = ("did", "ask", "make_media", "trip_change", "profile_change", "checklist", "phrase_card")      # results of what was asked for
 ORDER = ("day_timeline", "best_plans", "route_compare", "fare_check", "price_check", "place_list", "safety_brief", "place_card", "tour_card",
          "weather_strip", "map_preview")
 _WEATHER = re.compile(r"\b(?:rain\w*|sunny|weather|cloud\w*|temperature|umbrella|degrees|storm\w*|wind\w*|fog\w*|humid|heat|"

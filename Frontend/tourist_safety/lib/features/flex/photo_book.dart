@@ -121,6 +121,7 @@ class PhotoBook {
     int most = 40,
     Duration? budget,
     void Function(int done, int of)? onStep,
+    void Function(PhotoFacts)? onSeen,
     bool Function()? stop,
   }) async {
     final todo = [
@@ -139,6 +140,7 @@ class PhotoBook {
           if (got == null) continue;
           final s = seen[f.id] = Seen.fromJson(got);
           await db.update('photos', {'seen': jsonEncode(s.toJson())}, where: 'id = ?', whereArgs: [f.id]);
+          onSeen?.call(f.copyWith(seen: s));
         } catch (e) {
           debugPrint('[photo book] look ${f.id}: $e');
         }

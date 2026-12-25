@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import 'director.dart';
 import 'export.dart';
 import 'map_piece.dart';
 import 'media.dart';
@@ -19,6 +20,8 @@ import 'photo_score.dart';
 import 'scene.dart';
 import 'telling.dart';
 import 'template.dart';
+import 'templates/map_ones.dart' show photosInTime;
+import 'wish.dart';
 
 enum MakerStage {
   /// Finding out what is allowed.
@@ -32,11 +35,23 @@ enum MakerStage {
 
   /// The most promising ones are looked at.
   looking,
+
+  /// Three ways to tell it are thought out ("The best").
+  planning,
   ready,
 }
 
 class Maker extends ChangeNotifier {
-  Maker(this._telling, {this._shape = SceneShape.story, this._moving = false});
+  Maker(this._telling, {this._shape = SceneShape.story, this._moving = false}) : wish = null;
+
+  /// Out of what they asked for in the chat.
+  Maker.of(Telling telling, Wish this.wish)
+    : _telling = telling.copyWith(title: wish.title, words: wish.words),
+      _shape = wish.post ? SceneShape.post : SceneShape.story,
+      _moving = wish.film,
+      _length = wish.seconds;
+
+  final Wish? wish;
 
   Telling _telling;
   Telling get telling => _telling;
@@ -59,10 +74,41 @@ class Maker extends ChangeNotifier {
     _changed();
   }
 
+  double? _length;
+
+  /// How many seconds a film lasts that can be of any length; null: as many as it needs.
+  double? get length => _length;
+  set length(double? v) {
+    if (v == _length) return;
+    _length = v;
+    _changed(picks: true);
+  }
+
   MakerStage stage = MakerStage.starting;
+
+  /// Something is made of what they asked for, and there is nothing to choose from yet.
+  bool get working =>
+      wish != null && (stage == MakerStage.starting || stage == MakerStage.reading || stage == MakerStage.looking || stage == MakerStage.planning);
+
+  /// There are photos, but none that may be on it.
+  bool get noneFits => wish != null && photos.isNotEmpty && !photos.any(wish!.may);
+
+  /// ... because the part that finds faces is not on the phone yet (it comes by itself through Play services).
+  bool get blind => photos.every((p) => p.seen?.faces == null);
 
   /// How far reading or looking got.
   int done = 0, of = 0;
+
+  /// The good one that was looked at last, to be shown while they wait.
+  PhotoFacts? glimpse;
+  final _since = Stopwatch();
+
+  /// How long looking will still take, by how long it took so far.
+  Duration? get left => stage != MakerStage.looking || done < 6 || done >= of ? null : _since.elapsed * ((of - done) / done);
+
+  /// They want to see it now.
+  Completer<void> _enough = Completer();
+  void enough() => _enough.isCompleted ? null : _enough.complete();
 
   List<PhotoFacts> photos = const [];
 
@@ -71,11 +117,26 @@ class Maker extends ChangeNotifier {
 
   MapPiece? piece;
 
-  /// The templates this trip can fill.
-  late final List<Template> offered = [
+  /// The templates this trip can fill; after a wish those that show it best come first.
+  late List<Template> offered = [
     for (final t in templates)
       if (t.fits?.call(_telling) ?? true) t,
   ];
+
+  /// The ways to tell it that were thought out, the best first.
+  List<Cut> cuts = const [];
+
+  /// Templates whose photos they mixed anew.
+  final _loose = <String>{};
+  bool _ownTitle = false, _ownWords = false;
+
+  Cut? cutOf(Template t) => cuts.where((c) => c.style == t.id).firstOrNull;
+
+  /// The trip as this template tells it: with its own title and line until they write one.
+  Telling tellingOf(Template t) => switch (cutOf(t)) {
+    null => _telling,
+    final c => _telling.copyWith(title: _ownTitle || c.title.isEmpty ? null : c.title, words: _ownWords || c.words.isEmpty ? null : c.words),
+  };
 
   final _look = <String, int>{}, _mix = <String, int>{};
   final _own = <String, Map<int, PhotoFacts>>{};
@@ -125,6 +186,8 @@ class Maker extends ChangeNotifier {
       if (!_closed) notifyListeners();
     }
 
+    final pace = wish?.pace ?? Pace.now;
+    _enough = Completer();
     try {
       final own = [
         for (final p in photos)
@@ -134,19 +197,88 @@ class Maker extends ChangeNotifier {
       if (_closed) return;
       photos = [...own, ...got];
       stage = MakerStage.looking;
-      step(0, math.min(36, worthALook(got, 36).length));
-      // Enough for a good first choice; the rest is looked at while they already see something.
-      got = await PhotoBook.instance.look(got, most: 36, budget: const Duration(seconds: 6), onStep: step, stop: () => _closed);
+      // Enough for a good first choice; the rest is looked at while they already see something. Who can wait gets a closer look.
+      final (most, budget) = switch (pace) {
+        Pace.now => (36, const Duration(seconds: 6)),
+        Pace.soon => (240, const Duration(seconds: 90)),
+        Pace.best => (5000, null),
+      };
+      step(0, worthALook(got, most).length);
+      _since
+        ..reset()
+        ..start();
+      got = await PhotoBook.instance.look(
+        got,
+        most: most,
+        budget: budget,
+        onStep: step,
+        onSeen: wish == null ? null : _glimpse,
+        stop: () => _closed || _enough.isCompleted,
+      );
+      _since.stop();
       if (_closed) return;
       photos = [...own, ...got];
+      if (pace == Pace.best) await _plan();
+      if (_closed) return;
+      _rank();
       stage = MakerStage.ready;
       _changed(picks: true);
       unawaited(_restOf(got));
     } catch (e) {
       debugPrint('[flex] photos: $e');
       if (_closed) return;
+      _rank();
       stage = MakerStage.ready;
       _changed(picks: true);
+    }
+  }
+
+  void _glimpse(PhotoFacts p) {
+    if (wish!.may(p) && !paper(p) && quality(p) > 0.5) glimpse = p;
+  }
+
+  Future<void> _plan() async {
+    stage = MakerStage.planning;
+    notifyListeners();
+    final w = wish!;
+    final got = await Future.any([
+      Director.plan(w, _telling, photos, [
+        for (final t in offered)
+          if (w.film || !t.film || t.id == w.style) (t, slotsOf(t).length),
+      ]),
+      _enough.future.then((_) => const <Cut>[]),
+    ]);
+    if (!_closed) cuts = got;
+  }
+
+  /// The three they see first are those that show best what they asked for. Nobody has leafed through them yet.
+  void _rank() {
+    final w = wish;
+    if (w == null) return;
+    _picks.clear();
+    double worth(Template t) {
+      final cut = cuts.indexWhere((c) => c.style == t.id), slots = slotsOf(t);
+      var r = (t.id == w.style ? 200.0 : 0.0) + (cut < 0 ? 0 : 100 - cut) + (w.film == t.film ? 10 : 0);
+      if (slots.isEmpty) return r;
+      var filled = 0;
+      for (final (i, p) in picksOf(t).indexed) {
+        if (p != null) {
+          filled++;
+          r += (fits(p.photo, slots[i]) + w.lean(p.photo)) / slots.length;
+        } else if (!slots[i].optional) {
+          r -= 0.5 / slots.length;
+        }
+      }
+      // More of their days on it, as long as the photos are good.
+      return r + math.min(filled, 5) * 0.07;
+    }
+
+    final all = {for (final t in offered) t: worth(t)};
+    offered = [...offered]..sort((a, b) => all[b]!.compareTo(all[a]!));
+    if (w.mood != null) {
+      for (final t in offered) {
+        _look.putIfAbsent(t.id, () => w.lookOf(t));
+      }
     }
   }
 
@@ -159,6 +291,7 @@ class Maker extends ChangeNotifier {
         if (p.id < 0) p,
       ...more,
     ];
+    unawaited(Director.count(_telling, more));
   }
 
   /// Done when its map is as good as it gets.
@@ -244,11 +377,38 @@ class Maker extends ChangeNotifier {
 
   bool moves(Template t) => t.film || _moving;
 
-  List<Slot> slotsOf(Template t) => t.slots(_telling, _shape);
+  List<Slot> slotsOf(Template t) {
+    final all = t.slots(_telling, _shape);
+    return t.id == 'beat' && _length != null ? all.take(photosInTime(_length!, most: all.length)).toList() : all;
+  }
 
-  List<Pick?> picksOf(Template t) => _picks[_key(t)] ??= photos.isEmpty
-      ? List.filled(slotsOf(t).length, null)
-      : choose(slotsOf(t), photos, keep: _own[t.id] ?? const {}, inOrder: t.id == 'beat', shuffle: _mix[t.id] ?? 0);
+  List<Pick?> picksOf(Template t) => _picks[_key(t)] ??= _choose(t);
+
+  List<Pick?> _choose(Template t) {
+    final slots = slotsOf(t), w = wish, own = _own[t.id] ?? const <int, PhotoFacts>{}, inOrder = t.id == 'beat';
+    if (photos.isEmpty) return List.filled(slots.length, null);
+    final told = _loose.contains(t.id) ? const <PhotoFacts>[] : cutOf(t)?.photos ?? const <PhotoFacts>[], ids = {for (final p in told) p.id};
+    final got = choose(
+      slots,
+      w == null ? photos : [...photos.where(w.may)],
+      // A film shows them in the order that was thought out; elsewhere each takes the place it fits best.
+      keep: {
+        if (inOrder)
+          for (final (i, p) in told.take(slots.length).indexed)
+            if (!own.values.any((o) => o.id == p.id)) i: p,
+        ...own,
+      },
+      inOrder: inOrder,
+      shuffle: _mix[t.id] ?? 0,
+      lean: w == null ? null : (p) => w.lean(p) + (ids.contains(p.id) ? 0.5 : 0),
+    );
+    if (inOrder && told.isNotEmpty) {
+      for (var i = 0; i < got.length; i++) {
+        if (!own.containsKey(i)) got[i] = i < told.length && got[i] != null ? Pick(got[i]!.photo, const ['Fits the story']) : null;
+      }
+    }
+    return got;
+  }
 
   int lookOf(Template t) => (_look[t.id] ?? 0) % t.looks.length;
 
@@ -259,6 +419,7 @@ class Maker extends ChangeNotifier {
 
   /// Other photos for this template, except those they chose themselves.
   void remix(Template t) {
+    if (cutOf(t) != null) _loose.add(t.id);
     _mix[t.id] = (_mix[t.id] ?? 0) + 1;
     _picks.remove(_key(t));
     _changed();
@@ -275,6 +436,8 @@ class Maker extends ChangeNotifier {
   }
 
   void say({String? words, String? title}) {
+    _ownWords |= words != null;
+    _ownTitle |= title != null;
     _telling = _telling.copyWith(words: words, title: title);
     _changed();
   }
@@ -286,15 +449,16 @@ class Maker extends ChangeNotifier {
   }
 
   Scene sceneOf(Template t) => _scenes[_key(t)] ??= () {
-    final slots = slotsOf(t), i = lookOf(t);
+    final slots = slotsOf(t), i = lookOf(t), telling = tellingOf(t);
     return t.build(
       Sheet(
         shape: _shape,
-        telling: _telling,
+        telling: telling,
         look: t.looks[i],
         at: i,
         piece: piece,
         film: moves(t),
+        length: t.film ? _length : null,
         photos: [
           for (final (k, p) in picksOf(t).indexed)
             if (p == null)
@@ -408,9 +572,18 @@ class Maker extends ChangeNotifier {
     ];
   }
 
+  /// Nobody looks at it for now: its pictures go, everything else stays.
+  void rest() {
+    final old = [for (final i in _images.values) i.$1];
+    _images.clear();
+    _hand();
+    _drop(old);
+  }
+
   @override
   void dispose() {
     _closed = true;
+    enough();
     _drop([for (final i in _images.values) i.$1]);
     super.dispose();
   }

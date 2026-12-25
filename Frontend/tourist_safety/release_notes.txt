@@ -2,6 +2,7 @@
 # One per line: title :: detail :: icon (icons: chat sos map bluetooth shield speed battery location
 # notification assistant group health offline update). At most eight lines are used.
 Show your trip :: Fourteen templates put your photos, map and numbers together, as a story, a post or a film. Trip > Memories :: assistant
+Just ask :: "A 15 second film of today, no faces": Saarthi understands, and asks how long you can wait :: chat
 Photo ideas :: For every stop: what to photograph, from where and in which light, with a camera that shows the outline :: map
 The right photo :: Saarthi finds sharp ones with open eyes and good light. Tap one to see why, or to change it :: group
 Only yours :: Photos stay on your phone, and no place, time or camera is inside the file you share :: shield

@@ -717,7 +717,8 @@ Which model does which job is measured on our own marked photos before one is ta
 
 **Now, or the best there is.** Who is in a hurry gets one good result in seconds from what is already known. Who can wait
 gets a planned story: every photo looked at, several versions made and compared, weak ones made again, with a note when it
-is ready. Small copies go to our server only after a plain yes for that wish and are deleted afterwards.
+is ready. No copy of a photo leaves the phone for it: the free model service we use forbids personal content, so only words
+about the photos go out.
 
 **If a picture is missing:** the drawn map, an illustration, or a free stock photo clearly marked in the editor.
 
@@ -748,6 +749,16 @@ numbers, no exact home or stay. While the trip is running the app suggests posti
   place`). Films are written by an encoder of our own on Android's MediaCodec, because the two packages looked at were
   either two years or eight days old. Instagram's own story button wants a Facebook app id, which is left out on purpose:
   pictures go through Android's normal share.
+- **A wish in plain words.** "A 15 second film of today, no faces": the chat's tool `make_media` works out which trip, day,
+  town or place is meant, and a card under the answer says what it understood. Three tiles ask how long they can wait: now
+  (36 photos, 6 seconds), look closer (240 photos, a minute or two), the best (every photo, then three ways to tell it). One
+  tap answers and starts. While it looks, the good photos land on a pile; "Show me now" ends it. It goes on when the page is
+  left, and says when it is ready. "No faces" means that a photo nobody looked at yet does not count either.
+- **Three ways to tell it.** The model gets a line about each good photo and answers with a look, an order, a name and one
+  line. What it writes is checked: unknown numbers or names, hashtags and emojis are thrown away, and without an answer the
+  phone's own ranking stands.
+- **Length.** The two templates that are always films keep to 10, 15, 20 or 30 seconds, or to what was asked for (6 to 30):
+  the beat cut by fewer photos and a slower beat, the map film by a slower way.
 - **Photo permission.** Optional: without it one picks photos by hand. "Selected photos only" works. If the app is ever
   published in Google Play, its photo policy asks for a declaration why it needs to see the gallery.
 

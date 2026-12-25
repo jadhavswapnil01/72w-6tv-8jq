@@ -1063,9 +1063,10 @@ trip, item, day, seen, usedIn)`; `PhotoBook.instance.{read(trip), of(trip), find
   photos are off by the same hours, and corrected for all of them.
 - [x] Kept on the phone, one row a photo, read once and again only when the file changed. Only photos of trip days, newest
   first, in small groups while the phone is idle. "Selected photos only" works too: then just those are known.
-- [ ] The server gets a short sealed description (stop, time of day, shape, what is seen, how good), never the picture, the
-  exact point, the file's name or the camera's number. It goes with the account and with "Delete my history"; the new table
-  is added to `routers/auth.py` and `ops/deploy/fresh_start.sh`.
+- [x] The server gets a short sealed description, never the picture, the exact point, the file's name or the camera's number.
+  *(Built smaller than planned: only counts for each stop, "14 photos, 5 with people, 2 of food" (`intel/flex/photos.py`,
+  `PUT /v2/flex/photos`). They stand sealed in the `kept` table, so no new table is needed: they go with the account and
+  with a fresh start, and are in the export.)*
 - [x] Every exported picture and video is written without these facts: no place, no camera, no time inside the file. The one
   test that must exist: `an exported file carries no place`. Commit.
 
@@ -1134,9 +1135,8 @@ out}); }`.
 **Interfaces:** `enum Pace {now, soon, best}`; `Stream<MakeStep> make(Wish wish, Pace pace)`; `Wish(kind, trip, days, mood,
 length, people, words, music)`.
 
-- [ ] Saarthi hears the wish in plain words ("a 15 second story of today, no faces") and only asks for the pace when it was
-  not said: **Now**, **In a few minutes**, **Take your time**. Each shows honestly what it gives and about how long this
-  phone needs, measured from its own earlier runs.
+- [x] Saarthi hears the wish in plain words ("a 15 second story of today, no faces") and only asks for the pace when it was
+  not said: **Now**, **Look closer**, **The best**. How long it still takes is measured while it looks and said on the page.
 
 | Pace | What happens | Who does it |
 |---|---|---|
@@ -1144,13 +1144,16 @@ length, people, words, music)`.
 | Soon, a minute or two | The best thirty candidates are looked at, twins and blurred ones out, three results to choose from | Phone, small models |
 | Best, while one does something else | Every photo and video of the days is looked at; a story is planned first (opening, middle, end), then each place in it gets its best picture and cut; several versions are made, compared by the bigger model, and the weak ones are made again; colours are matched, words are written and checked | Phone, then our server for the plan |
 
-- [ ] "Best" runs in the background with a quiet notification, goes on after the app was closed, waits for charging when the
-  battery is low, says what it is doing, can be stopped, and tells when it is ready. Something usable from "Now" stands
-  there from the first minute.
-- [ ] What the bigger model wants to see goes to our server only after one plain yes for that wish: small copies without any
-  facts inside, deleted when the result is ready. Without the yes the phone does it with what it has.
-- [ ] Every choice can be looked at ("why this photo": sharp, eyes open, golden light) and changed by one tap; what was
-  changed teaches the taste (8.2). Nothing is posted by itself. Commit.
+- [x] "Best" goes on while they use the app for something else, says what it is doing and when it is ready, says so when the
+  battery is low, and "Show me now" ends it at any moment with what is known by then. *(Changed: it does not go on after the
+  app was closed, because Android draws nothing for a closed app. What was looked at is kept, so the next try goes on there.)*
+- [x] *(Changed on 25 December 2026: no copy of a photo leaves the phone, not even after a yes. Google's terms for its free
+  model service say "Do not submit sensitive, confidential, or personal information", and people may read what is sent. The
+  bigger model gets words about each photo (stop, hour, what is seen, how good) and answers with three ways to tell the trip;
+  numbers and names it made up are thrown away: `intel/flex/director.py`, `POST /v2/flex/plan`.)*
+- [x] Every choice can be looked at ("why this photo": sharp, eyes open, golden light) and changed by one tap. Nothing is
+  posted by itself. Commit.
+- [ ] What was changed teaches the taste (8.2).
 
 ### Task 10.11: Photo ideas
 

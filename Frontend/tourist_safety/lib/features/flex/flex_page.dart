@@ -14,24 +14,35 @@ import '../../utils/app_colors.dart';
 import '../../widgets/app_page.dart';
 import '../../widgets/loading_skeleton.dart';
 import '../trips/trip_api.dart';
+import 'maker.dart';
 import 'maker_page.dart';
 import 'maker_scope.dart';
+import 'making.dart';
+import 'wish.dart';
 
 class FlexPage extends StatefulWidget {
-  const FlexPage({super.key, this.args, this.trip});
+  const FlexPage({super.key, this.args, this.wish, this.trip, this.making = false});
 
   final MakerArgs? args;
 
+  /// Asked for in the chat; it says which trip and what of it.
+  final Wish? wish;
+
   /// An earlier trip; without it the one that is on.
   final String? trip;
+
+  /// What is being made right now, or was last.
+  final bool making;
 
   @override
   State<FlexPage> createState() => _FlexPageState();
 }
 
 class _FlexPageState extends State<FlexPage> {
-  late MakerArgs? _args = widget.args;
+  late MakerArgs? _args =
+      widget.args ?? (widget.making || (widget.wish != null && Making.instance.about(widget.wish!)) ? Making.instance.args : null);
   bool _failed = false;
+  Maker? _maker;
 
   @override
   void initState() {
@@ -41,7 +52,7 @@ class _FlexPageState extends State<FlexPage> {
 
   Future<void> _load() async {
     setState(() => _failed = false);
-    final now = DateTime.now(), id = widget.trip;
+    final now = DateTime.now(), wish = widget.wish, id = wish == null ? widget.trip : wish.trip;
     try {
       final TripView v;
       TripBrief? brief;
@@ -59,7 +70,9 @@ class _FlexPageState extends State<FlexPage> {
         for (final i in v.plan.items)
           if (own.isEmpty || own.contains(i.id)) i,
       ];
-      final args = MakerArgs.trip(items, now: now, trip: brief?.id, name: brief?.title, named: brief?.named ?? false);
+      final args = wish == null
+          ? MakerArgs.trip(items, now: now, trip: brief?.id, name: brief?.title, named: brief?.named ?? false)
+          : MakerArgs.wish(wish, items, now: now, trip: brief?.id, name: brief?.title, named: brief?.named ?? false);
       if (mounted) setState(() => _args = args);
     } catch (e) {
       debugPrint('[flex] trip: $e');
@@ -70,7 +83,7 @@ class _FlexPageState extends State<FlexPage> {
   @override
   Widget build(BuildContext context) {
     final args = _args;
-    if (args != null && !args.empty) return MakerPage(args: args);
+    if (args != null && !args.empty) return MakerPage(args: args, maker: args.wish == null ? null : (_maker ??= Making.instance.begin(args)));
     return AppPage.list(
       title: 'Story or post',
       fallbackRoute: Routes.trip,

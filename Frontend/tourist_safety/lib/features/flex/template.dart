@@ -67,6 +67,7 @@ class Sheet {
     this.piece,
     this.film = false,
     this.beat = 0.6,
+    this.length,
   });
 
   final SceneShape shape;
@@ -85,6 +86,9 @@ class Sheet {
 
   /// Seconds between two beats of its music.
   final double beat;
+
+  /// How many seconds it shall last; what is only a film keeps to it.
+  final double? length;
 
   Rect get whole => shape.whole;
   Rect get free => shape.free;

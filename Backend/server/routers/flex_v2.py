@@ -11,6 +11,7 @@ from server.db import Tourist
 from server.routers.auth import get_current_user
 
 from ..intel.common import cache
+from ..intel.flex import director, photos
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/v2/flex", tags=["Pictures of a trip"])
@@ -44,6 +45,22 @@ async def ideas(name: str = Query(min_length=1, max_length=200), lat: float = Qu
         return await made(None)
     async with intel_db.session() as s:
         return await made(s)
+
+
+@router.post("/plan")
+async def plan(body: director.Ask, user: Tourist = Depends(theirs)):
+    """{"versions": [{"style", "photos", "title", "words", "idea"}]}: up to three ways to tell it, the best first; none when no model
+    answers. Words about the photos come in, never a picture, and nothing of them is kept."""
+    from .intel_v2 import _uid
+    if await cache.incr_window(f"intel:flex:plan:{_uid(user)}:{datetime.now(timezone.utc):%Y%m%d}", 90000) > 30:
+        return {"versions": []}
+    return {"versions": await director.plan(body)}
+
+
+@router.put("/photos", status_code=204)
+async def album(body: photos.Album, user: Tourist = Depends(theirs)):
+    """How many photos there are of each place of a trip and what is on them, counted on the phone. No picture, no exact place."""
+    await photos.put(user.id, body)
 
 
 @router.get("/map")

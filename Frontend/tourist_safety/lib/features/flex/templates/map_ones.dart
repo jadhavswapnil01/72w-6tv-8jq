@@ -160,9 +160,37 @@ class _Counting extends Layer {
 /// How often two photos share a beat.
 const _pairEvery = 5;
 
+/// Beats after the opening: a single photo stands for one, every fourth for two, a pair for two.
+int _beatsOf(int photos) {
+  var n = 0;
+  for (var i = 1; i < photos;) {
+    final pair = i % _pairEvery == 0 && i + 1 < photos;
+    n += (i % 4 == 1 ? 2 : 1) + (pair ? 1 : 0);
+    i += pair ? 2 : 1;
+  }
+  return n;
+}
+
+double _endOf(double beat) => math.max(2.4, beat * 4);
+
+/// How many photos such a film of [length] seconds has time for.
+int photosInTime(double length, {int most = 16, double beat = 0.6}) {
+  var n = most;
+  while (n > 3 && beat * (3 + _beatsOf(n)) + _endOf(beat) > length) {
+    n--;
+  }
+  return n;
+}
+
+/// The beat at which [photos] of them last [length] seconds; never so quick or so slow that it is no pleasure.
+double _beatFor(int photos, double length) {
+  final beats = 3 + _beatsOf(photos), quick = length / (beats + 4);
+  return (quick * 4 >= 2.4 ? quick : (length - 2.4) / beats).clamp(0.4, 1.4);
+}
+
 Scene _beat(Sheet s) {
   final t = s.telling, l = s.look, f = s.free, got = s.there, out = <Layer>[];
-  final beat = s.beat;
+  final beat = s.length == null ? s.beat : _beatFor(got.length, s.length!);
   var at = beat * 3;
   // Opening: the first photo with the name.
   out
@@ -230,7 +258,7 @@ Scene _beat(Sheet s) {
     i++;
   }
   // The end: name, places, on the look's ground.
-  final names = {for (final h in t.halts) h.name}.take(6).toList(), end = at + math.max(2.4, beat * 4);
+  final names = {for (final h in t.halts) h.name}.take(6).toList(), end = at + _endOf(beat);
   out
     ..add(s.drawing((c, z, _) => c.drawRect(Offset.zero & z, fill(l.ground)), from: at))
     ..add(
@@ -274,7 +302,10 @@ Scene _film(Sheet s) {
   final t = s.telling, f = s.free, ink = _inks[s.at], way = MapWay.of(t), legs = math.max(1, way.legs.length);
   // The whole way in 6 to 13 seconds, whatever its length: 40 places still fit a story.
   const start = 1.6;
-  final ride = (legs * 1.5).clamp(6.0, 13.0), stop = start + ride, end = stop + 3.4;
+  // A photo of the last place still has its time before the numbers come.
+  final pause = s.there.any((p) => p.item != null && way.marks.indexWhere((m) => m.item == p.item) == way.marks.length - 1) ? 1.4 : 0.0;
+  final ride = s.length == null ? (legs * 1.5).clamp(6.0, 13.0) : (s.length! - start - 3.4 - pause).clamp(2.0, 25.0);
+  final stop = start + ride, close = stop + 0.5 + pause, end = close + 2.9;
   final room = s.story ? const Rect.fromLTRB(60, 860, 1020, 1640) : const Rect.fromLTRB(60, 600, 1020, 1270),
       map = s.map(s.whole, ink, room: room, draws: (start, stop));
   final size = s.story ? 500.0 : 400.0, got = s.there, numbers = t.numbers.take(3).toList();
@@ -285,21 +316,22 @@ Scene _film(Sheet s) {
     whens.add(start + ride * (mark > 0 ? mark / legs : (i + 0.4) / got.length));
   }
   final order = [for (var i = 0; i < got.length; i++) i]..sort((a, b) => whens[a].compareTo(whens[b]));
-  final shown = <Layer>[];
-  var free = 0.0;
+  final shown = <Layer>[], hold = math.max(2.6, ride / math.max(1, got.length) * 1.1);
+  var free = 0.0, last = stop - 1.2;
   for (final (n, i) in order.indexed) {
     final from = math.max(whens[i] - 0.2, free),
-        until = n + 1 < order.length ? math.max(from + 1.1, math.min(from + 2.6, whens[order[n + 1]] - 0.2)) : from + 2.6;
+        until = n + 1 < order.length ? math.max(from + 1.1, math.min(from + hold, whens[order[n + 1]] - 0.2)) : from + hold;
     if (from > stop + 0.4) break;
     free = until;
+    last = from;
     final mid = Offset(540 + (n.isEven ? -30 : 30), f.top + size * 0.62 + (s.story ? 30 : 10));
-    shown.addAll([for (final x in instant(s, got[i], i, mid, size, n.isEven ? -0.012 : 0.012, at: from)) _Between(x, from, until)]);
+    shown.addAll([for (final x in instant(s, got[i], i, mid, size, n.isEven ? -0.012 : 0.012, at: from)) _Between(x, from, math.min(until, close))]);
   }
   return Scene(
     shape: s.shape,
     ground: ink.ground,
     seconds: end,
-    still: stop - 0.4,
+    still: math.min(last + 0.8, close - 0.4),
     layers: [
       ?map,
       if (map != null) s.credit(ink.name, ink.ground),
@@ -326,16 +358,16 @@ Scene _film(Sheet s) {
           poster(150, ink.way),
           Rect.fromLTWH(f.left + i * f.width / numbers.length, f.top + 170, f.width / numbers.length - 14, 140),
           stand: Alignment.center,
-          from: stop + 0.5,
-          motions: [Motion.rise(stop + 0.5 + i * 0.2)],
+          from: close,
+          motions: [Motion.rise(close + i * 0.2)],
         ),
         s.text(
           what,
           sans(30, ink.name),
           Rect.fromLTWH(f.left + i * f.width / numbers.length, f.top + 316, f.width / numbers.length - 14, 42),
           stand: Alignment.center,
-          from: stop + 0.5,
-          motions: [Motion.rise(stop + 0.6 + i * 0.2)],
+          from: close,
+          motions: [Motion.rise(close + 0.1 + i * 0.2)],
         ),
       ],
       s.text(
@@ -343,8 +375,8 @@ Scene _film(Sheet s) {
         hand(96, ink.name),
         Rect.fromLTWH(f.left, f.top + 40, f.width, 110),
         stand: Alignment.center,
-        from: stop + 0.5,
-        motions: [Motion.rise(stop + 0.5)],
+        from: close,
+        motions: [Motion.rise(close)],
       ),
     ],
   );

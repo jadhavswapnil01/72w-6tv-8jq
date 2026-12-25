@@ -94,6 +94,9 @@ abstract final class Routes {
 
   /// A trip, a day or a place as a story, a post or a film (opened with `extra: MakerArgs`; a link names the trip).
   static const flex = '/flex';
+
+  /// What Saarthi is making, or just made, of a wish.
+  static const flexMaking = '/flex?making=1';
   static String flexOf(String trip) => Uri(path: flex, queryParameters: {'trip': trip}).toString();
 
   /// The trip: journeys, stays and places by day, with what needs a look.

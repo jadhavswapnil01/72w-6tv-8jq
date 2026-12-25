@@ -60,7 +60,7 @@ class FlexDoor extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.sm, AppSpacing.xs, AppSpacing.sm),
             child: Row(
               children: [
-                ExcludeSemantics(child: _Fan(args.scopes[args.at].telling)),
+                ExcludeSemantics(child: FlexFan(args.scopes[args.at].telling)),
                 const SizedBox(width: AppSpacing.md),
                 Expanded(
                   child: Column(
@@ -103,33 +103,43 @@ class FlexDoor extends StatelessWidget {
 }
 
 /// Three small ones of theirs, like cards in a hand.
-class _Fan extends StatefulWidget {
-  const _Fan(this.telling);
+class FlexFan extends StatefulWidget {
+  const FlexFan(this.telling, {super.key, this.style, this.look});
 
   final Telling telling;
 
+  /// The template in the middle, on top of the two others.
+  final String? style;
+
+  /// Which look of a template, when not the usual one.
+  final int Function(Template)? look;
+
   @override
-  State<_Fan> createState() => _FanState();
+  State<FlexFan> createState() => _FlexFanState();
 }
 
-class _FanState extends State<_Fan> {
+class _FlexFanState extends State<FlexFan> {
   late List<Scene> _scenes = _make();
+  bool _asked = false;
 
   @override
-  void didUpdateWidget(_Fan old) {
+  void didUpdateWidget(FlexFan old) {
     super.didUpdateWidget(old);
-    if (old.telling.title != widget.telling.title || old.telling.halts.length != widget.telling.halts.length) _scenes = _make();
+    if (old.telling.title != widget.telling.title || old.telling.halts.length != widget.telling.halts.length || old.style != widget.style)
+      _scenes = _make();
   }
 
   List<Scene> _make() {
-    final t = widget.telling;
-    return [
-      for (final (id, look) in const [('postcard', 0), ('cover', 1), ('clean', 1)])
-        if (templateOf(id) case final x)
-          x.build(
-            Sheet(shape: SceneShape.story, telling: t, look: x.looks[look], at: look, photos: List.filled(x.slots(t, SceneShape.story).length, null)),
-          ),
-    ];
+    final t = widget.telling, asked = widget.style == null ? null : templateOf(widget.style!);
+    _asked = asked != null && (asked.fits?.call(t) ?? true);
+    Scene of(Template x, int usual) {
+      final look = widget.look?.call(x) ?? usual;
+      return x.build(
+        Sheet(shape: SceneShape.story, telling: t, look: x.looks[look], at: look, photos: List.filled(x.slots(t, SceneShape.story).length, null)),
+      );
+    }
+
+    return [of(templateOf('postcard'), 0), _asked ? of(asked!, 0) : of(templateOf('cover'), 1), of(templateOf('clean'), 1)];
   }
 
   @override
@@ -139,7 +149,7 @@ class _FanState extends State<_Fan> {
     child: Stack(
       alignment: Alignment.center,
       children: [
-        for (final (i, s) in _scenes.indexed)
+        for (final i in _asked ? const [0, 2, 1] : const [0, 1, 2])
           Transform.translate(
             offset: Offset((i - 1) * 23.0, (i - 1).abs() * 3.0),
             child: Transform.rotate(
@@ -149,7 +159,7 @@ class _FanState extends State<_Fan> {
                   borderRadius: BorderRadius.all(Radius.circular(6)),
                   boxShadow: [BoxShadow(color: Color(0x40000000), blurRadius: 5, offset: Offset(0, 2))],
                 ),
-                child: SizedBox(height: 74, child: SceneView(s, SceneAssets.none, radius: 6)),
+                child: SizedBox(height: 74, child: SceneView(_scenes[i], SceneAssets.none, radius: 6)),
               ),
             ),
           ),

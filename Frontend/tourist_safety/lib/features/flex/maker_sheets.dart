@@ -314,6 +314,47 @@ class _TemplatesSheetState extends State<_TemplatesSheet> {
   }
 }
 
+/// How long a film shall be; null seconds: as long as it needs.
+class FilmLength {
+  const FilmLength(this.seconds);
+
+  final double? seconds;
+}
+
+Future<FilmLength?> showLengthSheet(BuildContext context, double? now) => showQuickCard<FilmLength>(
+  context,
+  builder: (context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      _head('How long?'),
+      const SizedBox(height: AppSpacing.md),
+      Wrap(
+        spacing: AppSpacing.sm,
+        runSpacing: AppSpacing.sm,
+        children: [
+          for (final s in <double?>[
+            null,
+            10,
+            15,
+            20,
+            30,
+            if (now != null && !const [10.0, 15.0, 20.0, 30.0].contains(now)) now,
+          ])
+            ChoiceChip(
+              label: Text(s == null ? 'As it fits' : '${s.round()} s'),
+              selected: s == now,
+              onSelected: (_) {
+                unawaited(HapticFeedback.selectionClick());
+                Navigator.pop(context, FilmLength(s));
+              },
+            ),
+        ],
+      ),
+    ],
+  ),
+);
+
 /// The whole trip, a day or a place.
 Future<int?> showScopeSheet(BuildContext context, List<Scope> scopes, int at) => showQuickCard<int>(
   context,
