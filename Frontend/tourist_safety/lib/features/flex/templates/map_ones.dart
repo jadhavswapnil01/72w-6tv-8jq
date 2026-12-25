@@ -171,15 +171,34 @@ int _beatsOf(int photos) {
   return n;
 }
 
+/// Beats of the opening. With a song it is a whole bar, so that the first photo changes on the first beat of the next one.
+int _opening(bool sung) => sung ? 4 : 3;
+
 double _endOf(double beat) => math.max(2.4, beat * 4);
 
 /// How many photos such a film of [length] seconds has time for.
-int photosInTime(double length, {int most = 16, double beat = 0.6}) {
+int photosInTime(double length, {int most = 16, double beat = 0.6, bool sung = false}) {
   var n = most;
-  while (n > 3 && beat * (3 + _beatsOf(n)) + _endOf(beat) > length) {
+  while (n > 3 && _lasts(n, beat, sung) > length) {
     n--;
   }
   return n;
+}
+
+double _lasts(int photos, double beat, bool sung) => beat * (_opening(sung) + _beatsOf(photos)) + _endOf(beat);
+
+/// How long a photo stands with a song: one of its beats, two or four, whichever brings the film closest to [length].
+double sungBeat(double beat, double length, int photos) {
+  var best = beat, off = double.infinity;
+  for (var b = beat; b == beat || b <= 1.45; b *= 2) {
+    final d = (_lasts(photosInTime(length, most: photos, beat: b, sung: true), b, true) - length).abs();
+    // More photos are more fun: slower only when it makes a real difference.
+    if (d < off - length * 0.25) {
+      off = d;
+      best = b;
+    }
+  }
+  return best;
 }
 
 /// The beat at which [photos] of them last [length] seconds; never so quick or so slow that it is no pleasure.
@@ -190,8 +209,12 @@ double _beatFor(int photos, double length) {
 
 Scene _beat(Sheet s) {
   final t = s.telling, l = s.look, f = s.free, got = s.there, out = <Layer>[];
-  final beat = s.length == null ? s.beat : _beatFor(got.length, s.length!);
-  var at = beat * 3;
+  final song = s.song, long = s.length;
+  final beat = long == null ? s.beat : (song != null ? sungBeat(s.beat, long, got.length) : _beatFor(got.length, long));
+  // When a beat falls: with a song where it was heard, so that a band may play as freely as it likes.
+  double time(double n) => song == null ? n * beat : song.moment(n * beat / song.beat);
+  var n = _opening(song != null).toDouble();
+  var at = time(n);
   // Opening: the first photo with the name.
   out
     ..add(s.frame(got.firstOrNull, 0, s.whole, until: at, drift: const (1.12, 1.0)))
@@ -218,14 +241,16 @@ Scene _beat(Sheet s) {
     );
   for (var i = 1; i < got.length;) {
     final pair = i % _pairEvery == 0 && i + 1 < got.length,
-        end = at + beat * (i % 4 == 1 ? 2 : 1),
+        steps = i % 4 == 1 ? 2 : 1,
+        end = time(n + steps),
         zoom = i.isEven ? const (1.16, 1.02) : const (1.0, 1.12);
     if (pair) {
       final h = (s.shape.height - 12) / 2;
       out
-        ..add(s.frame(got[i], i, Rect.fromLTWH(0, 0, s.shape.width, h), from: at, until: end + beat, drift: zoom))
-        ..add(s.frame(got[i + 1], i + 1, Rect.fromLTWH(0, h + 12, s.shape.width, h), from: at + beat * 0.5, until: end + beat, drift: zoom));
-      at = end + beat;
+        ..add(s.frame(got[i], i, Rect.fromLTWH(0, 0, s.shape.width, h), from: at, until: time(n + steps + 1), drift: zoom))
+        ..add(s.frame(got[i + 1], i + 1, Rect.fromLTWH(0, h + 12, s.shape.width, h), from: time(n + 0.5), until: time(n + steps + 1), drift: zoom));
+      n += steps + 1;
+      at = time(n);
       i += 2;
       continue;
     }
@@ -254,6 +279,7 @@ Scene _beat(Sheet s) {
         )
         ..add(s.text(caption, hand(96, Colors.white), Rect.fromLTWH(f.left, f.bottom - 120, f.width, 110), from: at, until: end));
     }
+    n += steps;
     at = end;
     i++;
   }

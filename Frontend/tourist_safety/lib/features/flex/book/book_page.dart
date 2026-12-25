@@ -310,7 +310,7 @@ class _BookPageState extends State<BookPage> {
                   ToolRow(
                     on: !making,
                     tools: [
-                      if (_m.photos.length > 1 && t.id != 'way' && t.id != 'end') (Iconsax.shuffle, 'Other mix', () => _m.remix(t)),
+                      if (_m.photos.length > 1 && t.id != 'way' && t.id != 'end') (Iconsax.shuffle, 'Shuffle', () => _m.remix(t)),
                       if (_m.photos.isEmpty && _m.stage == MakerStage.ready) (Iconsax.gallery_add, 'Photos', () => unawaited(_m.pick())),
                       if (t.id == 'cover') (Iconsax.text_block, 'Title', () => unawaited(_title())),
                       if (t.id != 'cover' && t.id != 'way' && !t.id.endsWith('+')) (Iconsax.edit_2, 'Words', () => unawaited(_words(t))),

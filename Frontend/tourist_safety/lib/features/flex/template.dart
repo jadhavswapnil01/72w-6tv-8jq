@@ -10,6 +10,7 @@ import 'map_layer.dart';
 import 'map_piece.dart';
 import 'photo_facts.dart';
 import 'scene.dart';
+import 'song.dart';
 import 'telling.dart';
 import 'templates/map_ones.dart';
 import 'templates/paper_ones.dart';
@@ -73,7 +74,7 @@ class Sheet {
     this.photos = const [],
     this.piece,
     this.film = false,
-    this.beat = 0.6,
+    this.song,
     this.length,
   });
 
@@ -91,8 +92,11 @@ class Sheet {
   /// It will move.
   final bool film;
 
-  /// Seconds between two beats of its music.
-  final double beat;
+  /// The piece of a song it is heard with: its beat stays as it is, and the length gives way.
+  final SongPart? song;
+
+  /// Seconds between two beats.
+  double get beat => song?.beat ?? 0.6;
 
   /// How many seconds it shall last; what is only a film keeps to it.
   final double? length;

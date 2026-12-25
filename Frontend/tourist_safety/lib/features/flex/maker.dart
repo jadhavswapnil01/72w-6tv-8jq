@@ -2,6 +2,7 @@
 //
 // What is being made: the story of some days, the photos that may stand in it, and what the person changed. The page only shows it.
 import 'dart:async';
+import 'dart:io' show File;
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -18,9 +19,10 @@ import 'photo_facts.dart';
 import 'photo_finder.dart';
 import 'photo_score.dart';
 import 'scene.dart';
+import 'song.dart';
 import 'telling.dart';
 import 'template.dart';
-import 'templates/map_ones.dart' show photosInTime;
+import 'templates/map_ones.dart' show photosInTime, sungBeat;
 import 'wish.dart';
 
 enum MakerStage {
@@ -97,7 +99,50 @@ class Maker extends ChangeNotifier {
   set length(double? v) {
     if (v == _length) return;
     _length = v;
+    _tune();
     _changed(picks: true);
+  }
+
+  Song? _song;
+  double? _songFrom;
+  SongPart? _part;
+
+  /// What a film is heard with; null: nothing.
+  Song? get song => _song;
+  SongPart? get songPart => _part;
+
+  /// [from] is where they want it to begin; without it the best part is taken.
+  void sing(Song? s, {double? from}) {
+    _song = s;
+    _songFrom = from;
+    _tune();
+    _changed(picks: true);
+  }
+
+  void _tune() {
+    final long = _length ?? 15;
+    _part = _songFrom == null ? _song?.best(long) : _song?.part(_songFrom!, long);
+  }
+
+  (String, Future<String>)? _cut;
+
+  /// The piece of their song that goes with a film, as a file of its own. Made once.
+  Future<String?> soundOf(Template t) async {
+    final s = _song, part = _part, long = sceneOf(t).seconds;
+    if (s == null || part == null || long <= 0) return null;
+    final key = '${s.path} ${part.from} $long';
+    if (_cut case (final k, final made) when k == key) {
+      final path = await made;
+      if (File(path).existsSync()) return path;
+    }
+    final made = FlexExport.sound(s.path, part.from, long);
+    _cut = (key, made);
+    try {
+      return await made;
+    } catch (_) {
+      _cut = null;
+      rethrow;
+    }
   }
 
   MakerStage stage = MakerStage.starting;
@@ -451,7 +496,11 @@ class Maker extends ChangeNotifier {
 
   List<Slot> slotsOf(Template t) {
     final all = t.slots(_telling, _shape);
-    return t.id == 'beat' && _length != null ? all.take(photosInTime(_length!, most: all.length)).toList() : all;
+    final long = _length;
+    if (t.id != 'beat' || long == null) return all;
+    final most = photos.isEmpty ? all.length : math.min(all.length, photos.length), part = _part;
+    final beat = part == null ? 0.6 : sungBeat(part.beat, long, most);
+    return all.take(photosInTime(long, most: most, beat: beat, sung: part != null)).toList();
   }
 
   List<Pick?> picksOf(Template t) => _picks[_key(t)] ??= _choose(t);
@@ -575,6 +624,7 @@ class Maker extends ChangeNotifier {
         at: i,
         piece: _pieces[t.id] ?? piece,
         film: moves(t),
+        song: moves(t) ? _part : null,
         length: t.film ? _length : null,
         photos: [
           for (final (k, p) in picksOf(t).indexed)
@@ -676,8 +726,10 @@ class Maker extends ChangeNotifier {
 
   Future<String> picture(Template t) => FlexExport.picture(sceneOf(t), _used(t));
 
-  Future<String> film(Template t, {String? music, void Function(double)? onPart, bool Function()? stop}) =>
-      FlexExport.film(sceneOf(t), _used(t), music: music, onPart: onPart, stop: stop);
+  Future<String> film(Template t, {void Function(double)? onPart, bool Function()? stop}) async {
+    final s = sceneOf(t), music = await soundOf(t);
+    return FlexExport.film(s, _used(t), music: music, onPart: onPart, stop: stop);
+  }
 
   /// The book of these [pages] as a PDF.
   Future<String> pdf(List<Template> pages, {void Function(int done)? onPage, bool Function()? stop}) =>

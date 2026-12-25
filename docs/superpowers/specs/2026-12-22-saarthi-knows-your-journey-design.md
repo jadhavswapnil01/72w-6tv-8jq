@@ -759,6 +759,12 @@ numbers, no exact home or stay. While the trip is running the app suggests posti
   phone's own ranking stands.
 - **Length.** The two templates that are always films keep to 10, 15, 20 or 30 seconds, or to what was asked for (6 to 30):
   the beat cut by fewer photos and a slower beat, the map film by a slower way.
+- **Sound.** None, or a song from the phone. Kotlin decodes it into three loudness curves (low, middle, high tones, a hundred
+  values a second); Dart finds the pace and the beats in them (dynamic programming after Ellis, 2007) and the part to take: loud,
+  just where it opens up, on the first beat of a bar. Photos change on the beats themselves, not on an even count, so a band that
+  plays by hand is followed too; for a longer film each photo stays for two beats. On seven free songs our beats and those of
+  librosa agree in five; in the other two the song's own bar is divided evenly by ours. The song never leaves the phone, only the
+  piece goes into the film, and it fades out at the end. Whether a song may be shared is the person's to know; the card says so.
 - **Photo permission.** Optional: without it one picks photos by hand. "Selected photos only" works. If the app is ever
   published in Google Play, its photo policy asks for a declaration why it needs to see the gallery.
 

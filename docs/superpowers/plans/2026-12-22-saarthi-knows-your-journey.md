@@ -1119,9 +1119,13 @@ The backend and the phone must know what is on a picture, not guess it from the 
 **Interfaces:** `abstract class VideoEncoder { Stream<double> encode(Scene s, {int fps = 30, String? music, required File
 out}); }`.
 
-- [ ] Tests: `a story is never longer than 20 s`; `cancel removes the file`; `low storage explains before starting`. Try both
-  encoders on the owner's phone and keep the faster steady one. Music list with licence per track; "No sound" first in the
-  list for Instagram. Commit.
+- [x] Built otherwise than planned: an encoder of our own (`FilmWriter.kt`), because both packages were weak (design 18, "As
+  built"). Cancel removes the file, low storage is said before starting, a length can be chosen.
+- [x] Sound: "No sound" first, then a song on the phone (`sound_sheet.dart`, `song.dart`, `Song.kt`). The phone listens to it,
+  finds its beats and its best part; the part can be dragged. In the beat cut every photo changes on a beat that was heard. No
+  list of ready music: a licence that covers every use by every traveller was not found worth its upkeep, and Instagram has the
+  songs people want.
+- [ ] On the owner's phone: how long a film takes, whether picture and sound stay together (step in the pull request).
 
 ### Task 10.9: Map film, beat cut, trip book
 

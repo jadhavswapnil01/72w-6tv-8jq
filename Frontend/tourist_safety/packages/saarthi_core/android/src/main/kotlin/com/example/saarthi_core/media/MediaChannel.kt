@@ -62,6 +62,10 @@ internal class MediaChannel(private val context: Context, messenger: BinaryMesse
             "awake" -> activity?.window?.run {
                 if (call.arguments == true) addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }.let { null }
+            "song.hear" -> withContext(Dispatchers.Default) { Song.hear(text("path")) }
+            "song.cut" -> withContext(Dispatchers.Default) {
+                Song.cut(text("path"), call.argument<Number>("from")!!.toDouble(), call.argument<Number>("seconds")!!.toDouble(), text("to"))
+            }.let { null }
             "film.start" -> withContext(projector) {
                 this@MediaChannel.film?.cancel()
                 this@MediaChannel.film = FilmWriter(text("path"), int("width"), int("height"), int("fps"), int("bitrate"), call.argument<String>("music"))

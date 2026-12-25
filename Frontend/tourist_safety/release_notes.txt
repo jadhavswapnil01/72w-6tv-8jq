@@ -1,7 +1,7 @@
 # Notes shown in the app's "Update available" for the release that changes this file.
 # One per line: title :: detail :: icon (icons: chat sos map bluetooth shield speed battery location
 # notification assistant group health offline update). At most eight lines are used.
-Show your trip :: Fourteen templates put your photos, map and numbers together, as a story, a post or a film. Trip > Memories :: assistant
+Show your trip :: Fourteen templates put your photos, map and numbers together, as a story, a post or a film with your own song. Trip > Memories :: assistant
 Just ask :: "A 15 second film of today, no faces": Saarthi understands, and asks how long you can wait :: chat
 Trip book :: A page for each day with your photos, a map and your own words. Share it as a PDF, print it or save it :: offline
 Photo ideas :: For every stop: what to photograph, from where and in which light, with a camera that shows the outline :: map

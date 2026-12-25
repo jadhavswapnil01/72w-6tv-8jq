@@ -141,6 +141,13 @@ abstract final class FlexExport {
     }
   }
 
+  /// A piece of a song for a film of [seconds].
+  static Future<String> sound(String song, double from, double seconds) async {
+    final to = await _path('sound', 'm4a');
+    await Media.cut(song, from: from, seconds: seconds, to: to);
+    return to;
+  }
+
   static const _fps = 30, _spedKey = 'flex.ms_a_frame';
 
   /// How long this phone will need for a film, from its own earlier ones. Null before the first.

@@ -79,6 +79,14 @@ abstract final class Media {
   /// Keeps the screen on while a film is made.
   static Future<void> stayOn(bool on) => channel.invokeMethod<void>('awake', on).catchError((Object e) => debugPrint('[media] awake: $e'));
 
+  /// How a song sounds over time: {seconds, low, mid, high}, a hundred values a second each. At most its first seven minutes.
+  static Future<Map<String, Object?>> hear(String path) async =>
+      await channel.invokeMapMethod<String, Object?>('song.hear', {'path': path}) ?? const {};
+
+  /// A piece of a song as a file of its own ([to], .m4a), fading out at its end.
+  static Future<void> cut(String path, {required double from, required double seconds, required String to}) =>
+      channel.invokeMethod<void>('song.cut', {'path': path, 'from': from, 'seconds': seconds, 'to': to});
+
   static Future<void> filmStart({
     required String path,
     required int width,

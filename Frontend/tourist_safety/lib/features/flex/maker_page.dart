@@ -4,6 +4,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:iconsax/iconsax.dart';
@@ -26,6 +27,7 @@ import 'maker_work.dart';
 import 'making.dart';
 import 'media.dart';
 import 'scene.dart';
+import 'sound_sheet.dart';
 import 'template.dart';
 
 class MakerPage extends StatefulWidget {
@@ -47,6 +49,11 @@ class _MakerPageState extends State<MakerPage> with TickerProviderStateMixin {
   bool _worked = false;
   late int _at = math.max(0, _m.offered.indexWhere((t) => t.id == widget.args.template));
   late final _clock = AnimationController(vsync: this)..addStatusListener(_onClock);
+
+  /// Their song under the preview. Only there once a song was chosen.
+  AudioPlayer? _loud;
+  bool _tuning = false;
+  late final _life = AppLifecycleListener(onHide: _halt);
 
   /// How far a file is, from 0 to 1; null when none is made.
   double? _making;
@@ -102,7 +109,15 @@ class _MakerPageState extends State<MakerPage> with TickerProviderStateMixin {
   }
 
   void _onClock(AnimationStatus s) {
-    if (s == AnimationStatus.completed && mounted) setState(() {});
+    if (s != AnimationStatus.completed || !mounted) return;
+    _hush();
+    setState(() {});
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _life;
   }
 
   @override
@@ -111,14 +126,35 @@ class _MakerPageState extends State<MakerPage> with TickerProviderStateMixin {
     _letGo(_m);
     _pages.dispose();
     _clock.dispose();
+    _life.dispose();
+    unawaited(_loud?.dispose());
     super.dispose();
   }
 
   // The film in the preview ------------------------------------------------------------------------------------------------------------
 
-  void _play() {
-    final s = _m.sceneOf(_t);
-    if (s.seconds <= 0) return;
+  void _hush() {
+    _tuning = false;
+    unawaited(_loud?.stop().catchError((Object e) => debugPrint('[flex] sound: $e')));
+  }
+
+  Future<void> _play() async {
+    final t = _t, s = _m.sceneOf(t);
+    if (s.seconds <= 0 || _tuning) return;
+    if (_m.song != null) {
+      // Picture and sound start together. Without its sound a film still plays.
+      setState(() => _tuning = true);
+      try {
+        final path = await _m.soundOf(t).timeout(const Duration(seconds: 12));
+        if (!mounted || !_tuning) return;
+        if (path != null) await (_loud ??= AudioPlayer()).play(DeviceFileSource(path)).timeout(const Duration(seconds: 4));
+      } catch (e) {
+        debugPrint('[flex] sound: $e');
+      }
+      if (!mounted) return;
+      if (!_tuning) return _hush();
+      _tuning = false;
+    }
     setState(() {
       _clock
         ..duration = Duration(milliseconds: (s.seconds * 1000).round())
@@ -127,11 +163,14 @@ class _MakerPageState extends State<MakerPage> with TickerProviderStateMixin {
   }
 
   void _halt() {
-    if (_clock.isAnimating || _clock.value > 0) setState(_clock.reset);
+    if (!_tuning && !_clock.isAnimating && _clock.value == 0) return;
+    _hush();
+    setState(_clock.reset);
   }
 
   void _toPage(int i) {
     unawaited(HapticFeedback.selectionClick());
+    _hush();
     _clock.reset();
     setState(() => _at = i);
     _showOnce();
@@ -141,11 +180,13 @@ class _MakerPageState extends State<MakerPage> with TickerProviderStateMixin {
 
   void _goScope(int i) {
     if (i == _scope) return;
-    final old = _m, shape = old.shape, moving = old.moving, id = _t.id;
+    final old = _m, shape = old.shape, moving = old.moving, id = _t.id, song = old.song;
+    _hush();
     _clock.reset();
     setState(() {
       _scope = i;
       _m = _new(shape: shape, moving: moving);
+      if (song != null) _m.sing(song);
       _at = math.max(0, _m.offered.indexWhere((t) => t.id == id));
     });
     _letGo(old);
@@ -197,6 +238,13 @@ class _MakerPageState extends State<MakerPage> with TickerProviderStateMixin {
   Future<void> _length() async {
     final to = await showLengthSheet(context, _m.length);
     if (to != null && mounted) _m.length = to.seconds;
+  }
+
+  Future<void> _sound() async {
+    final t = _t, to = await showSoundSheet(context, _m, t);
+    if (to == null || !mounted) return;
+    _m.sing(to.song, from: to.from);
+    if (to.song != null && !MediaQuery.disableAnimationsOf(context)) unawaited(_play());
   }
 
   Future<void> _scopes() async {
@@ -437,8 +485,17 @@ class _MakerPageState extends State<MakerPage> with TickerProviderStateMixin {
                 shape: const CircleBorder(),
                 clipBehavior: Clip.antiAlias,
                 child: InkWell(
-                  onTap: _play,
-                  child: const SizedBox(width: 64, height: 64, child: Icon(Icons.play_arrow_rounded, size: 38, color: Colors.white)),
+                  onTap: () => unawaited(_play()),
+                  child: SizedBox(
+                    width: 64,
+                    height: 64,
+                    child: _tuning
+                        ? const Padding(
+                            padding: EdgeInsets.all(20),
+                            child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+                          )
+                        : const Icon(Icons.play_arrow_rounded, size: 38, color: Colors.white),
+                  ),
                 ),
               ),
             ),
@@ -587,9 +644,10 @@ class _MakerPageState extends State<MakerPage> with TickerProviderStateMixin {
     on: !making,
     before: _halt,
     tools: [
-      if (_m.photos.length > 1) (Iconsax.shuffle, 'Other mix', () => _m.remix(t)),
+      if (_m.photos.length > 1) (Iconsax.shuffle, 'Shuffle', () => _m.remix(t)),
       if (_m.photos.isEmpty && _m.stage == MakerStage.ready) (Iconsax.gallery_add, 'Photos', () => unawaited(_m.pick())),
       if (t.film) (Iconsax.timer_1, '${_m.sceneOf(t).seconds.round()} s', () => unawaited(_length())),
+      if (_m.moves(t)) (_m.song == null ? Iconsax.volume_slash : Iconsax.musicnote, _m.song == null ? 'Sound' : 'Song', () => unawaited(_sound())),
       (Iconsax.text_block, 'Title', () => unawaited(_title())),
       (Iconsax.edit_2, 'Words', () => unawaited(_words())),
       if (widget.args.scopes.length > 1) (Iconsax.calendar_1, 'Days', () => unawaited(_scopes())),
