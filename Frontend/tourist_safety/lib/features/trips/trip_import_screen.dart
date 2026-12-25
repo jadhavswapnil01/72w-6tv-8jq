@@ -225,8 +225,8 @@ class _TripImportScreenState extends State<TripImportScreen> {
     try {
       // Each photo opens in the editor (crop to the ticket, turn it upright); backing out keeps it as taken.
       final picked = from == ImageSource.camera
-          ? [?await PhotoEditor.pick(context, ImageSource.camera, imageQuality: 85)]
-          : await PhotoEditor.pickMany(context, limit: _maxInputs);
+          ? [?await PhotoEditor.pick(context, ImageSource.camera, imageQuality: 85, touchUp: false)]
+          : await PhotoEditor.pickMany(context, limit: _maxInputs, touchUp: false);
       await _add([for (final x in picked) TripInput(path: x, mime: mimeFor(x), name: p.basename(x), kind: 'photo')]);
     } catch (_) {
       _snack('Could not open the photos.');

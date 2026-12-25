@@ -156,6 +156,8 @@ extension type const PlannedDay(Map<String, Object?> raw) {
   double get km => steps.fold(0, (sum, s) => sum + s.km);
   int get tickets => steps.fold(0, (sum, s) => sum + (int.tryParse((s.ticket ?? '').replaceAll(RegExp(r'\D'), '')) ?? 0));
 
+  bool get allPriced => steps.every((s) => s.isMeal || s.leaves || s.ticket != null);
+
   /// When they set out: from the hotel when it is known, else when the first place begins.
   int get begins {
     final first = steps.firstOrNull;
@@ -464,6 +466,17 @@ List<TripItem> tripItems(DayCard card) => [
 
 bool _planned(TripItem it, Iterable<PlannedDay> days) => days.any((d) => d.date != null && it.id.startsWith(_of(d.date!)));
 
+bool _sameSight(TripSpot? a, TripSpot? b) {
+  if (a == null || b == null) return false;
+  if (a.placeId != null && a.placeId == b.placeId) return true;
+  if (!a.placed || !b.placed) return false;
+  final far = distanceKm(a.lat!, a.lng!, b.lat!, b.lng!);
+  if (far > 0.25) return false;
+  Set<String> words(String t) => {for (final m in RegExp(r'[\p{L}\p{M}\p{N}]+', unicode: true).allMatches(t.toLowerCase())) m[0]!};
+  final p = words(a.name), q = words(b.name);
+  return far <= 0.1 || 2 * p.intersection(q).length >= math.max(p.length, q.length);
+}
+
 /// What leaves the trip for this plan: what it leaves out; an earlier plan for these days and the days it has moved from, as
 /// far as they have not begun (the server's day_plan.into_trip).
 Set<String> _leaving(TripPlan trip, DayCard card, DateTime now) {
@@ -478,9 +491,12 @@ Set<String> _leaving(TripPlan trip, DayCard card, DateTime now) {
     if (!moved)
       for (final d in days) ...?(d.raw['replaces'] as List?),
   };
+  final plan = tripItems(card);
   return {
     for (final it in trip.items)
-      if (gone.contains(it.id) || (way.contains(it.id) || _planned(it, days)) && (tripTime(it.start)?.isAfter(now) ?? true))
+      if (gone.contains(it.id) ||
+          // A must-see without a time that this day holds has got its time now.
+          it.isSight && !hasClock(it.start) && it.mark == null && plan.any((n) => _sameSight(it.place, n.place)) || (way.contains(it.id) || _planned(it, days)) && (tripTime(it.start)?.isAfter(now) ?? true))
         it.id,
   };
 }

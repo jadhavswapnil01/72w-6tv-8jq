@@ -39,14 +39,31 @@ TripItem? itemOnNow(List<TripItem> items, DateTime now) {
 /// What comes next in a sorted plan, or null when everything is past. The hotel somebody already stays at is "next"
 /// only when nothing else is left: it began first, and would hide every visit until they check out.
 /// [after] is left out: it is on already.
+/// Within a day what has a time comes before what can be done at any time, and a train at two in the night still belongs to the evening before
+/// (the server's state._next).
 TripItem? nextItem(List<TripItem> items, DateTime now, {TripItem? after}) {
   TripItem? next, stay;
+  DateTime meant(DateTime t) => DateTime(t.year, t.month, t.day - (t.hour < 4 ? 1 : 0));
+  final today = meant(now);
+  int order(TripItem a, TripItem b) {
+    final s = tripTime(a.start)!, t = tripTime(b.start)!;
+    DateTime day(TripItem it, DateTime x) {
+      final d = hasClock(it.start) ? meant(x) : x;
+      return d.isBefore(today) ? today : d;
+    }
+
+    final byDay = day(a, s).compareTo(day(b, t));
+    if (byDay != 0) return byDay;
+    final timed = (hasClock(a.start) ? 0 : 1) - (hasClock(b.start) ? 0 : 1);
+    return timed != 0 ? timed : s.compareTo(t);
+  }
+
   for (final it in items) {
     final s = tripTime(it.start), end = itemEnd(it);
     if (it.isTown || it.mark != null || s == null || end == null || end.isBefore(now) || it.id == after?.id) continue;
     if (it.kind == ItemKind.stay && s.isBefore(now)) {
       stay ??= it;
-    } else if (next == null || s.isBefore(tripTime(next.start)!)) {
+    } else if (next == null || order(it, next) < 0) {
       next = it;
     }
   }

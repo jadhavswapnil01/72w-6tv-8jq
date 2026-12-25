@@ -361,6 +361,9 @@ def _another_time(text: str, plan: Plan) -> bool:
     return not told & trip
 
 
+_SAYS_NOTHING = re.compile(r"\b(?:during|within|in) (?:its |the |their )?(?:operating|opening|daily|visiting|working|open|business) hours\b", re.I)
+
+
 async def tips(s: AsyncSession, plan: Plan, found: list[dict]) -> list[dict]:
     """Guide-backed tips per item (cached by plan and facts); empty without a guide or a model."""
     from ..llm import LLMError, run_json
@@ -386,7 +389,8 @@ async def tips(s: AsyncSession, plan: Plan, found: list[dict]) -> list[dict]:
     out = []
     for t in res.data.tips:
         cited = [i for i in t.fact_ids if i in ids]
-        if not cited or (t.item != "trip" and t.item not in items) or _another_time(f"{t.title}. {t.line}", plan):
+        if not cited or (t.item != "trip" and t.item not in items) or _another_time(f"{t.title}. {t.line}", plan) \
+                or _SAYS_NOTHING.search(t.title) and not re.search(r"\d", t.title + t.line):
             continue
         out.append(_sug(t.item, "tip", t.icon if t.icon.replace("_", "").isalnum() else "lightbulb",
                         t.title.strip(), t.line.strip(), "info", facts=cited[:4]))

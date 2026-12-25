@@ -24,13 +24,15 @@ class PhotoEditor {
     return out;
   }
 
-  /// Takes or picks one photo and opens it in the editor. Backing out of the editor keeps the photo as taken.
+  /// Takes or picks one photo and opens it in the editor. Backing out of the editor keeps the photo as taken. Without [touchUp] it comes as it
+  /// is: a ticket or a poster is there to be read, not to be made beautiful.
   static Future<String?> pick(
     BuildContext context,
     ImageSource source, {
     int imageQuality = 88,
     double maxWidth = 2400,
     CameraDevice camera = CameraDevice.rear,
+    bool touchUp = true,
   }) async {
     final x = await ImagePicker().pickImage(
       source: source,
@@ -39,12 +41,14 @@ class PhotoEditor {
       preferredCameraDevice: camera,
     );
     if (x == null || !context.mounted) return null;
+    if (!touchUp) return x.path;
     return await edit(context, x.path) ?? x.path;
   }
 
   /// Several photos from the gallery, each opened in the editor in turn.
-  static Future<List<String>> pickMany(BuildContext context, {int limit = 10, int imageQuality = 85}) async {
+  static Future<List<String>> pickMany(BuildContext context, {int limit = 10, int imageQuality = 85, bool touchUp = true}) async {
     final xs = await ImagePicker().pickMultiImage(imageQuality: imageQuality, maxWidth: 2400, limit: limit);
+    if (!touchUp) return [for (final x in xs) x.path];
     final out = <String>[];
     for (final x in xs) {
       if (!context.mounted) break;

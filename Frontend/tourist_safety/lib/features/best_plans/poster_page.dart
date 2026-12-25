@@ -27,7 +27,7 @@ import 'offer_card.dart';
 
 /// Takes the photo, then opens the page that reads it. Small print needs a large picture.
 Future<void> readPoster(BuildContext context, {PlanTown? town}) async {
-  final photo = await pickPhotoForSaarthi(context, maxWidth: 2000, quality: 88);
+  final photo = await pickPhotoForSaarthi(context, maxWidth: 2000, quality: 88, touchUp: false);
   if (photo == null || !context.mounted) return;
   await Navigator.of(context).push<void>(
     MaterialPageRoute(
@@ -86,7 +86,7 @@ class _PosterPageState extends State<PosterPage> {
   }
 
   Future<void> _another() async {
-    final photo = await pickPhotoForSaarthi(context, maxWidth: 2000, quality: 88);
+    final photo = await pickPhotoForSaarthi(context, maxWidth: 2000, quality: 88, touchUp: false);
     if (photo == null || !mounted) return;
     _photo = photo;
     await _look();

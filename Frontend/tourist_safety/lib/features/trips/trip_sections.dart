@@ -213,6 +213,9 @@ TripSections sectionsOf(List<TripItem> items, DateTime now, {MeState? me}) {
   final leg = me.leg, place = me.place;
   return (
     now: me.phase == MePhase.journey && leg?.state == 'on' ? find(leg!.item) : (place?.since != null && !place!.near ? find(place.item) : null),
-    next: find(me.next?.item),
+    next: switch (find(me.next?.item)) {
+      final n? when !n.isTown => n, // a town is where they are, not something to go to next
+      _ => null,
+    },
   );
 }

@@ -489,7 +489,8 @@ class _Numbers extends StatelessWidget {
     final tiles = [
       if (km > 0) (Iconsax.routing, '${km.toStringAsFixed(km < 10 ? 1 : 0)} km', 'in all'),
       if (day.travel > 0) (Iconsax.clock, lengthOf(day.travel), 'on the way'),
-      if (cost > 0) (Iconsax.ticket, '₹${NumberFormat.decimalPattern('en_IN').format(cost)}', 'tickets'),
+      // Only what is known is added up: with places of unknown price it is no total.
+      if (cost > 0) (Iconsax.ticket, '${day.allPriced ? '' : 'from '}₹${NumberFormat.decimalPattern('en_IN').format(cost)}', 'tickets'),
     ];
     if (tiles.isEmpty) return const SizedBox(height: AppSpacing.md);
     return Padding(

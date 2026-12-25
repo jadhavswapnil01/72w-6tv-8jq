@@ -104,6 +104,14 @@ def test_a_waitlisted_ticket_is_not_a_journey_while_the_phone_is_still_in_town()
     assert s.phase != "journey" and s.ask[0].kind == "ticket"
 
 
+def test_a_train_at_two_in_the_night_is_what_comes_next_this_evening():
+    p = plan(leg("ticket", ("Goa", GOA), ("Pune Junction", PUNE), "2026-12-23T10:00", "2026-12-23T20:00", mode="bus"),
+             {"id": "someday", "kind": "visit", "place": spot("Garden", OOTY), "start": "2026-12-24", "end": "2026-12-27"},
+             leg("night", ("Pune Junction", PUNE), ("Coimbatore", CBE), "2026-12-25T02:00", "2026-12-25T21:00"))
+    s = state(p, at_(off(PUNE, 2500), "24T09:00", "24T19:50", 15), "24T19:50", town=Town("Pune", *PUNE))
+    assert s.next.item == "night" and s.next.leave_by and not [a for a in s.ask if a.kind in ("stay", "sleeps_here")]
+
+
 def test_a_phone_that_is_off_on_the_train():
     p = plan(leg("t", ("Pune Junction", PUNE), ("Madgaon", GOA), "2026-12-24T08:00", "2026-12-24T17:00"))
     seen = way(off(PUNE, 6000), PUNE, "24T07:00", "24T07:25") + at_(PUNE, "24T07:28", "24T07:50", 4)

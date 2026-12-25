@@ -25,7 +25,7 @@ from ..plans import draft
 from ..plans.day import Stop
 from ..plans.when import MOST_DAYS, When, pace_of, time_of_one, when_of
 from ..plans.when import wishes as wishes_of
-from ..trips.plan import Item, Plan, Spot, moment, town_at
+from ..trips.plan import Item, Plan, Spot, has_time, moment, town_at
 from ..trips.towns import day_towns
 from . import blocks, whereabouts
 
@@ -446,6 +446,18 @@ def makes_way(last: Optional[dict], r: Reading, now: datetime) -> list[str]:
     return list(dict.fromkeys([*(i for d in last.get("days") or [last] for i in d.get("replaces") or []), *left]))
 
 
+def _same_sight(a: Item, b: Item) -> bool:
+    x, y = a.place, b.place
+    if x is None or y is None:
+        return False
+    if x.place_id and x.place_id == y.place_id:
+        return True
+    if None in (x.lat, x.lng, y.lat, y.lng) or (far := km(x.lat, x.lng, y.lat, y.lng)) > 0.25:
+        return False
+    p, q = set(re.findall(r"\w+", x.name.lower())), set(re.findall(r"\w+", y.name.lower()))
+    return far <= 0.1 or 2 * len(p & q) >= max(len(p), len(q))
+
+
 def into_trip(items: Iterable[Item], card: dict, now: datetime) -> list[Item]:
     """Their trip with this plan in it, and without what it leaves out. An earlier plan for these days, and the days this one has
     moved from, go as far as they have not begun."""
@@ -453,6 +465,8 @@ def into_trip(items: Iterable[Item], card: dict, now: datetime) -> list[Item]:
     gone, way = {i.id for i in new} | {x.get("item_id") for d in days for x in d.get("instead") or []}, {i for d in days for i in d.get("replaces") or []}
 
     def goes(it: Item) -> bool:
+        if it.sight and not has_time(it.start) and it.state is None and any(_same_sight(it, n) for n in new):
+            return True                                  # the must-see without a time has got one
         return it.id in gone or (it.id in way or bool(old) and it.id.startswith(old)) and (it.start or "9") > now.isoformat()[:16]
     return [it for it in items if not goes(it)] + new
 

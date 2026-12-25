@@ -187,7 +187,10 @@ def called(t: Trip) -> str:
     top = [names[k] for k, _ in nights.most_common()]
     if not top:
         return f"Trip in {t.start:%B}" if t.start else "Your trip"
-    return top[0] if len(top) == 1 else (f"{top[0]} and {top[1]}" if len(top) == 2 else f"{top[0]}, {top[1]} and {len(top) - 2} more")
+    if len(top) < 3:
+        return " and ".join(top)
+    # A name, not a count: it must not change with every place that comes in, and it has to fit into the bar.
+    return f"{top[0]}, {top[1]} and more"
 
 
 def line(t: Trip, now: datetime, state: Optional[str] = None) -> dict:

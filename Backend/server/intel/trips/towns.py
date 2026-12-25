@@ -166,7 +166,7 @@ def settle(old: Optional[Plan], new: Plan) -> list[dict]:
     return follow(new) if booked(new) - booked(old) else []
 
 
-def _aboard(it: Item, night: date) -> bool:
+def aboard(it: Item, night: date) -> bool:
     """On the way that night, or up for a train at two."""
     leaves, early = at(it.start, 8), datetime.combine(night + timedelta(days=1), time(5))
     if not has_time(it.start):
@@ -221,7 +221,7 @@ def open_nights(items: list[Item]) -> list[date]:
     out = []
     for n in range((days[-1] - days[0]).days):
         night = days[0] + timedelta(days=n)
-        if any(a <= night < b or a == night for a, b in beds) or any(_aboard(it, night) for it in ways):
+        if any(a <= night < b or a == night for a, b in beds) or any(aboard(it, night) for it in ways):
             continue
         out.append(night)
     return out
