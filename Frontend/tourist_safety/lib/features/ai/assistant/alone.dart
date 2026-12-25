@@ -97,14 +97,16 @@ Future<Alone?> answerAlone(
 }) async {
   final r = await (reader ?? PhoneReader.instance).read(said, before: before);
   if (_danger.hasMatch(said) || (r?.inDanger ?? false)) return _urgent(said, language, tools);
+  // Where the Reader is not sure, or not here, the words decide.
   final what = r?.what;
-  if (what == 'near' || r == null && _around.hasMatch(said)) {
-    // The Reader knows the kind in every language; the words know it where it is not sure.
-    if (NearKind.of(r?.kind) ?? kindSaid(said) case final kind?) return _near(kind, language, hasModel, tools);
+  if (what == 'near' || what == null && _around.hasMatch(said)) {
+    // It knows the kind in every language, but was taught before these two were added.
+    final told = kindSaid(said), kind = told == NearKind.view || told == NearKind.market ? told : NearKind.of(r?.kind) ?? told;
+    if (kind != null) return _near(kind, language, hasModel, tools);
   }
   if (hasModel) return null;
-  if (what == 'trip' || r == null && _trip.hasMatch(said)) return _tripNow(language, tools);
-  if (what == 'safety' || r == null && _safe.hasMatch(said)) return _safeHere(language, tools);
+  if (what == 'trip' || what == null && _trip.hasMatch(said)) return _tripNow(language, tools);
+  if (what == 'safety' || what == null && _safe.hasMatch(said)) return _safeHere(language, tools);
   // The numbers to call and how to set a reminder are said by the router.
   if (StaticAnswers.match(said) != null || remindHint(said) != null) return null;
   return what == null || const {'fact', 'idea', 'plan', 'near', 'way'}.contains(what) ? _guide(said, language, tools) : null;

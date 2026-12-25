@@ -34,6 +34,7 @@ RADIO = {"GSM": "gsm", "UMTS": "wcdma", "LTE": "lte", "NR": "nr"}   # CDMA and N
 MCCS = {404, 405, 406}
 DAY_CREDITS = int(os.getenv("OPENCELLID_DAILY", "900"))             # of the 1,000 a day, some kept for retries
 BOXES_PER_TICK = 60                                                 # each box takes 1 to 12 requests
+RING = 9                                                           # so many boxes of a town are its middle, about 6 x 6 km
 BOX_KM = 1.9                                                       # 1.9 x 1.9 km stays under 4 km^2
 MAX_SIDE_KM = 26.0                                                 # a metro's bbox is cut to its centre
 PAGES = 12                                                         # 600 towers in one box at most
@@ -114,13 +115,26 @@ def _day() -> str:
     return datetime.now(timezone.utc).strftime("%Y%m%d")
 
 
-async def _credit() -> bool:
-    """One request of today's allowance; False once it is used up."""
-    return await cache.incr_window(f"intel:cells:credits:{_day()}", 26 * 3600) <= DAY_CREDITS
+async def _credit(asked: bool = False) -> bool:
+    """One request of today's allowance; False once it is used up. A quarter is kept for the towers phones ask for ([asked])."""
+    r, key = cache.redis(), f"intel:cells:credits:{_day()}"
+    if await r.exists("intel:cells:shut"):
+        return False
+    most = int(await r.get("intel:cells:allowance") or DAY_CREDITS)
+    if int(await r.get(key) or 0) >= (most if asked else most * 3 // 4):
+        return False
+    await cache.incr_window(key, 26 * 3600)
+    return True
 
 
 async def _used_up() -> None:
-    await cache.redis().set(f"intel:cells:credits:{_day()}", DAY_CREDITS + 1, ex=26 * 3600)
+    """They say it is enough for today. How many requests that were is written nowhere, nor when their day begins: the number is
+    remembered, and it is tried again after three hours."""
+    r = cache.redis()
+    used = int(await r.get(f"intel:cells:credits:{_day()}") or 0)
+    await r.set("intel:cells:shut", 1, ex=3 * 3600)
+    if used >= 60:
+        await r.set("intel:cells:allowance", used, ex=14 * 86400)
 
 
 class _Stop(Exception):
@@ -182,7 +196,7 @@ async def ask(keys: list[str]) -> list[dict]:
                 todo.append(k)
             if len(todo) == AT_ONCE:
                 break
-        todo = [k for k in todo if await cache.incr_window(f"intel:cells:asked:{_day()}", 26 * 3600) <= ASKED_CREDITS and await _credit()]
+        todo = [k for k in todo if await cache.incr_window(f"intel:cells:asked:{_day()}", 26 * 3600) <= ASKED_CREDITS and await _credit(asked=True)]
         for found in await asyncio.gather(*(_one(token, k) for k in todo), return_exceptions=True):
             if isinstance(found, list):
                 out += found
@@ -200,7 +214,8 @@ async def _cities() -> list[City]:
 
 
 async def tick() -> dict:
-    """Beat: up to 60 boxes on the cities that need towers most. Idle without OPENCELLID_TOKEN."""
+    """Beat: up to 60 boxes on the cities that need towers most, the middle of each before the outskirts of any.
+    Idle without OPENCELLID_TOKEN."""
     token = os.getenv("OPENCELLID_TOKEN", "").strip()
     if not token:
         return {}
@@ -209,8 +224,8 @@ async def tick() -> dict:
         return {"skipped": "running"}
     stats = {"boxes": 0, "towers": 0, "cities": []}
     try:
-        used = 0
-        for city in await _cities():
+        plan = []
+        for n, city in enumerate(await _cities()):
             b = city.bbox or []
             if len(b) == 4:
                 south, west, north, east = b
@@ -219,25 +234,21 @@ async def tick() -> dict:
                 south, west, north, east = city.lat - d, city.lng - d * 1.1, city.lat + d, city.lng + d * 1.1
             done_key = f"intel:cells:done:{city.id}"
             done = {x.decode() if isinstance(x, bytes) else x for x in await r.smembers(done_key)}
-            todo = [(i, bx) for i, bx in enumerate(boxes(south, west, north, east, city.lat, city.lng))
-                    if str(i) not in done]
-            if not todo:
-                continue
-            stats["cities"].append(city.name)
-            for i, bx in todo:
-                if used >= BOXES_PER_TICK:
-                    return stats
-                try:
-                    stats["towers"] += await _box(token, bx)
-                except _Stop as stop:
-                    stats["stopped"] = str(stop)
-                    logger.info("cells: %s", stop)
-                    return stats
-                used += 1
-                stats["boxes"] += 1
-                await r.sadd(done_key, str(i))
-                if await r.ttl(done_key) < 0:
-                    await r.expire(done_key, REFRESH_DAYS * 86400)
+            plan += [(i // RING, n, i, bx, city.name, done_key)
+                     for i, bx in enumerate(boxes(south, west, north, east, city.lat, city.lng)) if str(i) not in done]
+        for _, _, i, bx, name, done_key in sorted(plan, key=lambda x: x[:3])[:BOXES_PER_TICK]:
+            try:
+                stats["towers"] += await _box(token, bx)
+            except _Stop as stop:
+                stats["stopped"] = str(stop)
+                logger.info("cells: %s", stop)
+                return stats
+            stats["boxes"] += 1
+            if name not in stats["cities"]:
+                stats["cities"].append(name)
+            await r.sadd(done_key, str(i))
+            if await r.ttl(done_key) < 0:
+                await r.expire(done_key, REFRESH_DAYS * 86400)
         return stats
     except Exception as exc:  # noqa: BLE001 - next tick goes on from the boxes already done
         logger.warning("cells: loading stopped (%s)", type(exc).__name__)      # its text may hold the address, with the key
@@ -245,4 +256,4 @@ async def tick() -> dict:
     finally:
         await r.delete("intel:cells:tick")
         if stats["towers"]:
-            logger.info("cells: %s towers in %s boxes (%s)", stats["towers"], stats["boxes"], ", ".join(stats["cities"]))
+            logger.info("cells: %s towers in %s boxes of %s towns", stats["towers"], stats["boxes"], len(stats["cities"]))
