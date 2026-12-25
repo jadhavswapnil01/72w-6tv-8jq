@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
@@ -22,8 +23,9 @@ from ..cities import km
 from ..common import cache
 from ..models import City, Fact, Place
 from ..rail.rules import chart_times
-from .plan import (MODES, OWN, SPEED, Item, Plan, at, day_of, gap_hours, has_time, when_text)
+from .plan import (MODES, OWN, SPEED, Item, Plan, arrives, at, day_of, gap_hours, has_time, when_text)
 from .split import split
+from .towns import open_nights, sleeps
 
 logger = logging.getLogger(__name__)
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -52,12 +54,33 @@ def _clock(v: str) -> str:
 
 # ------------------------------------------------------------------------------------------------- checks
 
+def _on_the_way(items: list[Item]) -> tuple[list[dict], set[str]]:
+    """What is planned while they sit in a train or a bus. Several things of one journey are one matter; also where the ticket does not say
+    when it arrives. Returns the rows and which journeys they are about."""
+    out, told = [], set()
+    for leg in items:
+        if leg.kind != "travel" or leg.status == "cancelled" or not has_time(leg.start) or (there := arrives(leg)) is None:
+            continue
+        a, b = at(leg.start), there - timedelta(minutes=0 if has_time(leg.end) else 30)
+        hit = [it for it in items if it.sight and not it.state and it.status != "cancelled" and has_time(it.start) and a < at(it.start) < b]
+        if not hit or len(hit) == 1 and has_time(leg.end) and has_time(hit[0].end):
+            continue
+        told.add(leg.id)
+        till = f"{_clock_at(there) if has_time(leg.end) else 'about ' + _clock_at(_half(there))}{f' on {there:%a} {there.day} {there:%b}' if there.date() != a.date() else ''}"
+        what = hit[0].label() if len(hit) == 1 else f"{len(hit)} places"
+        out.append(_sug(leg.id, "clash", "event_busy", f"{what} while you are on the {MODES[leg.mode or 'other'][0].lower()}",
+                        f"{leg.label()} arrives {till}", "warn",
+                        {"kind": "ask", "text": f"On {a:%a} {a.day} {a:%b} I am on the way until {till} ({leg.label()}). Move what is planned meanwhile "
+                                                "to a time when I am there, or take it out"}))
+    return out, told
+
+
 def _clashes(items: list[Item]) -> list[dict]:
-    out = []
+    out, told = _on_the_way(items)
     timed = [it for it in items if has_time(it.start) and has_time(it.end)]
     for i, a in enumerate(timed):
         for b in timed[i + 1:]:
-            if a.kind == "stay" or b.kind == "stay":
+            if a.kind == "stay" or b.kind == "stay" or a.id in told or b.id in told:
                 continue
             if at(a.start) < at(b.end) and at(b.start) < at(a.end):
                 late = b if at(b.start) >= at(a.start) else a
@@ -71,7 +94,7 @@ def _clashes(items: list[Item]) -> list[dict]:
 def _connections(items: list[Item]) -> list[dict]:
     """Between one thing and the next: is there time to get from here to there, the way the traveller goes?"""
     out = []
-    seq = [it for it in items if it.kind != "stay"]
+    seq = [it for it in items if it.kind != "stay" and not it.town]
     for a, b in zip(seq, seq[1:]):
         end_a = a.end if a.kind != "travel" else a.end
         start_b = b.start
@@ -100,67 +123,42 @@ def _connections(items: list[Item]) -> list[dict]:
     return out
 
 
+def _half(t: datetime) -> datetime:
+    """To the half hour: what is only reckoned is not said to the minute."""
+    return t.replace(minute=0) + timedelta(minutes=30 * round(t.minute / 30))
+
+
 def _clock_at(t: datetime) -> str:
     return t.strftime("%I:%M %p").lstrip("0").lower()
 
 
-def _where_on(items: list[Item], night: date) -> Optional[tuple[str, Optional[str]]]:
-    """(city, item id) where the traveller sleeps on [night]: where the next morning starts, else where the
-    evening ends (the last thing before 21:00)."""
-    morning = [it for it in items if day_of(it.start) == night + timedelta(days=1) and it.kind != "stay"]
-    if morning:
-        first = morning[0]
-        sp = first.origin if first.kind == "travel" else first.place
-        if sp is not None and (sp.city or sp.name):
-            return (sp.city or sp.name, first.id)
-    eve = datetime.combine(night, datetime.min.time()).replace(hour=21)
-    last = None
-    for it in items:
-        t = at(it.end or it.start, 12) if it.kind != "stay" else at(it.start, 14)
-        if t and t <= eve:
-            last = it
-    if last is None:
-        return None
-    sp = last.spot()
-    return ((sp.city or sp.name) if sp else None, last.id)
-
-
 def _nights(items: list[Item]) -> list[dict]:
-    """Nights in the middle of the trip with no stay and not spent on an overnight train, bus or flight."""
-    days = sorted({d for it in items for d in (day_of(it.start), day_of(it.end)) if d})
-    if len(days) < 2 or not any(it.kind in ("stay", "visit") for it in items):
+    """Nights in the middle of the trip with no stay and not spent on the way."""
+    if not any(it.kind != "travel" for it in items):
         return []
-    covered: set[date] = set()
-    for it in items:
-        a, b = day_of(it.start), day_of(it.end)
-        if it.kind == "stay" and a:
-            for n in range(max(1, ((b or a) - a).days)):
-                covered.add(a + timedelta(days=n))
-        if it.kind == "travel" and a and b and b > a:
-            covered.add(a)                 # overnight on board
-    last_leg_day = max((day_of(it.start) for it in items if it.kind == "travel" and day_of(it.start)), default=None)
-    gaps: list[tuple[date, str, Optional[str]]] = []
-    for night in (days[0] + timedelta(days=n) for n in range((days[-1] - days[0]).days)):
-        if night in covered or (last_leg_day and night >= last_leg_day and night == days[-1]):
-            continue
-        where = _where_on(items, night)
-        if where and where[0]:
-            gaps.append((night, where[0], where[1]))
-    out = []
-    i = 0
+    gaps = [(night, *where) for night in open_nights(items) if (where := sleeps(items, night))]
+    out, i = [], 0
     while i < len(gaps):
         j = i
         while j + 1 < len(gaps) and gaps[j + 1][1] == gaps[i][1] and gaps[j + 1][0] == gaps[j][0] + timedelta(days=1):
             j += 1
         first, last, city = gaps[i][0], gaps[j][0], gaps[i][1]
-        span = first.strftime("%d %b").lstrip("0") if first == last else \
-            f"{first.strftime('%d').lstrip('0')}–{last.strftime('%d %b').lstrip('0')}"
+        span = f"{first.day} {first:%b}" if first == last else f"{first.day}–{last.day} {last:%b}" if first.month == last.month else \
+            f"{first.day} {first:%b} – {last.day} {last:%b}"
         out.append(_sug(gaps[i][2] or "trip", "gap", "hotel", f"No stay booked in {city}",
                         f"Night{'s' if j > i else ''} of {span}", "warn",
                         {"kind": "add_stay", "city": city, "start": first.isoformat(),
                          "end": (last + timedelta(days=1)).isoformat()}))
         i = j + 1
     return out
+
+
+def _backwards(items: list[Item]) -> list[dict]:
+    """A journey that ends before it begins: a slip of the date nearly always."""
+    return [_sug(it.id, "clash", "event_busy", "Arrives before it leaves", f"Leaves {when_text(it.start)}, arrives {when_text(it.end)}", "warn",
+                 {"kind": "edit", "item": it.id})
+            for it in items if it.kind == "travel" and it.start and it.end
+            and (at(it.end) < at(it.start) if has_time(it.start) and has_time(it.end) else day_of(it.end) < day_of(it.start))]
 
 
 def _night_arrivals(items: list[Item]) -> list[dict]:
@@ -256,7 +254,7 @@ async def _zones(s: AsyncSession, items: list[Item], now: datetime) -> list[dict
 async def checks(s: AsyncSession, plan: Plan, now: Optional[datetime] = None) -> list[dict]:
     now = now or datetime.now(timezone.utc)
     items = plan.items
-    out = _clashes(items) + _night_arrivals(items) + _tickets(items) + _unplaced(items)
+    out = _backwards(items) + _clashes(items) + _night_arrivals(items) + _tickets(items) + _unplaced(items)
     for t in split(plan, now.astimezone(IST).replace(tzinfo=None)):               # between two trips they are at home
         out += _connections(t.items) + _nights(t.items)
     try:
@@ -294,8 +292,8 @@ the few that change what this traveller should do for a specific item of their p
 - one line of at most 20 words with the detail (numbers, times, where), no greetings, no filler,
 - the item id it belongs to (or "trip" for the whole trip), an icon name, and the ids of the facts it rests on.
 Prefer: rules and permits for their own vehicle, how to get from the station or airport at their arrival time,
-scams at their arrival point, a sight's best time or closing day, tickets to book ahead. Skip what the checks
-already say and anything generic. At most 2 tips per item and 10 in all. Only use the facts given.
+scams at their arrival point, a sight's best time or closing day, tickets to book ahead. The trip has dates: a fair,
+a festival, a season or a rule of other months is no tip. Skip what the checks already say and anything generic. At most 2 tips per item and 10 in all. Only use the facts given.
 Icons: directions_car, two_wheeler, train, flight, directions_bus, local_taxi, confirmation_number, schedule,
 payments, warning, gpp_maybe, nights_stay, landscape, museum, temple_hindu, checkroom, lightbulb."""
 
@@ -345,6 +343,27 @@ async def _tip_facts(s: AsyncSession, plan: Plan) -> list[Fact]:
     return out[:80]
 
 
+_MONTH = re.compile(r"\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may(?=\s*(?:\d|to\b|and\b|[-–,.]|$))|june?|july?|aug(?:ust)?|sept?(?:ember)?|"
+                    r"oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b", re.I)
+_MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+
+
+def _another_time(text: str, plan: Plan) -> bool:
+    """It speaks of months in which this trip is not: a flower show in January is no help in December."""
+    trip = {d.month for it in plan.items for d in (day_of(it.start), day_of(it.end)) if d}
+    named = [(m, _MONTHS.index(m.group(1)[:3].lower()) + 1) for m in _MONTH.finditer(text)]
+    if not trip or not named:
+        return False
+    told = {n for _, n in named}
+    for (a, x), (b, y) in zip(named, named[1:]):
+        if re.fullmatch(r"[\s\d]*(?:to|till|until|through|-|–)[\s\d]*", text[a.end():b.start()], re.I):
+            told |= {(x - 1 + k) % 12 + 1 for k in range((y - x) % 12 + 1)}
+    return not told & trip
+
+
+_SAYS_NOTHING = re.compile(r"\b(?:during|within|in) (?:its |the |their )?(?:operating|opening|daily|visiting|working|open|business) hours\b", re.I)
+
+
 async def tips(s: AsyncSession, plan: Plan, found: list[dict]) -> list[dict]:
     """Guide-backed tips per item (cached by plan and facts); empty without a guide or a model."""
     from ..llm import LLMError, run_json
@@ -370,7 +389,8 @@ async def tips(s: AsyncSession, plan: Plan, found: list[dict]) -> list[dict]:
     out = []
     for t in res.data.tips:
         cited = [i for i in t.fact_ids if i in ids]
-        if not cited or (t.item != "trip" and t.item not in items):
+        if not cited or (t.item != "trip" and t.item not in items) or _another_time(f"{t.title}. {t.line}", plan) \
+                or _SAYS_NOTHING.search(t.title) and not re.search(r"\d", t.title + t.line):
             continue
         out.append(_sug(t.item, "tip", t.icon if t.icon.replace("_", "").isalnum() else "lightbulb",
                         t.title.strip(), t.line.strip(), "info", facts=cited[:4]))

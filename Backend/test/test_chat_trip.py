@@ -63,7 +63,7 @@ async def test_the_chat_reads_and_changes_the_trip_of_the_person_writing(monkeyp
     assert "Jodhpur Junction" in got["plan"] and "seat B2, 34" in got["plan"]
     got = await _in_chat(monkeypatch, traveller, {"use_trip": True}, "trip_change", {
         "summary": "Leave later", "changes": [{"op": "update", "id": "t1", "start": "2027-02-11T23:45"}]})
-    assert got["preview_shown"] and got["changes"] == ["update Train 14899 to Jodhpur Junction"]
+    assert got["preview_shown"] and got["changes"] == ["update Train 14899 to Jodhpur"]
 
 
 @pytest.mark.asyncio

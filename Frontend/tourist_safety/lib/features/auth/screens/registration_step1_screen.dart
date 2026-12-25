@@ -56,7 +56,6 @@ class _RegistrationStep1ScreenState extends State<RegistrationStep1Screen>
 
   String? _selectedGender;
   String? _selectedAgeGroup;
-  String? _selectedTourType;
   String? _selectedNationality;
 
   final List<String> _genders = [
@@ -73,7 +72,6 @@ class _RegistrationStep1ScreenState extends State<RegistrationStep1Screen>
     '56-65',
     '65+',
   ];
-  final List<String> _tourTypes = ['Individual', 'Family', 'Tour Operator'];
   final List<String> _nationalities = [
     'Indian',
     'American',
@@ -96,7 +94,6 @@ class _RegistrationStep1ScreenState extends State<RegistrationStep1Screen>
 
     _selectedGender = widget.userModel.gender;
     _selectedAgeGroup = widget.userModel.ageGroup;
-    _selectedTourType = widget.userModel.tourType;
     _selectedNationality = widget.userModel.nationality;
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -239,7 +236,6 @@ class _RegistrationStep1ScreenState extends State<RegistrationStep1Screen>
     if (_showAdditionalFields) {
       return _selectedGender != null &&
           _selectedAgeGroup != null &&
-          _selectedTourType != null &&
           _selectedNationality != null;
     }
     return true;
@@ -333,7 +329,6 @@ class _RegistrationStep1ScreenState extends State<RegistrationStep1Screen>
     widget.userModel.profileImagePath = _selectedImage?.path;
     widget.userModel.gender = _selectedGender;
     widget.userModel.ageGroup = _selectedAgeGroup;
-    widget.userModel.tourType = _selectedTourType;
     widget.userModel.nationality = _selectedNationality;
 
     widget.onNext();
@@ -415,19 +410,6 @@ class _RegistrationStep1ScreenState extends State<RegistrationStep1Screen>
                                       onChanged: (value) {
                                         setState(
                                           () => _selectedAgeGroup = value,
-                                        );
-                                        _checkBasicFieldsCompletion();
-                                      },
-                                    ),
-                                    const SizedBox(height: 16.0),
-                                    _buildDropdownField(
-                                      hint: 'Travelling as',
-                                      icon: Iconsax.people,
-                                      value: _selectedTourType,
-                                      items: _tourTypes,
-                                      onChanged: (value) {
-                                        setState(
-                                          () => _selectedTourType = value,
                                         );
                                         _checkBasicFieldsCompletion();
                                       },

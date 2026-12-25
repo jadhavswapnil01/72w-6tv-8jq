@@ -115,7 +115,7 @@ class MemoriesPart extends StatelessWidget {
                     },
                     ?dayCities(its),
                   ].join('  ·  '),
-            end: d == null || behind.length < 2 || !its.any((i) => i.kind == ItemKind.visit)
+            end: d == null || behind.length < 2 || !its.any((i) => i.isSight)
                 ? null
                 : FlexSign(args: () => show(d), label: 'Show this day'),
           ),
@@ -143,11 +143,11 @@ class _Day extends StatelessWidget {
   Widget build(BuildContext context) {
     final places = [
           for (final i in items)
-            if (i.kind == ItemKind.visit) i,
+            if (i.isSight) i,
         ],
         rest = [
           for (final i in items)
-            if (i.kind != ItemKind.visit) i,
+            if (!i.isSight) i,
         ];
     final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0);
     return Column(

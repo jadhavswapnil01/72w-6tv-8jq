@@ -4,8 +4,10 @@ The picture itself is never kept. What was read lies sealed for two hours; share
 who sent it."""
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
+import logging
 import secrets
 from datetime import datetime
 from typing import Optional
@@ -13,11 +15,28 @@ from typing import Optional
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..cities import km
 from ..common import kept
 from ..models import City, PlanSource
 from . import best, read
+from .draft import AROUND_KM
 
+logger = logging.getLogger(__name__)
 KIND, KEEP_S = "poster", 2 * 3600
+
+
+async def _find(s: AsyncSession, city: City, stops: list) -> None:
+    """What the guide does not have: the map may. A tour goes to ten places, and the day somebody makes of it should have them all."""
+    from ..trips import places
+    from ..trips.plan import Spot
+    try:
+        async with asyncio.timeout(8):
+            for x in stops:
+                at = await places.resolve(s, Spot(name=x.name, city=city.name), "visit")
+                if at.lat is not None and km(at.lat, at.lng, city.lat, city.lng) <= AROUND_KM and km(at.lat, at.lng, city.lat, city.lng) > 0.05:
+                    x.place_id, x.lat, x.lng = at.place_id, at.lat, at.lng
+    except Exception as exc:  # noqa: BLE001 - then they are named, but not on the map
+        logger.info("poster: places not looked up: %s", type(exc).__name__)
 
 
 async def look(s: AsyncSession, uid: str, photos: list[bytes], near: Optional[City], town_of, now: datetime) -> dict:
@@ -28,7 +47,10 @@ async def look(s: AsyncSession, uid: str, photos: list[bytes], near: Optional[Ci
     names = [city.name, *(city.aliases or [])] if city else [x.town]
     got = read.checked(x, page, await best.sights(s, city) if city else [], names, now.date(), seen=True)
     if not got.offers:
+        logger.info("poster: nothing read (%s), %d offers seen", got.why, len(x.offers))
         return {"id": None, "offers": []}
+    if city is not None:
+        await _find(s, city, [stop for o in got.offers for stop in o.stops if stop.place_id is None][:12])
     data = {"uid": uid, "city_id": city.id if city else None, "town": city.name if city else x.town[:80], "seen_on": now.date().isoformat(),
             "offers": [o.model_dump(mode="json", exclude_none=True) for o in got.offers], "contact": got.contact.model_dump(mode="json", exclude_none=True) if got.contact else None}
     token = secrets.token_hex(12)

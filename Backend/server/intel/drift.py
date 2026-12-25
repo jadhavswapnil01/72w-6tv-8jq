@@ -50,7 +50,7 @@ def clock(t: datetime) -> str:
 
 
 def timed_visits(plan: Plan, day: date) -> list[Item]:
-    out = [it for it in plan.items if it.kind == "visit" and has_time(it.start) and day_of(it.start) == day
+    out = [it for it in plan.items if it.sight and has_time(it.start) and day_of(it.start) == day
            and _pt(it) is not None]
     return sorted(out, key=lambda it: at(it.start))
 

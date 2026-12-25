@@ -1,11 +1,11 @@
 # Notes shown in the app's "Update available" for the release that changes this file.
 # One per line: title :: detail :: icon (icons: chat sos map bluetooth shield speed battery location
 # notification assistant group health offline update). At most eight lines are used.
-Show your trip :: Fourteen templates put your photos, map and numbers together, as a story, a post or a film with your own song. Trip > Memories :: assistant
-Just ask :: "A 15 second film of today, no faces": Saarthi understands, and asks how long you can wait :: chat
-Trip book :: A page for each day with your photos, a map and your own words. Share it as a PDF, print it or save it :: offline
-Photo ideas :: For every stop: what to photograph, from where and in which light, with a camera that shows the outline :: map
-The right photo :: Saarthi sees what is on your photos and takes sharp ones with open eyes and good light. Tap one to change it :: group
-No photo of a place? :: Tap the empty spot: put a map there, or choose a free photo :: map
-No internet? :: Reminders, the nearest hospital or medical shop, your next train and help in danger now come from the phone itself :: offline
-Only yours :: Photos stay on your phone, and no place, time or camera is inside the file you share :: shield
+Your whole trip, day by day :: "Plan my trip" now makes a plan for every town on its own days, and it goes into your trip with one tap :: assistant
+Tickets set the days :: Add a train or a stay and your towns move to the days you are really there. You see before and after :: map
+Tell it as you talk :: A voice note about your trip keeps every time and price you say, and shows what Saarthi heard :: chat
+Night trains :: The evening before, Home shows when to leave, not a day that has not begun :: notification
+Journeys and stays by hand :: Overnight arrivals, nights and prices are filled in and checked :: update
+Tour posters :: Every stop finds its real place, and the plan opens on the day you are in that town :: map
+Joining is quicker :: Nothing is asked twice, and nothing is lost when the app closes in between :: group
+The first minutes :: Back goes one step back, and big downloads wait until you know your way around :: speed

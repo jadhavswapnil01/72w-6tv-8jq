@@ -70,10 +70,11 @@ class XItem(BaseModel):
     number: Optional[str] = Field(None, description="train number, flight number, bus service number")
     seat: Optional[str] = Field(None, description="class and coach/berth/seat, e.g. '3A · B2 34, 35'")
     ref: Optional[str] = Field(None, description="PNR or booking id as printed")
-    status: Optional[str] = Field(None, description="confirmed, waitlist, rac, cancelled, tentative")
+    status: Optional[str] = Field(None, description="confirmed, waitlist, rac, cancelled, tentative; waitlist when even one of the tickets waits")
     notes: Optional[str] = Field(None, max_length=200, description="only what matters later: platform, pickup")
     booked: bool = Field(False, description="a ticket or booking confirmation backs it")
-    price: Optional[float] = Field(None, description="rupees in all, as the ticket or booking says")
+    price: Optional[float] = Field(None, description="rupees in all, as the ticket or booking or the traveller says")
+    worked_out: bool = Field(False, description="nobody gave its time: it was worked out from what comes before and after")
     input: int = Field(1, description="the number of the input it mostly comes from")
 
 
@@ -87,6 +88,9 @@ class XQuestion(BaseModel):
 
 
 class Extracted(BaseModel):
+    heard: list[str] = Field(default_factory=list, max_length=40, description=(
+        "voice notes only, filled in first: everything that is said, sentence by sentence, as it is said, times and "
+        "numbers in digits; leave nothing out"))
     title: Optional[str] = Field(None, max_length=60, description="a short trip name, e.g. 'Nilgiris and Bengaluru'")
     items: list[XItem] = Field(default_factory=list, max_length=80)
     questions: list[XQuestion] = Field(default_factory=list, max_length=4)
@@ -118,19 +122,28 @@ Reading tickets:
   brackets (put the code in `code`), boarding station if different (use it as the origin), departure and arrival
   date and time, class (SL, 3A, 2A, 1A, CC, EC, 2S, 3E), coach and berth, booking status CNF = confirmed, RAC = rac,
   WL / GNWL / PQWL / RLWL / TQWL = waitlist (keep the number in seat, e.g. "3A · WL 12"), CAN = cancelled.
+  Several travellers of whom one still waits: status waitlist, and seat says who has what ("2 confirmed, 1 WL 4").
+  "Indian Railways" and "IRCTC" are no train's name: leave carrier empty rather than give them.
 - Bus ticket (KSRTC, TNSTC, SETC, redBus, private operators): operator in carrier, service or bus number, boarding
   point and time as the origin, dropping point as `to`, seat numbers.
 - Flight ticket or boarding pass: airline in carrier, flight number like "6E 512", airports with IATA codes, local
   departure and arrival times, PNR.
 - Hotel booking: hotel name and address, check-in and check-out dates and times, booking id in ref.
 - price: what was paid in all for this ticket or booking (total fare for every traveller, with fees and taxes), in
-  rupees, only when it is printed on a ticket, bill or confirmation. Another currency, "from" prices and prices in a
-  plan or a video: leave it empty. One total for two journeys on one ticket: only on the first.
+  rupees, when it is printed on a ticket, bill or confirmation, or when the traveller says what they themselves pay
+  ("bus booked, 500 per head", "hotel for 1700"): per head times the travellers when their number is known. Another
+  currency, "from" prices and prices in someone else's plan or a video: leave it empty. One total for two journeys on
+  one ticket: only on the first.
 - An overnight journey arrives the next day: when only times are printed and the arrival time is earlier than the
   departure time, the arrival is on the next day.
 
 Dates and times: YYYY-MM-DD, or YYYY-MM-DDTHH:MM in 24-hour local time as printed. Work out relative days ("Day 2",
 "Friday", "next morning") from the trip's own dates and today's date. Leave a field empty rather than guess.
+A time said without a date belongs to the day of what is told just before it: after a night train that arrives at 4, "the
+6 o'clock bus" leaves that same morning. Never drop a time that was given; when its day cannot be worked out at all, give
+the time alone, "HH:MM". A time nobody gave is left out (the day alone is enough); one you must work out has worked_out.
+Journeys go from one place to another: when only one of the two is said, leave the other empty, never give the same twice.
+The plan so far is there to compare with: never give an item of it again when no input speaks of it.
 Places: names as printed, with the city they are in. Do not invent places, times or bookings.
 Work out what you can from the inputs together (a day's order from the way it is told, a mode from "we drive", a
 stay from "back to the hotel"). Ask a question (at most 5) only when inputs disagree, or something that changes the
@@ -273,16 +286,70 @@ def _paise(rupees: Optional[float]) -> Optional[int]:
     return round(rupees * 100) if rupees and 1 <= rupees <= 10**7 else None
 
 
-def to_items(ex: Extracted, inputs: list[Input], here: Optional[dict] = None) -> list[Item]:
+_CLOCK = re.compile(r"^T?(\d{1,2}):(\d{2})(?::\d{2})?$")
+_NO_NAME = re.compile(r"^(the )?(indian railways?|irctc|railways?)$", re.I)
+
+
+def _dated(v: Optional[str], after: Optional[datetime], sure: bool) -> Optional[str]:
+    """A time without a day is the next such time after what was told before it. [after] is a day only when not [sure]."""
+    m = _CLOCK.match((v or "").strip())
+    if m is None or after is None or int(m[1]) > 23 or int(m[2]) > 59:
+        return v
+    t = after.replace(hour=int(m[1]), minute=int(m[2]), second=0, microsecond=0)
+    return (t + timedelta(days=1) if sure and t < after else t).strftime("%Y-%m-%dT%H:%M")
+
+
+def _with_days(items: list[XItem]) -> None:
+    """In the order they are told: the times that came without a day get one; where none is known the note keeps the time."""
+    from .plan import at, has_time, norm_when
+    last: Optional[datetime] = None
+    sure = False
+    for x in items:
+        x.start = _dated(x.start, last, sure)
+        begins = norm_when(x.start)
+        x.end = _dated(x.end, at(begins, 0), has_time(begins)) if begins else _dated(x.end, last, sure)
+        for v, word in ((x.start, "at"), (x.end, "until")):
+            if v and _CLOCK.match(v.strip()):
+                x.notes = "; ".join(n for n in (x.notes, f"{word} {v.strip().lstrip('T')}, day not said") if n)[:200]
+        told = norm_when(x.start) if x.kind == "stay" else norm_when(x.end) or norm_when(x.start)
+        if told:
+            last, sure = at(told, 0), has_time(told)
+
+
+def _same_spot(a: Optional[XSpot], b: Optional[XSpot]) -> bool:
+    from .towns import stem
+    n = lambda s: re.sub(r"\W", "", stem(s.name)).lower()  # noqa: E731
+    return a is not None and b is not None and n(a) == n(b) != "" and (a.address or "") == (b.address or "")
+
+
+def _foreign(it: Item, x: Optional[Input], base: Plan) -> bool:
+    """A ticket that speaks of one train has nothing to say about another one of the plan."""
+    from .plan import same_item
+    if x is None or x.kind != "pdf" or not it.number or not any(same_item(o, it) for o in base.items):
+        return False
+    words = re.sub(r"\s", "", _pdf_text(x.data))
+    return len(words) > 80 and re.sub(r"\s", "", it.number) not in words
+
+
+def to_items(ex: Extracted, inputs: list[Input], here: Optional[dict] = None, base: Optional[Plan] = None) -> list[Item]:
     out = []
+    _with_days(ex.items)
     for x in ex.items:
+        of = inputs[x.input - 1] if 0 < x.input <= len(inputs) else None
+        if x.carrier and _NO_NAME.match(x.carrier.strip()):
+            x.carrier = None
+        if x.kind == "travel" and x.mode not in ("walk", "auto", "cab") and _same_spot(x.origin, x.to):
+            x.to = None                                # "the train at that junction": where it goes was not said, and is asked
+        if x.worked_out and x.start and "T" in x.start:
+            x.notes = "; ".join(n for n in (x.notes, "Time worked out, not said") if n)[:200]
         try:
             it = Item(kind=x.kind, mode=x.mode if x.kind == "travel" else None,
                       origin=_spot(_here_spot(x.origin, here)), to=_spot(_here_spot(x.to, here)),
                       place=_spot(_here_spot(x.place, here)), start=x.start, end=x.end, carrier=x.carrier,
                       number=x.number, seat=x.seat, ref=x.ref, status=(x.status or "").lower() or None,
-                      notes=x.notes, locked=x.booked, price=_paise(x.price) if x.booked else None,
-                      source=_source(inputs[x.input - 1] if 0 < x.input <= len(inputs) else None, x.booked))
+                      notes=x.notes, locked=x.booked,
+                      price=_paise(x.price) if x.booked or of is not None and of.kind in ("text", "audio") else None,
+                      source=_source(of, x.booked))
         except Exception as exc:  # noqa: BLE001 - one unreadable item does not lose the rest
             logger.info("trip import item skipped: %s", exc)
             continue
@@ -294,6 +361,8 @@ def to_items(ex: Extracted, inputs: list[Input], here: Optional[dict] = None) ->
             it.origin, it.to = None, None
         else:
             it.place = None
+        if base is not None and _foreign(it, of, base):
+            continue
         out.append(it)
     return out
 
@@ -403,6 +472,66 @@ async def _read_part(batch: list[Unit], system: str, carry: str, note=None, hint
                            priority="interactive")).data
 
 
+_SAID_TIME = re.compile(r"\b(\d{1,2})[:.](\d{2})\b(?!\s*(?:rs|rupees|km|%))\s*([ap]\.?m\b)?|\b(\d{1,2})\s*(?:([ap]\.?m\b)|baje|bje|o'?clock)", re.I)
+_SAID_MONEY = re.compile(r"(?:₹|\brs\.?|\binr)\s*(\d[\d,]{2,})|\b(\d[\d,]{2,})\s*(?:/-|rs\b|rupees|rupaye|rupay|per head|per night|a night|each)", re.I)
+
+
+def _times(line: str) -> list[tuple[Optional[int], int, int]]:
+    """The times of a sentence: (hour of 24 when am or pm is said, hour of 12, minute)."""
+    out = []
+    for m in _SAID_TIME.finditer(line):
+        h, half = int(m[1] or m[4]), (m[3] or m[5] or "")[:1].lower()
+        if h < 24 and int(m[2] or 0) < 60:
+            out.append((h if h > 12 else h % 12 + (12 if half == "p" else 0) if half else None, h % 12, int(m[2] or 0)))
+    return list(dict.fromkeys(out))
+
+
+def left_out(said: list[str], items: list[Item]) -> list[str]:
+    """The sentences that name a time or a price which none of the items has: what a reading lost. A time stands for one item:
+    the night train at 12:35 does not make up for the toy train at 12:35 the day after."""
+    words = " ".join(f"{it.notes or ''} {it.seat or ''}" for it in items)
+    clocks = [(int(v[11:13]), int(v[14:16])) for it in items for v in (it.start, it.end) if v and len(v) > 10]
+    clocks += [(h12 if h is None else h, m) for h, h12, m in _times(words)]
+    lost = set()
+    # Those said with am or pm first: they can stand for one time of the plan only.
+    for n, (h, h12, m) in sorted(((n, t) for n, line in enumerate(said) for t in _times(line)), key=lambda x: x[1][0] is None):
+        hit = next((c for c in clocks if c[1] == m and (c[0] == h if h is not None else c[0] % 12 == h12)), None)
+        clocks.remove(hit) if hit else lost.add(n)
+    money = [it.price // 100 for it in items if it.price]
+    out = []
+    for n, line in enumerate(said):
+        sums = [int((m[1] or m[2]).replace(",", "")) for m in _SAID_MONEY.finditer(line)]
+        # 500 a head is 1,500 for three, so a multiple counts as told.
+        if n in lost or any(v > 0 and not any(p % v == 0 for p in money) and str(v) not in words.replace(",", "") for v in sums):
+            out.append(line.strip()[:300])
+    return out
+
+
+_SENTENCE = re.compile(r"[\n;]+|(?<=[a-z)])\.\s+|,\s+(?=(?:phir|fir|then|and then|uske baad)\b)", re.I)
+
+SECOND_LOOK = """
+
+The input holds sentences of the traveller that did not make it into the plan when it was read the first time. For each of
+them give the item it speaks of, complete: a journey, a stay or a place that is missing, or a time or a price for one that was
+found. Sentences that say nothing about the trip: leave them out. Ask no questions."""
+
+
+async def _again(lines: list[str], system: str, found: list[Item], inputs: list[Input], here: Optional[dict]) -> list[Item]:
+    """One more look at the sentences a reading lost; what it does not find stays lost, and the traveller sees what was heard."""
+    from ..llm import LLMError, run_json
+    from ..llm.run import text_part
+    told = "\n".join(f"- {line}" for line in lines[:12])
+    parts = [text_part(f"--- Input 1: sentences ---\n{told}\n\nFound so far:\n{brief(Plan(items=found[-60:]), limit=60)}")]
+    try:
+        ex = (await run_json("trip_import_text", parts, Extracted, system=system + SECOND_LOOK, priority="interactive")).data
+    except LLMError as exc:
+        logger.info("trip import: no second look (%s)", exc)
+        return []
+    more = to_items(ex, inputs, here)
+    logger.info("trip import: second look at %d sentences, %d items", len(lines), len(more))
+    return more
+
+
 async def read(inputs: list[Input], base: Plan, note=None, here: Optional[dict] = None,
                refine: bool = False) -> tuple[Extracted, list[Item]]:
     """Reads everything shared, in as many parts as it takes, each part told what the earlier ones found. Small
@@ -420,11 +549,21 @@ async def read(inputs: list[Input], base: Plan, note=None, here: Optional[dict] 
     questions: list[XQuestion] = []
     votes: dict[int, list[bool]] = {}
     title: Optional[str] = None
+    heard: list[str] = []
     for n, batch in enumerate(batches, 1):
         if note and len(batches) > 1:
             await note(f"Reading part {n} of {len(batches)}")
         ex = await _read_part(batch, system, _carry(n, len(batches), notes, found), note, hints)
-        part_items = to_items(ex, inputs, here)
+        part_items = to_items(ex, inputs, here, base)
+        heard.extend(h.strip() for h in ex.heard if h.strip())
+        lines = [h for h in ex.heard if h.strip()]
+        for _, x, piece in batch:
+            if x.kind == "text" and len(piece or "") <= 3000:
+                lines += [s for s in _SENTENCE.split(piece or "") if s.strip()]
+        if lines and not refine and (lost := left_out(lines, part_items)):
+            if note:
+                await note("Checking that nothing is missing")
+            part_items = merge(Plan(), part_items + await _again(lost, system, part_items, inputs, here))[0].items
         found.extend(part_items)
         logger.info("trip import: part %d/%d, %d inputs, %d items, %d questions", n, len(batches), len(batch),
                     len(part_items), len(ex.questions))
@@ -437,7 +576,7 @@ async def read(inputs: list[Input], base: Plan, note=None, here: Optional[dict] 
         for i in {u[0] for u in batch}:
             votes.setdefault(i, []).append(i in ex.no_trip)
     items = merge(Plan(), found)[0].items if len(batches) > 1 else found
-    out = Extracted(title=title, items=[], questions=questions[:6],
+    out = Extracted(heard=heard[:40], title=title, items=[], questions=questions[:6],
                     no_trip=[i for i, v in votes.items() if v and all(v)])
     return out, items
 
@@ -573,8 +712,8 @@ async def _read_trip(job: str, uid: str, inputs: list[Input], base: Plan, here: 
     """What came out; on the way the phone sees how far it is."""
     from .. import db
     from ..llm import LLMError
-    from . import advice, places
-    from .plan import dump, merge
+    from . import advice, places, towns
+    from .plan import day_of, dump, merge, tidy
 
     state = {"uid": uid, "status": "running", "step": "reading", "started": time.time(), "inputs": _shown(inputs), "flow_id": flow_id}
     try:
@@ -598,19 +737,23 @@ async def _read_trip(job: str, uid: str, inputs: list[Input], base: Plan, here: 
         async with db.session() as s:
             missing = await places.resolve_plan(s, everything)
             plan, changes = merge(base, everything)
+            changes += [c for c in towns.settle(base, plan) if all(c["id"] != x["id"] for x in changes)]
+            tidy(plan)
             if ex.title and not plan.title:
                 plan.title = ex.title
             await _put(job, {**state, "step": "checking", "found": len(everything)})
             adv = await advice.advise(s, plan)
         from .gaps import questions_for
-        gaps = questions_for(plan, here, tz_today, tuple(asked))
+        told = {c["id"] for c in changes}
+        days = {d for it in plan.items if it.id in told and not it.town for d in (day_of(it.start), day_of(it.end)) if d}
+        gaps = questions_for(plan, here, tz_today, tuple(asked), days)
         questions = _asked([] if prior else ex.questions, gaps)
         asked += [g["id"] for g in gaps]
         logger.info("trip import: %d items, %d changes, %d questions (%d model, %d gaps)", len(everything),
                     len(changes), len(questions), len(questions) - len(gaps), len(gaps))
         return {**state, "status": "done", "items": [i.model_dump() for i in everything], "asked": asked,
                 "result": {"plan": dump(plan), "base_rev": base.rev, "changes": changes, "questions": questions,
-                           "suggestions": adv["suggestions"], "missing": missing, "unread": ex.no_trip,
+                           "suggestions": adv["suggestions"], "missing": missing, "unread": ex.no_trip, "heard": ex.heard,
                            "here": here and {"name": here["label"]}}}
     except Exception as exc:  # noqa: BLE001 - the phone hears that it failed instead of waiting
         logger.exception("trip import failed: %s", exc)

@@ -13,7 +13,7 @@ from datetime import date, datetime, timedelta
 from typing import Optional
 
 from ..cities import km
-from .plan import _LONGEST, Item, Plan, Spot, at, day_of, has_time, sort_key
+from .plan import _LONGEST, Item, Plan, Spot, arrives, at, day_of, has_time, sort_key
 
 GAP_DAYS = 2                                                             # more than so many days without anything
 AWAY_DAYS = 30                                                           # so long somebody may be away between two tickets
@@ -59,7 +59,7 @@ def ends(it: Item) -> Optional[datetime]:
     if not it.start:
         return None
     if has_time(it.start) and it.kind != "stay":
-        return at(it.start) + timedelta(hours=_LONGEST.get(it.mode or "", 4) if it.kind == "travel" else 2)
+        return (it.kind == "travel" and arrives(it)) or at(it.start) + timedelta(hours=_LONGEST.get(it.mode or "", 4) if it.kind == "travel" else 2)
     return at(it.start[:10], 0) + timedelta(hours=23, minutes=59)
 
 
@@ -172,9 +172,10 @@ def called(t: Trip) -> str:
     if t.title:
         return t.title
     home, nights, names = _home(t.items), Counter(), {}
+    heads = any(it.town for it in t.items)                               # the towns they named, not every place a bus stops
     for it in t.items:
         sp = it.spot()
-        if sp is None or it.status == "cancelled" or same_town(sp, home):
+        if sp is None or it.status == "cancelled" or same_town(sp, home) or heads and not it.town:
             continue
         name = sp.city or (_STOP.sub("", sp.name) if it.kind == "travel" else None)
         if not name:
@@ -182,16 +183,19 @@ def called(t: Trip) -> str:
         key = re.sub(r"\W", "", name).lower()
         names.setdefault(key, name)
         a, b = day_of(it.start), day_of(it.end)
-        nights[key] += max(1, (b - a).days) * 3 if it.kind == "stay" and a and b else 1
+        nights[key] += max(1, (b - a).days) * 3 if (it.kind == "stay" or it.town) and a and b else 1
     top = [names[k] for k, _ in nights.most_common()]
     if not top:
         return f"Trip in {t.start:%B}" if t.start else "Your trip"
-    return top[0] if len(top) == 1 else (f"{top[0]} and {top[1]}" if len(top) == 2 else f"{top[0]}, {top[1]} and {len(top) - 2} more")
+    if len(top) < 3:
+        return " and ".join(top)
+    # A name, not a count: it must not change with every place that comes in, and it has to fit into the bar.
+    return f"{top[0]}, {top[1]} and more"
 
 
 def line(t: Trip, now: datetime, state: Optional[str] = None) -> dict:
     """One trip as the phone lists it."""
-    visits = [it for it in t.items if it.kind == "visit"]
+    visits = [it for it in t.items if it.sight]
     return {"id": t.id, "title": called(t), "named": bool(t.title), "state": state or t.state(now),
             "from": t.start.isoformat() if t.start else None, "to": t.end.isoformat() if t.end else None,
             "days": (t.end - t.start).days + 1 if t.start else 0, "items": [it.id for it in t.items], "visits": len(visits),

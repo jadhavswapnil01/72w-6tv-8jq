@@ -15,6 +15,7 @@ from typing import Any, Literal, Optional
 from pydantic import BaseModel, Field
 
 from ..trips.plan import MODES, SPEED, Item, Plan, at, day_of, has_time
+from ..trips.towns import aboard
 from . import naming
 from .naming import Named, Spot
 from .timeline import AGAIN, NEAR_M, ROUGH_M, Fix, Motion, Move, Part, Stay, _way, apart, metres, moving
@@ -403,10 +404,12 @@ def _next(plan: Plan, today: list[Did], legs: list[_Leg], seen: Seen, now: datet
     best: Optional[tuple] = None
     for i, it in enumerate(plan.items):
         d0 = day_of(it.start)
-        if it.status == "cancelled" or it.state or it.id in past or d0 is None or d0 < day:
+        if it.status == "cancelled" or it.state or it.town or it.id in past or d0 is None or d0 < day:
             continue
         t = at(it.start) if has_time(it.start) else None
-        if t and t < now - timedelta(minutes=20) and it.kind != "visit" or it.kind == "stay" and not t and d0 == day:
+        if t:
+            d0 = max(day, (t - timedelta(hours=DAY_FROM)).date())           # the train at two in the night is still today's
+        if t and t < now - timedelta(minutes=20) and not it.sight or it.kind == "stay" and not t and d0 == day:
             continue
         # What has no time comes after what has one on the same day; a sight they are late for still comes.
         key = (d0, 0 if t else 1, t or datetime.max, i)
@@ -483,7 +486,7 @@ def derive(plan: Optional[Plan], seen: Seen, words: list[Word], *, known: list[S
     leg = _which(legs, now)
     if leg and (leg.state != "arrived" or leg.ask or leg.since and now - leg.since <= ARRIVING):
         out.leg = leg.out()
-    out.today = [_did(it, stays, seen, words, now) for it in items if it.kind == "visit" and day_of(it.start) == day]
+    out.today = [_did(it, stays, seen, words, now) for it in items if it.sight and day_of(it.start) == day]
     if plan:
         out.next = _next(plan, out.today, legs, seen, now, day)
     sleeps = _tonight(plan, day) if plan else None
@@ -564,7 +567,7 @@ def _phase(plan: Optional[Plan], items: list[Item], seen: Seen, words: list[Word
 
 def _on_by_plan(items: list[Item], now: datetime) -> Optional[Item]:
     """The sight the plan has them at now."""
-    return next((it for it in items if it.kind == "visit" and it.place and has_time(it.start) and at(it.start) <= now
+    return next((it for it in items if it.sight and it.place and has_time(it.start) and at(it.start) <= now
                  <= (at(it.end) if has_time(it.end) else at(it.start) + timedelta(minutes=90))), None)
 
 
@@ -587,7 +590,9 @@ def _asks(out: State, leg: Optional[_Leg], legs: list[_Leg], items: list[Item], 
     begun = any((t := at(it.start, 0)) and t <= now for it in items)
     if out.phase in ("over", "before", "none") or not begun:
         return asks
-    travels = any(v.state in ("on", "ahead", "waiting", "heading") and v.end and v.end.date() > day for v in legs)
+    off = {v.item.id for v in legs if v.state in ("missed", "arrived")}
+    travels = any(v.state in ("on", "ahead", "waiting", "heading") and v.end and v.end.date() > day for v in legs) \
+        or any(it.kind == "travel" and it.id not in off and aboard(it, day) for it in items)
     if out.tonight is None and not travels and now.hour >= 13:
         settled = seen.stay is not None and now - seen.stay.start >= SETTLED
         asks.append(Ask(kind="sleeps_here" if settled and now.time() >= time(21, 30) else "stay"))

@@ -198,9 +198,10 @@ class _DayPlanCardState extends State<DayPlanCard> {
   Future<void> _open(DayStep s) async {
     HapticFeedback.selectionClick();
     final eat = s.eat;
-    final id = (eat ?? s.raw)['place_id'], town = _card['city_id'];
-    if (id is num && town is num) {
-      final pack = await CityPacks.instance.load(town.toInt());
+    final days = daysOf(_card), id = (eat ?? s.raw)['place_id'];
+    final town = townOfDay(_card, days[math.min(_at, days.length - 1)]);
+    if (id is num && town.id != null) {
+      final pack = await CityPacks.instance.load(town.id!);
       final place = pack?.places.where((p) => p.id == id).firstOrNull;
       if (!mounted) return;
       if (pack != null && place != null) return showPlaceSheet(context, pack: pack, place: place);
@@ -213,7 +214,7 @@ class _DayPlanCardState extends State<DayPlanCard> {
       lat: lat.toDouble(),
       lng: lng.toDouble(),
       googleId: s.raw['gplace'] as String?,
-      city: _card['city'] as String?,
+      city: town.name,
     );
   }
 
@@ -290,6 +291,7 @@ class _DayPlanCardState extends State<DayPlanCard> {
                   title: '${_card['title'] ?? 'Day plan'}',
                   subtitle: [
                     if (day.date case final d?) dayWords(d, now),
+                    if (day.raw['town'] case final String town) town,
                     day.places == 1 ? '1 place' : '${day.places} places',
                   ].join('  ·  '),
                   onEdit: past(day) || done.over == numbered.length || _card['editable'] != true ? null : _edit,
@@ -487,7 +489,8 @@ class _Numbers extends StatelessWidget {
     final tiles = [
       if (km > 0) (Iconsax.routing, '${km.toStringAsFixed(km < 10 ? 1 : 0)} km', 'in all'),
       if (day.travel > 0) (Iconsax.clock, lengthOf(day.travel), 'on the way'),
-      if (cost > 0) (Iconsax.ticket, '₹${NumberFormat.decimalPattern('en_IN').format(cost)}', 'tickets'),
+      // Only what is known is added up: with places of unknown price it is no total.
+      if (cost > 0) (Iconsax.ticket, '${day.allPriced ? '' : 'from '}₹${NumberFormat.decimalPattern('en_IN').format(cost)}', 'tickets'),
     ];
     if (tiles.isEmpty) return const SizedBox(height: AppSpacing.md);
     return Padding(

@@ -23,7 +23,7 @@ import '../trips/plan_row.dart';
 import '../trips/today_list.dart';
 import '../trips/trip_api.dart';
 import '../trips/trip_changes.dart';
-import '../trips/trip_day.dart' show townOn;
+import '../trips/trip_towns.dart';
 import '../trips/trip_money.dart';
 import '../trips/trip_parts.dart';
 import '../trips/trip_plan.dart';
@@ -280,8 +280,8 @@ class _JourneySheetState extends State<JourneySheet> {
 
     Widget tile(DateTime? day, List<TripItem> its) {
       final open = _days[day] ?? (day != null && day == s.openDay), km = day == null ? null : widget.kmOf?.call(day);
-      final town = its.isEmpty && day != null ? townOn(v.plan.withItems(items), day) : null;
-      final free = day != null && !day.isBefore(s.day) && its.where((i) => i.kind == ItemKind.visit).length < 2;
+      final town = day == null ? null : townsWords(townsOn(v.plan.withItems(items), day));
+      final free = day != null && !day.isBefore(s.day) && its.where((i) => i.isSight).length < 2;
       final plan = free ? townOn(v.plan.withItems(items), day) : null;
       return Padding(
         padding: const EdgeInsets.only(bottom: AppSpacing.sm),
@@ -297,7 +297,7 @@ class _JourneySheetState extends State<JourneySheet> {
             if (day != null && shown(its)) widget.onDay(open ? null : day);
           },
           onAdd: day != null && day.isBefore(s.day) ? null : widget.onAdd,
-          town: town?.city,
+          town: town,
           tools: [
             if (plan != null)
               AddLine(icon: Iconsax.magic_star, label: 'Let Saarthi plan it', onTap: () => unawaited(openPlanDay(context, day!, plan))),

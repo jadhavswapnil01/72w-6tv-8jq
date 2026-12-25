@@ -31,7 +31,7 @@ bool get localModelSees {
 }
 
 /// Camera or gallery, then one photo scaled for the model; null when the user backed out or it failed. Small print needs more pixels ([maxWidth]).
-Future<Uint8List?> pickPhotoForSaarthi(BuildContext context, {double maxWidth = 1024, int quality = 80}) async {
+Future<Uint8List?> pickPhotoForSaarthi(BuildContext context, {double maxWidth = 1024, int quality = 80, bool touchUp = true}) async {
   final source = await showModalBottomSheet<ImageSource>(
     context: context,
     showDragHandle: true,
@@ -56,7 +56,7 @@ Future<Uint8List?> pickPhotoForSaarthi(BuildContext context, {double maxWidth = 
   if (source == null) return null;
   try {
     if (!context.mounted) return null;
-    final path = await PhotoEditor.pick(context, source, maxWidth: maxWidth, imageQuality: quality);
+    final path = await PhotoEditor.pick(context, source, maxWidth: maxWidth, imageQuality: quality, touchUp: touchUp);
     return path == null ? null : await File(path).readAsBytes();
   } catch (e) {
     debugPrint('[assistant] photo failed: $e');

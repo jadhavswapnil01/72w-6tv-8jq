@@ -8,17 +8,18 @@ import logging
 import re
 from typing import Optional
 
-from sqlalchemy import select, text
+from sqlalchemy import or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..cities import km, norm
 from ..common import cache
 from ..geo import google, osm
 from ..models import City, Place
-from .plan import Item, Plan, Spot
+from .plan import TOWN, Item, Plan, Spot
 
 logger = logging.getLogger(__name__)
 TTL = 29 * 86400
+HUB_KM = 60.0                                    # an airport can be so far from its town
 STATION = re.compile(r"\b(jn|junction|station|stn|railway|terminus|central|cantt|halt|rly)\b", re.I)
 AIRPORT = re.compile(r"\b(airport|international|domestic|terminal|aerodrome)\b", re.I)
 BUS = re.compile(r"\b(bus stand|bus station|ksrtc|tnstc|setc|majestic|depot|kbs|cmbt)\b", re.I)
@@ -68,7 +69,7 @@ def role_of(it: Item, sp: Spot) -> str:
         if it.mode == "bus" or BUS.search(sp.name):
             return "bus"
         return "city"
-    return "stay" if it.kind == "stay" else "visit"
+    return "stay" if it.kind == "stay" else "city" if sp.category == TOWN else "visit"
 
 
 def _names_it(hit: dict, words: set[str]) -> int:
@@ -77,15 +78,18 @@ def _names_it(hit: dict, words: set[str]) -> int:
     return 2 if words & said(hit.get("name")) else 1 if words & said(hit.get("city")) else 0
 
 
-async def _geocode(q: str, box: Optional[list[float]], hub: str = "") -> Optional[dict]:
-    """[hub]: the name of a station or airport. The map lists others of the same district too, and not always last."""
+async def _geocode(q: str, box: Optional[list[float]], hub: str = "", town: Optional[City] = None) -> Optional[dict]:
+    """[hub]: the name of a station or airport. The map lists others of the same district too, and not always last: Ooty's is called
+    Udagamandalam, and the next town's comes first. [town]: the one it is named after; its station is the nearest."""
     words = {w for w in re.findall(r"[a-z]{3,}", hub.lower()) if not (STATION.fullmatch(w) or AIRPORT.fullmatch(w))}
 
     async def produce() -> Optional[dict]:
         rough = None
-        for r in await google.geocode(q, box):
-            if r.get("lat") is None:
-                continue
+        found = [r for r in await google.geocode(q, box) if r.get("lat") is not None]
+        if hub:
+            far = lambda r: km(town.lat, town.lng, r["lat"], r["lng"]) if town else 0.0  # noqa: E731
+            found = sorted((r for r in found if far(r) <= HUB_KM), key=lambda r: (-_names_it({"name": r.get("formatted"), "city": r.get("locality")}, words), far(r)))
+        for r in found:
             hit = {"lat": r["lat"], "lng": r["lng"], "city": r.get("locality"), "src": "google"}
             known = {"locality", "airport", "transit_station", "train_station", "bus_station", "lodging",
                      "tourist_attraction", "point_of_interest"} & set(r.get("types") or [])
@@ -93,12 +97,28 @@ async def _geocode(q: str, box: Optional[list[float]], hub: str = "") -> Optiona
                 return hit
             rough = rough or hit           # most likely the town's centre: only when nothing better turns up
         hits = [h for h in await osm.search(q, bbox=box, limit=5) if h.get("lat") is not None]
+        if town:
+            hits = sorted((h for h in hits if km(town.lat, town.lng, h["lat"], h["lng"]) <= HUB_KM),
+                          key=lambda h: km(town.lat, town.lng, h["lat"], h["lng"]))
         if hits:
             h = max(hits, key=lambda x: _names_it(x, words))          # the first of equals, as the map ranks them
             return {"lat": h["lat"], "lng": h["lng"], "city": h.get("city"), "src": "osm"}
         return rough or {}
-    hit = await cache.cached(cache.key("tripgeo2", q, box), TTL, produce, keep=lambda v: v is not None)
+    hit = await cache.cached(cache.key("tripgeo3", q, box, town.id if town else 0), TTL, produce, keep=lambda v: v is not None)
     return hit or None
+
+
+async def _hub_town(s: AsyncSession, sp: Spot, hit: dict) -> str:
+    """The town of a station whose name is no town we know: the map's when the name says it too, the city around it (Dadar is
+    Mumbai), else the name itself and not the village beside the tracks."""
+    from .towns import stem
+    if hit.get("city") and _names_it({"name": sp.name}, set(re.findall(r"[a-z]{3,}", hit["city"].lower()))):
+        return hit["city"]
+    for c in (await s.execute(select(City).where(City.kind != "destination_area", or_(City.pilot, City.population >= 200_000)))).scalars():
+        b = c.bbox
+        if b and len(b) == 4 and b[0] <= hit["lat"] <= b[2] and b[1] <= hit["lng"] <= b[3]:
+            return c.name
+    return stem(sp.name)
 
 
 async def resolve(s: AsyncSession, sp: Spot, role: str, near: Optional[tuple[float, float]] = None) -> Spot:
@@ -123,7 +143,11 @@ async def resolve(s: AsyncSession, sp: Spot, role: str, near: Optional[tuple[flo
     if city and city.bbox and len(city.bbox) == 4:
         d = 0.15
         box = [city.bbox[0] - d, city.bbox[1] - d, city.bbox[2] + d, city.bbox[3] + d]
-    hit = await _geocode(_query(sp, role), box, sp.name if role in ("station", "airport") else "")
+    hub = role in ("station", "airport", "bus")
+    if hub and city is None:
+        from .towns import stem
+        city = await city_named(s, stem(sp.name)) or next((c for w in stem(sp.name).split() if len(w) > 3 and (c := await city_named(s, w))), None)
+    hit = await _geocode(_query(sp, role), box, sp.name if hub else "", city if hub else None)
     if hit is None and role in ("visit", "stay") and sp.address:
         hit = await _geocode(f"{sp.address}", box)
     if hit is None and role == "station" and sp.code:
@@ -132,8 +156,8 @@ async def resolve(s: AsyncSession, sp: Spot, role: str, near: Optional[tuple[flo
         return sp.model_copy(update={"city_id": city.id if city else None})
     if near and km(near[0], near[1], hit["lat"], hit["lng"]) > 2500:
         return sp                      # a namesake on the other side of the country
-    return sp.model_copy(update={"lat": hit["lat"], "lng": hit["lng"], "city": sp.city or hit.get("city")
-                                 or (city.name if city else None), "city_id": city.id if city else None})
+    town = sp.city or ((city.name if city else await _hub_town(s, sp, hit)) if hub else hit.get("city") or (city.name if city else None))
+    return sp.model_copy(update={"lat": hit["lat"], "lng": hit["lng"], "city": town, "city_id": city.id if city else None})
 
 
 async def resolve_plan(s: AsyncSession, items: list[Item]) -> list[str]:

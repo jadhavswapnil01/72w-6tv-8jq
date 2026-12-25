@@ -77,7 +77,7 @@ def ticks(been: list[Been]) -> Change:
         changed = False
         for it in plan.items:
             b = at_.get(it.id)
-            if b is None or it.kind != "visit" or it.state or it.by == "you" or it.start and day_of(it.start) != b.start.date():
+            if b is None or not it.sight or it.state or it.by == "you" or it.start and day_of(it.start) != b.start.date():
                 continue
             it.state, it.by = "done", "saarthi"
             it.actual_start, it.actual_end = (t.isoformat(timespec="minutes") for t in (b.start, b.end))

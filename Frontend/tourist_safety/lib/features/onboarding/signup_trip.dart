@@ -155,6 +155,32 @@ List<DateTimeRange> splitTrip(DateTimeRange trip, int count) {
   return out;
 }
 
+/// The days of stops in order when some have their own dates ([fixed]): the others share what is left before, between and after
+/// them, so nobody is in two towns on one day.
+@visibleForTesting
+List<DateTimeRange> shareTrip(DateTimeRange trip, List<DateTimeRange?> fixed) {
+  final out = <DateTimeRange>[];
+  var from = DateUtils.dateOnly(trip.start);
+  for (var i = 0; i < fixed.length; ) {
+    final own = fixed[i];
+    if (own != null) {
+      out.add(own);
+      if (own.end.isAfter(from)) from = DateUtils.dateOnly(own.end);
+      i++;
+      continue;
+    }
+    var j = i;
+    while (j < fixed.length && fixed[j] == null) {
+      j++;
+    }
+    final until = DateUtils.dateOnly(j < fixed.length ? fixed[j]!.start : trip.end);
+    out.addAll(splitTrip(DateTimeRange(start: from, end: until.isBefore(from) ? from : until), j - i));
+    if (until.isAfter(from)) from = until;
+    i = j;
+  }
+  return out;
+}
+
 String _rangeText(DateTimeRange r) {
   final d = DateFormat('d MMM');
   if (DateUtils.isSameDay(r.start, r.end)) return d.format(r.start);
@@ -238,10 +264,9 @@ class _SignupTripStepState extends State<SignupTripStep> {
 
   void _changed() {
     if (_trip != null) {
-      final auto = _stops.where((s) => !s.manual).toList();
-      final parts = splitTrip(_trip!, auto.length);
-      for (var i = 0; i < auto.length; i++) {
-        auto[i].range = parts[i];
+      final parts = shareTrip(_trip!, [for (final s in _stops) s.manual ? s.range : null]);
+      for (var i = 0; i < _stops.length; i++) {
+        _stops[i].range = parts[i];
       }
     }
     // A must-see takes its city's dates (or the trip's).
@@ -687,7 +712,9 @@ class _SignupTripStepState extends State<SignupTripStep> {
               ],
             ),
           ),
-          RegistrationAction(label: 'Next: your style', note: _actionNote, onPressed: widget.onNext),
+          // While they type a town, what is found needs the room.
+          if (MediaQuery.viewInsetsOf(context).bottom == 0)
+            RegistrationAction(label: 'Next: your style', note: _actionNote, onPressed: widget.onNext),
         ],
       ),
     );

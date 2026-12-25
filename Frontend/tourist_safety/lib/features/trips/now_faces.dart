@@ -80,13 +80,13 @@ FaceAction _ask(String label) => (act: FaceDo.ask, label: label, icon: Iconsax.m
 /// The face for [now]. [me]: what Saarthi knows of them, when the sections were made with it.
 NowFace faceOf(TripSections s, DateTime now, {MeState? me}) {
   final m = s.seen ? me : null;
-  final next = s.next, town = m?.town?.name ?? s.now?.spot?.city ?? s.tonight?.place?.city ?? next?.spot?.city;
+  final next = s.next, town = m?.town?.name ?? s.now?.spot?.city ?? s.tonight?.place?.city ?? s.town ?? next?.spot?.city;
   String clock(DateTime t) => clockWords(t);
   bool placed(TripSpot? x) => x?.placed ?? false;
   final leaveBy = m?.next != null && m!.next!.item == next?.id ? m.next!.leaveBy : null;
 
   if (s.stage == TripStage.over) {
-    final places = [for (final (_, its) in s.earlier) ...its, ...s.today].where((i) => i.kind == ItemKind.visit && i.mark != TripMark.skipped).length;
+    final places = [for (final (_, its) in s.earlier) ...its, ...s.today].where((i) => i.isSight && i.mark != TripMark.skipped).length;
     return NowFace(
       Iconsax.flag,
       'TRIP OVER',
@@ -97,7 +97,7 @@ NowFace faceOf(TripSections s, DateTime now, {MeState? me}) {
     );
   }
   if (s.stage == TripStage.open) {
-    final to = s.anyDay.map((i) => i.spot?.city ?? i.spot?.name).nonNulls.firstOrNull;
+    final to = [...s.towns, ...s.anyDay].map((i) => i.spot?.city ?? i.spot?.name).nonNulls.firstOrNull;
     return NowFace(
       Iconsax.calendar_1,
       'NO DATES YET',
@@ -108,10 +108,26 @@ NowFace faceOf(TripSections s, DateTime now, {MeState? me}) {
     );
   }
   if (s.stage == TripStage.before) {
-    final all = [...s.today, for (final (_, its) in s.coming) ...its], n = daysBetween(s.day, s.first!);
+    final all = [...s.today, for (final (_, its) in s.coming) ...its, ...s.towns], n = daysBetween(s.day, s.first!);
     final f = all.where((i) => i.status != 'cancelled').firstOrNull ?? all.first;
     final to = f.spot?.city ?? f.spot?.name;
     final way = n <= 1 && f.kind == ItemKind.travel && placed(f.from);
+    final at = hasClock(f.start) ? tripTime(f.start) : null;
+    // The train leaves tonight at two: that is what counts, not that the calendar says tomorrow.
+    if (at != null && f.kind == ItemKind.travel && at.difference(now) < const Duration(hours: 14)) {
+      final from = f.from?.name;
+      return NowFace(
+        f.icon,
+        'LEAVES ${untilText(at, now).toUpperCase()}',
+        f.label,
+        line: [clock(at), if (from != null) 'from $from'].join(' '),
+        hint: leaveBy == null ? 'Your trip begins ${at.hour < 5 ? 'tonight' : n == 1 ? 'tomorrow' : 'today'}' : 'Leave by ${clock(leaveBy)}',
+        item: f,
+        way: f.from,
+        ask: 'How do I get ready for my trip${to == null ? '' : ' to $to'}? What should I pack and book?',
+        actions: [if (placed(f.from)) _way, _ask('Get ready')],
+      );
+    }
     return NowFace(
       Iconsax.calendar_1,
       'BEFORE THE TRIP',

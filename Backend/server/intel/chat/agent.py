@@ -334,6 +334,8 @@ def lookups(ctx: tools.Ctx, look: route.Look, message: str) -> list[tuple[str, d
     elsewhere = town and not (ctx.city and whereabouts.town_is_current(ctx) and ctx.city.name.lower() == town.lower())
     want = dict.fromkeys([*look.needs, *(["near"] if look.intent == "near" else []), *(["safety"] if look.intent == "safety" else [])])
     out: list[tuple[str, dict]] = [("plan_day", plan)] if plan is not None else []
+    if plan is None and _DAY_RIDE.search(message):
+        out.append(("best_plans", {"city": town} if town else {}))       # what a car for the day costs is known from what is sold there
     for need in want:
         if plan is not None and need in ("guide", "weather", "safety"):
             continue                                     # the plan is made of these
@@ -354,6 +356,8 @@ def lookups(ctx: tools.Ctx, look: route.Look, message: str) -> list[tuple[str, d
     return out[:3]
 
 
+_DAY_RIDE = re.compile(r"\b(?:cabs?|taxis?|cars?|jeeps?|autos?|drivers?)\b[^.?!]{0,40}\b(?:(?:whole|full|entire|one|1) day|for (?:the|a) day|per day|day hire)\b"
+                       r"|\b(?:whole|full)[ -]day (?:cab|taxi|car|jeep|auto)\b", re.I)
 _THIS_WEEK = re.compile(r"\b(?:today|now|tonight|tomorrow|this week|strike|bandh|closed|open|news|latest|delay\w*|cancel\w*)\b", re.I)
 
 

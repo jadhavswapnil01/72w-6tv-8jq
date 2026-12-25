@@ -185,7 +185,7 @@ async def ask_swaps(uid: str, now: datetime) -> int:
     if plan is None:
         return 0
     today = now.astimezone(IST).date()
-    visits = [it for it in plan.items if it.kind == "visit" and day_of(it.start) == today and it.place]
+    visits = [it for it in plan.items if it.sight and day_of(it.start) == today and it.place]
     if not visits or not intel_db.FEATURES.get("postgis"):
         return 0
     async with intel_db.session() as s:

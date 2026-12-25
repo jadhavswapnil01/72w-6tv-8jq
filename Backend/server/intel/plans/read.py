@@ -214,6 +214,11 @@ def place_called(said: str, places: list, towns: Iterable[str]) -> Optional[int]
     return best[1]
 
 
+def _calm(v: str) -> str:
+    """A poster shouts; a card does not."""
+    return re.sub(r"[^\W\d_]+", lambda m: m[0].capitalize() if len(m[0]) > 2 else m[0], v) if v.isupper() and len(v) > 4 else v
+
+
 def _stops(said: list[str], places: list, towns: list[str]) -> list[Seen]:
     out: list[Seen] = []
     for x in said:
@@ -222,7 +227,7 @@ def _stops(said: list[str], places: list, towns: list[str]) -> list[Seen]:
             continue
         i = place_called(x, places, towns)
         if not any(s.place_id == i if i is not None else norm(s.name) == norm(x) for s in out):
-            out.append(Seen(name=x, place_id=i))
+            out.append(Seen(name=_calm(x), place_id=i))
     return out[:20]
 
 
@@ -249,7 +254,7 @@ def checked(said: XPage, page: Page, places: list, towns: list[str], today: date
     for x in said.offers:
         how = x.how.strip().lower() if x.how.strip().lower() in ("bus", "car", "jeep", "auto", "walk", "boat", "train", "tour") else "tour"
         stops, prices = _stops(x.stops, places, towns), _prices(x, how, page.lines, on)
-        if not 0.25 <= x.days <= MOST_DAYS or not (prices or numbers and business):
+        if not 0.25 <= x.days <= MOST_DAYS or not (prices or numbers and business or seen and len(stops) >= 2):
             continue
         known = sum(s.place_id is not None for s in stops)
         by_the_day = how in ("car", "jeep", "auto") and not stops and prices and any(t and t in norm(x.town or page.title) for t in near)
@@ -257,7 +262,7 @@ def checked(said: XPage, page: Page, places: list, towns: list[str], today: date
             doubts.append(f"{x.title[:60]}: {known} of {len(stops)} stops are on our map")
             continue
         try:
-            offers.append(Offer(title=re.sub(r"\s+", " ", x.title).strip()[:90], how=how, stops=stops, days=x.days, prices=prices,
+            offers.append(Offer(title=_calm(re.sub(r"\s+", " ", x.title).strip())[:90], how=how, stops=stops, days=x.days, prices=prices,
                                 includes=_short(x.includes), excludes=_short(x.excludes), starts=re.sub(r"\s+", " ", x.starts).strip()[:90]))
         except ValidationError:
             continue
@@ -302,8 +307,8 @@ async def poster(photos: list[bytes], near: str = "") -> tuple[XPoster, Page]:
     """What stands on a poster, and its words as a page, so that the same checks hold. Tesseract reads the numbers a second time."""
     small = [await asyncio.to_thread(_plain_picture, p) for p in photos]
     seen, *plain = await asyncio.gather(
-        run_json("plan_poster", [text_part("A photo of a poster, a board or a leaflet." + (f" Taken in or near {near}." if near else "")),
-                                 *(image_part(p, "image/jpeg") for p in small)], XPoster, system=_SYSTEM.format(what="a poster", town=near or "the town it is about")),
+        run_json("plan_poster", [text_part("A photo of a poster, a board or a leaflet." + (f" They are looking at {near} now; the tours may well be of another town." if near else "")),
+                                 *(image_part(p, "image/jpeg") for p in small)], XPoster, system=_SYSTEM.format(what="a poster", town="the town it is about")),
         *(asyncio.to_thread(ocr.image_text_sync, p) for p in small))
     x: XPoster = seen.data
     lines = [y for text in (x.words, *plain) for line in text.splitlines() if (y := re.sub(r"\s+", " ", line).strip())]

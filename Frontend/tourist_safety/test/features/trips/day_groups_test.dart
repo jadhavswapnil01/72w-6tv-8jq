@@ -66,6 +66,16 @@ void main() {
     expect(itemOnNow(all.items, DateTime.parse('2026-12-22T15:00')), isNull);
   });
 
+  test('a train at two in the night comes before what can be done on any of these days', () {
+    final items = [
+      visit('someday', '2026-12-24', '2026-12-27'),
+      const TripItem(id: 'night', kind: ItemKind.travel, start: '2026-12-25T02:00', end: '2026-12-25T21:00'),
+      visit('palace', '2026-12-25T09:00'),
+    ];
+    expect(nextItem(items, DateTime.parse('2026-12-24T19:50'))?.id, 'night');
+    expect(nextItem(items, DateTime.parse('2026-12-25T22:00'))?.id, 'someday');
+  });
+
   test('tomorrow is a calendar day', () {
     final now = DateTime.parse('2026-12-22T22:00');
     expect(untilText(DateTime.parse('2026-12-24T09:00'), now), 'in 2 days');

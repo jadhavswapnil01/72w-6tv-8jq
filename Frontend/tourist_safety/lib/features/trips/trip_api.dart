@@ -110,6 +110,9 @@ class TripView {
   /// Set when this is the copy kept on the phone (no network).
   final DateTime? keptAt;
 
+  TripView withPlan(TripPlan to) =>
+      TripView(plan: to, summary: summary, suggestions: suggestions, tipsPending: tipsPending, missing: missing, rail: rail, trips: trips, keptAt: keptAt);
+
   /// The trip [day] is about: the one they are on, one that ended the day before, the next one, else the last.
   TripBrief? tripOn(DateTime day) =>
       trips.where((t) => t.isOn(day)).firstOrNull ??
@@ -164,6 +167,7 @@ class TripPreview {
     this.suggestions = const [],
     this.questions = const [],
     this.missing = const [],
+    this.heard = const [],
   });
 
   factory TripPreview.fromJson(Map<String, Object?> j) => TripPreview(
@@ -181,6 +185,7 @@ class TripPreview {
         TripQuestion.fromJson(q.cast<String, Object?>()),
     ],
     missing: [for (final m in (j['missing'] as List? ?? const [])) '$m'],
+    heard: [for (final h in (j['heard'] as List? ?? const [])) '$h'],
   );
 
   final TripPlan plan;
@@ -190,10 +195,13 @@ class TripPreview {
   final List<TripQuestion> questions;
   final List<String> missing;
 
+  /// What was said in a voice note, sentence by sentence: they see whether it was understood.
+  final List<String> heard;
+
   List<TripChange> get real => [for (final c in changes) if (c.op != 'same') c];
 
   TripPreview withSuggestions(List<TripSuggestion> s) =>
-      TripPreview(plan: plan, baseRev: baseRev, changes: changes, suggestions: s, questions: questions, missing: missing);
+      TripPreview(plan: plan, baseRev: baseRev, changes: changes, suggestions: s, questions: questions, missing: missing, heard: heard);
 }
 
 /// A file the traveller shares for an import.
@@ -222,6 +230,9 @@ class TripApi {
 
   /// Bumped after every save, so Home, the map and the trip screen redraw.
   final changed = ValueNotifier<int>(0);
+
+  /// The plan with a change that is on its way to the server: the page draws it at once. Null again when it is kept, or could not be.
+  final ahead = ValueNotifier<TripPlan?>(null);
 
   final _api = ApiService();
   final _chat = ChatV2Api.instance;
@@ -301,8 +312,8 @@ class TripApi {
       final j = await _chat.send('PUT', '/v2/trip', body: {'rev': rev, 'plan': plan.toJson(), 'force': force});
       final view = await _take(j);
       _marked = DateTime.now(); // it is the newest there is: nobody has to ask for it again
-      await _syncStops();
       changed.value++;
+      unawaited(_syncStops()); // the stops of the profile follow; nobody has to wait for them
       return view;
     } on ChatV2Exception catch (e) {
       if (e.message.contains('changed on another device')) throw const TripConflict();

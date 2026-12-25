@@ -47,6 +47,8 @@ class Seen(BaseModel):
     """A stop as the offer names it, and the place of our map it is."""
     name: str = Field(..., max_length=80)
     place_id: Optional[int] = None
+    lat: Optional[float] = None                         # of what only the map knows
+    lng: Optional[float] = None
 
 
 class Offer(BaseModel):

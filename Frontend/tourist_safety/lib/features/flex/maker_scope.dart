@@ -57,7 +57,7 @@ class MakerArgs {
         if (w.items.contains(i.id)) i,
     ];
     if (own.isEmpty || w.whole && !all.empty) return MakerArgs(all.scopes, wish: w);
-    final t = own.length == 1 && own.single.kind == ItemKind.visit
+    final t = own.length == 1 && own.single.isSight
         ? Telling.place(own.single, trip: trip)
         : Telling.of(own, now: now, trip: trip, here: w.items);
     if (t.halts.isEmpty && t.rides.isEmpty) return MakerArgs(all.scopes, wish: w);

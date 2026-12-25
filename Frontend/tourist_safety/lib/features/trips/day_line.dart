@@ -172,7 +172,7 @@ class DayTile extends StatelessWidget {
   final Widget child;
   final VoidCallback? onAdd;
 
-  /// Where they are on a day nothing is planned on.
+  /// Where they are that day.
   final String? town;
 
   /// A word beside the arrow, such as how far the day leads.
@@ -191,7 +191,7 @@ class DayTile extends StatelessWidget {
       -1 => 'Yesterday',
       _ => null,
     };
-    final city = dayCities(items) ?? (items.isEmpty ? town : null);
+    final city = town ?? dayCities(items);
     final title = [?near, ?city].join('  ·  ');
     final first = items.where((i) => i.kind != ItemKind.stay).firstOrNull ?? items.firstOrNull;
     final line = away != null && away < 0

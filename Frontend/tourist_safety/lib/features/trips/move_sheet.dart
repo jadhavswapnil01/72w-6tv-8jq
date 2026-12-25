@@ -15,6 +15,7 @@ import 'trip_changes.dart';
 import 'trip_day.dart';
 import 'trip_plan.dart';
 import 'trip_sections.dart';
+import 'trip_towns.dart';
 
 /// Asks for the day and puts [item] there, with Undo.
 Future<bool> moveItem(BuildContext context, TripItem item, TripPlan plan, TripSections s, DateTime now) async {
@@ -97,7 +98,10 @@ class MoveSheet extends StatelessWidget {
   }
 
   Widget _day(BuildContext context, DateTime d, List<TripItem> its) {
-    final t = timeOn(plan, item, d, now), near = daysBetween(s.day, d), visits = its.where((i) => i.kind == ItemKind.visit).length;
+    final t = timeOn(plan, item, d, now), near = daysBetween(s.day, d), visits = its.where((i) => i.isSight).length;
+    // Which day fits: the one on which they are around it anyway.
+    final others = plan.withItems([for (final i in plan.items) if (i.id != item.id) i]), towns = townsOn(others, d);
+    final there = item.spot?.placed == true && towns.any((t) => t.placed) && awayFrom(others, item.spot!, d) == null;
     return _Choice(
       lead: MediaQuery.withClampedTextScaling(
         maxScaleFactor: 1.3,
@@ -117,8 +121,9 @@ class MoveSheet extends StatelessWidget {
           ),
         ),
       ),
-      title: [if (near == 0) 'Today' else if (near == 1) 'Tomorrow', ?dayCities(its)].join('  ·  '),
+      title: [if (near == 0) 'Today' else if (near == 1) 'Tomorrow', ?(townsWords(towns) ?? dayCities(its))].join('  ·  '),
       line: visits == 0 ? 'Free' : '$visits ${visits == 1 ? 'place' : 'places'}',
+      fits: there,
       time: t == null ? null : clockOf(t),
       onTap: () => Navigator.pop(context, (day: d, other: false)),
     );
@@ -126,11 +131,14 @@ class MoveSheet extends StatelessWidget {
 }
 
 class _Choice extends StatelessWidget {
-  const _Choice({required this.lead, required this.title, required this.onTap, this.line, this.time});
+  const _Choice({required this.lead, required this.title, required this.onTap, this.line, this.time, this.fits = false});
 
   final Widget lead;
   final String title;
   final String? line, time;
+
+  /// They are near it that day.
+  final bool fits;
   final VoidCallback onTap;
 
   @override
@@ -154,7 +162,29 @@ class _Choice extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 14.5, height: 1.3, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
                   ),
-                if (line != null) Text(line!, style: TextStyle(fontSize: 12.5, height: 1.4, color: AppColors.textSecondary)),
+                if (line != null || fits)
+                  Row(
+                    children: [
+                      if (fits) ...[
+                        Icon(Iconsax.location_tick, size: 13, color: AppColors.primary),
+                        const SizedBox(width: 4),
+                        Text(
+                          'You are nearby',
+                          style: TextStyle(fontSize: 12.5, height: 1.4, fontWeight: FontWeight.w600, color: AppColors.primary),
+                        ),
+                        if (line != null) Text('  ·  ', style: TextStyle(fontSize: 12.5, height: 1.4, color: AppColors.textSecondary)),
+                      ],
+                      if (line != null)
+                        Flexible(
+                          child: Text(
+                            line!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12.5, height: 1.4, color: AppColors.textSecondary),
+                          ),
+                        ),
+                    ],
+                  ),
               ],
             ),
           ),

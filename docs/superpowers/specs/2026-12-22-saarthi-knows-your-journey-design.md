@@ -956,7 +956,10 @@ What made the difference: the Checker got three times the examples and, from rig
 for "open" and "free" for a price. The news judge got a better second reading: a small model is unsure whether a story is
 "over" or "no event", but finds the description a story was written after among all of its kind. It is asked for what the app
 would do with a story now, in two and in twelve days; answers that lead to the same count together. Shrinking the weights in
-blocks (`MatMulNBits`) halves both without a change; the usual way (`quantize_dynamic`) cost the news judge 3 in 100.
+blocks (`MatMulNBits`) halves both without a change; the usual way (`quantize_dynamic`) cost the news judge 3 in 100. A larger
+base (mmBERT-base for -small) took the news judge from 66 to 71 of the 73 new stories, but the Checker found the same 41 of 48
+claims and 9 of 10 planted mistakes with it: it stays small, and more examples are what would help it. More memory on the server
+would not make any of them more accurate; 12 of 16 GB are free.
 
 ### 23.4 Fast or careful: every moment has its budget
 

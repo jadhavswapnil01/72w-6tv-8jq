@@ -185,10 +185,10 @@ def changes(old: Plan, new: Plan, now: datetime) -> list[tuple[str, Item]]:
     was, are = {i.id: i for i in old.items}, {i.id: i for i in new.items}
     today = now.isoformat()[:10]
     out = [("added", i) for k, i in are.items() if k not in was]
-    off = [("took_out", i) for k, i in was.items() if k not in are and i.kind == "visit" and i.state is None and (i.end or i.start or today)[:10] >= today]
+    off = [("took_out", i) for k, i in was.items() if k not in are and i.sight and i.state is None and (i.end or i.start or today)[:10] >= today]
     out += off if len(off) <= FEW else []
     for k, i in are.items():
-        if k in was and i.state != was[k].state and i.kind == "visit":
+        if k in was and i.state != was[k].state and i.sight:
             out.append(({"done": "stayed", "skipped": "skipped"}.get(i.state or "", "undo"), i))
     return out
 
@@ -198,7 +198,7 @@ async def planned(account: str, old: Plan, new: Plan) -> int:
     signs = []
     async with db.session() as s:
         for kind, i in changes(old, new, datetime.now(IST).replace(tzinfo=None))[:40]:
-            if i.kind == "visit" and (sp := i.spot()) is not None:
+            if i.sight and (sp := i.spot()) is not None:
                 dims, pid = await about(s, sp.name, sp.lat, sp.lng, sp.place_id, sp.category or "")
                 signs.append((kind, dims, sp.name, pid))
             elif kind == "added" and i.kind == "stay" and (sp := i.spot()) is not None:

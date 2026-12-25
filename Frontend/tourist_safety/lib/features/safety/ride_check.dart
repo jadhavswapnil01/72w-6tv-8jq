@@ -184,7 +184,7 @@ class _RideCheckScreenState extends State<RideCheckScreen> {
   Future<void> _takePhoto() async {
     XFile? file;
     try {
-      final path = await PhotoEditor.pick(context, ImageSource.camera, maxWidth: 1600, imageQuality: 82);
+      final path = await PhotoEditor.pick(context, ImageSource.camera, maxWidth: 1600, imageQuality: 82, touchUp: false);
       file = path == null ? null : XFile(path);
     } catch (e) {
       if (mounted) _tell('The camera did not open. Type the number instead.');

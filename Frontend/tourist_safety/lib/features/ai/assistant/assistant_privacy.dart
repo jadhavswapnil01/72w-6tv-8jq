@@ -256,10 +256,17 @@ final _needsItinerary = RegExp(
   caseSensitive: false,
 );
 
+/// Puts something into the trip or changes it: where they are now does not matter for that.
+final _changesTrip = RegExp(
+  r"^\W*(please |pls |can you |could you )?(add|put|note|save|change|move|remove|delete|update|cancel|book(ed)?)\b.*\b(trip|plan|itinerary)\b|"
+  r"\b(trip|plan|itinerary) (me|mein|main|madhe|la)\b.*\b(daal|dal|jod|likh|add|taak|hata|badal)\w*",
+  caseSensitive: false,
+);
+
 /// The categories [question] could not be answered well without. Deliberately narrow: a question
 /// that does not need them does not get them.
 Set<ShareCategory> classify(String question) => {
-  if (_needsLocation.hasMatch(question)) ShareCategory.location,
+  if (_needsLocation.hasMatch(question) && (!_changesTrip.hasMatch(question) || asksForNearest(question))) ShareCategory.location,
   if (_needsHealth.hasMatch(question) || (_healthOrShop.hasMatch(question) && !_findsPlace.hasMatch(question)))
     ShareCategory.health,
   if (_needsItinerary.hasMatch(question)) ShareCategory.itinerary,

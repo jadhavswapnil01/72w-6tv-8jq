@@ -112,6 +112,20 @@ class TripSpot {
   };
 }
 
+/// A name without its spaces and signs, to compare.
+String plainName(String? v) => (v ?? '').toLowerCase().replaceAll(RegExp(r'[^\p{L}\p{M}\p{N}]', unicode: true), '');
+
+final _hubEnd = RegExp(r'\s+(?:junction|jn|railway station|station|stn|bus stand|bus station)\.?$', caseSensitive: false);
+
+/// "Train to ...": the town, where the ticket's name for the stop says it too; else the stop's own name (the server's plan.py goes_to).
+String goesTo(TripSpot s) {
+  Set<String> words(String v) => {for (final m in RegExp(r'\p{L}{3,}', unicode: true).allMatches(v.toLowerCase())) m[0]!};
+  final town = s.city, cut = s.name.replaceFirst(_hubEnd, '').trim(), said = cut.isEmpty ? s.name : cut;
+  if (town == null) return said;
+  final same = RegExp(r'^[A-Z]{2,5}$').hasMatch(s.name.trim()) || s.name.toLowerCase().contains('airport') || words(town).intersection(words(s.name)).isNotEmpty;
+  return same ? town : said;
+}
+
 /// What became of something on the plan.
 enum TripMark { done, skipped, missed }
 
@@ -210,6 +224,15 @@ class TripItem {
 
   TripSpot? get spot => kind == ItemKind.travel ? to : place;
 
+  /// A town they are in for some days: the heading of those days, nothing to tick (the server's trips/plan.py says the same).
+  bool get isTown {
+    final p = place;
+    return kind == ItemKind.visit && p != null && !hasClock(start) && (title ?? '').isEmpty && (p.category == 'town' || plainName(p.name) == plainName(p.city));
+  }
+
+  /// Something to see or to do.
+  bool get isSight => kind == ItemKind.visit && !isTown;
+
   String get label {
     if (title != null && title!.isNotEmpty) return title!;
     if (kind != ItemKind.travel) return place?.name ?? kind.label;
@@ -217,7 +240,7 @@ class TripItem {
     final what = carrier != null && carrier!.isNotEmpty
         ? '$carrier ${number ?? ''}'.trim()
         : (number != null && number!.isNotEmpty ? '${m.label} $number' : m.label);
-    final dest = to?.city ?? to?.name;
+    final dest = to == null ? null : goesTo(to!);
     return dest == null ? what : '$what to $dest';
   }
 
@@ -325,10 +348,14 @@ class TripPlan {
 
   TripPlan withItems(List<TripItem> items) => TripPlan(rev: rev, title: title, items: items, updatedAt: updatedAt);
 
-  /// The items grouped by day, in order; undated ones come last.
+  /// The towns of the trip in their order.
+  List<TripItem> get towns => [for (final i in items) if (i.isTown) i];
+
+  /// The items grouped by day, in order; undated ones come last. The towns are not among them: they are where the days are spent.
   List<(DateTime?, List<TripItem>)> byDay() {
     final out = <(DateTime?, List<TripItem>)>[];
     for (final it in items) {
+      if (it.isTown) continue;
       final d = tripDay(it.start) ?? tripDay(it.end);
       if (out.isNotEmpty && out.last.$1 == d) {
         out.last.$2.add(it);

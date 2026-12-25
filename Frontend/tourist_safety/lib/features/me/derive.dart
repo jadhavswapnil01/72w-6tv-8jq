@@ -373,7 +373,7 @@ MeNext? _next(TripPlan plan, List<MeDid> today, List<_Leg> legs, Seen seen, Date
     final d0 = planDay(it.start);
     if (it.status == 'cancelled' || it.mark != null || past.contains(it.id) || d0 == null || d0.isBefore(day)) continue;
     final t = planHasTime(it.start) ? planTime(it.start) : null;
-    if ((t != null && t.isBefore(now.subtract(const Duration(minutes: 20))) && it.kind != ItemKind.visit) ||
+    if ((t != null && t.isBefore(now.subtract(const Duration(minutes: 20))) && !it.isSight) ||
         (it.kind == ItemKind.stay && t == null && d0 == day)) {
       continue;
     }
@@ -413,7 +413,7 @@ TripItem? _tonight(TripPlan plan, DateTime day) {
 /// The sight the plan has them at now.
 TripItem? _onByPlan(List<TripItem> items, DateTime now) {
   for (final it in items) {
-    if (it.kind != ItemKind.visit || it.place == null || !planHasTime(it.start)) continue;
+    if (!it.isSight || it.place == null || !planHasTime(it.start)) continue;
     final a = planTime(it.start)!, b = planHasTime(it.end) ? planTime(it.end)! : a.add(const Duration(minutes: 90));
     if (!now.isBefore(a) && !now.isAfter(b)) return it;
   }
@@ -489,7 +489,7 @@ MeState derive(TripPlan? plan, Seen seen, List<Word> heard, {List<Spot> known = 
   final showLeg = leg != null && (leg.state != 'arrived' || leg.ask != null || (leg.since != null && now.difference(leg.since!) <= _arriving));
   final today = [
     for (final it in items)
-      if (it.kind == ItemKind.visit && planDay(it.start) == day) _did(it, stays, seen, words, now),
+      if (it.isSight && planDay(it.start) == day) _did(it, stays, seen, words, now),
   ];
   final sleeps = plan == null ? null : _tonight(plan, day), bed = sleeps?.place;
   final tonight = bed == null ? null : Where(bed.name, sleeps!.locked ? 0.9 : 0.75, lat: bed.lat, lng: bed.lng, item: sleeps.id);

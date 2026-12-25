@@ -21,11 +21,13 @@ import '../ai/assistant/photo_picker.dart';
 import 'best_plan_page.dart';
 import 'best_plans.dart';
 import 'best_plans_page.dart' show OffersHead, lastPlace;
+import '../trips/trip_api.dart';
+import '../trips/trip_towns.dart';
 import 'offer_card.dart';
 
 /// Takes the photo, then opens the page that reads it. Small print needs a large picture.
 Future<void> readPoster(BuildContext context, {PlanTown? town}) async {
-  final photo = await pickPhotoForSaarthi(context, maxWidth: 2000, quality: 88);
+  final photo = await pickPhotoForSaarthi(context, maxWidth: 2000, quality: 88, touchUp: false);
   if (photo == null || !context.mounted) return;
   await Navigator.of(context).push<void>(
     MaterialPageRoute(
@@ -84,7 +86,7 @@ class _PosterPageState extends State<PosterPage> {
   }
 
   Future<void> _another() async {
-    final photo = await pickPhotoForSaarthi(context, maxWidth: 2000, quality: 88);
+    final photo = await pickPhotoForSaarthi(context, maxWidth: 2000, quality: 88, touchUp: false);
     if (photo == null || !mounted) return;
     _photo = photo;
     await _look();
@@ -100,6 +102,14 @@ class _PosterPageState extends State<PosterPage> {
       setState(() => _shared = false);
       AppFeedback.error(context, e is ChatV2Exception ? e.message : 'That did not reach Saarthi. Try again.');
     }
+  }
+
+  /// Its places as a day of their own, on the day the trip is in that town.
+  Future<void> _openDay(TourOffer o, PlanTown town) async {
+    final plan = (await TripApi.instance.kept())?.plan;
+    if (!mounted) return;
+    final day = plan == null ? null : dayIn(plan, town: town.name, cityId: town.id, from: DateUtils.dateOnly(DateTime.now()));
+    await openOwnDay(context, o.title, o.known, town, day: day, unknown: [for (final s in o.stops) if (!s.known) s.name]);
   }
 
   @override
@@ -181,7 +191,7 @@ class _PosterPageState extends State<PosterPage> {
             o,
             town: town?.name,
             poster: true,
-            onOwn: town == null || o.known.length < 2 ? null : () => unawaited(openOwnDay(context, o.title, o.known, town)),
+            onOwn: town == null || o.known.length < 2 ? null : () => unawaited(_openDay(o, town)),
           ),
         if (read.id != null && town?.id != null)
           SwapFade(

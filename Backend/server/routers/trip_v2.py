@@ -28,7 +28,7 @@ from ..intel.me.keep import wall
 from ..intel.rail import options as rail_options
 from ..intel.rail import status as rail_status
 from ..intel.rail import ticket
-from ..intel.trips import advice, extract, marks, money, places, split, store
+from ..intel.trips import advice, extract, marks, money, places, split, store, towns
 from ..intel.trips import roads as roads_mod
 from ..intel.trips import plan as plan_mod
 from ..intel.trips.plan import Plan, Spot
@@ -210,6 +210,7 @@ async def put_trip(body: SaveIn, user: Tourist = Depends(get_current_user), db: 
         raise HTTPException(409, "The trip changed on another device or in chat. Look at it again.")
     new = marks.carry(current, plan_mod.tidy(body.plan))
     missing = await _place_missing(new)
+    towns.settle(current, new)
     saved = await save(user, db, profile, dek, master, new)
     return {**await _view(saved, user), "missing": missing}
 
@@ -225,6 +226,7 @@ async def preview(body: PreviewIn, user: Tourist = Depends(get_current_user)):
     current, *_ = await load(user)
     new = marks.carry(current, plan_mod.tidy(body.plan))
     missing = await _place_missing(new)
+    towns.settle(current, new)
     view = await _view(new)
     return {**view, "base_rev": current.rev, "changes": plan_mod.diff(current, new), "missing": missing}
 

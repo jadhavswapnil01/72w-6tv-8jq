@@ -119,8 +119,8 @@ class _TripQuestionsState extends State<TripQuestions> {
       );
       if (from == null || !mounted) return;
       final picked = from == ImageSource.camera
-          ? [?await PhotoEditor.pick(context, ImageSource.camera, imageQuality: 85)]
-          : await PhotoEditor.pickMany(context, limit: 3);
+          ? [?await PhotoEditor.pick(context, ImageSource.camera, imageQuality: 85, touchUp: false)]
+          : await PhotoEditor.pickMany(context, limit: 3, touchUp: false);
       _attach(q, [for (final x in picked) TripInput(path: x, mime: mimeFor(x), name: _label(q), kind: 'photo')]);
     } catch (_) {
       _snack('Could not open the photos.');

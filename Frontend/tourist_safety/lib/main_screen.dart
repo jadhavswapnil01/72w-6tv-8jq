@@ -35,6 +35,7 @@ import 'package:tourist_safety/features/sos/sos_controller.dart';
 import 'package:tourist_safety/services/tour_service.dart';
 import 'package:tourist_safety/utils/theme_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'features/chat/ui/chat_sections.dart';
 import 'package:tourist_safety/features/ai/offline_setup.dart';
 import 'package:tourist_safety/features/ai/ui/offline_setup_sheet.dart';
 
@@ -217,6 +218,8 @@ class MainShellState extends ConsumerState<MainShell>
         }
         await TourService().markSeen();
         if (!mounted) return;
+        // It showed the messages last: the first look of their own at Chat is Saarthi, not an empty list.
+        ChatSections.current.value = ChatSection.saarthi;
         if (end == TourEnd.done) _selectTab(ShellTabs.home);
         _startTips(rest: TourLater.apart);
       },
@@ -275,6 +278,8 @@ class MainShellState extends ConsumerState<MainShell>
   }
 
   Future<void> _offerOfflineSetup() async {
+    // Not among the first things a new traveller sees: gigabytes of models can wait for the next start after the tour.
+    if (await TourService().shouldShow()) return;
     if (!mounted || !await OfflineSetup.instance.shouldOffer() || !mounted) return;
     // The first-run permission screen is pushed over the shell: wait until it is closed.
     for (var i = 0; i < 120 && mounted && !(ModalRoute.of(context)?.isCurrent ?? true); i++) {

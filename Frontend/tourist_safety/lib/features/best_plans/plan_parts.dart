@@ -136,14 +136,17 @@ String? hoursOf(ReadyPlan p) {
 
 /// A plan in a list: its places as a picture, how long it is, whether today is a day for it.
 class PlanTile extends StatelessWidget {
-  const PlanTile(this.plan, {super.key, this.height = 156});
+  const PlanTile(this.plan, {super.key, this.height = 156, this.day});
 
   final ReadyPlan plan;
+
+  /// The day they are in this town.
+  final DateTime? day;
   final double height;
 
   void _open(BuildContext context) {
     HapticFeedback.selectionClick();
-    unawaited(context.push(Routes.plan(plan.id), extra: plan));
+    unawaited(context.push(Routes.plan(plan.id, day == null ? null : wireDay(day!)), extra: plan));
   }
 
   @override

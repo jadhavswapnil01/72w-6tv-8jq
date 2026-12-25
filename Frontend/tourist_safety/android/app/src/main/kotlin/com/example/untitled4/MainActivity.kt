@@ -144,8 +144,8 @@ class MainActivity : FlutterActivity() {
                     // A file the other app will not hand over is left out; the rest still arrive.
                 }
             }
-            if (files.isEmpty() && text.isBlank()) return@Thread
-            val share = mapOf("files" to files, "text" to text)
+            if (files.isEmpty() && text.isBlank() && uris.isEmpty()) return@Thread
+            val share = mapOf("files" to files, "text" to text, "lost" to (uris.size - files.size))
             runOnUiThread {
                 val channel = shareChannel
                 if (channel == null) {

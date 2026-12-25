@@ -44,6 +44,9 @@ class PlanPlace {
   final FreePicture? picture;
   final double? lat, lng;
 
+  /// On our map, or on the map at least.
+  bool get known => id != null || lat != null && lng != null;
+
   PhotoPlace get photos => (googleId: null, name: name, lat: lat, lng: lng);
 }
 
@@ -187,7 +190,7 @@ class TourOffer {
   /// Its places that are on our map: enough of them, and the same day can be done alone.
   List<PlanPlace> get known => [
     for (final s in stops)
-      if (s.id != null) s,
+      if (s.known) s,
   ];
 }
 
@@ -387,10 +390,12 @@ class BestPlansApi {
           'date': wireDay(day),
           'city_id': ?town.id,
           'city': town.name,
-          if (whom != PlanFor.everyone) 'pace': 'easy',
+          // A tour goes to ten places in a day: with the usual time at each of them half would not fit.
+          if (whom != PlanFor.everyone) 'pace': 'easy' else if (stops.length > 5) 'pace': 'full',
           'stops': [
             for (final s in stops.take(12))
-              if (s.id != null) {'key': 'p${s.id}', 'name': s.name},
+              if (s.id != null) {'key': 'p${s.id}', 'name': s.name}
+              else if (s.known) {'key': 'n:${s.name}', 'name': s.name, 'lat': s.lat, 'lng': s.lng},
           ],
         },
       ),

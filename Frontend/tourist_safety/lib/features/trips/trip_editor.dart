@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:flutter/services.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:saarthi_core/saarthi_core.dart';
@@ -14,6 +15,7 @@ import '../ai/assistant/chat_cards.dart' show cardIcon;
 import '../guide/city_pack.dart';
 import 'trip_api.dart';
 import 'trip_plan.dart';
+import 'trip_towns.dart';
 import 'trip_widgets.dart';
 
 /// Opens the editor filled with [seed] and keeps what comes back in the trip; null when nothing was added.
@@ -79,7 +81,14 @@ class _TripItemEditorState extends State<TripItemEditor> {
   final _seat = TextEditingController();
   final _ref = TextEditingController();
   final _notes = TextEditingController();
+  final _price = TextEditingController();
   String? _problem;
+
+  /// The day is theirs, not one the form began with.
+  bool _daySaid = false;
+
+  /// The next day was put in for them, as it arrives at an earlier clock than it leaves.
+  bool _nextDay = false;
 
   @override
   void initState() {
@@ -103,7 +112,9 @@ class _TripItemEditorState extends State<TripItemEditor> {
       _seat.text = it.seat ?? '';
       _ref.text = it.ref ?? '';
       _notes.text = it.notes ?? '';
+      _price.text = it.price == null ? '' : '${(it.price! / 100).round()}';
     }
+    _daySaid = _startDay != null;
     if (_startDay == null && widget.item == null) {
       // The day after the last dated thing on the trip, else today.
       final last = widget.plan.items.map((i) => tripDay(i.end) ?? tripDay(i.start)).whereType<DateTime>().fold<DateTime?>(
@@ -112,11 +123,12 @@ class _TripItemEditorState extends State<TripItemEditor> {
       );
       _startDay = last ?? DateUtils.dateOnly(DateTime.now());
     }
+    if (_kind == ItemKind.stay && widget.item == null && _startDay != null) _endDay ??= _plus(_startDay!, 1);
   }
 
   @override
   void dispose() {
-    for (final c in [_carrier, _number, _seat, _ref, _notes]) {
+    for (final c in [_carrier, _number, _seat, _ref, _notes, _price]) {
       c.dispose();
     }
     super.dispose();
@@ -136,10 +148,62 @@ class _TripItemEditorState extends State<TripItemEditor> {
 
   String? _text(TextEditingController c) => c.text.trim().isEmpty ? null : c.text.trim();
 
+  static DateTime _plus(DateTime d, int days) => DateTime(d.year, d.month, d.day + days);
+
+  static int _days(DateTime a, DateTime b) => DateTime.utc(b.year, b.month, b.day).difference(DateTime.utc(a.year, a.month, a.day)).inDays;
+
+  static int _minutes(TimeOfDay t) => t.hour * 60 + t.minute;
+
+  static TimeOfDay _clock(int minutes) => TimeOfDay(hour: minutes ~/ 60 % 24, minute: minutes % 60);
+
+  /// Arriving at an earlier clock than leaving means the next day, until they say otherwise.
+  void _settleNight() {
+    final (d, s, e) = (_startDay, _startTime, _endTime);
+    if (_kind == ItemKind.stay || d == null || s == null || e == null) return;
+    final earlier = _minutes(e) < _minutes(s);
+    final last = _endDay ?? d;
+    if (earlier && DateUtils.isSameDay(last, d)) {
+      _endDay = _plus(d, 1);
+      _nextDay = true;
+    } else if (!earlier && _nextDay && _days(d, last) == 1) {
+      _endDay = d;
+      _nextDay = false;
+    }
+  }
+
+  /// Where the clock opens: a stay's usual hours, else about when this way ends at the pace of its kind.
+  TimeOfDay _likely(bool start) {
+    if (_kind == ItemKind.stay) return TimeOfDay(hour: start ? 13 : 11, minute: 0);
+    final s = _startTime;
+    if (start) return const TimeOfDay(hour: 9, minute: 0);
+    if (s == null) return const TimeOfDay(hour: 12, minute: 0);
+    if (_kind == ItemKind.visit) return _clock(_minutes(s) + 90);
+    final (a, b) = (_from, _to);
+    final km = a != null && b != null && a.placed && b.placed ? distanceKm(a.lat!, a.lng!, b.lat!, b.lng!) * 1.25 : 60.0;
+    final hours = switch (_mode) {
+      TravelMode.flight => 1 + km / 700,
+      TravelMode.train => km / 50,
+      TravelMode.walk => km / 4.5,
+      _ => km / 38,
+    };
+    return _clock(_minutes(s) + (hours * 12).round() * 5);
+  }
+
+  /// What the times say wrongly, or null.
+  String? get _mixedUp {
+    final (d, e) = (_startDay, _endDay ?? _startDay);
+    if (d == null || e == null) return null;
+    final days = _days(d, e);
+    if (_kind == ItemKind.stay) return _endDay != null && days < 1 ? 'Check-out comes after check-in. Which day do you leave?' : null;
+    final (s, t) = (_startTime, _endTime);
+    if (days > 0 || (days == 0 && (s == null || t == null || _minutes(t) >= _minutes(s)))) return null;
+    return _kind == ItemKind.travel ? 'It arrives before it leaves. Check the day and the time.' : 'It ends before it begins. Check the time.';
+  }
+
   void _save() {
     final needs = switch (_kind) {
-      ItemKind.travel => _to == null ? 'Where does it go to?' : null,
-      _ => _place == null ? 'Which place?' : null,
+      ItemKind.travel => _to == null ? 'Where does it go to?' : _mixedUp,
+      _ => _place == null ? 'Which place?' : _mixedUp,
     };
     if (needs != null) {
       setState(() => _problem = needs);
@@ -166,8 +230,16 @@ class _TripItemEditorState extends State<TripItemEditor> {
       ref: _text(_ref),
       status: _kind == ItemKind.travel ? _status : null,
       notes: _text(_notes),
+      price: switch (int.tryParse(_price.text.replaceAll(RegExp(r'[^0-9]'), ''))) {
+        final int rupees when rupees > 0 => old?.price != null && (old!.price! / 100).round() == rupees ? old.price : rupees * 100,
+        _ => null,
+      },
       source: old?.source ?? 'manual',
       locked: old?.locked ?? false,
+      mark: old?.mark,
+      actualStart: old?.actualStart,
+      actualEnd: old?.actualEnd,
+      by: old?.by,
     );
     Navigator.pop(context, item);
   }
@@ -179,9 +251,36 @@ class _TripItemEditorState extends State<TripItemEditor> {
     if (spot != null) setState(() => set(spot));
   }
 
+  /// The place of a visit or a stay. Until they say a day, it goes to the one on which the trip is there.
+  void _setPlace(TripSpot s) {
+    _place = s;
+    _problem = null;
+    if (_daySaid || widget.item != null) return;
+    final day = dayAround(widget.plan, s, from: DateUtils.dateOnly(DateTime.now())), was = _startDay;
+    if (day == null) return;
+    if (_endDay != null && was != null) _endDay = _plus(_endDay!, _days(was, day));
+    _startDay = day;
+  }
+
+  /// Whether the day fits the place, in a line under it.
+  Widget? _fits() {
+    final (s, d) = (_place, _startDay);
+    if (s == null || d == null) return null;
+    final others = widget.plan.withItems([
+      for (final i in widget.plan.items)
+        if (i.id != widget.item?.id) i,
+    ]);
+    if (awayFrom(others, s, d) case final a?) {
+      return _Hint(icon: Iconsax.location_cross, text: 'You are in ${a.town} on ${dayText(d)}, ${a.km} km away', warn: true);
+    }
+    final town = townsOn(others, d).where((t) => t.placed && s.placed && distanceKm(t.lat!, t.lng!, s.lat!, s.lng!) <= 60).map(townName).nonNulls.firstOrNull;
+    return town == null ? null : _Hint(icon: Iconsax.tick_circle, text: 'You are in $town that day');
+  }
+
   Future<void> _pickDay(bool start) async {
     final now = DateUtils.dateOnly(DateTime.now());
-    final cur = (start ? _startDay : _endDay) ?? _startDay ?? now;
+    final trip = widget.plan.items.map((i) => tripDay(i.start)).whereType<DateTime>().fold<DateTime?>(null, (a, b) => a == null || b.isBefore(a) ? b : a);
+    final cur = (start ? _startDay : _endDay) ?? _startDay ?? (trip != null && trip.isAfter(now) ? trip : now);
     final d = await showDatePicker(
       context: context,
       initialDate: cur,
@@ -191,20 +290,32 @@ class _TripItemEditorState extends State<TripItemEditor> {
     if (d == null) return;
     setState(() {
       if (start) {
+        // The end moves along: a stay keeps its nights, a journey its length.
+        final was = _startDay;
+        if (_endDay != null) _endDay = was == null ? (_endDay!.isBefore(d) ? d : _endDay) : _plus(_endDay!, _days(was, d));
         _startDay = d;
-        if (_endDay != null && _endDay!.isBefore(d)) _endDay = _kind == ItemKind.stay ? d.add(const Duration(days: 1)) : d;
+        _daySaid = true;
+        if (_kind == ItemKind.stay && _endDay != null && _days(d, _endDay!) < 1) _endDay = _plus(d, 1);
+        _settleNight();
       } else {
         _endDay = d;
+        _nextDay = false;
       }
+      _problem = null;
     });
   }
 
   Future<void> _pickTime(bool start) async {
     final t = await showTimePicker(
       context: context,
-      initialTime: (start ? _startTime : _endTime) ?? (start ? const TimeOfDay(hour: 9, minute: 0) : const TimeOfDay(hour: 12, minute: 0)),
+      initialTime: (start ? _startTime : _endTime) ?? _likely(start),
     );
-    if (t != null) setState(() => start ? _startTime = t : _endTime = t);
+    if (t == null) return;
+    setState(() {
+      start ? _startTime = t : _endTime = t;
+      _settleNight();
+      _problem = null;
+    });
   }
 
   @override
@@ -246,7 +357,13 @@ class _TripItemEditorState extends State<TripItemEditor> {
             maxLines: 3,
             minLines: 1,
             maxLength: 300,
-            decoration: const InputDecoration(hintText: 'Platform, pickup point, who meets you'),
+            decoration: InputDecoration(
+              hintText: switch (_kind) {
+                ItemKind.travel => 'Platform, pickup point, who meets you',
+                ItemKind.stay => 'Room, how to get there, whom to call',
+                ItemKind.visit => 'What to see, what to bring',
+              },
+            ),
           ),
         ],
       ),
@@ -301,6 +418,7 @@ class _TripItemEditorState extends State<TripItemEditor> {
       onDay: () => _pickDay(false),
       onTime: () => _pickTime(false),
     ),
+    if (_nextDay) const _Hint(icon: Iconsax.moon, text: 'Overnight: it arrives the next day'),
     if (_mode.ticketed || _mode == TravelMode.cab) ...[
       const SizedBox(height: AppSpacing.lg),
       _Label('Ticket'),
@@ -343,6 +461,8 @@ class _TripItemEditorState extends State<TripItemEditor> {
           ),
         ],
       ),
+      const SizedBox(height: AppSpacing.sm),
+      _priceField('Price for everyone'),
       if (_mode.ticketed) ...[
         const SizedBox(height: AppSpacing.md),
         Wrap(
@@ -373,15 +493,31 @@ class _TripItemEditorState extends State<TripItemEditor> {
       hint: 'Hotel, homestay, a friend\'s place',
       spot: _place,
       icon: Icons.hotel_outlined,
-      onTap: () => _pickSpot('stay', (s) => _place = s, current: _place ?? widget.seed?.place),
+      onTap: () => _pickSpot('stay', _setPlace, current: _place ?? widget.seed?.place),
     ),
     const SizedBox(height: AppSpacing.lg),
     _DateTimeRow(label: 'Check-in', day: _startDay, time: _startTime, onDay: () => _pickDay(true), onTime: () => _pickTime(true)),
     const SizedBox(height: AppSpacing.sm),
     _DateTimeRow(label: 'Check-out', day: _endDay, time: _endTime, onDay: () => _pickDay(false), onTime: () => _pickTime(false)),
+    if (_startDay != null && _endDay != null && _days(_startDay!, _endDay!) > 0)
+      _Hint(icon: Iconsax.moon, text: _days(_startDay!, _endDay!) == 1 ? '1 night' : '${_days(_startDay!, _endDay!)} nights'),
+    ?_fits(),
     const SizedBox(height: AppSpacing.lg),
-    TextField(controller: _ref, decoration: const InputDecoration(labelText: 'Booking number')),
+    Row(
+      children: [
+        Expanded(child: TextField(controller: _ref, decoration: const InputDecoration(labelText: 'Booking number'))),
+        const SizedBox(width: AppSpacing.sm),
+        Expanded(child: _priceField('Price for the stay')),
+      ],
+    ),
   ];
+
+  Widget _priceField(String label) => TextField(
+    controller: _price,
+    keyboardType: TextInputType.number,
+    inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(7)],
+    decoration: InputDecoration(labelText: label, prefixText: '\u20B9 '),
+  );
 
   List<Widget> _visit() => [
     _SpotTile(
@@ -389,12 +525,13 @@ class _TripItemEditorState extends State<TripItemEditor> {
       hint: 'A sight, a temple, a restaurant',
       spot: _place,
       icon: Iconsax.location,
-      onTap: () => _pickSpot('visit', (s) => _place = s, current: _place),
+      onTap: () => _pickSpot('visit', _setPlace, current: _place),
     ),
     const SizedBox(height: AppSpacing.lg),
     _DateTimeRow(label: 'Day', day: _startDay, time: _startTime, onDay: () => _pickDay(true), onTime: () => _pickTime(true)),
     const SizedBox(height: AppSpacing.sm),
     _DateTimeRow(label: 'Until', day: null, time: _endTime, onDay: null, onTime: () => _pickTime(false)),
+    ?_fits(),
   ];
 }
 
@@ -409,6 +546,27 @@ class _Label extends StatelessWidget {
     child: Text(
       text.toUpperCase(),
       style: TextStyle(fontSize: 11, letterSpacing: 0.6, fontWeight: FontWeight.w700, color: AppColors.textSecondary),
+    ),
+  );
+}
+
+/// What the days and times just set mean, under their row.
+class _Hint extends StatelessWidget {
+  const _Hint({required this.icon, required this.text, this.warn = false});
+
+  final IconData icon;
+  final String text;
+  final bool warn;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(left: 92, top: 6),
+    child: Row(
+      children: [
+        Icon(icon, size: 14, color: warn ? AppColors.warningText : AppColors.textSecondary),
+        const SizedBox(width: 6),
+        Expanded(child: Text(text, style: TextStyle(fontSize: 12.5, color: warn ? AppColors.warningText : AppColors.textSecondary))),
+      ],
     ),
   );
 }
@@ -685,7 +843,7 @@ class _SpotPickerState extends State<SpotPicker> {
             child: Row(
               children: [
                 Expanded(
-                  child: OutlinedButton.icon(onPressed: _onMap, icon: const Icon(Iconsax.map_1, size: 16), label: const Text('Pick on the map')),
+                  child: OutlinedButton.icon(onPressed: _onMap, icon: const Icon(Iconsax.map_1, size: 16), label: const Text('On the map')),
                 ),
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(

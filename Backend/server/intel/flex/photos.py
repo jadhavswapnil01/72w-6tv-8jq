@@ -61,7 +61,7 @@ def said(known: dict[Optional[str], dict], items: list) -> Optional[str]:
     nothing is said here either."""
     out = []
     for it in items:
-        if it.kind != "visit" or it.place is None or it.id not in known:
+        if not it.sight or it.place is None or it.id not in known:
             continue
         s = known[it.id]
         n = s.get("photos", 0) + s.get("films", 0)

@@ -282,7 +282,7 @@ GoRouter buildRouter(AuthState auth) {
       GoRoute(
         path: Routes.register,
         pageBuilder: (context, state) =>
-            AppPages.fadeThrough(state, const RegistrationFlowScreen()),
+            AppPages.fadeThrough(state, RegistrationFlowScreen(email: state.extra is String ? state.extra! as String : null)),
       ),
       tab(Routes.home),
       tab(Routes.map),
@@ -438,13 +438,18 @@ GoRouter buildRouter(AuthState auth) {
       ),
       screen(
         Routes.plans,
-        (state) => BestPlansPage(cityId: int.tryParse(state.uri.queryParameters['city'] ?? ''), city: state.uri.queryParameters['name']),
+        (state) => BestPlansPage(
+          cityId: int.tryParse(state.uri.queryParameters['city'] ?? ''),
+          city: state.uri.queryParameters['name'],
+          day: state.extra is DateTime ? state.extra! as DateTime : null,
+        ),
         routes: [
           GoRoute(
             path: ':planId',
             builder: (context, state) => BestPlanPage(
               id: int.tryParse(state.pathParameters['planId'] ?? '') ?? 0,
               plan: state.extra is ReadyPlan ? state.extra! as ReadyPlan : null,
+              day: DateTime.tryParse(state.uri.queryParameters['day'] ?? ''),
             ),
           ),
         ],

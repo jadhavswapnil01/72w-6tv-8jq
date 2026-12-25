@@ -19,6 +19,7 @@ import '../ai/assistant/chat_v2_api.dart';
 import '../near/near_row.dart' show NearCredit;
 import '../trips/trip_api.dart';
 import '../trips/trip_plan.dart';
+import '../trips/trip_towns.dart';
 import 'best_plan_page.dart';
 import 'best_plans.dart';
 import 'offer_card.dart';
@@ -36,26 +37,32 @@ Future<(double, double)?> lastPlace() async {
   }
 }
 
-/// The towns their trip goes to from today on, in its order.
+/// The towns their trip goes to from today on, in its order. Those they named and those they sleep in come before what a bus only stops at.
 List<PlanTown> townsOf(TripPlan? trip, DateTime now) {
-  final out = <PlanTown>[];
-  for (final i in trip?.items ?? const <TripItem>[]) {
-    final end = tripDay(i.end ?? i.start);
-    if (end != null && daysBetween(now, end) < 0) continue;
-    for (final spot in [i.place, i.to]) {
-      final name = spot?.city;
-      if (name == null || out.any((t) => t.name.toLowerCase() == name.toLowerCase())) continue;
+  final out = <PlanTown>[], items = trip?.items ?? const <TripItem>[];
+  void take(Iterable<TripItem> its) {
+    for (final i in its) {
+      final end = tripDay(i.end ?? i.start), spot = i.spot;
+      if (end != null && daysBetween(now, end) < 0) continue;
+      final name = i.isTown ? spot?.name : townName(spot);
+      if (name == null || out.any((t) => t.id != null && t.id == spot!.cityId || plainName(t.name) == plainName(name))) continue;
       out.add((id: spot!.cityId, name: name));
     }
   }
-  return out.take(6).toList();
+
+  take(items.where((i) => i.isTown || i.kind == ItemKind.stay));
+  if (out.length < 2) take(items);
+  return out.take(8).toList();
 }
 
 class BestPlansPage extends StatefulWidget {
-  const BestPlansPage({super.key, this.cityId, this.city});
+  const BestPlansPage({super.key, this.cityId, this.city, this.day});
 
   final int? cityId;
   final String? city;
+
+  /// The day of the trip it is opened for.
+  final DateTime? day;
 
   @override
   State<BestPlansPage> createState() => _BestPlansPageState();
@@ -65,6 +72,7 @@ class _BestPlansPageState extends State<BestPlansPage> {
   /// Null: where they are.
   late PlanTown? _town = widget.cityId == null && widget.city == null ? null : (id: widget.cityId, name: widget.city ?? '');
   var _towns = <PlanTown>[];
+  TripPlan? _plan;
   TownPlans? _all;
   String? _none;
   int _turn = 0;
@@ -78,7 +86,18 @@ class _BestPlansPageState extends State<BestPlansPage> {
 
   Future<void> _trip() async {
     final trip = (await TripApi.instance.kept())?.plan;
-    if (mounted) setState(() => _towns = townsOf(trip, DateTime.now()));
+    if (!mounted) return;
+    setState(() {
+      _plan = trip;
+      _towns = townsOf(trip, DateTime.now());
+    });
+  }
+
+  /// The day a plan of this town is for: the one the page was opened for, else the first of the trip with some hours there.
+  DateTime? get _day {
+    final town = _all?.town ?? _town, plan = _plan, today = DateUtils.dateOnly(DateTime.now());
+    if (widget.day != null && (town == null || plainName(town.name) == plainName(widget.city))) return widget.day;
+    return town == null || plan == null ? null : dayIn(plan, town: town.name, cityId: town.id, from: today);
   }
 
   Future<void> _load({bool fresh = false}) async {
@@ -172,14 +191,14 @@ class _BestPlansPageState extends State<BestPlansPage> {
           for (final p in all.plans)
             Padding(
               padding: const EdgeInsets.only(bottom: AppSpacing.md),
-              child: Entrance(order: order++, child: PlanTile(p)),
+              child: Entrance(order: order++, child: PlanTile(p, day: _day)),
             ),
           if (all.plans.any((p) => p.stops.any((s) => s.picture != null))) const NearCredit(FreePicture.source),
           if (all.offers.isNotEmpty) ...[
             const SizedBox(height: AppSpacing.xl),
             const OffersHead('Tours and cars'),
             for (final o in all.offers)
-              OfferCard(o, town: all.town?.name, onOwn: o.known.length < 2 ? null : () => openOwnDay(context, o.title, o.known, all.town!)),
+              OfferCard(o, town: all.town?.name, onOwn: o.known.length < 2 ? null : () => openOwnDay(context, o.title, o.known, all.town!, day: _day)),
           ],
           const SizedBox(height: AppSpacing.lg),
           _Poster(town: all.town),

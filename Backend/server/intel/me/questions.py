@@ -107,7 +107,7 @@ def choose(st: State, plan: Optional[Plan], before: list[Asked]) -> Optional[Cho
     settled = any(k in ("stay", "sleeps_here") and r.answer in ("friends", "travelling", "elsewhere", "yes") for (k, _), r in today.items())
     asks = [("ticket", i) for i in _waiting(list(items.values()), now)] + [(a.kind, a.item) for a in st.ask]
     if time(18) <= now.time() < time(21) and st.phase not in ("none", "before", "over", "home"):
-        asks += [("time", it.id) for it in items.values() if it.kind == "visit" and day_of(it.start) == day + timedelta(days=1)
+        asks += [("time", it.id) for it in items.values() if it.sight and day_of(it.start) == day + timedelta(days=1)
                  and not has_time(it.start) and it.status != "cancelled"][:1]
     for kind, item in asks:
         if kind not in CATALOGUE or item and item not in items or kind in ("stay", "sleeps_here") and settled:
