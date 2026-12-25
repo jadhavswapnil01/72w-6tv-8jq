@@ -70,7 +70,7 @@ case "$what" in
     trap 'rm -rf "$work"' EXIT
     tar --force-local --no-same-owner -xf "$UP/own-models.tar" -C "$work" || die "own-models.tar is not readable."
     jobs=""
-    for job in reader checker reader-phone; do
+    for job in reader checker reader-phone news; do
       [ -d "$work/$job" ] || continue
       python3 - "$work/$job" <<'PY' || die "$job: its files are not the ones that were packed; nothing was changed."
 import hashlib, json, pathlib, sys

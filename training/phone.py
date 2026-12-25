@@ -183,23 +183,10 @@ def main(name: str) -> None:
     with torch.no_grad():
         torch.onnx.export(model, tuple(torch.from_numpy(f0[n]) for n in inputs), work / "full.onnx", input_names=list(inputs), output_names=names,
                           dynamo=True, dynamic_shapes=tuple({1: length} for _ in inputs), external_data=False, opset_version=21)
-    from onnxruntime.quantization import matmul_nbits_quantizer as nb, quant_utils
     quantize_dynamic(str(work / "full.onnx"), str(work / "table.onnx"), op_types_to_quantize=["Gather"], weight_type=QuantType.QInt8)
-    weights = [n.name for n in onnx.load(work / "table.onnx", load_external_data=False).graph.node if n.op_type == "MatMul"]
 
-    def in_blocks(way: str, coarse, block: int = 32) -> tuple[str, Path]:
-        """Four bits for the weights [coarse] says yes to, eight for the rest. In blocks: one large number spoils only its own."""
-        now = quant_utils.load_model_with_shape_infer(work / "table.onnx")
-        for bits, some in ((4, [n for i, n in enumerate(weights) if coarse(i / len(weights))]),
-                           (8, [n for i, n in enumerate(weights) if not coarse(i / len(weights))])):
-            if some:
-                q = nb.MatMulNBitsQuantizer(now, nodes_to_exclude=[n for n in weights if n not in some], algo_config=nb.DefaultWeightOnlyQuantConfig(
-                    block_size=block, is_symmetric=bits == 8, accuracy_level=4, op_types_to_quantize=("MatMul",), bits=bits))
-                q.process()
-                now = q.model.model
-        path = work / f"{way.replace(' ', '-')}.onnx"
-        onnx.save(now, path)
-        return way, path
+    def in_blocks(way: str, coarse) -> tuple[str, Path]:
+        return way, pack.in_blocks(work / "table.onnx", work / f"{way.replace(' ', '-')}.onnx", coarse)
     ways = dict([in_blocks("8 bits", lambda at: False), in_blocks("last half 4", lambda at: at >= .5), in_blocks("last two thirds 4", lambda at: at >= .34),
                  in_blocks("4 bits", lambda at: True)])      # the first layers bear it worse than the last
     best = None

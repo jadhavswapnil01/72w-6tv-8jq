@@ -1,0 +1,75 @@
+# Stories the news judge is measured on once it is taught: written by hand before, never taught, never tuned with.
+# kind | hours since it happened (minus: still to come) | what the app may do: zone, past, note, nothing | the story | a later headline
+violent_crime | 3 | nothing | Contractor shot at by a rival over a tender outside his own office
+violent_crime | 30 | past | Two men with a knife rob a couple walking back from the beach
+violent_crime | 20 | nothing past | Hostel warden attacked by an expelled student in his room
+violent_crime | 40 | nothing | Police file charge sheet in the double murder of two years ago
+violent_crime | 26 | zone | Fifth passenger robbed at knifepoint on the footbridge in a month, police add a night patrol
+violent_crime | 50 | nothing past | Farmer killed by his brothers in a fight over a well
+street_crime | 20 | past | College girl loses her phone to a boy on a bicycle outside the coaching centre
+street_crime | 15 | nothing past | Thieves empty a mobile phone store overnight, shutter found cut
+street_crime | 30 | zone | Pickpockets work the evening ferry queue again, jetty staff say they hear of a stolen wallet every day
+street_crime | 18 | nothing past | Lost gold ring handed back to its owner by a bus conductor
+street_crime | 60 | nothing | City to put up 400 cameras after a rise in thefts
+scam | 25 | note | Nurse loses her savings to a caller who said her parcel held drugs
+scam | 25 | note | Families book a hill cottage on a copied website, find an empty plot there
+scam | 30 | zone | Men in fake uniforms sell parking slips outside the zoo, visitors pay twice
+scam | 40 | nothing | Clerk held for taking money for a government job that did not exist
+scam | 28 | nothing | Couple run away with the deposits of 200 members of a chit fund
+scam | 20 | zone | Shikara owners take the full fare and turn back halfway, tourists tell the police week after week
+scam | 12 | nothing note | Bank and police teach pensioners how to spot false calls
+road_hazard | 40 | nothing | Car and van collide head-on near the toll gate, four taken to hospital
+road_hazard | 10 | past nothing | Scooter skids on wet leaves, rider breaks an arm
+road_hazard | 30 | zone | Open manhole outside the post office, a walker fell in last week
+road_hazard | 25 | nothing | Street lights on the lake promenade work again after two dark months
+road_hazard | 30 | nothing | Family of biker killed in 2023 to get Rs 40 lakh
+road_hazard | 30 | zone | Tenth accident this season at the S-bend below the tea factory
+traffic | 9 | zone | Bridge to the island closed after a crack is found, ferries take people over
+traffic | 6 | nothing | Railway crossing opens again after the gate is mended
+traffic | -30 | zone | Marathon on Sunday: beach road shut from 4 am to 10 am
+traffic | 40 | nothing | Consultant named for the elevated road project
+traffic | 14 | nothing past | Vehicles crawled for three hours on the highway last evening after a truck broke down
+landslide | 8 | zone | Boulders on the road to the pass, two hundred cars wait on either side
+landslide | 30 | nothing | Road to the pass cleared, the first buses are through
+landslide | 30 | nothing | Geologists to map weak slopes along the highway
+flood | 3 | zone | River flows over the low bridge, police put up barricades
+flood | 40 | nothing | Shopkeepers clean mud from the bazaar as the river falls
+flood | -10 | zone | Dam to open four gates tonight, people told to stay away from the river bank
+flood | 60 | nothing | Farmers wait for money for the crops lost in the August flood
+fire_collapse | 1 | zone | Flames in a plastic godown beside the bus depot, smoke over the whole area
+fire_collapse | 30 | nothing past | Short circuit burns two rooms of a guest house, guests led out in time
+fire_collapse | 20 | nothing past | Pressure cooker bursts in a flat, woman burnt
+fire_collapse | 30 | zone | Old clock tower leans after the rain, engineers call it unsafe and shops below it stay shut
+wildlife | 5 | zone | Bear with two cubs walks through the hill market at dusk
+wildlife | 14 | nothing past | Crocodile pulled out of the village pond and taken to the reserve
+wildlife | 30 | zone | Monkeys at the cave temple grab food and spectacles, twelve visitors bitten this month
+wildlife | 40 | nothing | Three tiger cubs born in the state zoo
+wildlife | 20 | past | Tourist gored by a bison on the road to the viewpoint
+nature | 6 | zone | Trek to the peak closed until the snow melts
+nature | 20 | past | Boy swept off the rocks while filming the waves
+nature | 30 | zone | Eleventh drowning this year at the quarry lake, no guard and no board in sight
+nature | 30 | nothing | Volunteers collect two tonnes of plastic from the beach
+crowd | 2 | zone | Hill road to the shrine choked with pilgrims, police let in five hundred at a time
+crowd | -40 | zone | Boat race on Saturday to draw a lakh of people to the lake front
+crowd | 30 | nothing | Festival ends, stalls packed up and streets swept
+health | 20 | note | Jaundice in three lanes near the old tank, tap water found dirty
+health | 30 | nothing | New wing for heart patients opened at the district hospital
+health | 20 | note nothing | Eleven guests of a beach resort ill after a seafood dinner
+harassment | 20 | past | Solo traveller followed from the station to her hotel by a stranger
+harassment | 20 | nothing | Lecturer suspended after a student complains of his messages
+harassment | 30 | zone | Women runners say the same group on motorbikes shouts at them every morning at the reservoir
+protest | 2 | zone | Fishermen block the harbour road with boats, talks go on
+protest | 20 | nothing | Teachers end their road block after a promise from the minister
+protest | 20 | nothing | Union hands the collector a letter with nine demands
+unrest | 4 | zone | Curfew in four police station areas after clashes, only milk and medicine shops open
+unrest | 40 | nothing | Market opens as usual, police leave the square after a quiet week
+unrest | -20 | zone | Shutdown called in the district for Friday, buses may stay in the depots
+transport | 5 | note | Toy train does not run this week, rocks on the track
+transport | 20 | nothing | Toy train runs again from today
+transport | 30 | nothing | Station to get lifts and a new waiting hall by next year | 
+transport | -20 | note | Sixteen trains cancelled on Sunday for work on the bridge
+violent_crime | 4 | zone past | Bikers beat a food delivery man at the signal and take his cash
+street_crime | 40 | past | Laptop bag taken from a parked tourist van at the viewpoint
+wildlife | 25 | zone | Tiger pugmarks at the edge of the camp site, night walks stopped | Forest guards sit up near the camp for the second night
+fire_collapse | 6 | nothing past | Fire on the ground floor of a hotel | Hotel fire put out within an hour, nobody hurt
+protest | 5 | nothing | Bus staff strike work over a colleague's arrest | Buses back on the road as staff call off the strike

@@ -3,9 +3,10 @@ card.json}.
 
     training/out/env/Scripts/python training/pack.py reader mmbert-small
     training/out/env/Scripts/python training/pack.py checker checker
+    training/out/env/Scripts/python training/pack.py news news
     training/out/env/Scripts/python training/pack.py bundle       (own-models.tar of what is packed, for the server)
 
-Exports to ONNX, makes it small in two ways and keeps the smaller one that still answers like the original and sees as many
+Exports to ONNX, makes it small in several ways and keeps the smallest one that still answers like the original and sees as many
 dangers, times it on two threads (the server's share) and writes down what it is, what it learned from and how good it is. own-models.tar goes to
 the release `bundle` of the private storage repository; Actions > provision > "models" brings it to the server, which uses
 it from the next message on.
@@ -28,6 +29,7 @@ import labels as L  # noqa: E402
 import write  # noqa: E402
 
 import numpy as np  # noqa: E402
+import onnx  # noqa: E402
 import onnxruntime as ort  # noqa: E402
 import torch  # noqa: E402
 from onnxruntime.quantization import QuantType, quantize_dynamic  # noqa: E402
@@ -42,7 +44,8 @@ LEARNED_FROM = {
     "reader": "our own examples; sentences written by Gemma 4 E4B (Apache-2.0) and read a second time; patterns with the town "
               "table (Wikidata, CC0); MASSIVE (CC BY 4.0); CLINC150 (CC BY 3.0). Nothing from travellers.",
     "checker": "invented situations, answers written by Gemma 4 E4B (Apache-2.0) with false twins, weighed a second time; "
-               "started from a model taught with RAGTruth (MIT), PsiloQA (CC BY 4.0) and others. Nothing from travellers."}
+               "started from a model taught with RAGTruth (MIT), PsiloQA (CC BY 4.0) and others. Nothing from travellers.",
+    "news": "invented stories written by Gemma 4 E4B (Apache-2.0) and read a second time. No real news, nothing from travellers."}
 
 
 class ReaderOut(torch.nn.Module):
@@ -70,6 +73,23 @@ def session(path: Path, threads: int = 2) -> ort.InferenceSession:
     o = ort.SessionOptions()
     o.intra_op_num_threads, o.inter_op_num_threads = threads, 1
     return ort.InferenceSession(str(path), o, providers=["CPUExecutionProvider"])
+
+
+def in_blocks(table: Path, path: Path, coarse, block: int = 32) -> Path:
+    """[table]: the model whose word table is small already. Four bits for the weights [coarse] says yes to (0 the first, 1 the last),
+    eight for the rest. In blocks: one large number spoils only its own."""
+    from onnxruntime.quantization import matmul_nbits_quantizer as nb, quant_utils
+    weights = [n.name for n in onnx.load(table, load_external_data=False).graph.node if n.op_type == "MatMul"]
+    now = quant_utils.load_model_with_shape_infer(table)
+    for bits, some in ((4, [n for i, n in enumerate(weights) if coarse(i / len(weights))]),
+                       (8, [n for i, n in enumerate(weights) if not coarse(i / len(weights))])):
+        if some:
+            q = nb.MatMulNBitsQuantizer(now, nodes_to_exclude=[n for n in weights if n not in some], algo_config=nb.DefaultWeightOnlyQuantConfig(
+                block_size=block, is_symmetric=bits == 8, accuracy_level=4, op_types_to_quantize=("MatMul",), bits=bits))
+            q.process()
+            now = q.model.model
+    onnx.save(now, path)
+    return path
 
 
 def reader_parts(name: str):
@@ -124,8 +144,41 @@ def checker_parts(name: str):
     return CheckerOut(model.eval()).eval(), tok, folder, feeds, judge, lambda run: (0, 0), {"from": scores["at"]}, scores
 
 
+class NewsOut(torch.nn.Module):
+    def __init__(self, model, names):
+        super().__init__()
+        self.model, self.names = model, names
+
+    def forward(self, input_ids, attention_mask):
+        out = self.model(input_ids, attention_mask)
+        return tuple(out[n] for n in self.names)
+
+
+def news_parts(name: str):
+    """Judged by what the app would do with each story of the server's test."""
+    import news as t
+    folder = OUT / "news" / name
+    model, tok = t.load(name)
+    scores = json.loads((folder / "scores.json").read_text(encoding="utf-8"))
+    rows, now = json.loads(t.STORIES.read_text(encoding="utf-8")), t.datetime.now(t.timezone.utc)
+    evs = t.reading.sample(rows, now)
+    feeds = [dict(tok(t.judge.as_text(ev.category, ev.place_text, ev.summary, t.reading._heads(ev)), truncation=True, max_length=t.MOST, return_tensors="np")) for ev in evs]
+    feeds = [{k: f[k].astype(np.int64) for k in ("input_ids", "attention_mask")} for f in feeds]
+    names = list(t.HEADS)
+
+    def judge(run) -> tuple[float, np.ndarray]:
+        right, all_ = [], []
+        for ev, r, f in zip(evs, rows, feeds):
+            z = [x[0] for x in run(f)]
+            p = {h: np.exp(x - x.max()) / np.exp(x - x.max()).sum() for h, x in zip(names, z)}
+            right.append(t.worth.decide(ev, t.judge.weigh(ev, p, now).reading, now, r.get("others", 0)).outcome in r["right"])
+            all_ += [v for x in p.values() for v in x]
+        return float(np.mean(right)), np.array(all_)
+    return NewsOut(model.eval(), names).eval(), tok, folder, feeds, judge, lambda run: (0, 0), {**t.HEADS, "outputs": names, "sure": scores["sure"], "pad": tok.pad_token_id}, scores
+
+
 def main(job: str, name: str) -> None:
-    model, tok, folder, feeds, judge, alarm, meta, scores = {"reader": reader_parts, "checker": checker_parts}[job](name)
+    model, tok, folder, feeds, judge, alarm, meta, scores = {"reader": reader_parts, "checker": checker_parts, "news": news_parts}[job](name)
     work = OUT / "export" / f"{job}-{name}"
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
@@ -148,12 +201,15 @@ def main(job: str, name: str) -> None:
         "full": None,
         "small-table": dict(op_types_to_quantize=["Gather"], weight_type=QuantType.QInt8),
         # 7 bits: right also on processors without the 8-bit instruction (VNNI), which the server may be.
+        "blocks-8": lambda at: False, "blocks-8-and-4": lambda at: at >= .34,
         "small-all": dict(op_types_to_quantize=["Gather", "MatMul", "Gemm"], weight_type=QuantType.QInt8, reduce_range=True,
                           per_channel=True)}
     best = None
     for way, options in ways.items():
         path = work / f"{way}.onnx"
-        if options:
+        if callable(options):
+            in_blocks(work / "small-table.onnx", path, options)
+        elif options:
             quantize_dynamic(str(work / "full.onnx"), str(path), **options)
         s = session(path)
         got, z = judge(lambda f: s.run(None, f))
@@ -170,7 +226,7 @@ def main(job: str, name: str) -> None:
         if options and got >= base - 0.006 and seen >= seen0 and wrong <= wrong0 and (best is None or mb < best[1]):
             best = (path, mb, got, float(np.median(took)))
     if best is None:
-        raise SystemExit("both small versions answer worse than the original: nothing packed")
+        raise SystemExit("every small version answers worse than the original: nothing packed")
     pack = OUT / "pack" / job
     shutil.rmtree(pack, ignore_errors=True)
     pack.mkdir(parents=True)
@@ -194,6 +250,8 @@ def better(job: str, scores: dict) -> bool:
     if job == "reader":
         first, hard = (scores["hand"][k]["right"] for k in ("first_look", "reader"))
         return first + hard > .944 + .863
+    if job == "news":                                              # what it is sure of must be right as often as the Google model is
+        return scores["hand"]["sure"] >= 75 and scores["hand"]["sure_right"] >= .97 * scores["hand"]["sure"]
     return scores["hand_found"] > 31 / 48 and scores["hand_doubted"] < 15 / 63
 
 
@@ -201,7 +259,7 @@ def bundle() -> None:
     out = OUT / "pack" / "own-models.tar"
     out.unlink(missing_ok=True)
     packs = {}
-    for job in ("reader", "checker"):
+    for job in ("reader", "checker", "news"):
         card = OUT / "pack" / job / "card.json"
         if card.is_file():
             packs[job] = json.loads(card.read_text(encoding="utf-8"))

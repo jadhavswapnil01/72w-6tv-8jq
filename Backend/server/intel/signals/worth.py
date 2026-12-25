@@ -112,7 +112,7 @@ _PRIVATE = _words(rf"by (?:his |her |their )?(?:\w+ )?{_KIN}", rf"{_KIN} (?:kill
 # "Near the school gate" only says where it is.
 _BESIDE = _words(r"(?:near|outside|opposite|behind|beside|next to|in front of|close to) (?:[\w-]+ ){0,3}(?:hostel|school|college|factory|mess)")
 _WHILE = r"(?:in|within|this|since) (?:\w+ ){0,2}(?:hours?|days?|weeks?|fortnight|months?)\b"
-_SERIES = _words(rf"(?:third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|\d+th) (?:[\w-]+ ){{1,3}}{_WHILE}",
+_SERIES = _words(rf"(?:third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|\d+th) (?:[\w-]+ ){{1,9}}{_WHILE}",
                  rf"(?:three|four|five|six|seven|eight|nine|ten|a dozen|\d+) (?:[\w-]+ ){{0,3}}(?:thefts|robberies|snatchings|burglaries|assaults|"
                  rf"attacks|muggings|cases|incidents|complaints) (?:[\w-]+ ){{0,3}}?{_WHILE}",
                  r"every (?:day|night|evening|morning|week|weekend)\b", r"daily\b(?! wage)", r"nightly\b", r"often\b", r"frequent(?:ly)?\b",

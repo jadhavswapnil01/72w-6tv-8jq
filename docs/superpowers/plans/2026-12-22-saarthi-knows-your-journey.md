@@ -451,8 +451,9 @@ scores); the server takes a pack from `storage/models/small/own/<job>/` when its
 - [x] The server uses the Reader and the Checker when their packs are there (`small/reader.py`, `small/grounded.py`), else
   works as today. The Reader also sees danger in every language, before anything is looked up.
 - [x] The way to the server: `pack.py bundle`, private storage, Actions > provision > "models"; no deploy.
-- [ ] Checker: the same way, against `tests/planted.json` and the real answers.
-- [ ] Tests: `no test sentence is in the teaching data`; `a pack that is worse is not taken`. Commit.
+- [x] Checker: the same way, against `tests/planted.json` and the real answers. 9 of 10 planted mistakes, no false alarm
+  (design 23.3).
+- [x] Tests: `no test sentence is in the teaching data`; `a pack that is worse is not taken`. Commit.
 
 ### Task 2.15: What the second measurement showed
 
@@ -919,7 +920,8 @@ zone|town_note|trip_note|nothing, why`; `def decide(story, now) -> Worth`; `LIMI
 
 ### Task 7.2: Same event with a model, patterns
 
-- [ ] The news judge (2.14) reads every headline first; only what it is unsure about goes to a Google model.
+- [x] The news judge (2.14) reads every headline first; only what it is unsure about goes to a Google model
+  (`training/news.py`, `small/news.py`, switch `own_news`; design 23.3).
 - [x] `same_event.py`: near pairs (0.4 to 0.7) go to task `same_event`; different events of one kind join as
   `Pattern(count, first, last)`; text "3 thefts reported here since October". Tests: wire copies count once; certainty no
   longer rises with unrelated stories. Commit.

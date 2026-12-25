@@ -146,7 +146,7 @@ def model(w: Weights, onnx: str, tokenizer: str = "tokenizer.json", wanted: Opti
 
 
 # ---- our own: taught on our own computer (training/), brought to the server as a pack --------------------------------
-OWN = ("reader", "checker", "reader-phone")
+OWN = ("reader", "checker", "reader-phone", "news")
 
 
 def _own(job: str) -> Path:
@@ -186,7 +186,8 @@ def own_pack(job: str, memory_mb: int) -> Path:
 
 def _own_state(job: str) -> dict:
     out = {"name": f"saarthi-{job}", "loaded": job in _loaded(), "does": {"reader": "What a message asks for, and what it says", "checker":
-           "Finds words of an answer that its facts do not support", "reader-phone": "The Reader for phones without internet. They load it from here"}[job],
+           "Finds words of an answer that its facts do not support", "reader-phone": "The Reader for phones without internet. They load it from here",
+           "news": "What a local story means for a visitor"}[job],
            "licence": "ours", "ready": has_own(job), "mb": 0}
     if out["ready"]:
         if about := card(job):

@@ -228,6 +228,15 @@ def balance(p: list[list[float]], items: list[dict], at: float) -> tuple[float, 
     return float(np.mean(bad)) if bad else 0.0, float(np.mean(good)) if good else 0.0
 
 
+def asked(items: list[dict], cases: list[dict]) -> list[dict]:
+    """The same answers with only those points the server would ask about: it knows sums, estimates and the hours on record itself."""
+    out = []
+    for i, x in zip(items, cases):
+        spans, _ = grounded.to_ask(x["facts"], x["question"], x["answer"])
+        out.append({"points": [k if any(s < b and a < e for s, e in spans) else -1 for a, b, k in x["points"]]})
+    return out
+
+
 def hand_items(tok) -> tuple[list[dict], list[dict]]:
     """The hand-written claims: the marked words of the false ones, every number, day and "open" of the right ones."""
     facts, cases = write.hand_claims()
@@ -294,7 +303,7 @@ def main(base: str, epochs: int, name: str, size: int, rate: float, rows: int) -
             best = (found - 3 * doubted, {key: v.detach().cpu().clone() for key, v in model.state_dict().items()})
     model.load_state_dict(best[1])
     p = chances(model, check, tok.pad_token_id, device)
-    at = next((t for t in np.arange(.3, .99, .02) if balance(p, check, t)[1] <= .02), .98)      # two in a hundred doubted wrongly
+    at = next((t for t in np.arange(.3, .99, .02) if balance(p, asked(check, val), t)[1] <= .02), .98)      # two in a hundred doubted wrongly
     q = chances(model, hand, tok.pad_token_id, device)
     print(f"  doubts count from {at:.2f}; the hand-written claims, never taught:")
     for t in (.5, float(at), .9):
