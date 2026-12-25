@@ -76,13 +76,17 @@ class Versions(BaseModel):
 
 
 _SYSTEM = """You put together pictures and short films of somebody's trip out of their own photos. You do not see the photos: you get what was measured on each.
-Make three versions that differ in what they tell, not only in their look. The first is the one you would send yourself.
+Make three versions that differ in what they tell, not only in their look: one the whole way, one a single morning, meal or view, one the people or the small things.
+The first is the one you would send yourself; when they named a look it has that look, and the other two have others.
 - Each version has another look out of the list, and as many photos as it has places (fewer only when there are not enough good ones).
 - A story has an opening that shows where they are, a middle with people, food or small things, and an end: the last light, a rest, everybody together. In a film the
   order of the photos is the order on the screen; mostly it follows the days, but the strongest photo may open.
 - Different places and moments. Never two photos of one place within a minute. Good photos (above 60) before poor ones, golden light and smiles before others.
-- title: the name of the trip or place, at most {title} characters. line: one plain line as they would write it themselves, at most {words} characters, in {language}.
-  Only from what stands here: no names, numbers, feelings or events that are not given. No hashtags, no emojis, no quotation marks. Leave line empty when nothing honest fits.
+- title: at most {title} characters, in sentence case. Of the first version the name of the trip or place; of the others two to four words for what is on their photos.
+  line: one short line as they would write it to a friend, at most {words} characters, in {language}: something to see on these photos, with its place or hour.
+  Not a summary, and none of the words journey, moments, memories, highlights, experience, adventure, vibes, collection: they fit every trip.
+  Only from what stands here: no names, numbers, feelings, weather or events that are not given. No hashtags, no emojis, no quotation marks. Leave line empty when nothing honest fits.
+  idea: at most ten words, for them to choose by: what this version shows and how it ends.
 - What they asked for goes before all of this."""
 
 
@@ -106,22 +110,48 @@ def _asked(a: Ask) -> str:
 _NOT_PLAIN = re.compile(r"[\"“”*_<>]|[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F]")
 
 
-def plain(text: str, most: int, facts: str) -> str:
-    """The text, or nothing when it says what is not known: a number or a name that stands nowhere in what the phone sent."""
+_HOLLOW = re.compile(r"\b(?:journey|moments?|memor(?:y|ies)|highlights?|experiences?|adventures?|vibes?|collection|capturing|captured|visual|unforgettable|breathtaking|wanderlust)\b", re.I)
+_COUNT = {w: i for i, w in enumerate("two three four five six seven eight nine ten eleven twelve".split(), 2)}
+# Capitals a title may carry without being a name.
+_ORDINARY = set("""a after all along among an and around at before between big blue boat boats breakfast by cliff cliffs clouds coffee colours dawn day days dinner down dusk early evening
+evenings falls first flower flowers fog food for friends from garden gardens gold golden good green hill hills hour hours in into it lake lakes last late light lights little long
+lunch meal meals mist misty more morning mornings mountain mountains night nights of old on one our out over park peak peaks people quiet rain red river road roads sea sky small smiles
+sun sunrise sunset sunsets sweet table tea temple the through to together top town train trains trees trip under up us view views walk walks water waterfall way we weekend white with
+yellow""".split())
+
+
+def plain(text: str, most: int, facts: str, hours: frozenset[int] = frozenset()) -> str:
+    """The text, or nothing when it says what is not known, a number or a name that stands nowhere in what the phone sent, or what fits
+    every trip. [hours]: what may be said in words as well, "up at six"."""
     text = " ".join(_NOT_PLAIN.sub("", text or "").split()).strip(" -–:;,")
     if not text or len(text) > most or re.search(r"[#@]|https?:", text):
         return ""
     known = facts.lower()
-    if any(d not in known for d in re.findall(r"\d+", text)):
+    if _HOLLOW.search(text) or any(d not in known for d in re.findall(r"\d+", text)):
         return ""
-    names = re.findall(r"(?<=[a-z,] )[A-Z][a-z]{2,}", text)          # a capital in the middle of a sentence is a name
-    return "" if any(n.lower() not in known for n in names) else text
+    if any(n not in hours and str(n) not in re.findall(r"\d+", known) for w, n in _COUNT.items() if re.search(rf"\b{w}\b", text, re.I)):
+        return ""
+    out: list[str] = []
+    for w in text.split():                      # a capital in the middle of a sentence is a name, unless an ordinary word is only written like one
+        bare = re.sub(r"\W", "", w).lower()
+        if out and re.match(r"[A-Z][a-z]{2}", w):
+            before = re.sub(r"\W", "", out[-1])
+            named = before[:1].isupper() and before.lower() not in _ORDINARY and before.lower() in known
+            if bare in _ORDINARY and not (bare in known and named):
+                w = w[0].lower() + w[1:]
+            elif bare not in known and bare.removesuffix("s") not in known:
+                return ""
+        out.append(w)
+    return " ".join(out)
 
 
 def checked(got: list[Version], a: Ask) -> list[dict[str, Any]]:
     room = {c.id: c.photos for c in a.canvases if c.id in wish.STYLES}
     photos, out = {p.n: p for p in a.photos}, []
     facts = " ".join([a.label, a.when, a.title or "", a.words or "", *(f"{s.name} {s.town or ''}" for s in a.stops)])
+    # The hours a photo was taken in, as people say them: 06:12 is six, 06:50 almost seven.
+    clock = [(int(m[1]) + (int(m[2]) >= 40), m[0]) for p in a.photos if (m := re.search(r"\b(\d{1,2}):(\d\d)\b", p.at))]
+    hours, facts = frozenset((h - 1) % 12 + 1 for h, _ in clock) | {len(a.stops)}, facts + " " + " ".join(t for _, t in clock)
     for v in got:
         look = v.look.strip().lower()
         if look not in room or any(o["style"] == look for o in out):
@@ -129,8 +159,8 @@ def checked(got: list[Version], a: Ask) -> list[dict[str, Any]]:
         own = [n for n in dict.fromkeys(v.photos) if n in photos and (a.people != "none" or photos[n].people == 0)][:room[look]]
         if room[look] and not own:
             continue
-        out.append({"style": look, "photos": own, "title": a.title or plain(v.title, TITLE, facts), "words": a.words or plain(v.line, WORDS, facts),
-                    "idea": plain(v.idea, 90, facts + " " + " ".join(w for p in a.photos for w in p.shows))})
+        out.append({"style": look, "photos": own, "title": a.title or plain(v.title, TITLE, facts, hours), "words": a.words or plain(v.line, WORDS, facts, hours),
+                    "idea": plain(v.idea, 90, facts + " " + " ".join(w for p in a.photos for w in p.shows), hours)})
     out.sort(key=lambda o: o["style"] != a.style)                        # the look they named comes first
     return out[:3]
 
