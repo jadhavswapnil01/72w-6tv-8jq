@@ -110,6 +110,9 @@ class TripView {
   /// Set when this is the copy kept on the phone (no network).
   final DateTime? keptAt;
 
+  TripView withPlan(TripPlan to) =>
+      TripView(plan: to, summary: summary, suggestions: suggestions, tipsPending: tipsPending, missing: missing, rail: rail, trips: trips, keptAt: keptAt);
+
   /// The trip [day] is about: the one they are on, one that ended the day before, the next one, else the last.
   TripBrief? tripOn(DateTime day) =>
       trips.where((t) => t.isOn(day)).firstOrNull ??
@@ -228,6 +231,9 @@ class TripApi {
   /// Bumped after every save, so Home, the map and the trip screen redraw.
   final changed = ValueNotifier<int>(0);
 
+  /// The plan with a change that is on its way to the server: the page draws it at once. Null again when it is kept, or could not be.
+  final ahead = ValueNotifier<TripPlan?>(null);
+
   final _api = ApiService();
   final _chat = ChatV2Api.instance;
 
@@ -306,8 +312,8 @@ class TripApi {
       final j = await _chat.send('PUT', '/v2/trip', body: {'rev': rev, 'plan': plan.toJson(), 'force': force});
       final view = await _take(j);
       _marked = DateTime.now(); // it is the newest there is: nobody has to ask for it again
-      await _syncStops();
       changed.value++;
+      unawaited(_syncStops()); // the stops of the profile follow; nobody has to wait for them
       return view;
     } on ChatV2Exception catch (e) {
       if (e.message.contains('changed on another device')) throw const TripConflict();

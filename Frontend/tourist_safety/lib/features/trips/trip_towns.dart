@@ -162,19 +162,41 @@ String? townsWords(List<TripSpot> towns) {
 }
 
 /// The next day of the trip on which they have some hours in [town]; null when the trip does not go there.
-DateTime? dayIn(TripPlan plan, {required String? town, int? cityId, required DateTime from}) {
+DateTime? dayIn(TripPlan plan, {required String? town, int? cityId, required DateTime from}) => town == null && cityId == null
+    ? null
+    : _dayWhere(plan, from, (s) => cityId != null && s.cityId == cityId || town != null && plainName(townName(s)) == plainName(town));
+
+/// The same for a place somewhere around a town of the trip.
+DateTime? dayAround(TripPlan plan, TripSpot spot, {required DateTime from}) =>
+    dayIn(plan, town: townName(spot), cityId: spot.cityId, from: from) ??
+    (spot.placed ? _dayWhere(plan, from, (s) => s.placed && distanceKm(s.lat!, s.lng!, spot.lat!, spot.lng!) <= _nearKm * 2) : null);
+
+/// The town they are in on [day] when all of that day is far from [spot], and how far; null when it fits or nothing is known.
+({String town, int km})? awayFrom(TripPlan plan, TripSpot spot, DateTime day) {
+  if (!spot.placed) return null;
+  ({String town, int km})? near;
+  for (final t in townsOn(plan, day)) {
+    final name = townName(t);
+    if (!t.placed || name == null) return null;
+    final km = distanceKm(t.lat!, t.lng!, spot.lat!, spot.lng!).round();
+    if (km <= 60) return null;
+    if (near == null || km < near.km) near = (town: name, km: km);
+  }
+  return near;
+}
+
+DateTime? _dayWhere(TripPlan plan, DateTime from, bool Function(TripSpot town) fits) {
   final days = [
     for (final i in plan.items) ...[?tripDay(i.start), ?tripDay(i.end)],
   ]..sort();
-  if (days.isEmpty || town == null && cityId == null) return null;
+  if (days.isEmpty) return null;
   final first = days.first.isBefore(from) ? from : days.first;
   DateTime? best;
   var long = const Duration(hours: 2);
   for (var n = 0; n <= math.min(daysBetween(first, days.last), 60); n++) {
     final day = DateTime(first.year, first.month, first.day + n);
     for (final t in _timesOn(plan, day)) {
-      final there = cityId != null && t.spot.cityId == cityId || town != null && plainName(townName(t.spot)) == plainName(town);
-      if (there && t.time > long) (best, long) = (day, t.time);
+      if (t.time > long && fits(t.spot)) (best, long) = (day, t.time);
     }
   }
   return best;

@@ -32,17 +32,30 @@ class TripChanges {
 
   final _api = TripApi.instance;
 
-  /// Applies [change] to the trip as this phone has it; when the server has a newer one, to that.
+  /// How many changes are on their way.
+  int _under = 0;
+
+  /// Applies [change] to the trip as this phone has it; when the server has a newer one, to that. It shows at once and goes away again when it
+  /// cannot be kept.
   Future<TripView> _put(TripPlan Function(TripPlan now) change) async {
-    var now = (await _api.kept())?.plan;
-    for (var left = 2; ; left--) {
-      now ??= (await _api.get()).plan;
-      try {
-        return await _api.save(change(now), rev: now.rev);
-      } on TripConflict {
-        if (left == 0) rethrow;
-        now = null;
+    _under++;
+    try {
+      var now = (await _api.kept())?.plan;
+      for (var left = 2; ; left--) {
+        now ??= (await _api.get()).plan;
+        // On top of a change that is still under way, for the eyes only.
+        final before = _api.ahead.value, seen = before == null ? null : change(before), to = change(now);
+        _api.ahead.value = seen ?? to;
+        try {
+          return await _api.save(to, rev: now.rev);
+        } on TripConflict {
+          if (left == 0) rethrow;
+          now = null;
+          if (_under == 1) _api.ahead.value = null;
+        }
       }
+    } finally {
+      if (--_under == 0) _api.ahead.value = null;
     }
   }
 

@@ -77,6 +77,14 @@ class _TripScreenState extends State<TripScreen> {
   final _scroll = ScrollController();
   final _tab = TabActivity(tab: ShellTabs.trip, current: MainShell.currentTab);
   TripView? _view;
+
+  /// Their own change while it is on its way ([TripApi.ahead]).
+  TripPlan? _ahead;
+
+  TripView? get _shown => switch ((_view, _ahead)) {
+    (final v?, final p?) => v.withPlan(p),
+    (final v, _) => v,
+  };
   bool _loading = true, _saving = false;
   String? _error;
 
@@ -99,6 +107,7 @@ class _TripScreenState extends State<TripScreen> {
   void initState() {
     super.initState();
     _api.changed.addListener(_reload);
+    _api.ahead.addListener(_onAhead);
     _tab.addListener(_onTab);
     Tour.showing.addListener(_onTour);
     askedTripPart.addListener(_onAsked);
@@ -114,6 +123,7 @@ class _TripScreenState extends State<TripScreen> {
   @override
   void dispose() {
     _api.changed.removeListener(_reload);
+    _api.ahead.removeListener(_onAhead);
     _tab.dispose();
     Tour.showing.removeListener(_onTour);
     askedTripPart.removeListener(_onAsked);
@@ -159,6 +169,17 @@ class _TripScreenState extends State<TripScreen> {
     await _load();
   }
 
+  Future<void> _onAhead() async {
+    if (_api.ahead.value case final p?) return setState(() => _ahead = p);
+    // Kept, or taken back: in one step to what this phone holds now, so nothing vanishes in between.
+    final kept = await _api.kept(asNow: _view?.keptAt == null);
+    if (!mounted || _api.ahead.value != null) return;
+    setState(() {
+      _ahead = null;
+      if (kept != null && _view != null) _view = kept;
+    });
+  }
+
   Future<void> _load({bool again = true}) async {
     try {
       final v = await _api.get();
@@ -198,12 +219,12 @@ class _TripScreenState extends State<TripScreen> {
   }
 
   Future<void> _change(TripItem item) async {
-    final plan = _view?.plan;
+    final plan = _shown?.plan;
     if (plan != null) await _busy(() => _changes.edit(context, item, plan));
   }
 
   Future<void> _add(ItemKind kind, {TripItem? seed}) async {
-    final plan = _view?.plan;
+    final plan = _shown?.plan;
     if (plan == null) return;
     final item = await Navigator.of(context).push<TripItem>(
       MaterialPageRoute(
@@ -233,7 +254,7 @@ class _TripScreenState extends State<TripScreen> {
 
   void _addPick(String pick, {DateTime? day}) {
     if (pick == 'import' || pick == 'plans') {
-      final plan = _view?.plan, town = pick == 'import' || day == null || plan == null ? null : townOn(plan, day);
+      final plan = _shown?.plan, town = pick == 'import' || day == null || plan == null ? null : townOn(plan, day);
       unawaited(context.push(pick == 'import' ? Routes.tripImport : town == null ? Routes.plans : Routes.plansOf(town.cityId, townName(town)), extra: day));
       return;
     }
@@ -293,7 +314,7 @@ class _TripScreenState extends State<TripScreen> {
   Future<void> _onSuggestion(TripSuggestion s) async {
     final a = s.action ?? const {};
     if (a['kind'] == 'rail') return showRailTicket(context, '${a['item']}');
-    final item = _view?.plan.items.where((i) => i.id == s.item).firstOrNull;
+    final item = _shown?.plan.items.where((i) => i.id == s.item).firstOrNull;
     final go = await showQuickCard<bool>(
       context,
       builder: (_) => _SuggestionCard(s: s, item: item),
@@ -343,7 +364,7 @@ class _TripScreenState extends State<TripScreen> {
       builder: (_) => TripItemSheet(item: item, suggestions: looks, rail: _view?.rail[item.id]),
     );
     if (!mounted || act == null) return;
-    final now = _view?.plan.items.where((i) => i.id == item.id).firstOrNull ?? item; // a check may have changed it
+    final now = _shown?.plan.items.where((i) => i.id == item.id).firstOrNull ?? item; // a check may have changed it
     if (act == 'edit') return _change(now);
     if (act == 'move') return _move(now);
     if (act == 'remove') return _busy(() => _changes.remove(context, now));
@@ -356,7 +377,7 @@ class _TripScreenState extends State<TripScreen> {
   // -------------------------------------------------------------------------------------- managing a day
 
   Future<void> _move(TripItem item) async {
-    final v = _view, now = _now();
+    final v = _shown, now = _now();
     if (v == null) return;
     final s = sectionsOf(v.itemsOf(v.trips.where((t) => v.itemsOf(t).any((i) => i.id == item.id)).firstOrNull), now);
     await _busy(() => moveItem(context, item, v.plan, s, now));
@@ -471,7 +492,7 @@ class _TripScreenState extends State<TripScreen> {
   Widget build(BuildContext context) => ValueListenableBuilder(
     valueListenable: MeStore.instance.state,
     builder: (context, me, _) {
-      final v = _view, now = _now(), day = dayMeant(now);
+      final v = _shown, now = _now(), day = dayMeant(now);
       final own = v?.tripOn(day);
       final trip = v?.trips.where((t) => t.id == _picked).firstOrNull ?? own;
       final items = v?.itemsOf(trip) ?? const <TripItem>[];
