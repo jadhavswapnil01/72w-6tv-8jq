@@ -1263,6 +1263,8 @@ async def t_make_media(ctx: Ctx, kind: str = "story", day: Optional[str] = None,
     order = {"now": 0, "over": 1, "open": 2, "coming": 3}
     trips = sorted(((t, False) for t in split.split(plan, now) if t.id not in ids), key=lambda x: order[x[0].state(now)])
     trips += sorted(((t, True) for t in closed), key=lambda x: str(x[0].end), reverse=True)
+    if not place and not trip and ctx.heard:
+        place = wish.named(ctx.heard[-1], trips)
     day = {"today": now.date(), "yesterday": now.date() - timedelta(days=1)}.get((day or "").strip().lower(), day)
     try:
         a = wish.about(trips, now, trip=trip, day=str(day) if day else None, place=place)
@@ -1273,6 +1275,7 @@ async def t_make_media(ctx: Ctx, kind: str = "story", day: Optional[str] = None,
         kind = "film"
     look, other = wish.style(style, kind, a)
     length, cut = wish.seconds(seconds, kind)
+    ctx.offered.add("made")
     ctx.blocks[:] = [b for b in ctx.blocks if b["type"] != "make_media" or b["kind"] != kind]          # asked for twice in one turn: the last one counts
     ctx.add_block(blocks.make_media(
         kind, a.label, a.when, a.places, trip=a.trip.id, closed=a.closed or None, items=[it.id for it in a.items], whole=a.whole or None, style=look,

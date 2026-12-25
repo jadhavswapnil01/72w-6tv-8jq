@@ -22,6 +22,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..common import cache
+from ..flex import wish
 from ..llm import LLMError
 from ..kb import prefetch
 from ..llm.run import generate, image_part, quota_hit, run_text
@@ -269,7 +270,7 @@ def _chunks(text: str, size: int = 28) -> list[str]:
 
 
 _TAPPABLE = ("ask", "trip_change", "profile_change", "did", "place_card", "place_list", "tour_card", "checklist", "day_timeline",
-             "route_compare", "fare_check", "price_check", "map_preview")
+             "route_compare", "fare_check", "price_check", "map_preview", "best_plans", "make_media")
 
 
 def _tappable(ctx: tools.Ctx) -> bool:
@@ -318,7 +319,11 @@ async def _keep_word(ctx: tools.Ctx, text: str, contents: list[dict], system: st
 
 def lookups(ctx: tools.Ctx, look: route.Look, message: str) -> list[tuple[str, dict]]:
     """What to look up before writing: named by the first look, at most three."""
-    if look.talk or look.emergency:
+    if look.emergency:
+        return []
+    if ctx.use_trip and (ctx.draws is None or "make_media" in ctx.draws) and wish.plain(message):
+        return [("make_media", {})]                      # the words of it say the rest
+    if look.talk:
         return []
     if day_plan.wants_kept(message, ctx.last_day) and ctx.use_trip and not day_plan.in_trip(ctx.last_day, ctx.plan):
         return [("trip_change", {"summary": f"{ctx.last_day.get('title') or 'Day plan'} into your trip", "day_plan": True})]

@@ -56,6 +56,27 @@ _LOOKS = {k: re.compile(v, re.I) for k, v in {
 _SURE = ("four", "pile", "cover", "postcard", "pass", "stamps", "scrap")
 
 
+_MAKE = re.compile(r"\b(?:make|create|build|put together|prepare|generate|design|turn|want|need|give me|ban(?:a|va|wa)\w*)\b|बना|बनव|உருவாக்|செய்|తయారు|చేయ|చెయ్|ಮಾಡ|ഉണ്ടാക്ക|বানা|"
+                   r"তৈরি|બનાવ|ਬਣਾ", re.I)
+_MEDIA = re.compile(r"\b(?:stor(?:y|ies)|(?:whats ?app|insta\w*|wa|my) status|reels?|videos?|films?|movie|clips?|shorts|collage|scrap ?book|post ?card|insta\w* post|photo dump|travel dump)\b|"
+                    r"स्टोरी|रील|वीडियो|विडियो|व्हिडि|ஸ்டோரி|ரீல்|வீடியோ|స్టోరీ|రీల్|వీడియో|ಸ್ಟೋರಿ|ರೀಲ್|ವಿಡಿಯೋ|ವೀಡಿಯೊ|സ്റ്റോറി|റീൽ|വീഡിയോ|স্টোরি|রিল|ভিডিও|સ્ટોરી|રીલ|વિડિયો|વીડિયો|ਸਟੋਰੀ|ਰੀਲ|ਵੀਡੀਓ", re.I)
+# Questions, tales, calls, and trips only a model can tell apart.
+_OTHER = re.compile(r"\bhow (?:do|does|can|could|should|to)\b|\btell me\b|\bstor(?:y|ies) (?:behind|about an?\b)|\bvideo call|\byou ?tube\b|\bwatch\b|\b(?:see|catch|book) (?:a|the|some) (?:movie|film|reel|video)|\bwhich\b|\bwhat\b|\bcan i\b|\bpermi(?:t|ssion)|"
+                    r"\b(?:last|previous|earlier|old|pichh?l\w+) (?:trip|tour|holiday|journey|vacation)\b|पिछल|मागच्या", re.I)
+
+
+def plain(said: str) -> bool:
+    """Whether a message can only mean that something is to be made: then the card is ready before a model writes about it."""
+    return bool(_MAKE.search(said) and _MEDIA.search(said) and not _OTHER.search(said))
+
+
+def named(said: str, trips: list[tuple[Trip, bool]]) -> Optional[str]:
+    """The sight or town of their trips that stands in the message, the longest name first."""
+    text = norm(said)
+    names = {x for t, _ in trips for it in t.items for x in ([it.place.name] if it.kind == "visit" and it.place else []) + _towns(it)}
+    return next((x for x in sorted(names, key=len, reverse=True) if len(norm(x)) > 3 and norm(x) in text), None)
+
+
 def heard(said: str, english: str, now: datetime, got: dict[str, Any], before: str = "") -> dict[str, Any]:
     """What a model made of the wish, [got], put right by the words of it: [said] as they wrote it, [english] what the first look read,
     [before] their messages before it, to which "and 20 seconds long" belongs."""
