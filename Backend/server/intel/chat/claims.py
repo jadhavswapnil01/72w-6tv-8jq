@@ -278,6 +278,19 @@ def _line(kind: str, offered: set[str], tongue: str) -> str:
     return (_TAP[tongue].get(key) if ready else None) or _NOT_YET[tongue][key]
 
 
+_KEEPS = re.compile(r"\b(?:keep|tap|card|preview|confirm|below|neeche|rakh\w*)\b|नीचे|कार्ड|रखें|खाल|ठेवा", re.I)
+
+
+def waits_for_keep(text: str, read: str, language: Optional[str] = "en") -> str:
+    """[text], the end of an answer about a change of the trip that is only on a card so far ([read] is what came before it). "Added the fort
+    at 5 pm" alone sounds as if it were in the trip: then one sentence says what is left to do."""
+    whole = f"{read} {text}"
+    if not whole.strip() or _KEEPS.search(_plain(whole)) or whole.rstrip().endswith("?") or re.search(r"[\u0980-\u0dff]", whole):
+        return text
+    gap = " " if text.strip() or not read[-1:].isspace() else ""
+    return f"{text.rstrip()}{gap}{_TAP[_tongue(whole, language or 'en')]['add_to_trip']}"
+
+
 def settle(text: str, done: set[str], offered: set[str], language: Optional[str] = "en") -> str:
     """The answer with every claim that is not true said as what it is: a button to tap, or not done."""
     wrong_ones = unsupported(text, done, offered)

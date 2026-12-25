@@ -314,6 +314,8 @@ async def _keep_word(ctx: tools.Ctx, text: str, contents: list[dict], system: st
         logger.info("chat: said but not done: %s; now done %s, offered %s", sorted(missing), sorted(ctx.did),
                     sorted(ctx.offered))
     text = claims.settle(text, ctx.did, ctx.offered, ctx.language)
+    if "trip_preview" in ctx.offered:
+        text = claims.waits_for_keep(text, read, ctx.language)
     return claims.without_pointing(text) if no_button and not _tappable(ctx) else text
 
 

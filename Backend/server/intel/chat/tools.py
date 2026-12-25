@@ -912,7 +912,10 @@ async def t_app_action(ctx: Ctx, kind: str, label: str, **params) -> dict:
             return _did(ctx, kind, blocks.did(kind, "Reminder set", params["note"], lat=params["lat"],
                                               lng=params["lng"], place=params["place"], reach=params["reach"],
                                               alarm=params["alarm"]), f"on reaching {params['place']}")
-    if kind == "reminder" and (early := _num(params.pop("before_minutes", None))) and params.get("time"):
+    early = _num(params.pop("before_minutes", None)) if kind == "reminder" else None
+    if early and not params.get("time"):          # "an hour before my train", and the model left out when that is: their plan knows
+        params.update(_moment_of(await my_plan(ctx), " ".join([*ctx.heard[-1:], str(params.get("note") or ""), label]), ctx.now))
+    if early and params.get("time"):
         if (event := _when(ctx.now, params.get("date"), params["time"])) is not None:   # the clock does the sum, not the model
             at = event - timedelta(minutes=early)
             params.update({"date": at.date().isoformat(), "time": f"{at:%H:%M}"})
@@ -921,7 +924,7 @@ async def t_app_action(ctx: Ctx, kind: str, label: str, **params) -> dict:
         at = _when(ctx.now, params.get("date"), params.get("time"), params.get("minutes"))
         if at is None:
             return {"error": "Not set: give a time that is still to come (date YYYY-MM-DD, time HH:MM, or minutes). "
-                             "If they did not say when, ask."}
+                             "Before something of their plan: before_minutes, and its date and time. If they did not say when, ask."}
         note = str(params.get("note") or label).strip()[:140]
         return _did(ctx, kind, blocks.did(kind, "Reminder set", note, at=at.isoformat(timespec="minutes"),
                                           minutes=_num(params.get("minutes"))), at.strftime("on %A %d %B at %H:%M"))
@@ -946,6 +949,24 @@ def _did(ctx: Ctx, kind: str, block: dict, when: str) -> dict:
     ctx.did.add(kind)
     ctx.add_block(block)
     return {"done": True, "note": f"The reminder is set, {when}, and shown with Undo. Say so in one short line."}
+
+
+_GOES_BY = {"train": r"train|railway|gaa?di|ट्रेन|गाड़ी|गाडी|रेल", "flight": r"flight|plane|फ्लाइट|विमान|उड़ान", "bus": r"\bbus\b|बस"}
+
+
+def _moment_of(plan: Optional[Plan], words: str, now: datetime) -> dict:
+    """The date and time of what [words] name of their plan: the next train, a check out, a place by its name. {} when nothing fits: no guess."""
+    mode = next((m for m, rx in _GOES_BY.items() if re.search(rx, words, re.I)), None)
+    out = re.search(r"\bcheck(?:ing)?[ -]?out\b", words, re.I)
+    found = []
+    for it in plan.items if plan else []:
+        v = it.end if out and it.kind == "stay" else it.start
+        if not v or len(v) <= 10 or it.status == "cancelled" or (when := _when(now, v[:10], v[11:16])) is None:
+            continue
+        name = it.place.name if it.place else ""
+        if (it.kind == "stay") if out else (it.kind == "travel" and it.mode == mode) if mode else (len(name) > 3 and name.lower() in words.lower()):
+            found.append((when, v))
+    return {"date": min(found)[1][:10], "time": min(found)[1][11:16]} if found else {}
 
 
 def _num(v: Any) -> Optional[float]:
@@ -1131,7 +1152,7 @@ async def t_trip_change(ctx: Ctx, summary: str, changes: Optional[list] = None, 
     found = await advice.checks(ctx.s, new)
     changed = {c["id"] for c in diff}
     notes = [{"icon": x["icon"], "text": x["title"]} for x in found if x["item"] in changed][:4]
-    ctx.offered.add("add_to_trip")
+    ctx.offered |= {"add_to_trip", "trip_preview"}
     ctx.add_block(blocks.trip_change(summary.strip()[:80] or "Change to your trip", base.rev, diff,
                                      plan_mod.dump(new), notes))
     opening = {}
@@ -1143,8 +1164,9 @@ async def t_trip_change(ctx: Ctx, summary: str, changes: Optional[list] = None, 
                 opening[p.name] = str(hours)[:200]
     out = {"preview_shown": True, "changes": [f"{c['op']} {c['title']}" for c in diff],
            "not_found_on_map": missing, "problems": errors, "clashes": [f"{x['title']}. {x['line']}" for x in found if x["item"] in changed][:4],
-           "opening_times": opening, "note": "Nothing is changed until the traveller taps Keep on the preview. If a clash or the opening "
-                                             "times do not fit the hour, say that first."}
+           "opening_times": opening, "note": "Nothing is changed until the traveller taps Keep on the preview: say that it waits for "
+                                             "their Keep, not that it is added. If a clash or the opening times do not fit the hour, "
+                                             "say that first."}
     return {k: v for k, v in out.items() if v}
 
 
