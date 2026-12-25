@@ -1290,10 +1290,14 @@ async def t_make_media(ctx: Ctx, kind: str = "story", day: Optional[str] = None,
     except Exception as exc:  # noqa: BLE001 - the phone counts them itself; here they only help to say something
         logger.warning("chat: the photo counts could not be read: %s", exc)
         known = None
-    return {"made_of": a.label, "when": a.when, "places": a.places[:12], "photos_on_their_phone": known or "not read yet", "notes": [x for x in (other, cut) if x],
+    first, last = a.days
+    ago = (now.date() - last).days if first == last and last else None
+    when = {0: "today, ", 1: "yesterday, "}.get(ago, "") + a.when
+    return {"made_of": a.label, "when": when, "places_in_it": a.places[:12], "photos_on_their_phone": known or "not read yet", "notes": [x for x in (other, cut) if x],
             "note": "They see a card under your text with a button that makes it on their phone. Nothing is made before they tap it, so never \"here is\" or "
                     "\"is ready\": say in one or two sentences what it will show, naming one or two of the places, like \"It will open with ... and end at ...\". "
-                    "Say nothing of a look, it is on the card. " + ("It is a book: a cover, the way on a map and a page for each day, to share as a PDF, print or save. "
+                    "It shows only what is behind them, the places_in_it: name no place that is still to come (\"kal\" means yesterday here). "
+                    "Say nothing of a look, it is on the card, and offer nothing else, no reminder and no plan for tomorrow. " + ("It is a book: a cover, the way on a map and a page for each day, to share as a PDF, print or save. "
                                                                    if kind == "book" else "" if pace else "The card asks how long they can wait. ") +
                     "If they wanted a caption to post with it, write one from these facts only."}
 
