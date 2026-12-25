@@ -213,6 +213,8 @@ _THUMB = {
     ("answer", "too_long"): {"detail": -1.0}, ("answer", "too_short"): {"detail": 1.0}, ("guide", "too_long"): {"detail": -1.0},
     ("now", "not_useful"): {"tips": -1.0}, ("now", "knew"): {"tips": -0.7}, ("import", "questions"): {"ask": -1.0},
     ("zone", "too_strict"): {"careful": -1.0}, ("zone", "not_for_me"): {"careful": -0.7},
+    ("question", "not_useful"): {"ask": -1.0}, ("question", "knew"): {"ask": -0.7},
+    ("plan", "too_much"): {"pace": -1.0}, ("replan", "too_much"): {"pace": -0.7},
 }
 
 

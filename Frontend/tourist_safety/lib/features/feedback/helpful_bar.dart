@@ -156,6 +156,17 @@ class _HelpfulBarState extends State<HelpfulBar> {
   );
 }
 
+/// The same reasons where no thumbs stand: for something that was put away.
+Future<void> tellWhy(BuildContext context, SmartPlace place, String subject, {Map<String, Object?>? shown}) async {
+  final thumbs = Thumbs.instance;
+  await thumbs.load();
+  if (!context.mounted) return;
+  unawaited(thumbs.explain()); // the card says it
+  final more = await showQuickCard<(String?, String?)>(context, builder: (_) => ReasonsCard(place: place));
+  if (more == null) return;
+  await thumbs.give(place, subject, up: false, reason: more.$1, text: more.$2, shown: shown);
+}
+
 /// The sentence that tells once what a thumb takes along.
 const goesAlong =
     'How Saarthi got to this goes along, without names or phone numbers. It is kept for a year, so it can be put right.';

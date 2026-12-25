@@ -19,6 +19,8 @@ import '../../widgets/app_page.dart';
 import '../../widgets/loading_skeleton.dart';
 import '../ai/assistant/assistant_screen.dart';
 import '../ai/assistant/chat_v2_api.dart';
+import '../feedback/helpful_bar.dart';
+import '../feedback/thumbs.dart';
 import '../plans/day_plan.dart';
 import '../plans/day_plan_card.dart';
 import '../trips/trip_plan.dart';
@@ -201,7 +203,28 @@ class _BestPlanPageState extends State<BestPlanPage> {
           _Choice(values: PlanFor.values, on: _whom, label: (v) => v.label, onPick: (v) => unawaited(_change(() => _whom = v))),
           const SizedBox(height: AppSpacing.sm),
           _theDay(),
-          if (made != null && _card != null) ...[const SizedBox(height: AppSpacing.xl), ..._ways(made)],
+          if (made != null && _card != null) ...[
+            const SizedBox(height: AppSpacing.sm),
+            HelpfulBar(
+              place: SmartPlace.plan,
+              subject: '${widget.id}.$title.${_length.name}.${_day?.toIso8601String().split('T').first}',
+              about: widget.id == 0 ? null : '${widget.id}',
+              label: 'Is this a good day?',
+              shown: () => {
+                'plan': title,
+                'town': made.town?.name,
+                'length': _length.name,
+                'with': _whom.name,
+                'changed': _touched,
+                'stops': [
+                  for (final d in daysOf(_card ?? const {}))
+                    for (final s in d.steps) '${clockOf(s.start)} ${s.name}',
+                ],
+              },
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            ..._ways(made),
+          ],
         ],
       ),
     );

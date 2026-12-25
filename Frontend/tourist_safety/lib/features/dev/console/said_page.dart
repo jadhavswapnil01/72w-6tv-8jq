@@ -20,6 +20,11 @@ const _places = {
   'guide': ('Guides', Iconsax.book_1),
   'directions': ('Directions', Iconsax.routing_2),
   'import': ('Trips from messages', Iconsax.document_upload),
+  'question': ('Questions', Iconsax.message_question),
+  'replan': ('New times', Iconsax.clock),
+  'plan': ('Trip plans', Iconsax.map_1),
+  'photo_idea': ('Photo ideas', Iconsax.camera),
+  'flex': ('Stories and films', Iconsax.gallery),
 };
 
 /// What becomes of a case, with the words for one and for having done it.

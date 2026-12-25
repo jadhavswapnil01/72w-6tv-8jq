@@ -494,7 +494,10 @@ is returned to the app as `flow_id`.
 - [x] Names and numbers a person wrote are hidden by the personal-data model before a flow is stored (design 23.2); the
   masks above stay as the first net. Test: `"I am Asha, call me on ..." is stored without both`.
 - [x] Used by chat, near, import.
-- [ ] Used by questions, replan, safety score, zones: with 3.2, when a thumb can point at them.
+- [x] Questions, new times for the day, safety score and zones: these are worked out on the phone or kept with the thing
+  itself, so the thumb takes along what was shown (`shown`) instead of a flow of the server. Thumbs now also stand under new
+  times, trip plans, photo ideas and what was made of a trip; a question that is put away offers "Why?" instead of thumbs.
+  "Not needed" under a question makes Saarthi ask less, "Too much for a day" makes plans calmer (`me/likes.py _THUMB`).
 
 ### Task 3.2: Thumbs everywhere
 

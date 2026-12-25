@@ -15,6 +15,8 @@ import '../../core/ui/glance.dart';
 import '../../core/ui/motion.dart';
 import '../../core/ui/presentation.dart';
 import '../../utils/app_colors.dart';
+import '../feedback/helpful_bar.dart';
+import '../feedback/thumbs.dart';
 import '../plans/day_plan.dart';
 import '../plans/day_plan_editor.dart' show DayCheck, DayStatus;
 import 'trip_day.dart';
@@ -272,6 +274,17 @@ class _ReplanSheetState extends State<ReplanSheet> {
               onPressed: () => Navigator.pop<Replanned>(context, (change: null, said: '', without: _seen)),
               child: const Text('Arrange it by hand'),
             ),
+          ),
+          HelpfulBar(
+            place: SmartPlace.replan,
+            subject: [for (final s in steps) '${s.key}@${s.start}', for (final l in _left) l.item.id].join('.'),
+            label: 'Do these times work for you?',
+            shown: () => {
+              'now': '${widget.now}',
+              'times': [for (final s in steps) '${clockOf(s.start)} to ${clockOf(s.end)} ${s.name}'],
+              'left': [for (final l in _left) '${l.item.label}: ${l.why}'],
+              'checked': _check.name,
+            },
           ),
         ],
       ],

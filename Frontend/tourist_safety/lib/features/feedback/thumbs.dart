@@ -83,6 +83,37 @@ enum SmartPlace {
     Reason('twice', 'Something is there twice', Iconsax.copy),
     Reason('not_mine', 'Not part of my trip', Iconsax.close_circle),
     Reason('questions', 'Needless questions', Iconsax.message_question),
+  ]),
+  question('question', [
+    Reason('wrong', 'Not right', Iconsax.close_circle),
+    Reason('knew', 'I had said it already', Iconsax.tick_circle),
+    Reason('old', 'Asked too late', Iconsax.clock),
+    Reason('not_useful', 'Not needed', Iconsax.eye_slash),
+  ]),
+  replan('replan', [
+    Reason('too_much', 'Too tight', Iconsax.timer_1),
+    Reason('wrong_time', 'Times do not work', Iconsax.clock),
+    Reason('missing', 'Left out the wrong one', Iconsax.search_status),
+    Reason('closed', 'Closed at that time', Iconsax.shop_remove),
+  ]),
+  plan('plan', [
+    Reason('too_much', 'Too much for a day', Iconsax.timer_1),
+    Reason('far', 'Too far apart', Iconsax.location_cross),
+    Reason('closed', 'Something is closed', Iconsax.shop_remove),
+    Reason('missing', 'The best is missing', Iconsax.search_status),
+    Reason('not_my_kind', 'Not my kind', Iconsax.heart_slash),
+  ]),
+  photoIdea('photo_idea', [
+    Reason('not_there', 'Not possible there', Iconsax.location_cross),
+    Reason('not_allowed', 'Not allowed there', Iconsax.forbidden_2),
+    Reason('wrong_time', 'The light was different', Iconsax.sun_1),
+    Reason('not_my_kind', 'Not my kind', Iconsax.heart_slash),
+  ]),
+  flex('flex', [
+    Reason('wrong_photos', 'Wrong photos', Iconsax.gallery_slash),
+    Reason('wrong', 'Something is not true', Iconsax.close_circle),
+    Reason('not_my_kind', 'Not my style', Iconsax.heart_slash),
+    Reason('slow', 'Took too long', Iconsax.timer_1),
   ]);
 
   const SmartPlace(this.id, this.reasons);

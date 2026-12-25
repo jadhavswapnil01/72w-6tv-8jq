@@ -441,7 +441,7 @@ Future<int?> showScopeSheet(BuildContext context, List<Scope> scopes, int at) =>
 const _instagram = 'com.instagram.android', _whatsapp = 'com.whatsapp';
 
 /// Where it goes. True when it was handed to an app. Nothing is ever posted by itself: the app opens with it and they decide there.
-Future<bool> showOutSheet(BuildContext context, String path, String mime, {required Future<void> Function() onSave}) async {
+Future<bool> showOutSheet(BuildContext context, String path, String mime, {required Future<void> Function() onSave, Widget? thumbs}) async {
   final there = await Media.there(const [_instagram, _whatsapp]);
   Future<bool> more() async {
     final r = await SharePlus.instance.share(ShareParams(files: [XFile(path, mimeType: mime)]));
@@ -468,6 +468,7 @@ Future<bool> showOutSheet(BuildContext context, String path, String mime, {requi
         ),
         const SizedBox(height: AppSpacing.lg),
         const PointLine(icon: Iconsax.shield_tick, text: 'No place, time or camera is inside the file'),
+        ?thumbs,
       ],
     ),
   );
