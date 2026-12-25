@@ -159,6 +159,8 @@ class DayTile extends StatelessWidget {
     this.town,
     this.note,
     this.tools = const [],
+    this.away,
+    this.onAway,
   });
 
   /// Null: things without a day.
@@ -181,11 +183,15 @@ class DayTile extends StatelessWidget {
   /// What else can be done with the day: [AddLine]s.
   final List<Widget> tools;
 
+  /// The journey the day begins on, and until when: "Train 12345", "until 9:15 pm".
+  final (TripItem, String)? away;
+  final VoidCallback? onAway;
+
   @override
   Widget build(BuildContext context) {
     final still = MediaQuery.disableAnimationsOf(context), d = day;
-    final away = d == null ? null : daysBetween(today, d);
-    final near = switch (away) {
+    final off = d == null ? null : daysBetween(today, d);
+    final near = switch (off) {
       0 => 'Today',
       1 => 'Tomorrow',
       -1 => 'Yesterday',
@@ -194,8 +200,10 @@ class DayTile extends StatelessWidget {
     final city = town ?? dayCities(items);
     final title = [?near, ?city].join('  ·  ');
     final first = items.where((i) => i.kind != ItemKind.stay).firstOrNull ?? items.firstOrNull;
-    final line = away != null && away < 0
+    final line = off != null && off < 0
         ? doneWords(items)
+        : away != null && first == null
+        ? '${away!.$1.label} ${away!.$2}'
         : first == null
         ? 'Nothing planned'
         : [
@@ -280,6 +288,7 @@ class DayTile extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        if (away case (final leg, final until)) _Away(leg: leg, until: until, onTap: onAway),
                         child,
                         Wrap(children: [if (onAdd != null) AddLine(label: d == null ? 'Add something' : 'Add', onTap: onAdd!), ...tools]),
                       ],
@@ -290,6 +299,42 @@ class DayTile extends StatelessWidget {
       ),
     );
   }
+}
+
+/// "On the way until 9:15 pm": the day begins in a train of the night before.
+class _Away extends StatelessWidget {
+  const _Away({required this.leg, required this.until, this.onTap});
+
+  final TripItem leg;
+  final String until;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    onTap: onTap,
+    borderRadius: BorderRadius.circular(12),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+      child: Row(
+        children: [
+          IconDisc(leg.icon, size: 34),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'On the way $until',
+                  style: TextStyle(fontSize: 14, height: 1.3, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+                ),
+                Text(leg.label, style: TextStyle(fontSize: 12.5, height: 1.4, color: AppColors.textSecondary)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 /// The quiet button at the end of a day.

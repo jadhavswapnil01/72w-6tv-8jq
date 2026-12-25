@@ -596,6 +596,11 @@ class _TripScreenState extends State<TripScreen> {
       onLook: _onSuggestion,
       on: s.now,
     );
+    (TripItem, String)? away(DateTime? day, List<TripItem> its) {
+      final leg = day == null || day.isBefore(s.day) ? null : awayInto(v.plan.withItems(items), day);
+      return leg == null || its.any((i) => i.id == leg.id) ? null : (leg, untilWords(leg, day!));
+    }
+
     Widget tile(DateTime? day, List<TripItem> its) => Padding(
       key: _keys[day] ??= GlobalKey(),
       padding: const EdgeInsets.only(bottom: AppSpacing.sm),
@@ -607,6 +612,8 @@ class _TripScreenState extends State<TripScreen> {
         onTap: () => setState(() => _days[day] = !_isOpen(day, s)),
         onAdd: day != null && day.isBefore(s.day) ? null : () => unawaited(_addMenu(day: day)),
         town: day == null ? null : townsWords(townsOn(v.plan.withItems(items), day)),
+        away: away(day, its),
+        onAway: () => _open(away(day, its)!.$1),
         tools: [
           if (arrange(day, its) case final go?) AddLine(icon: Iconsax.arrow_3, label: 'Arrange', onTap: go),
           if (plan(day, its) case final go?) AddLine(icon: Iconsax.magic_star, label: 'Let Saarthi plan it', onTap: go),

@@ -218,9 +218,14 @@ def arrives(it: Item) -> Optional[datetime]:
     return at(it.start) + timedelta(hours=hours + (0.5 if it.mode == "flight" else 0))
 
 
+ALL_DAY = timedelta(hours=10)
+
+
 def _is_town(it: Item) -> bool:
     sp = it.place
-    if it.kind != "visit" or sp is None or has_time(it.start) or it.title:
+    if it.kind != "visit" or sp is None or it.title:
+        return False
+    if has_time(it.start) and (not has_time(it.end) or at(it.end) - at(it.start) < ALL_DAY):
         return False
     if sp.category == TOWN:
         return True
@@ -229,8 +234,10 @@ def _is_town(it: Item) -> bool:
 
 
 def _heads(it: Item) -> None:
-    if _is_town(it):
+    if _is_town(it):                       # "Hampi, 8 am to 10 pm" is the day there, nothing to be on time for
         it.place.category, it.place.place_id = TOWN, None
+        it.start, last = it.start and it.start[:10], it.end and it.end[:10]
+        it.end = last if last != it.start else None
 
 
 _DEFAULT_HOUR = {"travel": 8, "stay": 14, "visit": 10}

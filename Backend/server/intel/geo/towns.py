@@ -63,6 +63,9 @@ _WIDE = {"kerala", "maharashtra", "tamil nadu", "goa", "west bengal", "gujarat",
          "jammu and kashmir", "lakshadweep", "ladakh", "sundarbans", "kashmir valley", "salsette"}
 
 
+KNOWN = 700                 # so many names from the top of the table are destinations of their own
+
+
 @lru_cache(maxsize=1)
 def _spread() -> list[tuple[Town, float]]:
     """Every town with how far it reaches, in km: the table begins with the best known ones, and those are the large ones."""
@@ -71,11 +74,16 @@ def _spread() -> list[tuple[Town, float]]:
     return [(t, 22.0 if i < 70 else 12.0 if i < 350 else 6.0) for i, t in enumerate(known)]
 
 
-def at(lat: float, lng: float) -> Optional[Town]:
-    """The town somebody at this position would say they are in; None in the open country."""
+def at(lat: float, lng: float, stretch: float = 1.0) -> Optional[Town]:
+    """The town somebody at this position would say they are in; None in the open country. [stretch] 2: the one they would say it is near."""
     east = 111.3 * math.cos(math.radians(lat))
     off, town = min((math.hypot((t.lat - lat) * 111.3, (t.lng - lng) * east) / reach, t) for t, reach in _spread())
-    return town if off <= 1 else None
+    return town if off <= stretch else None
+
+
+def well_known(town: Town) -> bool:
+    """People travel to it for itself, as to Matheran or Hampi; the later names of the table are villages beside such towns."""
+    return next((i for i, (t, _) in enumerate(_spread()) if t == town), KNOWN) < KNOWN
 
 
 def _starts(word: str, name: str) -> bool:

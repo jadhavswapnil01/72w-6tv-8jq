@@ -4,6 +4,8 @@
 // them where it ends until the next one begins. The towns named at sign-up fill what no journey or stay speaks of. Works without internet.
 import 'dart:math' as math;
 
+import 'package:intl/intl.dart';
+
 import '../guide/city_pack.dart' show distanceKm;
 import 'trip_plan.dart';
 
@@ -120,6 +122,24 @@ List<({TripSpot spot, Duration time})> _timesOn(TripPlan plan, DateTime day) {
     }
   }
   return out;
+}
+
+/// The journey they are still on when [day] begins: a night train, or one at two in the night, which counts with the evening before.
+TripItem? awayInto(TripPlan plan, DateTime day) {
+  final morning = day.add(const Duration(hours: 5));
+  for (final i in plan.items) {
+    if (i.kind != ItemKind.travel || !_on(i) || !hasClock(i.start) || !tripTime(i.start)!.isBefore(morning)) continue;
+    if (arrivalOf(i)?.isAfter(morning) ?? false) return i;
+  }
+  return null;
+}
+
+/// "until 9:15 pm", and "until about 8 pm" where the ticket does not say when it arrives.
+String untilWords(TripItem it, DateTime day) {
+  final sure = hasClock(it.end), t = arrivalOf(it)!;
+  final at = sure ? t : t.add(Duration(minutes: (t.minute / 30).round() * 30 - t.minute));
+  final clock = DateFormat(at.minute == 0 && !sure ? 'h a' : 'h:mm a').format(at).toLowerCase();
+  return 'until ${sure ? '' : 'about '}$clock${(at.year == day.year && at.month == day.month && at.day == day.day) ? '' : ', ${dayText(at)}'}';
 }
 
 /// The towns of a day in their order: "Mysuru", "Ooty". Through some of them they only pass.

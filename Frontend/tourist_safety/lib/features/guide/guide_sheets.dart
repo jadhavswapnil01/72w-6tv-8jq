@@ -15,8 +15,10 @@ import '../../core/ui/place_picture.dart';
 import '../../core/ui/presentation.dart';
 import '../../utils/app_colors.dart';
 import '../../widgets/app_feedback.dart';
-import '../ai/assistant/chat_v2_api.dart';
 import '../map/way_on_map.dart';
+import '../trips/add_place_card.dart';
+import '../trips/trip_api.dart';
+import '../trips/trip_plan.dart';
 import 'city_pack.dart';
 import 'tour/tour.dart' show Tour, tourKinds;
 
@@ -198,36 +200,41 @@ class _PlaceSheet extends StatefulWidget {
 
 class _PlaceSheetState extends State<_PlaceSheet> {
   bool _adding = false;
-  bool _added = false;
+  TripItem? _there;
+
+  TripSpot get _spot {
+    final p = widget.place, c = widget.pack;
+    return TripSpot(name: p.name, city: c.name, lat: p.lat, lng: p.lng, placeId: p.id, cityId: c.id, gplace: p.googlePlaceId, category: p.category);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    TripApi.instance.changed.addListener(_look);
+    unawaited(_look());
+  }
+
+  @override
+  void dispose() {
+    TripApi.instance.changed.removeListener(_look);
+    super.dispose();
+  }
+
+  /// Whether it is on the trip: also after Undo.
+  Future<void> _look() async {
+    final plan = (await TripApi.instance.kept())?.plan;
+    if (mounted) setState(() => _there = plan == null ? null : onTrip(plan, _spot));
+  }
 
   Future<void> _addToTrip() async {
-    final p = widget.place;
-    final lat = p.lat, lng = p.lng;
-    if (lat == null || lng == null || _adding) return;
+    if (_adding) return;
     setState(() => _adding = true);
-    try {
-      final added = await ChatV2Api.instance.addTripStop(
-        name: p.name,
-        lat: lat,
-        lng: lng,
-        city: widget.pack.name,
-      );
-      if (!mounted) return;
-      setState(() => _added = true);
-      AppFeedback.success(
-        context,
-        added ? '${p.name} is on your trip.' : '${p.name} was already on your trip.',
-      );
-    } catch (e) {
-      if (mounted) {
-        AppFeedback.error(
-          context,
-          AppFeedback.friendly(e, fallback: 'Could not add it to your trip. Try again.'),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _adding = false);
-    }
+    final it = await addPlaceToTrip(context, _spot);
+    if (!mounted) return;
+    setState(() {
+      _adding = false;
+      _there = it ?? _there;
+    });
   }
 
   @override
@@ -342,14 +349,25 @@ class _PlaceSheetState extends State<_PlaceSheet> {
               const SizedBox(width: AppSpacing.sm),
               Expanded(
                 child: OutlinedButton.icon(
-                  onPressed: _added ? null : _addToTrip,
+                  onPressed: _there != null ? null : _addToTrip,
                   icon: _adding
                       ? const SizedBox.square(
                           dimension: 16,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
-                      : Icon(_added ? Iconsax.tick_circle : Iconsax.add_circle, size: 18),
-                  label: Text(_added ? 'On your trip' : 'Add to trip'),
+                      : Icon(_there != null ? Iconsax.tick_circle : Iconsax.add_circle, size: 18),
+                  label: Text(
+                    switch (_there) {
+                      null => 'Add to trip',
+                      final it => switch (tripDay(it.start)) {
+                        final d? => dayText(d),
+                        _ => 'On your trip',
+                      },
+                    },
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    semanticsLabel: _there == null ? null : onTripWords(_there!),
+                  ),
                 ),
               ),
             ],

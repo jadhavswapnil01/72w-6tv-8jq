@@ -9,7 +9,10 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/theme/tokens.dart';
 import '../../core/ui/presentation.dart';
 import '../../utils/app_colors.dart';
+import '../../widgets/app_feedback.dart';
 import '../guide/city_pack.dart' show distanceKm;
+import 'trip_api.dart';
+import 'trip_changes.dart';
 import 'trip_plan.dart';
 
 /// The days that can be chosen with one tap: from today (or the first day of a trip still ahead) to its last day, at
@@ -45,6 +48,39 @@ DateTime? dayNear(TripPlan plan, TripSpot spot, List<DateTime> days, DateTime no
     }
   }
   return null;
+}
+
+/// [spot] on the trip already: the same place of the guide or of Google, or the same name within 60 m.
+TripItem? onTrip(TripPlan plan, TripSpot spot) {
+  for (final it in plan.items) {
+    final p = it.place;
+    if (p == null || it.isTown) continue;
+    if (spot.placeId != null && p.placeId == spot.placeId || spot.gplace != null && p.gplace == spot.gplace) return it;
+    if (p.placed && spot.placed && p.name == spot.name && distanceKm(p.lat!, p.lng!, spot.lat!, spot.lng!) < 0.06) return it;
+  }
+  return null;
+}
+
+/// "On your trip: Sun 27 Dec".
+String onTripWords(TripItem it) => switch (tripDay(it.start)) {
+  final d? => 'On your trip: ${dayText(d)}',
+  _ => 'On your trip',
+};
+
+/// Asks for the day and puts [spot] on the trip, with Undo. What is on it already comes back as it is; null when it was not added.
+Future<TripItem?> addPlaceToTrip(BuildContext context, TripSpot spot) async {
+  final TripPlan plan;
+  try {
+    plan = (await TripApi.instance.kept() ?? await TripApi.instance.get()).plan;
+  } catch (e) {
+    debugPrint('[trip] not loaded for a new place: $e');
+    if (context.mounted) AppFeedback.error(context, 'Your trip could not be loaded. Check the internet and try again.');
+    return null;
+  }
+  if (onTrip(plan, spot) case final there?) return there;
+  if (!context.mounted) return null;
+  final item = await askWhen(context, spot: spot, plan: plan);
+  return item == null || !context.mounted ? null : await TripChanges.instance.add(context, item);
 }
 
 /// Asks when, and gives the item to add; null when dismissed. [stay]: it is somewhere to sleep.
