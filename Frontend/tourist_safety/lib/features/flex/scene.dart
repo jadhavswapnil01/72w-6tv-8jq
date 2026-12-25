@@ -10,7 +10,10 @@ import 'package:material_ui/material_ui.dart';
 /// The shapes that are made. Instagram lays its own signs over the top and the bottom of a story: [free] stays clear of them.
 enum SceneShape {
   story(1080, 1920, 'Story', EdgeInsets.fromLTRB(64, 250, 64, 250)),
-  post(1080, 1350, 'Post', EdgeInsets.all(64));
+  post(1080, 1350, 'Post', EdgeInsets.all(64)),
+
+  /// A page of a trip book, in the measure of A4.
+  page(1080, 1528, 'Book', EdgeInsets.all(72));
 
   const SceneShape(this.width, this.height, this.label, this.margin);
 

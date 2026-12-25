@@ -97,6 +97,9 @@ abstract final class Routes {
 
   /// What Saarthi is making, or just made, of a wish.
   static const flexMaking = '/flex?making=1';
+
+  /// The trip as a book of pages (`extra: MakerArgs` or `Wish`; a link names the trip).
+  static const flexBook = '/flex/book';
   static String flexOf(String trip) => Uri(path: flex, queryParameters: {'trip': trip}).toString();
 
   /// The trip: journeys, stays and places by day, with what needs a look.
@@ -161,7 +164,7 @@ abstract final class Routes {
 
   static final List<RegExp> _patterns = [
     RegExp(
-      r'^/(home|map|groups|chat|assistant|sos|models|settings|profile|medical|welcome|login|register|join|scan|share-location|update|trip|checkin|ride|help|reminders|flex)$',
+      r'^/(home|map|groups|chat|assistant|sos|models|settings|profile|medical|welcome|login|register|join|scan|share-location|update|trip|checkin|ride|help|reminders|flex|flex/book)$',
     ),
     RegExp(
       r'^/settings/(storage|safety|permissions|privacy|emergency-profile|taste)$',

@@ -17,6 +17,7 @@ import '../../utils/app_colors.dart';
 import '../trips/plan_row.dart' show dayCities;
 import '../trips/trip_api.dart';
 import '../trips/trip_plan.dart';
+import 'book/pages.dart';
 import 'maker_scope.dart';
 import 'scene.dart';
 import 'telling.dart';
@@ -28,11 +29,15 @@ class FlexDoor extends StatelessWidget {
     required this.args,
     this.title = 'Show this trip',
     this.line = 'Story, post or film with your photos',
+    this.picture,
     this.onOpen,
     this.onClose,
   });
 
   final MakerArgs args;
+
+  /// Instead of three small ones of theirs.
+  final Widget? picture;
   final String title, line;
 
   /// Instead of opening the maker with [args].
@@ -60,7 +65,7 @@ class FlexDoor extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.sm, AppSpacing.xs, AppSpacing.sm),
             child: Row(
               children: [
-                ExcludeSemantics(child: FlexFan(args.scopes[args.at].telling)),
+                ExcludeSemantics(child: picture ?? FlexFan(args.scopes[args.at].telling)),
                 const SizedBox(width: AppSpacing.md),
                 Expanded(
                   child: Column(
@@ -270,6 +275,85 @@ class _LastDayCardState extends State<LastDayCard> {
             ),
     );
   }
+}
+
+/// To the trip as a book, once there are two days or more.
+class BookDoor extends StatelessWidget {
+  const BookDoor({super.key, required this.args});
+
+  final MakerArgs args;
+
+  @override
+  Widget build(BuildContext context) => switch (args.book) {
+    null => const SizedBox.shrink(),
+    final t => Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.sm),
+      child: FlexDoor(
+        args: args,
+        title: 'Trip book',
+        line: 'A page for each day, to share or print',
+        picture: BookSmall(t),
+        onOpen: () => unawaited(context.push(Routes.flexBook, extra: args)),
+      ),
+    ),
+  };
+}
+
+/// The closed book, seen from the front, with its pages at the side.
+class BookSmall extends StatefulWidget {
+  const BookSmall(this.telling, {super.key, this.look = 0});
+
+  final Telling telling;
+  final int look;
+
+  @override
+  State<BookSmall> createState() => _BookSmallState();
+}
+
+class _BookSmallState extends State<BookSmall> {
+  late Scene _cover = bookCover(widget.telling, look: widget.look);
+
+  @override
+  void didUpdateWidget(BookSmall old) {
+    super.didUpdateWidget(old);
+    if (old.telling.title != widget.telling.title || old.telling.when != widget.telling.when || old.look != widget.look)
+      _cover = bookCover(widget.telling, look: widget.look);
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: 96,
+    height: 84,
+    child: Center(
+      child: Stack(
+        children: [
+          for (final d in const [4.0, 2.0])
+            Positioned.fill(
+              left: d,
+              top: d / 2,
+              right: 4 - d,
+              bottom: 2 - d / 2,
+              child: const DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Color(0xFFF3EFE6),
+                  border: Border.fromBorderSide(BorderSide(color: Color(0x33000000), width: 0.6)),
+                  borderRadius: BorderRadius.all(Radius.circular(3)),
+                ),
+              ),
+            ),
+          Padding(
+            padding: const EdgeInsets.only(right: 4, bottom: 2),
+            child: DecoratedBox(
+              decoration: const BoxDecoration(
+                boxShadow: [BoxShadow(color: Color(0x33000000), blurRadius: 4, offset: Offset(0, 1))],
+              ),
+              child: SizedBox(height: 76, child: SceneView(_cover, SceneAssets.none, radius: 3)),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 /// The small sign beside a day or a place.

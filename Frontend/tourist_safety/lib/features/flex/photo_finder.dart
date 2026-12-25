@@ -83,7 +83,7 @@ List<Pick?> choose(
   for (final i in order) {
     final slot = slots[i], found = <(double, PhotoFacts)>[];
     for (final p in from) {
-      if (taken.any((t) => t.id == p.id || twins(t, p))) continue;
+      if (taken.any((t) => t.id == p.id || twins(t, p)) || (slot.least > 0 && quality(p) < slot.least)) continue;
       final show = shows(p, slot.role);
       if (show < (slot.optional ? 0.3 : 0.12) && slot.role != Role.any) continue;
       found.add((fits(p, slot) - (seenAt[p.item] ?? 0) * 0.06 + (lean?.call(p) ?? 0), p));

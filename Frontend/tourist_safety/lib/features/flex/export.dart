@@ -14,6 +14,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'book/pdf.dart';
 import 'media.dart';
 import 'photo_facts.dart';
 import 'scene.dart';
@@ -29,7 +30,7 @@ class NoRoom implements Exception {
 }
 
 abstract final class FlexExport {
-  static const jpegMime = 'image/jpeg', filmMime = 'video/mp4';
+  static const jpegMime = 'image/jpeg', filmMime = 'video/mp4', pdfMime = 'application/pdf';
 
   /// A new empty place for a file; what was made earlier than yesterday is cleared away.
   static Future<String> _path(String what, String ending) async {
@@ -74,21 +75,64 @@ abstract final class FlexExport {
     }
   }
 
+  /// The pages of a book as a PDF. A page is asked for when it is its turn. [onPage] hears how many are done.
+  static Future<String> book(
+    List<(Scene, Map<String, PhotoFacts>) Function()> pages, {
+    void Function(int done)? onPage,
+    bool Function()? stop,
+  }) async {
+    if (await Media.room() < 40 * 1000 * 1000) throw const NoRoom();
+    final path = await _path('book', 'pdf'), pdf = await PagesPdf.open(path), awake = _Awake();
+    var done = false;
+    try {
+      for (final (i, page) in pages.indexed) {
+        if (stop?.call() ?? false) throw const Stopped();
+        await awake.here;
+        final (s, photos) = page();
+        // About 200 dots to the inch on A4.
+        const scale = 1.5;
+        final file = File(await picture(s, photos, scale: scale, quality: 88));
+        await pdf.add(await file.readAsBytes(), (s.shape.width * scale).round(), (s.shape.height * scale).round());
+        await file.delete();
+        onPage?.call(i + 1);
+      }
+      await pdf.close();
+      done = true;
+      return path;
+    } finally {
+      awake.close();
+      if (!done) {
+        try {
+          await pdf.drop();
+          await File(path).delete();
+        } catch (_) {
+          // It is cleared away tomorrow.
+        }
+      }
+    }
+  }
+
   /// The picture of a scene at its full size, as a JPEG.
-  static Future<String> picture(Scene s, Map<String, PhotoFacts> photos) async {
+  static Future<String> picture(Scene s, Map<String, PhotoFacts> photos, {double scale = 1, int quality = 93}) async {
     final images = <String, ui.Image>{};
     try {
       final wanted = <String, int>{};
       for (final l in s.layers) {
         for (final (p, _) in l.photos) {
-          if (photos[p.image] case final f?) wanted[p.image] = math.max(wanted[p.image] ?? 0, _side(p, f, 1));
+          if (photos[p.image] case final f?) wanted[p.image] = math.max(wanted[p.image] ?? 0, _side(p, f, scale));
         }
       }
       for (final MapEntry(key: name, value: side) in wanted.entries) {
         if (await _read(photos[name]!, side) case final i?) images[name] = i;
       }
       final path = await _path(s.shape.name, 'jpg');
-      await Media.jpeg(await _pixels(s, SceneAssets(images), s.rest, 1), s.shape.width.round(), s.shape.height.round(), path);
+      await Media.jpeg(
+        await _pixels(s, SceneAssets(images), s.rest, scale),
+        (s.shape.width * scale).round(),
+        (s.shape.height * scale).round(),
+        path,
+        quality: quality,
+      );
       return path;
     } finally {
       for (final i in images.values) {

@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'look.dart';
 import 'map_layer.dart';
 import 'map_piece.dart';
+import 'photo_facts.dart';
 import 'scene.dart';
 import 'telling.dart';
 import 'templates/map_ones.dart';
@@ -31,7 +32,7 @@ enum Role {
 
 @immutable
 class Slot {
-  const Slot(this.role, this.shape, {this.optional = false, this.item});
+  const Slot(this.role, this.shape, {this.optional = false, this.item, this.least = 0});
 
   final Role role;
 
@@ -43,17 +44,23 @@ class Slot {
 
   /// Best from this place of the plan.
   final String? item;
+
+  /// Rather empty than with a photo that is worth less than this.
+  final double least;
 }
 
 /// A photo in its place: its name among the scene's pictures, what must stay in sight, what is written under it.
 @immutable
 class Placed {
-  const Placed(this.image, {this.focus = Alignment.center, this.caption = '', this.item});
+  const Placed(this.image, {this.focus = Alignment.center, this.caption = '', this.item, this.shape = 1});
 
   final String image;
   final Alignment focus;
   final String caption;
   final String? item;
+
+  /// Width by height of the whole photo.
+  final double shape;
 }
 
 /// Everything a template draws from.
@@ -193,13 +200,14 @@ class Sheet {
     MapInk ink, {
     Rect? room,
     bool names = true,
+    bool places = false,
     double radius = 0,
     double angle = 0,
     (double, double)? draws,
     List<Motion> motions = const [],
     double size = 1,
   }) {
-    final way = MapWay.of(telling), view = viewOf(telling, box.size, room: room?.shift(-box.topLeft));
+    final way = MapWay.of(telling, places: places), view = viewOf(telling, box.size, room: room?.shift(-box.topLeft));
     if (piece == null || view == null) return null;
     return MapLayer(box, piece!, view, way, ink, names: names, radius: radius, angle: angle, draws: draws, motions: motions, size: size);
   }
@@ -239,6 +247,8 @@ class Template {
     this.fits,
     this.view,
     this.film = false,
+    this.tells,
+    this.from,
   });
 
   final String id, name;
@@ -255,6 +265,12 @@ class Template {
 
   /// It only exists as a film.
   final bool film;
+
+  /// What it is about, when that is not the whole that is told: one day in a book.
+  final Telling? tells;
+
+  /// Which photos Saarthi may choose for it; without it all.
+  final bool Function(PhotoFacts p)? from;
 }
 
 /// All of them, in the order they are offered.

@@ -31,6 +31,7 @@ class MakeMediaCard extends StatelessWidget {
       switch (w.kind) {
         'film' => 'Film',
         'post' => 'Post',
+        'book' => 'Trip book',
         _ => 'Story',
       },
       if (w.places > 0) ?places,
@@ -54,11 +55,13 @@ class MakeMediaCard extends StatelessWidget {
               Row(
                 children: [
                   ExcludeSemantics(
-                    child: FlexFan(
-                      Telling(title: w.title ?? w.label, words: w.words ?? '', halts: [for (final n in w.names) Halt(n)]),
-                      style: w.style,
-                      look: w.lookOf,
-                    ),
+                    child: w.kind == 'book'
+                        ? BookSmall(Telling(title: w.title ?? w.label, halts: [for (final n in w.names) Halt(n)]))
+                        : FlexFan(
+                            Telling(title: w.title ?? w.label, words: w.words ?? '', halts: [for (final n in w.names) Halt(n)]),
+                            style: w.style,
+                            look: w.lookOf,
+                          ),
                   ),
                   const SizedBox(width: AppSpacing.md),
                   Expanded(
@@ -106,10 +109,19 @@ class MakeMediaCard extends StatelessWidget {
 
   static void _go(BuildContext context, Wish w) {
     unawaited(HapticFeedback.selectionClick());
-    unawaited(context.push(Routes.flex, extra: w));
+    unawaited(context.push(w.kind == 'book' ? Routes.flexBook : Routes.flex, extra: w));
   }
 
   Widget _foot(BuildContext context, Wish w) {
+    if (w.kind == 'book') {
+      // It opens at once and gets its photos while they turn the pages.
+      return FilledButton.icon(
+        onPressed: () => _go(context, w),
+        style: FilledButton.styleFrom(minimumSize: const Size(double.infinity, 46)),
+        icon: const Icon(Iconsax.book_1, size: 19),
+        label: const Text('Open the book'),
+      );
+    }
     final made = Making.instance, m = made.about(w) ? made.maker : null;
     if (m != null && m.stage != MakerStage.asking) {
       return m.working

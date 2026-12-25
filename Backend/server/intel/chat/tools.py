@@ -267,12 +267,13 @@ DECLARATIONS = [
      "viewpoint or other sight: stops in visiting order, what to look for, stories read aloud, and a guide to ask. "
      "Use it when the traveller wants a guide, is at such a place, or asks to be shown around.",
      "parameters": _s("", place_={**STR, "description": "the place's name"}, city=STR)},
-    {"name": "make_media", "description": "A story, a post or a short film of their trip, one of its days, a town or a place, made on their "
+    {"name": "make_media", "description": "A story, a post, a short film or a trip book of their trip, one of its days, a town or a place, made on their "
      "phone out of their own photos. For whoever wants to show or share where they have been: a status, reel, video, collage, picture with a "
      "caption, a map of the trip. Give only what they said; the phone chooses the photos and the look. Nothing is posted by itself. Not for the legend or "
      "history of a place.",
      "parameters": _s("", kind_={**STR, "enum": list(wish.KINDS), "description": "story: upright picture (story, status); post: picture for "
-                                 "the feed; film: it moves (video, reel, or a length in seconds was named)"},
+                                 "the feed; film: it moves (video, reel, or a length in seconds was named); book: pages of the whole trip as a PDF "
+                                 "to print or keep (photo book, album)"},
                       day={**STR, "description": "YYYY-MM-DD, when it is about one day"},
                       place={**STR, "description": "the sight or town it is about"},
                       trip={**STR, "description": "name of an earlier trip; empty for the one that is on or the last one"},
@@ -312,7 +313,7 @@ _ASKS = {k: re.compile(rx, re.I) for k, rx in {
     "best_plans": r"\b(?:packages?|sight ?seeing|day (?:tours?|trips?)|(?:bus|city|local|half|full|one|1)[ -](?:day )?tours?|tour operators?|(?:ready|best) (?:day )?plans?"
                   r"|(?:cab|taxi|car|jeep|auto|driver) (?:for|hire)\b.{0,20}\bday|(?:kstdc|ttdc|mtdc|ktdc|hptdc|rtdc|gtdc|tourism (?:dept|department|corporation)))\b",
     "make_media": r"\b(?:(?<!tell me a )(?<!tell me the )stor(?:y|ies)(?! (?:behind|of) (?:this|that|the) (?!trip|day|journey|tour|week))|status|reels?|videos?|films?|movie|clips?|collage|posts?|insta\w*|whatsapp|photos?|pics?|pictures?|memories|"
-                  r"albums?|captions?|postcard|scrap ?book|magazine|share (?:my|our|the|this) (?:trip|day|journey)|show off|flex)\b"
+                  r"albums?|captions?|postcard|(?:scrap|trip|travel|photo|memory) ?book|(?:book|pdf) (?:of|from) (?:my|our|the|this)|(?:into|as) an? (?:book|pdf)|magazine|share (?:my|our|the|this) (?:trip|day|journey)|show off|flex)\b"
                   r"|फोटो|फ़ोटो|वीडियो|विडियो|स्टोरी|रील|புகைப்பட|வீடியோ|ఫోటో|వీడియో|ഫോട്ടോ|ফটো|ভিডিও",
 }.items()}
 _FOR = {
@@ -1271,7 +1272,9 @@ async def t_make_media(ctx: Ctx, kind: str = "story", day: Optional[str] = None,
     except wish.Nothing as none:
         return {"error": str(none), "note": "Tell them that in one or two sentences and stop there: nothing was made, nothing was changed, no other tool helps."}
     kind = kind if kind in wish.KINDS else "story"
-    if style in wish.FILMS or seconds:
+    if kind == "book":
+        style = seconds = None                           # it has its own looks, and they turn the pages themselves
+    elif style in wish.FILMS or seconds:
         kind = "film"
     look, other = wish.style(style, kind, a)
     length, cut = wish.seconds(seconds, kind)
@@ -1290,7 +1293,8 @@ async def t_make_media(ctx: Ctx, kind: str = "story", day: Optional[str] = None,
     return {"made_of": a.label, "when": a.when, "places": a.places[:12], "photos_on_their_phone": known or "not read yet", "notes": [x for x in (other, cut) if x],
             "note": "They see a card under your text with a button that makes it on their phone. Nothing is made before they tap it, so never \"here is\" or "
                     "\"is ready\": say in one or two sentences what it will show, naming one or two of the places, like \"It will open with ... and end at ...\". "
-                    "Say nothing of a look, it is on the card. " + ("" if pace else "The card asks how long they can wait. ") +
+                    "Say nothing of a look, it is on the card. " + ("It is a book: a cover, the way on a map and a page for each day, to share as a PDF, print or save. "
+                                                                   if kind == "book" else "" if pace else "The card asks how long they can wait. ") +
                     "If they wanted a caption to post with it, write one from these facts only."}
 
 

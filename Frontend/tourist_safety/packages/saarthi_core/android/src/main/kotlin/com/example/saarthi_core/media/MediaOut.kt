@@ -23,16 +23,19 @@ internal object MediaOut {
         bitmap.recycle()
     }
 
-    /** Into the gallery, folder "Saarthi". False on phones before Android 10, where that needs a permission: there the share sheet saves. */
+    /** Into the gallery, a PDF into Downloads, folder "Saarthi". False on phones before Android 10, where that needs a permission: there the share sheet saves. */
     fun keep(context: Context, path: String, name: String, mime: String): Boolean {
         if (Build.VERSION.SDK_INT < 29) return false
-        val film = mime.startsWith("video/")
-        val shelf = if (film) MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-        else MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val volume = MediaStore.VOLUME_EXTERNAL_PRIMARY
+        val (shelf, folder) = when {
+            mime.startsWith("video/") -> MediaStore.Video.Media.getContentUri(volume) to "Movies/Saarthi"
+            mime.startsWith("image/") -> MediaStore.Images.Media.getContentUri(volume) to "Pictures/Saarthi"
+            else -> MediaStore.Downloads.getContentUri(volume) to "Download/Saarthi"
+        }
         val about = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)
             put(MediaStore.MediaColumns.MIME_TYPE, mime)
-            put(MediaStore.MediaColumns.RELATIVE_PATH, if (film) "Movies/Saarthi" else "Pictures/Saarthi")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, folder)
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
         val at = context.contentResolver.insert(shelf, about) ?: return false

@@ -66,6 +66,7 @@ class MapPiece {
     this.roads = const [],
     this.rails = const [],
     this.seaAround = false,
+    this.rough = false,
     this.credit,
   });
 
@@ -83,6 +84,7 @@ class MapPiece {
       roads: lines('roads'),
       rails: lines('rails'),
       seaAround: j['land'] != null,
+      rough: digits < 4,
       credit: j['credit'] as String?,
     );
   }
@@ -95,6 +97,9 @@ class MapPiece {
 
   /// The ground is water and [land] lies in it; else the ground is land.
   final bool seaAround;
+
+  /// Drawn for a whole country: seen from near, its coast and roads would be kilometres off.
+  final bool rough;
 
   /// Must be readable wherever the piece is drawn.
   final String? credit;
@@ -178,8 +183,9 @@ class MapPieces {
 class MapWay {
   const MapWay(this.marks, this.legs);
 
-  /// Of a trip: its places when they lie close together, its towns when it went far.
-  factory MapWay.of(Telling t) {
+  /// Of a trip: its places when they lie close together, its towns when it went far. [places]: always its places, with the numbers
+  /// they have among all of them.
+  factory MapWay.of(Telling t, {bool places = false}) {
     final placed = [
       for (final h in t.halts)
         if (h.placed) h,
@@ -190,12 +196,21 @@ class MapWay {
       if (h.town != null && (towns.isEmpty || towns.last.town != h.town)) towns.add(h);
     }
     final all = [for (final h in placed) flat(h.lat!, h.lng!)];
-    final wide = MapView.around(all, const Size(100, 100)).km > 60 && {for (final h in towns) h.town}.length > 1;
+    final wide = !places && MapView.around(all, const Size(100, 100)).km > 60 && {for (final h in towns) h.town}.length > 1;
     final marks = <MapMark>[];
     for (final h in wide ? towns : placed) {
       final at = flat(h.lat!, h.lng!), name = wide ? h.town! : h.name;
       final again = marks.indexWhere((m) => m.name == name);
-      marks.add(MapMark(at: again < 0 ? at : marks[again].at, name: name, by: h.by?.name, shown: again < 0, item: h.item));
+      marks.add(
+        MapMark(
+          at: again < 0 ? at : marks[again].at,
+          name: name,
+          by: h.by?.name,
+          shown: again < 0,
+          item: h.item,
+          number: places ? t.halts.indexOf(h) + 1 : null,
+        ),
+      );
     }
     return MapWay(marks, [for (var i = 1; i < marks.length; i++) MapLeg(marks[i - 1].at, marks[i].at, by: marks[i].by)]);
   }
@@ -208,11 +223,14 @@ class MapWay {
 
 @immutable
 class MapMark {
-  const MapMark({required this.at, required this.name, this.by, this.shown = true, this.item});
+  const MapMark({required this.at, required this.name, this.by, this.shown = true, this.item, this.number});
 
   final Offset at;
   final String name;
   final String? by, item;
+
+  /// What stands on it; without one they are counted.
+  final int? number;
 
   /// False when they came back to a place that has its mark already.
   final bool shown;

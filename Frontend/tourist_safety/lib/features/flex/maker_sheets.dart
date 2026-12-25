@@ -211,18 +211,20 @@ class _Thumb extends StatelessWidget {
   );
 }
 
-/// All of them, small, with their photos in.
-Future<int?> showTemplatesSheet(BuildContext context, Maker m, int at) => showQuickCard<int>(
+/// All of them, small, with their photos in. [out]: ids of those that are left out.
+Future<int?> showTemplatesSheet(BuildContext context, Maker m, int at, {String? title, Set<String> out = const {}}) => showQuickCard<int>(
   context,
   padded: false,
-  builder: (_) => _TemplatesSheet(m: m, at: at),
+  builder: (_) => _TemplatesSheet(m: m, at: at, title: title, out: out),
 );
 
 class _TemplatesSheet extends StatefulWidget {
-  const _TemplatesSheet({required this.m, required this.at});
+  const _TemplatesSheet({required this.m, required this.at, this.title, this.out = const {}});
 
   final Maker m;
   final int at;
+  final String? title;
+  final Set<String> out;
 
   @override
   State<_TemplatesSheet> createState() => _TemplatesSheetState();
@@ -246,7 +248,7 @@ class _TemplatesSheetState extends State<_TemplatesSheet> {
           slivers: [
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.xs, AppSpacing.lg, AppSpacing.md),
-              sliver: SliverToBoxAdapter(child: _head('${all.length} templates')),
+              sliver: SliverToBoxAdapter(child: _head(widget.title ?? '${all.length} templates')),
             ),
             SliverPadding(
               padding: EdgeInsets.fromLTRB(AppSpacing.lg, 0, AppSpacing.lg, MediaQuery.paddingOf(context).bottom + AppSpacing.lg),
@@ -255,7 +257,11 @@ class _TemplatesSheetState extends State<_TemplatesSheet> {
                   maxCrossAxisExtent: 140,
                   mainAxisSpacing: AppSpacing.md,
                   crossAxisSpacing: AppSpacing.sm,
-                  childAspectRatio: m.shape == SceneShape.story ? 0.5 : 0.68,
+                  childAspectRatio: switch (m.shape) {
+                    SceneShape.story => 0.5,
+                    SceneShape.post => 0.68,
+                    SceneShape.page => 0.62,
+                  },
                 ),
                 itemCount: all.length,
                 itemBuilder: (_, i) {
@@ -285,7 +291,10 @@ class _TemplatesSheetState extends State<_TemplatesSheet> {
                                   child: Stack(
                                     alignment: Alignment.center,
                                     children: [
-                                      SceneView(m.sceneOf(t), m.assets, radius: AppRadii.sm),
+                                      Opacity(
+                                        opacity: widget.out.contains(t.id) ? 0.35 : 1,
+                                        child: SceneView(m.sceneOf(t), m.assets, radius: AppRadii.sm),
+                                      ),
                                       if (t.film) const Icon(Icons.play_circle_fill_rounded, size: 34, color: Color(0xE6FFFFFF)),
                                     ],
                                   ),

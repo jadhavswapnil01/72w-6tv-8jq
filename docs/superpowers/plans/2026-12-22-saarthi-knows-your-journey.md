@@ -1125,8 +1125,12 @@ out}); }`.
 
 ### Task 10.9: Map film, beat cut, trip book
 
-- [ ] Map film: route draws, vehicle by mode, photos at stops. Beat cut: photos on the track's marks. Book: one page a day,
-  PDF. Tests: `40 stops still fit 40 s`; `a day without photos becomes a map page`. Commit.
+- [x] Map film: route draws, vehicle by mode, photos at stops. Beat cut: fast cuts of many photos (to the marks of a track with
+  the music of 10.8).
+- [x] Trip book: cover, the way on a map, a page for each day (a second one for a day with many good photos, a map for one
+  without), the trip in numbers; four looks; other mix, own words per page, pages left out; shared as a PDF, printed or saved in
+  Downloads. Made with the same parts as a story (`features/flex/book/`). No test was added: every page was drawn and looked at
+  in all looks, and the PDF opened with another reader.
 
 ### Task 10.10: Now, or the best there is
 

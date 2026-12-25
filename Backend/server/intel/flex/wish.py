@@ -15,7 +15,7 @@ from ..plans.when import _TODAY, _TOMORROW, _WEEKDAYS, _words
 from ..trips.plan import Item, at, day_of, has_time
 from ..trips.split import Trip, called, ends
 
-KINDS = ("story", "post", "film")
+KINDS = ("story", "post", "film", "book")
 # The templates of the app, by the word a model chooses them by. film and beat only exist as films.
 STYLES = {
     "clean": "one large photo with the name", "four": "four photos", "pile": "prints thrown on a table", "strip": "photo booth strips",
@@ -44,6 +44,8 @@ _FACELESS = re.compile(r"\b(?:no|without|w/o|hide|minus|not any)(?: (?:any|the|o
                        r"\b(?:chehr[ae]|face|faces|log)\w* (?:nahi+n?|mat|na)\b|\bbina (?:chehr|face|log)\w*|(?:बिना|विना) (?:चेहर|लोग|फेस)|(?:चेहर|फेस)\S* (?:नहीं|नको|मत|नाही)|முகம் (?:இல்லாமல்|வேண்டாம்)", re.I)
 _LONG = re.compile(r"\b(\d{1,3})\s*[- ]?(?:s|secs?|seconds?|सेकंड|सेकेंड|வினாடி|సెకన్ల?)(?![a-z])", re.I)
 _MOVES = re.compile(r"\b(?:reels?|videos?|films?|movies?|clips?|shorts?)\b|वीडियो|विडियो|व्हिडि|रील|வீடியோ|ரீல்|వీడియో|ವೀಡಿಯೊ|വീഡിയോ|ভিডিও", re.I)
+_BOOK = re.compile(r"\b(?:trip|travel|photo|picture|memor(?:y|ies)|holiday|journey)s? ?(?:book|album)s?\b|\b(?:book|album|pdf) (?:of|from|out of|with) (?:my|our|the|this|all)\b|"
+                   r"\b(?:in|into|as|like) (?:an? )?(?:book|album)\b|फ़?ोटो ?बुक|एल्बम|अल्बम|ஆல்பம்|ఆల్బమ్|ആൽബം|অ্যালবাম|આલ્બમ", re.I)
 _PATIENT = re.compile(r"\bno (?:hurry|rush)\b|\btake your time\b|\b(?:really|very|super|extra) (?:nice|good|great|beautiful)\b|\bthe best\b|\bwhenever\b|\baa?ram se\b|आराम से", re.I)
 _QUICK = re.compile(r"\b(?:quick(?:ly)?|asap|right now|fast|jaldi|in a hurry)\b|जल्दी|लवकर", re.I)
 # What somebody says who has a look in mind.
@@ -56,18 +58,18 @@ _LOOKS = {k: re.compile(v, re.I) for k, v in {
 _SURE = ("four", "pile", "cover", "postcard", "pass", "stamps", "scrap")
 
 
-_MAKE = re.compile(r"\b(?:make|create|build|put together|prepare|generate|design|turn|want|need|give me|ban(?:a|va|wa)\w*)\b|बना|बनव|உருவாக்|செய்|తయారు|చేయ|చెయ్|ಮಾಡ|ഉണ്ടാക്ക|বানা|"
+_MAKE = re.compile(r"\b(?:make|create|build|put (?:\w+ ){0,5}together|prepare|generate|design|turn|want|need|give me|ban(?:a|va|wa)\w*)\b|बना|बनव|உருவாக்|செய்|తయారు|చేయ|చెయ్|ಮಾಡ|ഉണ്ടാക്ക|বানা|"
                    r"তৈরি|બનાવ|ਬਣਾ", re.I)
 _MEDIA = re.compile(r"\b(?:stor(?:y|ies)|(?:whats ?app|insta\w*|wa|my) status|reels?|videos?|films?|movie|clips?|shorts|collage|scrap ?book|post ?card|insta\w* post|photo dump|travel dump)\b|"
                     r"स्टोरी|रील|वीडियो|विडियो|व्हिडि|ஸ்டோரி|ரீல்|வீடியோ|స్టోరీ|రీల్|వీడియో|ಸ್ಟೋರಿ|ರೀಲ್|ವಿಡಿಯೋ|ವೀಡಿಯೊ|സ്റ്റോറി|റീൽ|വീഡിയോ|স্টোরি|রিল|ভিডিও|સ્ટોરી|રીલ|વિડિયો|વીડિયો|ਸਟੋਰੀ|ਰੀਲ|ਵੀਡੀਓ", re.I)
 # Questions, tales, calls, and trips only a model can tell apart.
-_OTHER = re.compile(r"\bhow (?:do|does|can|could|should|to)\b|\btell me\b|\bstor(?:y|ies) (?:behind|about an?\b)|\bvideo call|\byou ?tube\b|\bwatch\b|\b(?:see|catch|book) (?:a|the|some) (?:movie|film|reel|video)|\bwhich\b|\bwhat\b|\bcan i\b|\bpermi(?:t|ssion)|"
+_OTHER = re.compile(r"\bhow (?:do|does|can|could|should|to)\b|\btell me\b|\bstor(?:y|ies) (?:behind|about an?\b)|\bvideo call|\byou ?tube\b|\bwatch\b|\b(?:buy|purchase|shop)\b|\b(?:see|catch|book) (?:a|the|some) (?:movie|film|reel|video)|\bwhich\b|\bwhat\b|\bcan i\b|\bpermi(?:t|ssion)|"
                     r"\b(?:last|previous|earlier|old|pichh?l\w+) (?:trip|tour|holiday|journey|vacation)\b|पिछल|मागच्या", re.I)
 
 
 def plain(said: str) -> bool:
     """Whether a message can only mean that something is to be made: then the card is ready before a model writes about it."""
-    return bool(_MAKE.search(said) and _MEDIA.search(said) and not _OTHER.search(said))
+    return bool(_MAKE.search(said) and (_MEDIA.search(said) or _BOOK.search(said)) and not _OTHER.search(said))
 
 
 def named(said: str, trips: list[tuple[Trip, bool]]) -> Optional[str]:
@@ -100,6 +102,8 @@ def heard(said: str, english: str, now: datetime, got: dict[str, Any], before: s
         out["seconds"] = None
     if _MOVES.search(text):
         out["kind"] = "film"
+    elif _BOOK.search(text):
+        out["kind"] = "book"
     if said.isascii() or english:                       # else the look may have been named in a word that stands on no list here
         if out.get("style") in _LOOKS and not _LOOKS[out["style"]].search(wider):
             out["style"] = None

@@ -14,6 +14,7 @@ import '../../utils/app_colors.dart';
 import '../../widgets/app_page.dart';
 import '../../widgets/loading_skeleton.dart';
 import '../trips/trip_api.dart';
+import 'book/book_page.dart';
 import 'maker.dart';
 import 'maker_page.dart';
 import 'maker_scope.dart';
@@ -21,7 +22,7 @@ import 'making.dart';
 import 'wish.dart';
 
 class FlexPage extends StatefulWidget {
-  const FlexPage({super.key, this.args, this.wish, this.trip, this.making = false});
+  const FlexPage({super.key, this.args, this.wish, this.trip, this.making = false, this.book = false});
 
   final MakerArgs? args;
 
@@ -33,6 +34,9 @@ class FlexPage extends StatefulWidget {
 
   /// What is being made right now, or was last.
   final bool making;
+
+  /// As a book of pages.
+  final bool book;
 
   @override
   State<FlexPage> createState() => _FlexPageState();
@@ -83,9 +87,13 @@ class _FlexPageState extends State<FlexPage> {
   @override
   Widget build(BuildContext context) {
     final args = _args;
+    if (args != null && !args.empty && widget.book) {
+      // Of what they asked for; else always of the whole trip.
+      return BookPage(telling: (args.wish == null ? args.book : null) ?? args.scopes[args.at].telling, wish: args.wish);
+    }
     if (args != null && !args.empty) return MakerPage(args: args, maker: args.wish == null ? null : (_maker ??= Making.instance.begin(args)));
     return AppPage.list(
-      title: 'Story or post',
+      title: widget.book ? 'Trip book' : 'Story or post',
       fallbackRoute: Routes.trip,
       children: [
         if (args == null && !_failed)

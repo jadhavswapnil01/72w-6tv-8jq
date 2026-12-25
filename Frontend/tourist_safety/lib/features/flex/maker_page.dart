@@ -5,23 +5,21 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
-import 'package:permission_handler/permission_handler.dart' show openAppSettings;
 import 'package:share_plus/share_plus.dart';
 
 import '../../app/routes.dart';
 import '../../app/theme/tokens.dart';
-import '../../core/ui/glance.dart';
-import '../../core/ui/motion.dart';
 import '../../core/ui/presentation.dart';
 import '../../utils/app_colors.dart';
 import '../../widgets/app_feedback.dart';
 import '../../widgets/app_page.dart';
 import 'export.dart';
-import 'look.dart';
 import 'maker.dart';
+import 'maker_parts.dart';
 import 'maker_scope.dart';
 import 'maker_sheets.dart';
 import 'maker_work.dart';
@@ -213,15 +211,6 @@ class _MakerPageState extends State<MakerPage> with TickerProviderStateMixin {
     _pages.jumpToPage(i);
   }
 
-  Future<void> _allow() async {
-    if (await _m.allow() || !mounted) return;
-    AppFeedback.show(
-      context,
-      'Saarthi cannot see your photos',
-      action: SnackBarAction(label: 'Settings', onPressed: () => unawaited(openAppSettings())),
-    );
-  }
-
   // Out ---------------------------------------------------------------------------------------------------------------------------------
 
   /// The file of what is in front; null when it was stopped or did not work (that is said here).
@@ -303,6 +292,12 @@ class _MakerPageState extends State<MakerPage> with TickerProviderStateMixin {
         },
         fallbackRoute: Routes.trip,
         actions: [
+          if (!_m.working && widget.args.book != null)
+            IconButton(
+              tooltip: 'Trip book',
+              icon: const Icon(Iconsax.book_1),
+              onPressed: making ? null : () => unawaited(context.push(Routes.flexBook, extra: widget.args)),
+            ),
           if (!_m.working)
             IconButton(tooltip: 'All templates', icon: const Icon(Iconsax.element_3), onPressed: making ? null : () => unawaited(_all())),
         ],
@@ -363,7 +358,7 @@ class _MakerPageState extends State<MakerPage> with TickerProviderStateMixin {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (_m.stage == MakerStage.asking) _ask() else const SizedBox(height: AppSpacing.sm),
+                  if (_m.stage == MakerStage.asking) AskPhotos(m: _m) else const SizedBox(height: AppSpacing.sm),
                   _name(t, all.length),
                   if (_m.cuts.isNotEmpty)
                     SizedBox(
@@ -527,63 +522,8 @@ class _MakerPageState extends State<MakerPage> with TickerProviderStateMixin {
       ),
       _ => null,
     };
-    return SwapFade(
-      alignment: Alignment.center,
-      child: say == null
-          ? const SizedBox(key: ValueKey(''))
-          : IgnorePointer(
-              key: ValueKey(say.$2),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: 7),
-                decoration: const BoxDecoration(color: Color(0xCC14181D), borderRadius: AppRadii.pillAll),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(say.$1, size: 15, color: Colors.white),
-                    const SizedBox(width: 7),
-                    Flexible(
-                      child: Text(
-                        say.$2,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Colors.white),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-    );
+    return StatePill(say);
   }
-
-  Widget _ask() => Padding(
-    padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
-    child: Row(
-      children: [
-        const IconDisc(Iconsax.gallery, size: 40),
-        const SizedBox(width: AppSpacing.md),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Your photos',
-                style: TextStyle(fontSize: 14.5, height: 1.3, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
-              ),
-              Text(
-                'They stay on it',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12.5, height: 1.4, color: AppColors.textSecondary),
-              ),
-            ],
-          ),
-        ),
-        TextButton(onPressed: () => unawaited(_m.pick()), child: const Text('Pick')),
-        FilledButton(onPressed: () => unawaited(_allow()), child: const Text('Allow')),
-      ],
-    ),
-  );
 
   Widget _name(Template t, int of) => Row(
     children: [
@@ -605,7 +545,7 @@ class _MakerPageState extends State<MakerPage> with TickerProviderStateMixin {
           style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
         ),
       ),
-      for (var i = 0; i < t.looks.length; i++) _LookDot(look: t.looks[i], on: i == _m.lookOf(t), onTap: () => _m.setLook(t, i)),
+      for (var i = 0; i < t.looks.length; i++) LookDot(look: t.looks[i], on: i == _m.lookOf(t), onTap: () => _m.setLook(t, i)),
     ],
   );
 
@@ -643,44 +583,16 @@ class _MakerPageState extends State<MakerPage> with TickerProviderStateMixin {
     ],
   );
 
-  Widget _tools(Template t, bool making) => Row(
-    children: [
-      for (final (icon, label, tap) in [
-        if (_m.photos.length > 1) (Iconsax.shuffle, 'Other mix', () => _m.remix(t)),
-        if (_m.photos.isEmpty && _m.stage == MakerStage.ready) (Iconsax.gallery_add, 'Photos', () => unawaited(_m.pick())),
-        if (t.film) (Iconsax.timer_1, '${_m.sceneOf(t).seconds.round()} s', () => unawaited(_length())),
-        (Iconsax.text_block, 'Title', () => unawaited(_title())),
-        (Iconsax.edit_2, 'Words', () => unawaited(_words())),
-        if (widget.args.scopes.length > 1) (Iconsax.calendar_1, 'Days', () => unawaited(_scopes())),
-      ])
-        Expanded(
-          child: PressScale(
-            child: InkWell(
-              borderRadius: AppRadii.mdAll,
-              onTap: making
-                  ? null
-                  : () {
-                      _halt();
-                      tap();
-                    },
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-                child: Column(
-                  children: [
-                    Icon(icon, size: 21, color: AppColors.textPrimary),
-                    const SizedBox(height: 4),
-                    Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textSecondary),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
+  Widget _tools(Template t, bool making) => ToolRow(
+    on: !making,
+    before: _halt,
+    tools: [
+      if (_m.photos.length > 1) (Iconsax.shuffle, 'Other mix', () => _m.remix(t)),
+      if (_m.photos.isEmpty && _m.stage == MakerStage.ready) (Iconsax.gallery_add, 'Photos', () => unawaited(_m.pick())),
+      if (t.film) (Iconsax.timer_1, '${_m.sceneOf(t).seconds.round()} s', () => unawaited(_length())),
+      (Iconsax.text_block, 'Title', () => unawaited(_title())),
+      (Iconsax.edit_2, 'Words', () => unawaited(_words())),
+      if (widget.args.scopes.length > 1) (Iconsax.calendar_1, 'Days', () => unawaited(_scopes())),
     ],
   );
 
@@ -703,73 +615,6 @@ class _MakerPageState extends State<MakerPage> with TickerProviderStateMixin {
       ),
     ],
   );
-}
-
-/// Its colours, as a dot.
-class _LookDot extends StatelessWidget {
-  const _LookDot({required this.look, required this.on, required this.onTap});
-
-  final Look look;
-  final bool on;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    selected: on,
-    label: 'Colours: ${look.name}',
-    child: GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: on
-          ? null
-          : () {
-              unawaited(HapticFeedback.selectionClick());
-              onTap();
-            },
-      child: SizedBox(
-        width: 34,
-        height: 44,
-        child: Center(
-          child: AnimatedContainer(
-            duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : AppMotion.short,
-            width: on ? 28 : 22,
-            height: on ? 28 : 22,
-            padding: EdgeInsets.all(on ? 3 : 0),
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(color: on ? AppColors.primary : AppColors.border, width: on ? 2 : 1),
-            ),
-            child: ClipOval(
-              child: CustomPaint(painter: _TwoColours(look.ground, look.accent), size: Size.infinite),
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
-class _TwoColours extends CustomPainter {
-  const _TwoColours(this.a, this.b);
-
-  final Color a, b;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas
-      ..drawRect(Offset.zero & size, Paint()..color = a)
-      ..drawPath(
-        Path()
-          ..moveTo(size.width, 0)
-          ..lineTo(size.width, size.height)
-          ..lineTo(0, size.height)
-          ..close(),
-        Paint()..color = b,
-      );
-  }
-
-  @override
-  bool shouldRepaint(_TwoColours old) => old.a != a || old.b != b;
 }
 
 /// Two ways, one of them on.

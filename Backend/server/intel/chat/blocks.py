@@ -115,9 +115,9 @@ def best_plans(city: dict, plans: list[dict], holiday: Optional[dict] = None) ->
 
 
 def make_media(kind: str, label: str, when: str, places: list[str], **wish) -> dict:
-    """A story, post or film their phone makes from the photos on it (flex/wish.py). wish: trip, closed, items (ids of the plan), whole,
+    """A story, post, film or book of pages their phone makes from the photos on it (flex/wish.py). wish: trip, closed, items (ids of the plan), whole,
     style, mood, people, focus, seconds, title, words, pace."""
-    what = {"story": "Story", "post": "Post", "film": "Film"}[kind]
+    what = {"story": "Story", "post": "Post", "film": "Film", "book": "Trip book"}[kind]
     return _block("make_media", f"{what}: {label}" + (f", {when}" if when and when != label else ""), kind=kind, label=label, when=when,
                   places=len(places), names=places[:3], **wish)
 

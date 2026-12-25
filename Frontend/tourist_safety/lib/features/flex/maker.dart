@@ -42,16 +42,32 @@ enum MakerStage {
 }
 
 class Maker extends ChangeNotifier {
-  Maker(this._telling, {this._shape = SceneShape.story, this._moving = false}) : wish = null;
+  Maker(this._telling, {this._shape = SceneShape.story, this._moving = false}) : wish = null, _only = null, _pagesOf = null;
+
+  /// A trip book: what it offers are its pages. They depend on the photos, so they are made again when more is known.
+  Maker.book(this._telling, List<Template> Function(Maker m) this._pagesOf, {Wish? only})
+    : wish = null,
+      _only = only,
+      _shape = SceneShape.page,
+      _moving = false;
 
   /// Out of what they asked for in the chat.
   Maker.of(Telling telling, Wish this.wish)
     : _telling = telling.copyWith(title: wish.title, words: wish.words),
       _shape = wish.post ? SceneShape.post : SceneShape.story,
       _moving = wish.film,
-      _length = wish.seconds;
+      _length = wish.seconds,
+      _only = null,
+      _pagesOf = null;
 
   final Wish? wish;
+
+  /// For a book: whose faces may be on it and what it should show.
+  final Wish? _only;
+
+  /// Whether a photo may be on it at all.
+  bool may(PhotoFacts p) => (wish ?? _only)?.may(p) ?? true;
+  final List<Template> Function(Maker m)? _pagesOf;
 
   Telling _telling;
   Telling get telling => _telling;
@@ -118,10 +134,15 @@ class Maker extends ChangeNotifier {
   MapPiece? piece;
 
   /// The templates this trip can fill; after a wish those that show it best come first.
-  late List<Template> offered = [
-    for (final t in templates)
-      if (t.fits?.call(_telling) ?? true) t,
-  ];
+  late List<Template> offered =
+      _pagesOf?.call(this) ??
+      [
+        for (final t in templates)
+          if (t.fits?.call(_telling) ?? true) t,
+      ];
+
+  /// The first choice stands; the rest of the photos is still being looked at, and a book may get better ones.
+  bool refining = false;
 
   /// The ways to tell it that were thought out, the best first.
   List<Cut> cuts = const [];
@@ -134,9 +155,16 @@ class Maker extends ChangeNotifier {
 
   /// The trip as this template tells it: with its own title and line until they write one.
   Telling tellingOf(Template t) => switch (cutOf(t)) {
+    null when _pagesOf != null => switch (_lines[t.id]) {
+      null => t.tells ?? _telling,
+      final said => (t.tells ?? _telling).copyWith(words: said),
+    },
     null => _telling,
     final c => _telling.copyWith(title: _ownTitle || c.title.isEmpty ? null : c.title, words: _ownWords || c.words.isEmpty ? null : c.words),
   };
+
+  /// Their own line on a page of a book.
+  final _lines = <String, String>{};
 
   final _look = <String, int>{}, _mix = <String, int>{};
   final _own = <String, Map<int, PhotoFacts>>{};
@@ -148,12 +176,13 @@ class Maker extends ChangeNotifier {
   bool _closed = false;
 
   Future<void> start() async {
-    map = _map();
+    if (_pagesOf == null) map = _map();
     final a = await Media.access();
     if (_closed) return;
     someOnly = !a.all && a.some;
     if (!a.all && !a.some) {
       stage = MakerStage.asking;
+      if (_pagesOf != null) map = _bookMaps();
       notifyListeners();
       return;
     }
@@ -199,6 +228,8 @@ class Maker extends ChangeNotifier {
       stage = MakerStage.looking;
       // Enough for a good first choice; the rest is looked at while they already see something. Who can wait gets a closer look.
       final (most, budget) = switch (pace) {
+        // A book asks for photos of every day.
+        Pace.now when _pagesOf != null => (90, const Duration(seconds: 9)),
         Pace.now => (36, const Duration(seconds: 6)),
         Pace.soon => (240, const Duration(seconds: 90)),
         Pace.best => (5000, null),
@@ -253,6 +284,12 @@ class Maker extends ChangeNotifier {
 
   /// The three they see first are those that show best what they asked for. Nobody has leafed through them yet.
   void _rank() {
+    if (_pagesOf case final pages?) {
+      _picks.clear();
+      offered = pages(this);
+      map = _bookMaps();
+      return;
+    }
     final w = wish;
     if (w == null) return;
     _picks.clear();
@@ -284,13 +321,19 @@ class Maker extends ChangeNotifier {
 
   /// What was chosen stays as it is: a better known photo comes in with "Another mix" or where they choose themselves.
   Future<void> _restOf(List<PhotoFacts> all) async {
-    final more = await PhotoBook.instance.look(all, most: 240, stop: () => _closed);
+    refining = _pagesOf != null;
+    final more = await PhotoBook.instance.look(all, most: refining ? 400 : 240, stop: () => _closed);
     if (_closed) return;
     photos = [
       for (final p in photos)
         if (p.id < 0) p,
       ...more,
     ];
+    if (refining) {
+      refining = false;
+      _rank();
+      _changed(picks: true);
+    }
     unawaited(Director.count(_telling, more));
   }
 
@@ -303,7 +346,7 @@ class Maker extends ChangeNotifier {
   Future<void> _map() async {
     final views = [
       for (final t in offered)
-        for (final s in SceneShape.values) ?t.view?.call(_telling, s),
+        for (final s in const [SceneShape.story, SceneShape.post]) ?t.view?.call(_telling, s),
     ];
     if (views.isEmpty) return;
     final whole = MapPieces.together(views);
@@ -316,6 +359,34 @@ class Maker extends ChangeNotifier {
     final got = await MapPieces.instance.of(whole);
     if (_closed) return;
     piece = got;
+    mapComing = false;
+    _changed();
+  }
+
+  final _pieces = <String, MapPiece>{};
+
+  /// The maps of a book: of the whole way, and of the days that have no photo. Days in one town share a piece.
+  Future<void> _bookMaps() async {
+    piece ??= await MapPieces.instance.country();
+    if (_closed) return;
+    _changed();
+    final open = <(MapView, List<String>)>[];
+    for (final t in offered) {
+      final v = _pieces.containsKey(t.id) ? null : t.view?.call(tellingOf(t), _shape);
+      if (v == null || v.km > MapPieces.farKm) continue;
+      final near = open.indexWhere((o) => MapPieces.together([o.$1, v]).km <= 25);
+      near < 0 ? open.add((v, [t.id])) : open[near] = (MapPieces.together([open[near].$1, v]), [...open[near].$2, t.id]);
+    }
+    for (final (v, ids) in open) {
+      mapComing = true;
+      final got = await MapPieces.instance.of(v);
+      if (_closed) return;
+      for (final id in ids) {
+        _pieces[id] = got;
+      }
+      _changed();
+    }
+    if (!mapComing) return;
     mapComing = false;
     _changed();
   }
@@ -357,6 +428,7 @@ class Maker extends ChangeNotifier {
         if (!known.any((k) => k.id == p.id)) p,
     ];
     if (stage == MakerStage.asking) stage = MakerStage.ready;
+    if (_pagesOf != null) _rank();
     _changed(picks: true);
     return known;
   }
@@ -385,12 +457,12 @@ class Maker extends ChangeNotifier {
   List<Pick?> picksOf(Template t) => _picks[_key(t)] ??= _choose(t);
 
   List<Pick?> _choose(Template t) {
-    final slots = slotsOf(t), w = wish, own = _own[t.id] ?? const <int, PhotoFacts>{}, inOrder = t.id == 'beat';
+    final slots = slotsOf(t), w = wish ?? _only, own = _own[t.id] ?? const <int, PhotoFacts>{}, inOrder = t.id == 'beat';
     if (photos.isEmpty) return List.filled(slots.length, null);
     final told = _loose.contains(t.id) ? const <PhotoFacts>[] : cutOf(t)?.photos ?? const <PhotoFacts>[], ids = {for (final p in told) p.id};
     final got = choose(
       slots,
-      w == null ? photos : [...photos.where(w.may)],
+      t.from == null && w == null ? photos : [...photos.where((p) => may(p) && (t.from?.call(p) ?? true))],
       // A film shows them in the order that was thought out; elsewhere each takes the place it fits best.
       keep: {
         if (inOrder)
@@ -410,11 +482,56 @@ class Maker extends ChangeNotifier {
     return got;
   }
 
-  int lookOf(Template t) => (_look[t.id] ?? 0) % t.looks.length;
+  /// A book has one for all its pages, also for those that come in later.
+  int lookOf(Template t) => (_look[_pagesOf == null ? t.id : ''] ?? 0) % t.looks.length;
 
   void setLook(Template t, int i) {
     _look[t.id] = i;
     _changed();
+  }
+
+  /// The same colours on every page of a book.
+  void setLooks(int i) {
+    _look[''] = i;
+    _changed();
+  }
+
+  /// Their own line on one page of a book.
+  void sayOn(Template t, String words) {
+    words.isEmpty ? _lines.remove(t.id) : _lines[t.id] = words;
+    _changed();
+  }
+
+  /// What they changed in a book, to go on with it another day.
+  Map<String, Object?> get changes => {
+    'look': offered.isEmpty ? 0 : lookOf(offered.first),
+    if (_ownTitle) 'title': _telling.title,
+    'lines': {..._lines},
+    'photos': {
+      for (final MapEntry(key: id, value: own) in _own.entries)
+        if ({
+              for (final MapEntry(key: i, value: p) in own.entries)
+                if (p.id > 0) '$i': p.id,
+            }
+            case final chosen when chosen.isNotEmpty)
+          id: chosen,
+    },
+  };
+
+  void restore(Map<String, Object?> j) {
+    if (j['title'] case final String title) say(title: title);
+    for (final MapEntry(:key, :value) in (j['lines'] as Map? ?? const {}).entries) {
+      _lines['$key'] = '$value';
+    }
+    final by = {for (final p in photos) p.id: p};
+    for (final MapEntry(:key, :value) in (j['photos'] as Map? ?? const {}).entries) {
+      for (final MapEntry(key: i, value: id) in (value as Map).entries) {
+        // It may be gone from the phone.
+        if (by[id] case final p?) (_own['$key'] ??= {})[int.parse('$i')] = p;
+      }
+    }
+    setLooks((j['look'] as num?)?.toInt() ?? 0);
+    _changed(picks: true);
   }
 
   /// Other photos for this template, except those they chose themselves.
@@ -456,7 +573,7 @@ class Maker extends ChangeNotifier {
         telling: telling,
         look: t.looks[i],
         at: i,
-        piece: piece,
+        piece: _pieces[t.id] ?? piece,
         film: moves(t),
         length: t.film ? _length : null,
         photos: [
@@ -464,7 +581,13 @@ class Maker extends ChangeNotifier {
             if (p == null)
               null
             else
-              Placed('${p.photo.id}', focus: p.photo.focus, caption: captionOf(p.photo, _telling), item: p.photo.item ?? slots[k].item),
+              Placed(
+                '${p.photo.id}',
+                focus: p.photo.focus,
+                caption: captionOf(p.photo, _telling),
+                item: p.photo.item ?? slots[k].item,
+                shape: p.photo.shape,
+              ),
         ],
       ),
     );
@@ -556,6 +679,10 @@ class Maker extends ChangeNotifier {
   Future<String> film(Template t, {String? music, void Function(double)? onPart, bool Function()? stop}) =>
       FlexExport.film(sceneOf(t), _used(t), music: music, onPart: onPart, stop: stop);
 
+  /// The book of these [pages] as a PDF.
+  Future<String> pdf(List<Template> pages, {void Function(int done)? onPage, bool Function()? stop}) =>
+      FlexExport.book([for (final t in pages) () => (sceneOf(t), _used(t))], onPage: onPage, stop: stop);
+
   Future<void> went(Template t) => PhotoBook.instance.usedNow([
     for (final p in picksOf(t))
       if (p != null && p.photo.id > 0) p.photo.id,
@@ -564,9 +691,10 @@ class Maker extends ChangeNotifier {
   /// Others that could stand in a place, the best first.
   List<PhotoFacts> othersFor(Template t, int slot) {
     final s = slotsOf(t)[slot];
-    final may = mayUse(photos).toSet();
+    final may = mayUse(photos).toSet(), from = t.from;
+    double worth(PhotoFacts p) => fits(p, s) + (from == null || from(p) ? 1 : 0);
     return [
-      ...may.toList()..sort((a, b) => fits(b, s).compareTo(fits(a, s))),
+      ...may.toList()..sort((a, b) => worth(b).compareTo(worth(a))),
       for (final p in photos)
         if (!may.contains(p) && p.origin != Origin.made) p,
     ];

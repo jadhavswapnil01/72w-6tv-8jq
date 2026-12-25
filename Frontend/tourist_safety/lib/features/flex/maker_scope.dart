@@ -4,6 +4,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../trips/trip_plan.dart';
+import 'book/pages.dart';
 import 'telling.dart';
 import 'wish.dart';
 
@@ -40,7 +41,7 @@ class MakerArgs {
     ];
     final scopes = [
       if (item != null) Scope(item.place?.name ?? item.label, Telling.place(item, trip: trip)),
-      if (whole.halts.isNotEmpty || whole.rides.isNotEmpty) Scope('Whole trip', whole),
+      if (whole.halts.isNotEmpty || whole.rides.isNotEmpty) Scope(_whole, whole),
       // One day that is the whole trip needs no second line.
       if (some.length > 1) ...some.map((s) => s.$2),
     ];
@@ -73,4 +74,12 @@ class MakerArgs {
   final Wish? wish;
 
   bool get empty => scopes.isEmpty;
+
+  static const _whole = 'Whole trip';
+
+  /// What a book is made of: the whole trip, once there are two days or more to turn.
+  Telling? get book => switch (scopes.where((s) => s.label == _whole).firstOrNull?.telling) {
+    final t? when bookDays(t).length > 1 => t,
+    _ => null,
+  };
 }

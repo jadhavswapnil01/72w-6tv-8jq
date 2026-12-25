@@ -694,7 +694,7 @@ the next morning.
 | Story video | 15 to 20 s | Instagram accepts at most 20 s from other apps |
 | Reel | 30 to 45 s | Saved and shared through the normal share sheet |
 | Map film | 15 to 40 s | The route draws itself, vehicle moves, photos pop up |
-| Trip book | Pages and PDF | One page a day, printable |
+| Trip book | Pages and PDF | Cover, map, one page a day, numbers; four looks; A4, one picture of about 200 dpi a page, no name or date inside; share, print, save |
 
 **Templates that people would really post**: large photo, few words, hand-written accents, small place name, true
 numbers. Fourteen families, each with several looks: Clean photo, Four frames ("Travel dump" stands at 1.9 million on

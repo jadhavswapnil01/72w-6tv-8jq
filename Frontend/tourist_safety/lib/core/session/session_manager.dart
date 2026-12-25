@@ -154,6 +154,7 @@ class SessionManager {
       'now_card_v1',
       'photo_ideas_v1',
       'flex.seen',
+      'flex.books',
       'profile_cache_v1',
       'ride.live',
       'travel_style.picks',

@@ -57,6 +57,7 @@ internal class MediaChannel(private val context: Context, messenger: BinaryMesse
             "look" -> withContext(Dispatchers.Default) { eyes.look(context, Uri.parse(text("uri")), film, call.argument<Number>("at")?.toLong() ?: 0) }
             "jpeg" -> withContext(Dispatchers.IO) { MediaOut.jpeg(call.argument<ByteArray>("pixels")!!, int("width"), int("height"), text("path"), int("quality")) }.let { null }
             "keep" -> withContext(Dispatchers.IO) { MediaOut.keep(context, text("path"), text("name"), text("mime")) }
+            "print" -> activity?.let { PrintOut.open(it, text("path"), text("name"), int("pages")) } ?: false
             "room" -> context.cacheDir.usableSpace
             "awake" -> activity?.window?.run {
                 if (call.arguments == true) addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

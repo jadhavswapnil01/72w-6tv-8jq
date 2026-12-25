@@ -131,6 +131,8 @@ class MapLayer extends Layer {
 
   void _drawGround(Canvas c) {
     final all = Offset.zero & view.size, water = fill(ink.water), near = all.inflate(40);
+    // The streets are still on their way: rather nothing than a town in the sea.
+    if (piece.rough && view.km < 60) return c.drawRect(all, fill(ink.ground));
     c.drawRect(all, fill(piece.seaAround ? ink.water : ink.ground));
     for (final a in piece.land) {
       c.drawPath(_area(a), fill(ink.ground));
@@ -259,7 +261,7 @@ class MapLayer extends Layer {
       c.drawCircle(at, 20 * k, fill(ink.mark));
       words(
         c,
-        '$n',
+        '${m.number ?? n}',
         sans(24 * k, ink.halo, weight: FontWeight.w800, height: 1),
         Rect.fromCircle(center: at, radius: 15 * k),
         stand: Alignment.center,

@@ -31,7 +31,7 @@ def _says(base: str, past: str, rest: str = "") -> str:
 
 _PEOPLE = r"contacts?|family|group|friends?|parents?|mother|father|mom|mum|dad|wife|husband|brother|sister"
 
-_MEDIA = r"stor(?:y|ies)|films?|reels?|videos?|clips?|collages?|scrapbooks?|postcards?|(?:insta\w*|whatsapp) (?:post|status)"
+_MEDIA = r"stor(?:y|ies)|films?|reels?|videos?|clips?|collages?|scrapbooks?|postcards?|(?:trip|photo|travel) ?(?:books?|albums?)|(?:insta\w*|whatsapp) (?:post|status)"
 
 _CLAIMS: dict[str, str] = {
     "reminder": "|".join([

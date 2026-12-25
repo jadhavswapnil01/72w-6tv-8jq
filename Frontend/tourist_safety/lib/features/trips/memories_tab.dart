@@ -23,7 +23,16 @@ import 'trip_next_up.dart';
 import 'trip_plan.dart';
 
 class MemoriesPart extends StatelessWidget {
-  const MemoriesPart({super.key, required this.days, required this.today, required this.now, required this.onOpen, this.onTrips, this.trip, this.name});
+  const MemoriesPart({
+    super.key,
+    required this.days,
+    required this.today,
+    required this.now,
+    required this.onOpen,
+    this.onTrips,
+    this.trip,
+    this.name,
+  });
 
   /// The trip's id, and its name when they gave it one.
   final String? trip, name;
@@ -85,7 +94,14 @@ class MemoriesPart extends StatelessWidget {
           ),
         if (behind.isNotEmpty) ...[
           const SizedBox(height: AppSpacing.md),
-          Entrance(order: order++, child: FlexDoor(args: show(null))),
+          Entrance(
+            order: order++,
+            child: FlexDoor(args: show(null)),
+          ),
+          Entrance(
+            order: order++,
+            child: BookDoor(args: show(null)),
+          ),
         ],
         for (final (d, its) in behind) ...[
           PartTitle(

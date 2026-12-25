@@ -45,9 +45,13 @@ abstract final class Media {
   static Future<void> jpeg(Uint8List pixels, int width, int height, String path, {int quality = 93}) =>
       channel.invokeMethod<void>('jpeg', {'pixels': pixels, 'width': width, 'height': height, 'path': path, 'quality': quality});
 
-  /// Into the gallery. False where Android wants a permission for it: there the share sheet saves.
+  /// Into the gallery, a PDF into Downloads. False where Android wants a permission for it: there the share sheet saves.
   static Future<bool> keep(String path, String name, String mime) async =>
       await channel.invokeMethod<bool>('keep', {'path': path, 'name': name, 'mime': mime}) ?? false;
+
+  /// Opens Android's print window with a PDF. False where the phone cannot print.
+  static Future<bool> print(String path, String name, int pages) async =>
+      await channel.invokeMethod<bool>('print', {'path': path, 'name': name, 'pages': pages}) ?? false;
 
   static Future<Set<String>> there(List<String> apps) async {
     try {

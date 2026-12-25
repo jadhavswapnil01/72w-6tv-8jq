@@ -458,6 +458,15 @@ GoRouter buildRouter(AuthState auth) {
           making: state.uri.queryParameters['making'] == '1',
         ),
       ),
+      screen(
+        Routes.flexBook,
+        (state) => FlexPage(
+          args: state.extra is MakerArgs ? state.extra! as MakerArgs : null,
+          wish: state.extra is Wish ? state.extra! as Wish : null,
+          trip: state.uri.queryParameters['trip'],
+          book: true,
+        ),
+      ),
       // From a place notification's "Listen": the same tour, read aloud as soon as it is ready.
       screen('/tour/:placeId/listen', (state) {
         return TourScreen(
