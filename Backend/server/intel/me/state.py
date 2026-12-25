@@ -403,10 +403,10 @@ def _next(plan: Plan, today: list[Did], legs: list[_Leg], seen: Seen, now: datet
     best: Optional[tuple] = None
     for i, it in enumerate(plan.items):
         d0 = day_of(it.start)
-        if it.status == "cancelled" or it.state or it.id in past or d0 is None or d0 < day:
+        if it.status == "cancelled" or it.state or it.town or it.id in past or d0 is None or d0 < day:
             continue
         t = at(it.start) if has_time(it.start) else None
-        if t and t < now - timedelta(minutes=20) and it.kind != "visit" or it.kind == "stay" and not t and d0 == day:
+        if t and t < now - timedelta(minutes=20) and not it.sight or it.kind == "stay" and not t and d0 == day:
             continue
         # What has no time comes after what has one on the same day; a sight they are late for still comes.
         key = (d0, 0 if t else 1, t or datetime.max, i)
@@ -483,7 +483,7 @@ def derive(plan: Optional[Plan], seen: Seen, words: list[Word], *, known: list[S
     leg = _which(legs, now)
     if leg and (leg.state != "arrived" or leg.ask or leg.since and now - leg.since <= ARRIVING):
         out.leg = leg.out()
-    out.today = [_did(it, stays, seen, words, now) for it in items if it.kind == "visit" and day_of(it.start) == day]
+    out.today = [_did(it, stays, seen, words, now) for it in items if it.sight and day_of(it.start) == day]
     if plan:
         out.next = _next(plan, out.today, legs, seen, now, day)
     sleeps = _tonight(plan, day) if plan else None
@@ -564,7 +564,7 @@ def _phase(plan: Optional[Plan], items: list[Item], seen: Seen, words: list[Word
 
 def _on_by_plan(items: list[Item], now: datetime) -> Optional[Item]:
     """The sight the plan has them at now."""
-    return next((it for it in items if it.kind == "visit" and it.place and has_time(it.start) and at(it.start) <= now
+    return next((it for it in items if it.sight and it.place and has_time(it.start) and at(it.start) <= now
                  <= (at(it.end) if has_time(it.end) else at(it.start) + timedelta(minutes=90))), None)
 
 

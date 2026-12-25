@@ -175,7 +175,8 @@ DECLARATIONS = [
                       wishes={**STR, "description": "what the day should be about, in English: temples, street food, sunset"},
                       without={"type": "array", "items": STR, "description": "places they do not want or have seen"},
                       stay={"type": "array", "items": STR, "description": "how long they want to be somewhere, in minutes: 'Old Fort 120'"},
-                      keep_order={"type": "boolean", "description": "true: exactly these places in this order"})},
+                      keep_order={"type": "boolean", "description": "true: exactly these places in this order"},
+                      whole_trip={"type": "boolean", "description": "true: all days of the trip in their plan, each in its own town"})},
     {"name": "best_plans", "description": "Ready day plans of a town with their stops, hours, whether today is a good day for them, and what the "
      "tours and day cars sold there cost. For questions about sightseeing tours, packages, a cab for the day, or which plan is best; "
      "plan_day works out a day of their own.",
@@ -222,7 +223,7 @@ DECLARATIONS = [
     {"name": "trip_change", "description": "Propose changes to the trip plan: add, change or remove legs, stays and "
      "visits. The traveller sees a preview of every change and keeps it with one tap; nothing changes before. Use "
      "ids from trip_read to change or remove. Dates YYYY-MM-DD, times YYYY-MM-DDTHH:MM local.",
-     "parameters": _s("", summary_={**STR, "description": "what the change does, in a few words"},
+     "parameters": _s("", summary_={**STR, "description": "what the change does, as something to do: 'Add the morning train to Agra', never 'Added'"},
                       changes={"type": "array", "items": {"type": "object", "properties": {
                           "op": {**STR, "enum": ["add", "update", "remove"]},
                           "id": {**STR, "description": "item id, for update and remove"},
@@ -232,7 +233,11 @@ DECLARATIONS = [
                           "mode": {**STR, "enum": TRIP_MODES},
                           "from": {**STR, "description": "travel: where from"},
                           "to": {**STR, "description": "travel: where to"},
-                          "start": STR, "end": STR, "carrier": STR, "number": STR, "ref": STR, "notes": STR},
+                          "start": STR, "end": STR, "carrier": STR, "number": STR, "ref": STR, "notes": STR,
+                          "status": {**STR, "enum": ["confirmed", "waitlist", "rac", "cancelled", "tentative"],
+                                     "description": "of a ticket; waitlist when even one of several still waits"},
+                          "seat": {**STR, "description": "class, coach and berths, or who has what: '2 confirmed, 1 WL 4'"},
+                          "price": {**NUM, "description": "rupees they pay in all: per head times the travellers"}},
                           "required": ["op"]}},
                       day_plan={"type": "boolean", "description": "true: put the whole day plan on their screen into the trip"})},
     {"name": "app_action", "description": "Offer a button the traveller can tap: call a number, open the map, add a "
@@ -1087,8 +1092,14 @@ def _trip_spot(name: Optional[str], city: Optional[str], ctx: Optional[Ctx] = No
     return Spot(name=name[:160], city=(city or None)) if name else None
 
 
+# Nothing is done before they tap Keep, so the card does not say it is.
+_DO = {"added": "Add", "moved": "Move", "changed": "Change", "updated": "Update", "removed": "Remove", "deleted": "Remove", "adding": "Add", "moving": "Move",
+       "changing": "Change", "updating": "Update", "removing": "Remove", "replaced": "Replace", "set": "Set"}
+_DONE = re.compile(rf"^({'|'.join(_DO)})\s+", re.I)
+
+
 async def t_trip_change(ctx: Ctx, summary: str, changes: Optional[list] = None, day_plan: bool = False) -> dict:
-    from ..trips import advice, places
+    from ..trips import advice, places, towns
     from ..trips import plan as plan_mod
     from ..trips.plan import Item
 
@@ -1115,6 +1126,12 @@ async def t_trip_change(ctx: Ctx, summary: str, changes: Optional[list] = None, 
         fields = {k: c.get(k) for k in ("start", "end", "carrier", "number", "ref", "notes") if c.get(k)}
         if c.get("mode"):
             fields["mode"] = c["mode"]
+        if c.get("seat"):
+            fields["seat"] = str(c["seat"])[:80]
+        if c.get("status") in plan_mod.STATUSES:
+            fields["status"] = c["status"]
+        if isinstance(c.get("price"), (int, float)) and 1 <= c["price"] <= 10**7:
+            fields["price"] = round(c["price"] * 100)
         if op == "update":
             it = by_id.get(cid)
             if it is None:
@@ -1146,6 +1163,7 @@ async def t_trip_change(ctx: Ctx, summary: str, changes: Optional[list] = None, 
     new = plan_mod.tidy(new)
     todo = [it for it in new.items if any(sp is not None and sp.lat is None for sp in (it.origin, it.to, it.place))]
     missing = await places.resolve_plan(ctx.s, todo) if todo else []
+    towns.settle(base, new)
     diff = plan_mod.diff(base, new)
     if not diff:
         return {"error": "Nothing would change. " + "; ".join(errors)}
@@ -1153,11 +1171,12 @@ async def t_trip_change(ctx: Ctx, summary: str, changes: Optional[list] = None, 
     changed = {c["id"] for c in diff}
     notes = [{"icon": x["icon"], "text": x["title"]} for x in found if x["item"] in changed][:4]
     ctx.offered |= {"add_to_trip", "trip_preview"}
-    ctx.add_block(blocks.trip_change(summary.strip()[:80] or "Change to your trip", base.rev, diff,
+    title = _DONE.sub(lambda m: _DO[m[1].lower()] + " ", summary.strip()[:80]) or "Change to your trip"
+    ctx.add_block(blocks.trip_change(title, base.rev, diff,
                                      plan_mod.dump(new), notes))
     opening = {}
     for it in new.items:                             # "at 5 pm" where the last jeep goes up at 5 pm
-        if it.id in changed and it.kind == "visit" and it.place and it.place.place_id:
+        if it.id in changed and it.sight and it.place and it.place.place_id:
             p = await ctx.s.get(Place, it.place.place_id)
             d = (p.details or {}) if p else {}
             if hours := (d.get("card") or {}).get("hours") or d.get("opening_hours"):

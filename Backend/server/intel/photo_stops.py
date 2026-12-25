@@ -96,7 +96,7 @@ async def of_items(s: Optional[AsyncSession], items: Iterable[Item], account: st
             got = P.on_the_way(it.mode, at.lat, at.lng, a, b if b and b > a else a + timedelta(hours=2))
             if got.ideas:
                 out.append({"item": it.id, "name": it.label(), "from": f"{a:%Y-%m-%dT%H:%M}", "planned": True, **got.model_dump(exclude_none=True)})
-        elif it.kind == "visit" and it.place is not None and it.place.lat is not None and it.place.lng is not None:
+        elif it.sight and it.place is not None and it.place.lat is not None and it.place.lng is not None:
             sp = it.place
             out.append({"item": it.id, **await of_place(s, sp.name, sp.lat, sp.lng, category=sp.category, place_id=sp.place_id, gid=sp.gplace, start=it.start, end=it.end,
                                                         day=day, taste=taste)})

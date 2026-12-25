@@ -45,6 +45,21 @@ class Spot(BaseModel):
     category: Optional[str] = Field(None, max_length=40)
 
 
+TOWN = "town"
+_CODE = re.compile(r"^[A-Z]{2,5}$")
+_HUB = re.compile(r"\s+(?:junction|jn|railway station|station|stn|bus stand|bus station)\.?$", re.I)
+
+
+def goes_to(sp: Spot) -> str:
+    """"Train to ...": the town, where the ticket's name for the stop says it too; else the stop's own name. The map's town may be a village
+    beside the tracks that nobody has heard of."""
+    said, town = _HUB.sub("", sp.name).strip() or sp.name, sp.city
+    words = lambda v: set(re.findall(r"[^\W\d_]{3,}", v.lower()))  # noqa: E731
+    if not town or _CODE.match(sp.name.strip()) or "airport" in sp.name.lower() or words(town) & words(sp.name):
+        return town or said
+    return said
+
+
 class Item(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
@@ -106,6 +121,15 @@ class Item(BaseModel):
         """Where the traveller is because of this item: the arrival of a leg, else the place."""
         return self.to if self.kind == "travel" else self.place
 
+    @property
+    def town(self) -> bool:
+        """A town they are in for some days: the heading of those days, nothing to tick or to find a time for."""
+        return self.kind == "visit" and self.place is not None and self.place.category == TOWN and not has_time(self.start)
+
+    @property
+    def sight(self) -> bool:
+        return self.kind == "visit" and not self.town
+
     def label(self) -> str:
         if self.kind == "travel":
             m = MODES.get(self.mode or "other", MODES["other"])[0]
@@ -113,7 +137,7 @@ class Item(BaseModel):
                 what = f"{self.carrier} {self.number or ''}".strip()
             else:
                 what = f"{m} {self.number}" if self.number else m
-            dest = (self.to.city or self.to.name) if self.to else None
+            dest = goes_to(self.to) if self.to else None
             return self.title or (f"{what} to {dest}" if dest else what)
         return self.title or (self.place.name if self.place else self.kind.title())
 
@@ -182,12 +206,55 @@ def has_time(v: Optional[str]) -> bool:
     return bool(v and len(v) > 10)
 
 
+def arrives(it: Item) -> Optional[datetime]:
+    """When a journey ends; reckoned from the distance when its ticket does not say."""
+    if has_time(it.end):
+        return at(it.end)
+    a, b = it.origin, it.to
+    if not has_time(it.start) or a is None or b is None or None in (a.lat, a.lng, b.lat, b.lng):
+        return None
+    from ..cities import km
+    hours = km(a.lat, a.lng, b.lat, b.lng) * (1.0 if it.mode == "flight" else 1.35) / SPEED.get(it.mode or "other", 30)
+    return at(it.start) + timedelta(hours=hours + (0.5 if it.mode == "flight" else 0))
+
+
+def _is_town(it: Item) -> bool:
+    sp = it.place
+    if it.kind != "visit" or sp is None or has_time(it.start) or it.title:
+        return False
+    if sp.category == TOWN:
+        return True
+    n = lambda s: re.sub(r"[^a-z0-9]", "", (s or "").lower())  # noqa: E731
+    return bool(n(sp.name)) and n(sp.name) == n(sp.city)
+
+
+def _heads(it: Item) -> None:
+    if _is_town(it):
+        it.place.category, it.place.place_id = TOWN, None
+
+
 _DEFAULT_HOUR = {"travel": 8, "stay": 14, "visit": 10}
 
 
 def sort_key(it: Item) -> tuple:
     t = at(it.start, _DEFAULT_HOUR[it.kind]) or at(it.end, _DEFAULT_HOUR[it.kind])
     return (t is None, t or datetime.max, {"travel": 0, "stay": 1, "visit": 2}[it.kind])
+
+
+def _after_arrival(items: list[Item]) -> list[Item]:
+    """A stay without a clock is not reached before the journey to it: it stands after the day's last arrival within its town."""
+    from ..cities import km
+    out = list(items)
+    for it in items:
+        sp, d = it.place, day_of(it.start)
+        if it.kind != "stay" or d is None or has_time(it.start) or sp is None or sp.lat is None:
+            continue
+        ways = [w for w in out if w.kind == "travel" and has_time(w.start) and (arrives(w) or at(w.start)).date() == d and w.to is not None
+                and w.to.lat is not None and km(w.to.lat, w.to.lng, sp.lat, sp.lng) <= 25]
+        if ways and out.index(ways[-1]) > out.index(it):
+            out.remove(it)
+            out.insert(out.index(ways[-1]) + 1, it)
+    return out
 
 
 def new_id() -> str:
@@ -206,7 +273,9 @@ def tidy(plan: Plan) -> Plan:
             it.start, it.end = it.end, it.start
         if it.kind == "travel" and it.mode is None:
             it.mode = "other"
+        _heads(it)
     plan.items.sort(key=sort_key)
+    plan.items = _after_arrival(plan.items)
     return plan
 
 
@@ -368,7 +437,7 @@ def when_text(v: Optional[str]) -> Optional[str]:
 
 def same_item(a: Item, b: Item) -> bool:
     """The same booking or the same plan: one ticket read twice, one hotel from two screenshots."""
-    if a.kind != b.kind:
+    if a.kind != b.kind or a.town != b.town:
         return False
     if a.kind == "travel":
         if a.ref and b.ref and re.sub(r"\W", "", a.ref) == re.sub(r"\W", "", b.ref) and \
@@ -379,13 +448,21 @@ def same_item(a: Item, b: Item) -> bool:
         return bool(a.to and b.to and a.origin and b.origin and _close(a.to, b.to) and _close(a.origin, b.origin)
                     and day_of(a.start) == day_of(b.start) and a.mode == b.mode)
     sa, sb = a.place, b.place
-    if not (sa and sb and _close(sa, sb)):
+    if not (sa and sb and _close(sa, sb)) or _namesakes(sa, sb):
         return False
     if a.kind == "stay":
         x0, x1 = day_of(a.start), day_of(a.end) or day_of(a.start)
         y0, y1 = day_of(b.start), day_of(b.end) or day_of(b.start)
         return x0 is None or y0 is None or not (x1 < y0 or y1 < x0)
     return day_of(a.start) == day_of(b.start) or a.start is None or b.start is None
+
+
+def _namesakes(a: Spot, b: Spot) -> bool:
+    """Side by side and yet two places: a lake's boat house and the garden across the road."""
+    if a.place_id and a.place_id == b.place_id or a.gplace and a.gplace == b.gplace:
+        return False
+    from ..geo.names import same_place
+    return not (same_place(a.name, b.name, a.city, b.city) or same_place(b.name, a.name, a.city, b.city))
 
 
 def _close(a: Spot, b: Spot) -> bool:
@@ -406,6 +483,8 @@ def merge(base: Plan, incoming: list[Item]) -> tuple[Plan, list[dict]]:
     anything else is added. Returns the new plan and one change per incoming item."""
     out = base.model_copy(deep=True)
     changes = []
+    for it in [*out.items, *incoming]:
+        _heads(it)
     for new in incoming:
         match = next((it for it in out.items if same_item(it, new)), None)
         if match is None:
@@ -480,8 +559,8 @@ def summary(plan: Plan, today: Optional[date] = None) -> dict:
     return {"from": days[0].isoformat() if days else None, "to": days[-1].isoformat() if days else None,
             "days": (days[-1] - days[0]).days + 1 if days else 0, "cities": cities[:8],
             "legs": sum(1 for it in plan.items if it.kind == "travel"), "nights": nights,
-            "visits": sum(1 for it in plan.items if it.kind == "visit"),
-            "done": sum(1 for it in plan.items if it.kind == "visit" and it.state == "done")}
+            "visits": sum(1 for it in plan.items if it.sight),
+            "done": sum(1 for it in plan.items if it.sight and it.state == "done")}
 
 
 def brief(plan: Plan, limit: int = 40) -> str:
@@ -499,7 +578,7 @@ def brief(plan: Plan, limit: int = 40) -> str:
         else:
             sp = it.place
             where = f"{sp.name}" + (f", {sp.city}" if sp and sp.city else "") if sp else "?"
-            lines.append(f"[{it.id}] {it.kind}: {where}, {when}" + (f" to {it.end}" if it.end else "")
+            lines.append(f"[{it.id}] {'town' if it.town else it.kind}: {where}, {when}" + (f" to {it.end}" if it.end else "")
                          + (f" ({it.state}{f', there from {it.actual_start}' if it.actual_start else ''})" if it.state else "")
                          + (f" ({rupees(it.price)})" if it.price else ""))
     return "\n".join(lines) or "(empty)"
@@ -554,7 +633,7 @@ def moment(plan: Plan, now: datetime) -> Moment:
     days = sorted(d for it in plan.items for d in (day_of(it.start), day_of(it.end)) if d)
     m.first, m.last = (days[0], days[-1]) if days else (None, None)
     for it in plan.items:
-        if it.status == "cancelled" or it.state:
+        if it.status == "cancelled" or it.state or it.town:
             continue
         a, b = at(it.start), at(it.end)
         d0, d1 = day_of(it.start), day_of(it.end) or day_of(it.start)
@@ -571,7 +650,8 @@ def moment(plan: Plan, now: datetime) -> Moment:
                 m.later = it
             continue
         if has_time(it.start) and a <= now:
-            until = b if has_time(it.end) else a + timedelta(hours=_LONGEST.get(it.mode or "", 4) if it.kind == "travel" else 2)
+            until = b if has_time(it.end) else (arrives(it) or a + timedelta(hours=_LONGEST.get(it.mode or "", 4))) if it.kind == "travel" \
+                else a + timedelta(hours=2)
             if now <= until:
                 m.on.append(it)
         elif d0 == day:                                      # with a time still to come, or some time today

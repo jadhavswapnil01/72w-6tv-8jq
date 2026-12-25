@@ -58,7 +58,7 @@ def of_plan(plan: Optional[Plan]) -> list[Spot]:
     """The places of a plan: sights, stays, and where each journey begins and ends."""
     out: list[Optional[Spot]] = []
     for it in plan.items if plan else []:
-        if it.status == "cancelled":
+        if it.status == "cancelled" or it.town:
             continue
         if it.kind == "travel":
             hub = "airport" if it.mode == "flight" else "station"

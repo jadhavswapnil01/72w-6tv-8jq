@@ -25,7 +25,7 @@ from ..me.taste import hours_of
 from ..models import City, Fact, Place
 from ..now import OUTDOOR, _bad_zone, _zones_near
 from ..trips.advice import EARLY_MIN
-from ..trips.plan import Plan, Spot, day_of, has_time, moment
+from ..trips.plan import Plan, Spot, arrives, day_of, has_time, moment
 from ..trips.plan import at as time_of
 from . import day as day_mod
 from . import hours
@@ -238,6 +238,14 @@ def _there(sp: Optional[Spot], city: Any) -> bool:
     return not sp.city or norm(sp.city) in {norm(a) for a in [city.name, *(city.aliases or [])]}
 
 
+def _passes(a: Optional[Spot], b: Optional[Spot], city: Any) -> bool:
+    """A journey from [a] to [b] leaves this town, or reaches it: not one within it, and not one between its neighbours."""
+    p, q = _point(a), _point(b)
+    if not (_there(a, city) and _there(b, city)) or p is None or q is None:
+        return True
+    return km(*q, city.lat, city.lng) - km(*p, city.lat, city.lng) > 3
+
+
 def _minute(v: str) -> int:
     t = time_of(v)
     return t.hour * 60 + t.minute
@@ -261,12 +269,12 @@ def _trip_on(plan: Optional[Plan], day: date, city: Any, now: int = -1, still: I
                 out.replaces.append(it.id)
             elif sp is not None and it.id[15:] not in still:
                 out.others.append(sp)
-        elif it.kind == "visit" and today and sp is not None and _there(sp, city):
+        elif it.sight and today and sp is not None and _there(sp, city):
             begins = _minute(it.start) if has_time(it.start) else None
             stay = max(15, _minute(it.end) - begins if begins is not None and has_time(it.end) and day_of(it.end) == day else 60)
             (out.fixed if begins is None or begins > now else out.begun).append(
                 (it, Stop(f"t:{it.id}", it.title or sp.name, sp.lat, sp.lng, stay=stay, value=1.0, at=begins, must=True)))
-        elif it.kind == "visit" and sp is not None:
+        elif it.sight and sp is not None:
             out.others.append(sp)
         elif it.kind == "travel":
             if today and has_time(it.start) and _there(it.origin, city):
@@ -275,9 +283,9 @@ def _trip_on(plan: Optional[Plan], day: date, city: Any, now: int = -1, still: I
                 (out.fixed if leaves > now else out.begun).append(
                     (it, Stop(f"t:{it.id}", o.name if o else it.label(), o.lat if o else None, o.lng if o else None, stay=early,
                               at=leaves - early, kind="leave", must=True)))
-                out.end = min(out.end or leaves, leaves) if leaves > now else out.end
-            if day_of(it.end) == day and has_time(it.end) and it.to is not None and _there(it.to, city) and \
-                    (out_by := _minute(it.end) + (45 if it.mode == "flight" else 30)) > now:
+                out.end = min(out.end or leaves, leaves) if leaves > now and _passes(it.origin, it.to, city) else out.end
+            there = arrives(it) if it.to is not None and _there(it.to, city) and _passes(it.to, it.origin, city) else None          # reckoned when the ticket does not say
+            if there and there.date() == day and (out_by := there.hour * 60 + there.minute + (45 if it.mode == "flight" else 30)) > now:
                 out.start, out.on = max(out.start or 0, out_by), _point(it.to) or out.on
     return out
 
@@ -384,7 +392,7 @@ def _one_day(town: Town, ask: Ask, day: date, now: datetime, here: Optional[Poin
 
     def theirs(it: Any, s: Stop) -> tuple[Any, Stop]:
         """One of their own plans of that day, with what the guide knows of the place."""
-        p = next((p for p in places if it.kind == "visit" and _is(it.place, p)), None)
+        p = next((p for p in places if it.sight and _is(it.place, p)), None)
         if p is not None:
             s = replace(stop_of(p), at=s.at, stay=s.stay if s.at is not None else stop_of(p).stay, must=True)
             s = replace(s, open=None) if s.at is not None else s
@@ -397,7 +405,7 @@ def _one_day(town: Town, ask: Ask, day: date, now: datetime, here: Optional[Poin
         if known_as.key in (ask.order or ()):            # late for it, and by their own list still on the way there
             trip.fixed.append((it, s))
             continue
-        if it.kind == "visit":
+        if it.sight:
             trip.others.append(it.place)
         if s.kind != "leave" and s.at + s.stay > minute and known_as.key not in {r.get("key") for r in rows}:         # they are there now
             rows.append(_row(town, out, 0, Visit(known_as, s.at, s.at + s.stay, None, 0, None), ""))
@@ -422,7 +430,7 @@ def _one_day(town: Town, ask: Ask, day: date, now: datetime, here: Optional[Poin
         name, (p, s) = s.name, theirs(it, s)
         if s.key in over:
             continue
-        if ask.wet and wet and it.kind == "visit" and ((p is not None and p.category in OUTDOOR) or p is None and _OUTSIDE.search(name)):
+        if ask.wet and wet and it.sight and ((p is not None and p.category in OUTDOOR) or p is None and _OUTSIDE.search(name)):
             out.instead.append({"item_id": it.id, "name": name})
             out.notes.append({"icon": "umbrella", "text": f"{name} is outdoors: left out while it rains"})
             continue

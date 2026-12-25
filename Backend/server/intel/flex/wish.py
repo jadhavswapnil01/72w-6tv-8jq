@@ -75,7 +75,7 @@ def plain(said: str) -> bool:
 def named(said: str, trips: list[tuple[Trip, bool]]) -> Optional[str]:
     """The sight or town of their trips that stands in the message, the longest name first."""
     text = norm(said)
-    names = {x for t, _ in trips for it in t.items for x in ([it.place.name] if it.kind == "visit" and it.place else []) + _towns(it)}
+    names = {x for t, _ in trips for it in t.items for x in ([it.place.name] if it.sight and it.place else []) + _towns(it)}
     return next((x for x in sorted(names, key=len, reverse=True) if len(norm(x)) > 3 and norm(x) in text), None)
 
 
@@ -127,7 +127,7 @@ class About:
 
     @property
     def places(self) -> list[str]:
-        return list(dict.fromkeys(it.place.name for it in self.items if it.kind == "visit" and it.place))
+        return list(dict.fromkeys(it.place.name for it in self.items if it.sight and it.place))
 
     @property
     def days(self) -> tuple[Optional[date], Optional[date]]:
@@ -175,7 +175,7 @@ def about(trips: list[tuple[Trip, bool]], now: datetime, *, trip: Optional[str] 
     """What they mean. [trips]: those of the plan, then the closed ones, the newest first, each with whether it is closed."""
     ready = [(t, closed) for t, closed in trips if closed or _behind(t.items, now, here=True)]
     if not ready:
-        soon = next((it for t, _ in trips for it in t.items if it.kind == "visit" and it.place and not _been(it, now)), None)
+        soon = next((it for t, _ in trips for it in t.items if it.sight and it.place and not _been(it, now)), None)
         raise Nothing("Nothing on their plan is behind them yet, so there are no photos of it." +
                       (f" Next is {soon.place.name}: photo ideas for it are on its card in the trip." if soon else
                        " The trip has to hold the places they went to; offer to add them."))
@@ -203,7 +203,7 @@ def _is_trip(said: str, t: Trip) -> bool:
 
 def _at_place(ready: list[tuple[Trip, bool]], now: datetime, said: str, day: Optional[date], plan: list[Item]) -> About:
     def meant(it: Item) -> bool:
-        return it.kind == "visit" and it.place is not None and same_place(said, it.place.name, it.place.city)
+        return it.sight and it.place is not None and same_place(said, it.place.name, it.place.city)
     for t, closed in ready:
         there = [it for it in _behind(t.items, now, here=True) if day is None or _day(it) == day]
         # "Ooty" is the town, not the lake that is named after it.
@@ -229,7 +229,7 @@ def style(said: Optional[str], kind: str, a: About) -> tuple[Optional[str], Opti
     if said not in STYLES:
         return None, None
     rides = [it for it in a.items if it.kind == "travel" and it.origin and it.to]
-    points = [it for it in a.items if it.kind == "visit" and it.place and it.place.lat is not None]
+    points = [it for it in a.items if it.sight and it.place and it.place.lat is not None]
     if said == "pass" and not rides:
         return None, "A boarding pass needs a journey in it; another look is used."
     if said in ("stamps", "tickets", "numbers") and len(a.places) < 2:

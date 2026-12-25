@@ -26,6 +26,7 @@ from ..plans.day import Stop
 from ..plans.when import MOST_DAYS, When, pace_of, time_of_one, when_of
 from ..plans.when import wishes as wishes_of
 from ..trips.plan import Item, Plan, Spot, moment, town_at
+from ..trips.towns import day_towns
 from . import blocks, whereabouts
 
 logger = logging.getLogger(__name__)
@@ -42,6 +43,10 @@ _ONE_THING = re.compile(r"^\W*(?:please |pls |can you |could you )?(?:add|put|re
 _READS = re.compile(r"\b(?:what(?:'?s| is| are)?|how is|show|check|review|is|are|tell)\s+(?:me |us )?(?:my|our)\s+(?:\w+ )?(?:plans?|schedule|itinerary|trip)\b|"
                     r"\bwhat(?:'?s| is) (?:planned|next)\b", re.I)
 _MEAL = re.compile(r"\b(?:dinner|lunch|breakfast|brunch|restaurants?|cafes?|hotels?|movies?|party|drinks)\b", re.I)
+# All of their trip, town by town: "Plan my trip to A (20 to 22 Dec) and B, day by day".
+_WHOLE = re.compile(r"\bplan\w*\b.{0,24}\b(?:my|our|the|whole|entire|full|complete) (?:whole |entire |full |complete )?(?:trip|journey|itinerary|holidays?|vacation)\b|"
+                    r"\b(?:whole|entire|full|complete) (?:trip|journey|itinerary)\b.{0,24}\bplan|\bday[ -](?:by|wise)[ -]?(?:day)?\b.{0,30}\b(?:trip|itinerary)\b", re.I)
+TRIP_DAYS = 10                                          # so many days one card holds
 _HALF_DAY = re.compile(r"\b(?:days?|morning|afternoon|evening|weekend|hours?|itinerar\w*)\b", re.I)
 
 _FRESH = re.compile(r"\bplan (?:a|an|my|the|our|\d|today|tomorrow|this|something|for)\b|\bplan (?:mon|tues|wednes|thurs|fri|satur|sun)day\b", re.I)
@@ -361,6 +366,8 @@ def asked(ctx, look, message: str) -> Optional[dict]:
     m = (message or "").strip()
     if _LOST.search(m):
         return None
+    if _WHOLE.search(m) and not _READS.search(m) and ctx.plan is not None and ctx.use_trip and len(day_towns(ctx.plan.items, ctx.now.date())) > 1:
+        return {"whole_trip": True}
     if is_change(m, look.town, ctx.last_day, ctx.now.replace(tzinfo=None)):
         r = reading(m, ctx.last_day, ctx.now.replace(tzinfo=None))
         if r.orders or r.at or r.back or r.longer or _SWAP.search(r.rest) and r.no or _only_a_day(m, ctx.last_day, ctx.now.replace(tzinfo=None)):
@@ -411,7 +418,7 @@ def on_screen(card: dict, plan: Optional[Plan]) -> str:
     for d in card.get("days") or [card]:
         day = next(iter(dates_of(d)), None)
         steps = "; ".join(f"{s.get('start', '')} {s['name']}".strip() for s in d.get("stops") or [] if s.get("name"))
-        out.append((f"{day:%A} {day.day} {day:%B}: " if day else "") + steps)
+        out.append((f"{day:%A} {day.day} {day:%B}{', ' + d['town'] if d.get('town') else ''}: " if day else "") + steps)
     state = "in their trip now" if in_trip(card, plan) else "not in their trip, unless they tap Add to my trip on it"
     return f"The day plan on their screen ({card.get('city') or 'their town'}; {state}): " + " / ".join(out) + "."
 
@@ -424,7 +431,7 @@ def items_of(card: dict) -> list[Item]:
         for s in d.get("stops") or [] if day else []:
             if s.get("fixed") or s.get("kind") or not s.get("name"):
                 continue
-            spot = Spot(name=s["name"][:160], city=card.get("city"), lat=s.get("lat"), lng=s.get("lng"), place_id=s.get("place_id"),
+            spot = Spot(name=s["name"][:160], city=d.get("town") or card.get("city"), lat=s.get("lat"), lng=s.get("lng"), place_id=s.get("place_id"),
                         gplace=s.get("gplace"), category=s.get("category"))
             out.append(Item(id=f"day_{day.isoformat()}_{_key(s)}"[:64], kind="visit", place=spot, start=f"{day.isoformat()}T{s['start']}",
                             end=f"{day.isoformat()}T{s['end']}", source="saarthi"))
@@ -453,7 +460,7 @@ def into_trip(items: Iterable[Item], card: dict, now: datetime) -> list[Item]:
 # What a day card may carry when a phone sends it back, with the longest text each field needs.
 _ROW = {"key": 90, "start": 5, "end": 5, "name": 160, "kind": 12, "icon": 40, "note": 200, "category": 32, "closes": 5, "ticket": 20,
         "item_id": 64, "gplace": 200, "mode": 12, "warn": 60, "at": 5}
-_HEAD = {"title": 160, "date": 10, "city": 120, "credit": 40, "why": 12}
+_HEAD = {"title": 160, "date": 10, "city": 120, "credit": 40, "why": 12, "town": 120}
 
 
 def clean(card: Any) -> Optional[dict]:
@@ -481,13 +488,13 @@ def clean(card: Any) -> Optional[dict]:
                  "more": [{**t, **numbers(x, "lat", "lng", "place_id"), **picture(x)} for x in listed(d, "more", 8) if (t := text(x, {"key": 90, "name": 160, "category": 32})).get("name")],
                  "instead": [t for x in listed(d, "instead", 6) if (t := text(x, {"item_id": 64, "name": 160})).get("item_id")],
                  "replaces": [x[:64] for x in (d.get("replaces") if isinstance(d.get("replaces"), list) else [])[:24] if isinstance(x, str)]}
-        return {**text(d, _HEAD), "stops": rows, **{k: v for k, v in lists.items() if v}, **({"weather": {**text(w, {"icon": 40, "text": 60}), **numbers(w, "min_c", "max_c", "rain_pct")}}
+        return {**text(d, _HEAD), **numbers(d, "town_id"), "stops": rows, **{k: v for k, v in lists.items() if v}, **({"weather": {**text(w, {"icon": 40, "text": 60}), **numbers(w, "min_c", "max_c", "rain_pct")}}
                                                     if isinstance(w := d.get("weather"), dict) else {}),
                 **({"totals": numbers(t, "places", "km", "travel_min", "cost")} if isinstance(t := d.get("totals"), dict) else {})}
     if not isinstance(card, dict) or card.get("type") != "day_timeline":
         return None
     out = day(card)
-    days = [x for d in card.get("days") or [] if isinstance(d, dict) and (x := day(d))["stops"]][:MOST_DAYS]
+    days = [x for d in card.get("days") or [] if isinstance(d, dict) and (x := day(d))["stops"]][:TRIP_DAYS]
     if not out["stops"] or not dates_of(out):
         return None
     asked = card.get("asked") if isinstance(card.get("asked"), dict) else {}
@@ -515,11 +522,20 @@ _NO_CARD = " No card was made: write the plan yourself, one line per step with i
 
 async def make(ctx, places: Optional[list] = None, city: Optional[str] = None, date: Optional[str] = None, days: Optional[float] = None,
                start: Optional[str] = None, end: Optional[str] = None, pace: Optional[str] = None, wishes: Optional[str] = None,
-               without: Optional[list] = None, keep_order: bool = False, stay: Optional[list] = None) -> dict:
+               without: Optional[list] = None, keep_order: bool = False, stay: Optional[list] = None, whole_trip: bool = False) -> dict:
     """The tool plan_day. Everything they did not say is chosen for them."""
     message, now = (ctx.heard[-1] if ctx.heard else ""), ctx.now.replace(tzinfo=None)
     last = ctx.last_day if is_change(message, ctx.about, ctx.last_day, now) else None
-    r = reading(message, last, now)
+    r, all_days = reading(message, last, now), last
+    if last and any(d.get("town") for d in last.get("days") or []):          # a plan of the whole trip: one of its days changes, or all
+        touched = _touched(last, r) if len(r.days) > 1 and not date else next((d for d in last["days"] if d.get("date") == (date or r.days[0].isoformat())[:10]), None)
+        if touched is None and not city:
+            whole_trip = True
+        elif touched:
+            last = {**last, "days": [touched], "city": touched.get("town"), "city_id": touched.get("town_id")}
+            r, city = reading(message, last, now), city or touched.get("town")
+    if whole_trip and (out := await _whole(ctx, r, now, message, pace, wishes, without)) is not None:
+        return out
     town = await _town(ctx, city, last, r, now)
     if isinstance(town, dict):
         return town
@@ -566,7 +582,7 @@ async def make(ctx, places: Optional[list] = None, city: Optional[str] = None, d
     if not fields:
         why = [n["text"] for m in made for n in m.notes]
         return {"error": "No plan could be made for that time." if why else f"Nothing to see in {town.name} is known.", "notes": why, "note": _NO_CARD.strip()}
-    fields = into(last, fields)
+    fields = into(all_days if last else last, fields)
     for d in (fields, *(fields.get("days") or [])[:1]) if way else ():
         d["replaces"] = list(dict.fromkeys([*(d.get("replaces") or []), *way]))
     seen = r.seen + [x for x in r.without if x not in r.no]                # the plan they did not take is not offered again soon
@@ -587,6 +603,77 @@ async def make(ctx, places: Optional[list] = None, city: Optional[str] = None, d
     if late := too_late(begun, set(r.no) - set(((last or {}).get("asked") or {}).get("without") or [])):
         out["over_already"] = late
     return {**out, "note": WRITE_CARD if ctx.draws_plan else WRITE_TEXT}
+
+
+def _touched(card: dict, r: Reading) -> Optional[dict]:
+    """The day of a plan for several towns that a change is about, when it names one of its steps."""
+    for i, d in enumerate(card["days"]):
+        steps = [s for s in d.get("stops") or [] if s.get("name")]
+        if r.orders and i < len(r.orders) and r.orders[i] != [_key(s) for s in steps] or {*r.at, r.longer} & {_key(s) for s in steps} or any(_like(n, steps) for n in r.no):
+            return d
+    return None
+
+
+WRITE_TRIP = ("They see this as one card under your text, a tab for each day with its town, times, ways and a map, and one button that puts all of it into "
+              "their trip. Hand it over in three or four sentences: how the days go from town to town with one or two highlights in bold, then what "
+              "is still open: a way between two towns that is not in their trip yet, days on the way. No times of steps, no list, nothing about the card.")
+
+
+async def _whole(ctx, r: Reading, now: datetime, message: str, pace: Optional[str], wishes: Optional[str], without: Optional[list]) -> Optional[dict]:
+    """Every day of their trip in the town it is spent in; None when their trip does not say where that is."""
+    from ..trips.towns import called, legs
+    from . import tools
+    if ctx.plan is None or not ctx.use_trip:
+        return None
+    by_day = dict(list(day_towns(ctx.plan.items, now.date()).items())[:TRIP_DAYS])
+    here = (ctx.lat, ctx.lng) if ctx.lat is not None and (ctx.pos_age_s or 0) <= whereabouts.HERE_S else None
+    found: dict[str, Any] = {}
+    todo: dict[str, list[Date]] = {}
+    far, unknown = None, []
+    for day, name in by_day.items():
+        if name not in found:
+            found[name] = await tools.find_city(ctx, name) or any_town(name)
+        town = found[name]
+        if town is None:
+            unknown.append(name)
+        elif day == now.date() and here and km(*here, town.lat, town.lng) > 60:
+            far = f"They are {round(km(*here, town.lat, town.lng))} km away from {name} now: the way there comes first, so today is not planned"
+        else:
+            todo.setdefault(name, []).append(day)
+    if not todo:
+        return None
+    needs = needs_of(ctx.about_them, [message, ctx.in_english, *(ctx.health or [])], ctx.taste)
+    needs["pace"] = pace = pace if pace in draft.PACE else r.pace or needs["pace"]
+    r.without = r.without + [str(x).strip() for x in without or [] if str(x).strip()]
+    wish, days, lines, notes, credit = (wishes or "").strip()[:160], [], [], [], None
+    whole = ("title", "city", "city_id", "credit", "notes", "days")
+    for name, dates in todo.items():
+        ask = draft.Ask(When(tuple(dates), r.start, r.end, True), wishes=wish, without=r.without, **needs)
+        t, made = await draft.draft(ctx.s, found[name], ask, now=now, here=here if dates[0] == now.date() else None, plan=ctx.plan, said=message, limit_s=2.0)
+        card = draft.card(t, made, diet=ask.diet)
+        credit = credit or card.get("credit")
+        days += [{**{k: v for k, v in d.items() if k not in whole}, "town": name, **({"town_id": found[name].id} if found[name].id else {})}
+                 for d in (card.get("days") or [card] if card else [])]
+        for m in made:
+            ctx.places.update({p.id: p for a in m.about.values() if (p := a.get("place")) is not None})
+            if m.plan.visits:
+                told = draft.told(t, [m])
+                lines.append((m.day, f"{m.day:%A %d %B}, {name}: " + "; ".join(told.get("plan") or [])))
+                notes += told.get("notes") or []
+    if not days:
+        return None
+    days.sort(key=lambda d: d["date"])
+    one = len(days) == 1
+    fields = {**days[0], "title": f"Day in {days[0]['town']}" if one else "Your trip, day by day", "notes": [n["text"] for n in days[0].get("tips", [])],
+              **({"city": days[0]["town"], "city_id": days[0].get("town_id")} if one else {"days": days}), **({"credit": credit} if credit else {})}
+    fields["asked"] = {k: v for k, v in {"pace": pace, "wishes": wish, "without": r.no, "start": r.start, "end": r.end}.items() if v not in (None, "", [])}
+    _show(ctx, fields)
+    order, comes = list(dict.fromkeys(by_day.values())), {norm(x) for w in legs(ctx.plan.items) for x in (called(w.to), w.to.name if w.to else None) if x}
+    no_way = [b for a, b in zip([None, *order], order) if norm(b) not in comes and (a or far)]
+    first, last_day = min(by_day), max(by_day)
+    away = [f"{d:%A %d %B}" for i in range((last_day - first).days + 1) if (d := first + timedelta(days=i)) not in by_day]
+    return {k: v for k, v in {"trip": [text for _, text in sorted(lines)], "notes": list(dict.fromkeys(notes))[:8], "today": far, "no_way_in_their_trip_to": no_way[:4],
+                              "days_on_the_way": away, "towns_not_known": unknown, "note": WRITE_TRIP if ctx.draws_plan else WRITE_TEXT}.items() if v}
 
 
 def _said_lengths(stay: Optional[list]) -> Iterable[tuple[str, int]]:
@@ -617,11 +704,14 @@ def into(last: Optional[dict], fields: dict) -> dict:
     """One day of a plan for several, made anew: the others stay as they were."""
     was = (last or {}).get("days") or []
     new = {d.get("date"): d for d in fields.get("days") or [fields]}
+    several = any(d.get("town") for d in was)            # each day has its own town
+    if several:
+        new = {k: {**d, "town": fields.get("city"), "town_id": fields.get("city_id")} for k, d in new.items()}
     if len(was) < 2 or not set(new) < {d.get("date") for d in was}:
         return fields
     whole = ("title", "city", "city_id", "credit", "asked", "notes", "days")
     days = [{k: v for k, v in new.get(d.get("date"), d).items() if k not in whole} for d in was]
-    return {**{k: fields[k] for k in ("city", "city_id") if k in fields}, **{k: v for x in (last, fields) for k, v in x.items() if k == "credit"},
+    return {**{k: fields[k] for k in ("city", "city_id") if k in fields and not several}, **{k: v for x in (last, fields) for k, v in x.items() if k == "credit"},
             **days[0], "title": last.get("title") or fields["title"], "notes": [t["text"] for t in days[0].get("tips", [])], "days": days}
 
 
@@ -642,7 +732,7 @@ def _show(ctx, fields: dict) -> None:
         return
     days = fields.get("days") or [fields]
     for d in days[:3]:
-        title = fields["title"] if len(days) == 1 else f"{Date.fromisoformat(d['date']):%A %d %B}, {fields['city']}"
+        title = fields["title"] if len(days) == 1 else f"{Date.fromisoformat(d['date']):%A %d %B}, {d.get('town') or fields.get('city')}"
         ctx.add_block(blocks.day_timeline(**{**fields, **d, "title": title, "days": None, "notes": [n["text"] for n in d.get("tips", [])]}))
     pins = [{"lat": s["lat"], "lng": s["lng"], "label": f"{i}. {s['name']}", "icon": s.get("icon", "place")}
             for i, s in enumerate((s for s in days[0]["stops"] if s.get("lat") is not None), 1)]

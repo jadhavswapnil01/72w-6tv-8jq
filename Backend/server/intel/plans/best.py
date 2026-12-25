@@ -27,12 +27,14 @@ from .draft import AROUND_KM, NOT_SIGHTS, Ask, Made, Town
 from .when import When
 
 logger = logging.getLogger(__name__)
-RULE = 1                                                # goes up when plans are to be made anew
+RULE = 2                                                # goes up when plans are to be made anew
 ANEW = timedelta(days=7)
 POOL = 24                                               # places a day is chosen from
 LEAST = 3                                               # sights that make a day
 SAME = 0.6                                              # two days with so much in common are one
 SIDE_KM, LINK_KM = 6.5, 6.0                             # a side begins so far from the middle; its sights are so close to each other
+OWN_KM = 2.0                                            # a sight so much closer to the next town belongs to that one
+ENOUGH = 6                                              # a town with so many sights of its own needs none of its neighbour's to be shown at its best
 KNOWN = 0.1                                             # less known than this is only a name on a map
 MEALS = {"lunch", "dinner"}
 _NO_SIGHT = re.compile(r"\b(?:shop|stores?|school|college|office|cemetery|graveyard|hospital|clinic|travels|tours?|agency|academy|parking|bus stand|station|entrance|"
@@ -116,11 +118,24 @@ def _side_name(group: list, city: Any) -> str:
     return f"Around {group[0].name}"
 
 
-def pools(places: list, city: Any, often: dict[int, float]) -> list[Pool]:
-    """The days a town could offer, the most general first."""
-    worth = {p.id: _worth(p, often) for p in places}
+async def neighbours(s: AsyncSession, city: City) -> list[City]:
+    """The other towns around that have a guide, and so days of their own."""
+    d = 2 * AROUND_KM / 111.0
+    rows = (await s.execute(select(City).where(City.id != city.id, City.kb_version > 0, City.kind != "destination_area",
+                                               City.lat.between(city.lat - d, city.lat + d), City.lng.between(city.lng - d * 1.1, city.lng + d * 1.1)))).scalars()
+    return [c for c in rows if km(c.lat, c.lng, city.lat, city.lng) >= 5.0]
+
+
+def pools(places: list, city: Any, often: dict[int, float], others: Iterable[Any] = ()) -> list[Pool]:
+    """The days a town could offer, the most general first. [others]: the towns next to it. Mathura's best day is not Agra's: what lies nearer
+    to one of them counts half, and is not among the best of a town with enough of its own."""
+    others = list(others)
+    theirs = {p.id for p in places if any(km(p.lat, p.lng, c.lat, c.lng) + OWN_KM < km(p.lat, p.lng, city.lat, city.lng) for c in others)}
+    worth = {p.id: _worth(p, often) * (0.5 if p.id in theirs else 1.0) for p in places}
     places = sorted((p for p in places if worth[p.id] >= KNOWN), key=lambda p: -worth[p.id])
-    out = [Pool("best", f"The best of {city.name}", "auto_awesome", {p.id: worth[p.id] for p in places[:POOL]})]
+    own = [p for p in places if p.id not in theirs]
+    top = own if len(own) >= ENOUGH else places
+    out = [Pool("best", f"The best of {city.name}", "auto_awesome", {p.id: worth[p.id] for p in top[:POOL]})]
     for g in _sides(places, city):
         out.append(Pool(f"side:{g[0].id}", _side_name(g, city), "explore", {p.id: 0.4 + 0.6 * worth[p.id] for p in g[:POOL]}))
     for t in THEMES:
@@ -199,7 +214,7 @@ async def make(s: AsyncSession, city: City, now: Optional[datetime] = None) -> d
     if len(places) < LEAST:
         return {"places": len(places), "plans": 0}
     town = Town(city, places, facts=await facts_of(s, [p.id for p in places]))
-    made = await asyncio.to_thread(work_out, town, pools(places, city, await toured(s, city)), now.astimezone(draft.IST).date())
+    made = await asyncio.to_thread(work_out, town, pools(places, city, await toured(s, city), await neighbours(s, city)), now.astimezone(draft.IST).date())
     for x, body in made:
         r = rows.get(x.key)
         if r is None:
