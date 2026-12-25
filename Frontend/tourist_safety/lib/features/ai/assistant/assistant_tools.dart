@@ -17,6 +17,7 @@ import '../../location/share_location.dart';
 import '../../map/google_maps.dart';
 import '../../map/way_on_map.dart';
 import '../../reminders/time_reminders.dart' show reminderWords;
+import '../../reminders/when_said.dart';
 import '../../trips/trip_api.dart';
 import '../rag/city_guides_service.dart';
 import 'assistant_tool_data.dart';
@@ -497,6 +498,10 @@ class AssistantTools {
       'type': 'object',
       'properties': {
         'note': {'type': 'string', 'description': 'What to remind about'},
+        'day': {
+          'type': 'string',
+          'description': 'tomorrow, a weekday or a date; leave it out for today',
+        },
         'time': {'type': 'string', 'description': '24-hour time like 17:30'},
         'minutes': {'type': 'integer', 'description': 'Or minutes from now'},
       },
@@ -994,11 +999,13 @@ class AssistantTools {
           if (note.isEmpty)
             return const ToolOutcome({'error': 'note is empty'});
           final now = host.now();
-          final when = reminderTime(
-            now,
-            time: text('time'),
-            minutes: num.tryParse(text('minutes')),
-          );
+          final minutes = num.tryParse(text('minutes')), day = text('day');
+          final said = day.isEmpty || minutes != null
+              ? null
+              : whenSaid('$day at ${text('time')}', now)?.at;
+          final when = said != null && said.isAfter(now)
+              ? said
+              : reminderTime(now, time: text('time'), minutes: minutes);
           final words = when == null ? null : reminderWords(when, now);
           return ToolOutcome(
             {

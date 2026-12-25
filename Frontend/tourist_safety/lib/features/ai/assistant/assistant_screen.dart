@@ -57,6 +57,7 @@ import 'online_assistant.dart';
 import 'photo_picker.dart';
 import '../../../core/photos/photo_editor.dart';
 import '../../me/me_question.dart';
+import '../../reminders/remind_on_phone.dart';
 import 'streaming_markdown.dart';
 import 'think_filter.dart' show sameStart, takeBack, withPiece;
 import 'user_context.dart';
@@ -123,6 +124,17 @@ class _AssistantScreenState extends State<AssistantScreen>
     online: _online,
     local: _local,
     isOnline: () => !ConnectivityService.instance.current.offline,
+    onPhone: (question, language) async {
+      final code = language?.code ?? 'en';
+      // The connection broke after the server had already set it: once is enough.
+      if (_turn?.cards.where((c) => c['type'] == 'did').firstOrNull case final sent?) {
+        sent[madeHere] = true;
+        return reminderSet(code);
+      }
+      final done = await remindOnPhone(question, language: code);
+      if (done?.card case final card?) _turn?.addCard(card);
+      return done?.text;
+    },
   );
 
   /// Photos attached to the question being written.
@@ -789,7 +801,7 @@ class _AssistantScreenState extends State<AssistantScreen>
     // Cards from an answer that fell back to the phone's own model would not match its text.
     if (answer.source != AnswerSource.online &&
         (answer.cards.isNotEmpty || answer.actions.isNotEmpty))
-      answer.update(cards: const [], actions: answer.actions.take(answer.urgent).toList());
+      answer.update(cards: [...answer.cards.where((c) => c[madeHere] == true)], actions: answer.actions.take(answer.urgent).toList());
     _local.images = const [];
     if (_running == answer) {
       _pump?.dispose();

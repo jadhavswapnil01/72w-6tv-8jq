@@ -7,4 +7,5 @@ Trip book :: A page for each day with your photos, a map and your own words. Sha
 Photo ideas :: For every stop: what to photograph, from where and in which light, with a camera that shows the outline :: map
 The right photo :: Saarthi sees what is on your photos and takes sharp ones with open eyes and good light. Tap one to change it :: group
 No photo of a place? :: Tap the empty spot: put a map there, or choose a free photo :: map
+Reminders without internet :: "Remind me tomorrow 4 pm to call the hotel": the phone understands and sets it by itself, with Undo :: notification
 Only yours :: Photos stay on your phone, and no place, time or camera is inside the file you share :: shield

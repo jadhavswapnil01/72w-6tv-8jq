@@ -696,10 +696,15 @@ moves, DateTime nowIndia)`; `DateTime indiaNow([DateTime? device])`.
 - [ ] The Reader on the phone (int8, only the letters of Indian languages and English kept) with the same test messages as on
   the server; photos: kind of picture and monument by the Eyes model. Newer phones may use ML Kit Decisions; it is never
   needed. Test: `phone and server agree on 95 of 100 messages`.
-- [ ] `lib/features/ai/models/small_models.dart`: helpers of 10 MB or less download by themselves on Wi-Fi with a checksum
-  and are listed in Settings; larger ones ask as today. First one: ML Kit entity reading, so dates, times and flight
-  numbers in a chat are understood without internet. Tests: `on mobile data it waits`; `a wrong checksum is thrown away`;
-  `"tomorrow 4 pm" without internet gives the right time`. Commit.
+- [x] Small helpers download by themselves with a checksum and are listed in Settings: built with the picture model of 10.5.
+  Dates and times without internet: `lib/features/reminders/when_said.dart`, **by rules and not by ML Kit entity reading**
+  (it knows no Indian language, is a beta and adds up to 5.6 MB:
+  https://developers.google.com/ml-kit/language/entity-extraction ). It reads English, Hindi, Hinglish and Marathi, and the
+  days, parts of the day and hours of the other languages the server knows; 84 ways of saying a time were tried, 84 right.
+  Without the server a reminder is set at once on the phone with the same card and Undo, also without an offline model
+  (`remind_on_phone.dart`); the offline model's `set_reminder` now has a day (before, "tomorrow at 4" was set for today).
+  A time that cannot be read for sure ("20 minutes before my train", "every day") is never guessed. Flight numbers are
+  read from tickets by the server only.
 
 ### Task 4.6: One state on every screen
 
