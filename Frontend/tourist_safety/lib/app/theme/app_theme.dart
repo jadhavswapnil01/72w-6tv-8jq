@@ -240,11 +240,12 @@ ThemeData buildTheme(Brightness brightness) {
       // The bar is dark in both looks: "Undo" in the light teal can be read on it.
       actionTextColor: AppColors.darkPrimary,
       shape: const RoundedRectangleBorder(borderRadius: AppRadii.mdAll),
+      // Above the bottom bar: a message never lies over SOS and the tabs.
       insetPadding: const EdgeInsets.fromLTRB(
         AppBars.horizontalMargin,
         0,
         AppBars.horizontalMargin,
-        AppSpacing.md,
+        AppBars.bottomGap + AppBars.bottomHeight + AppBars.bottomRise + AppBars.gap,
       ),
     ),
     chipTheme: base.chipTheme.copyWith(

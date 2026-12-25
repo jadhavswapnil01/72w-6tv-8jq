@@ -41,8 +41,10 @@ class ArrivalMemory {
       if (since != null && since < _showFor) return true;
       // A new visit: only to a city on the trip, unless this is the first time in this city at all.
       if (first != null && (!onTrip || since! < _visit)) return false;
-      await prefs.setInt('$_first$cityId', at.millisecondsSinceEpoch);
-      return true;
+      // The town they are in when the app is new: they have not come from anywhere.
+      final came = onTrip || prefs.getKeys().any((k) => k.startsWith(_first));
+      await prefs.setInt('$_first$cityId', (came ? at : at.subtract(_showFor)).millisecondsSinceEpoch);
+      return came;
     } catch (_) {
       return false;
     }

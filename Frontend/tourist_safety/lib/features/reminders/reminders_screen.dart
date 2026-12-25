@@ -67,6 +67,7 @@ class _RemindersScreenState extends State<RemindersScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text('Removed: ${r.note.isEmpty ? r.place : r.note}'),
+        persist: MediaQuery.accessibleNavigationOf(context),
         action: SnackBarAction(label: 'Undo', onPressed: () => unawaited(_store.save(r))),
       ),
     );
@@ -79,6 +80,7 @@ class _RemindersScreenState extends State<RemindersScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text('Removed: ${r.note.isEmpty ? 'Reminder' : r.note}'),
+        persist: MediaQuery.accessibleNavigationOf(context),
         action: SnackBarAction(label: 'Undo', onPressed: () => unawaited(_times.save(r))),
       ),
     );

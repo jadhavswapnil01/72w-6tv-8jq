@@ -27,6 +27,7 @@ Future<bool> confirmAndExitGroup(BuildContext context, GroupModel group) async {
         backgroundColor: error ? scheme.errorContainer : null,
         behavior: SnackBarBehavior.floating,
         duration: Duration(seconds: error || action != null ? 6 : 3),
+        persist: action != null && MediaQuery.accessibleNavigationOf(messenger.context),
         action: action,
       ),
     );

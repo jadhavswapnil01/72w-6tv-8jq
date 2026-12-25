@@ -22,6 +22,7 @@ abstract final class AppSnack {
         backgroundColor: isError ? AppColors.error : AppColors.success,
         behavior: SnackBarBehavior.floating,
         duration: duration ?? Duration(seconds: isError ? 4 : 2),
+        persist: action != null && MediaQuery.accessibleNavigationOf(context),
         action: action,
       ),
     );

@@ -29,7 +29,7 @@ OFFER = r"^\d{1,9}-\d{1,2}$"
 async def theirs(user: Tourist = Depends(get_current_user)) -> Tourist:
     from .intel_v2 import _uid
     if not intel_db.FEATURES["postgis"]:
-        raise HTTPException(503, "ready plans need the guide database; it starts after the next deploy")
+        raise HTTPException(503, "Ready plans are not available right now. Try again in a while.")
     await switches.begin(user)
     if await cache.incr_window(f"intel:plans:rl:{_uid(user)}:{datetime.now(timezone.utc):%Y%m%d%H%M}", 120) > 40:
         raise HTTPException(429, "Too many at once; try again in a minute.")

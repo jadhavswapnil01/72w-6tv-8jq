@@ -211,8 +211,10 @@ TripSections sectionsOf(List<TripItem> items, DateTime now, {MeState? me}) {
   if (me == null || me.sure < 0.6 || const {MePhase.none, MePhase.unsure, MePhase.over, MePhase.before}.contains(me.phase)) return null;
   TripItem? find(String? id) => id == null ? null : items.where((i) => i.id == id && i.mark == null).firstOrNull;
   final leg = me.leg, place = me.place;
+  final at = place?.since != null && !place!.near ? find(place.item) : null;
   return (
-    now: me.phase == MePhase.journey && leg?.state == 'on' ? find(leg!.item) : (place?.since != null && !place!.near ? find(place.item) : null),
+    // At a station they wait or have arrived: the train itself is on only when they ride.
+    now: me.phase == MePhase.journey && leg?.state == 'on' ? find(leg!.item) : (at?.kind == ItemKind.travel ? null : at),
     next: switch (find(me.next?.item)) {
       final n? when !n.isTown => n, // a town is where they are, not something to go to next
       _ => null,

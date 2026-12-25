@@ -49,7 +49,7 @@ def _bbox(raw: str) -> tuple[float, float, float, float]:
 
 def _ready():
     if not intel_db.FEATURES["postgis"]:
-        raise HTTPException(503, "zones v2 needs the PostGIS database; it starts after the next deploy")
+        raise HTTPException(503, "The zones are not available right now. Try again in a while.")
 
 
 # ---------------------------------------------------------------------------------------------------- zones

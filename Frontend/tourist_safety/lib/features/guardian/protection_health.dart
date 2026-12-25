@@ -53,6 +53,7 @@ abstract final class ProtectionHealth {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(messageFor(found.first)),
+          persist: MediaQuery.accessibleNavigationOf(context),
           duration: const Duration(seconds: 10),
           action: SnackBarAction(
             label: 'Fix',

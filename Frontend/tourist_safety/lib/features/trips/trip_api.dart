@@ -448,7 +448,7 @@ class TripApi {
       throw ChatV2Exception(
         detail ??
             (res.statusCode == 503
-                ? 'Trip import needs the new Saarthi server, which is not running yet.'
+                ? 'Saarthi cannot read tickets right now. Try again in a while.'
                 : 'Saarthi could not take these (${res.statusCode}).'),
       );
     }

@@ -181,7 +181,7 @@ NowFace faceOf(TripSections s, DateTime now, {MeState? me}) {
           : leaveBy != null
           ? 'Leave by ${clock(leaveBy)}'
           : 'Leaves ${untilText(starts!, now)}',
-      line: '${leaving.label}, ${clock(starts!)}${from == null || waiting ? '' : ' from $from'}',
+      line: '${leaving.label}, ${clock(starts!)}${waiting ? ', ${untilText(starts, now)}' : from == null ? '' : ' from $from'}',
       hintIcon: leaving.status == 'waitlist' || leaving.status == 'rac' ? Icons.hourglass_bottom_rounded : Icons.event_seat_outlined,
       hint: leaving.status == 'waitlist' || leaving.status == 'rac'
           ? 'Your ticket is not confirmed yet'

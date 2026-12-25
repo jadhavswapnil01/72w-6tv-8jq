@@ -104,6 +104,7 @@ class _ChatComposerState extends State<ChatComposer> {
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
         mic == MicAccess.blocked
             ? SnackBar(
+                persist: MediaQuery.accessibleNavigationOf(context),
                 content: const Text(
                   'Allow the microphone in Settings to send voice messages.',
                 ),
