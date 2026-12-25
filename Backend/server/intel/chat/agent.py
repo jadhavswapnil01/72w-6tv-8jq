@@ -336,8 +336,13 @@ def lookups(ctx: tools.Ctx, look: route.Look, message: str) -> list[tuple[str, d
     out: list[tuple[str, dict]] = [("plan_day", plan)] if plan is not None else []
     if plan is None and _DAY_RIDE.search(message):
         out.append(("best_plans", {"city": town} if town else {}))       # what a car for the day costs is known from what is sold there
+    if plan is None and _GUIDE_ME.search(message):
+        out.append(("start_tour", {"place": look.around.strip() or q, "here": True}))
+    packs = plan is None and ctx.use_trip and re.search(tools.PACKING, message, re.I)
+    if packs:
+        out.append(("weather", {"trip": True}))          # cold nights in the hills are what a list for the bag forgets
     for need in want:
-        if plan is not None and need in ("guide", "weather", "safety"):
+        if plan is not None and need in ("guide", "weather", "safety") or packs and need == "weather":
             continue                                     # the plan is made of these
         if need == "near" and (look.kind or look.query):
             spot = look.around.strip()
@@ -358,6 +363,9 @@ def lookups(ctx: tools.Ctx, look: route.Look, message: str) -> list[tuple[str, d
 
 _DAY_RIDE = re.compile(r"\b(?:cabs?|taxis?|cars?|jeeps?|autos?|drivers?)\b[^.?!]{0,40}\b(?:(?:whole|full|entire|one|1) day|for (?:the|a) day|per day|day hire)\b"
                        r"|\b(?:whole|full)[ -]day (?:cab|taxi|car|jeep|auto)\b", re.I)
+# "Guide me", "guide karo", "show me around": the tour with its voice, not only an answer.
+_GUIDE_ME = re.compile(r"\b(?:guide|tour) (?:me|us|kar\w*|kijiye|do|dijiye|chahiye|pahije|kara)\b|\bshow (?:me|us) around\b|\bstart (?:the |a |my )?tour\b"
+                       r"|\b(?:audio|guided) (?:guide|tour)\b", re.I)
 _THIS_WEEK = re.compile(r"\b(?:today|now|tonight|tomorrow|this week|strike|bandh|closed|open|news|latest|delay\w*|cancel\w*)\b", re.I)
 
 

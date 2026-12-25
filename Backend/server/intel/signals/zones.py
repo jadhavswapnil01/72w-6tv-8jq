@@ -20,6 +20,7 @@ import hashlib
 import json
 import logging
 import math
+import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -162,6 +163,19 @@ def zone_shape(ev: Event, cat: Category):
     if spread and spread < 400 and shapes.area_m2(poly) < 2e6:
         poly = shapes.buffer_m(poly, spread * 0.3, 6)
     return poly, "polygon"
+
+
+# As large as a country: "sightings in Karnataka" is about no place anybody could go round. (Goa, Delhi, Chandigarh and Puducherry
+# are places people do go to.)
+REGIONS = frozenset("""andhra pradesh|arunachal pradesh|assam|bihar|chhattisgarh|gujarat|haryana|himachal pradesh|himachal|jharkhand|karnataka|kerala
+|madhya pradesh|maharashtra|manipur|meghalaya|mizoram|nagaland|odisha|orissa|punjab|rajasthan|sikkim|tamil nadu|telangana|tripura|uttar pradesh
+|uttarakhand|west bengal|jammu and kashmir|jammu & kashmir|ladakh|india|north india|south india""".replace("\n", "").split("|"))
+
+
+def nowhere(ev: Event) -> bool:
+    """The story names a whole state and nothing in it."""
+    words = re.findall(r"[a-z&]+", (ev.place_text or "").lower())
+    return " ".join(words) in REGIONS or " ".join(w for w in words if w not in ("state", "india")) in REGIONS
 
 
 def town_only(ev: Event) -> bool:
@@ -327,7 +341,8 @@ async def judged(s: AsyncSession, ev: Event, now: datetime) -> Judged:
         value = worth.judge(ev, now, official or feed or authority, cases.others, wide, cases.newest)
     # Known only by its town: there is no area to draw, but what has no place anyway is told.
     lost = value.outcome != "note" and (cat is None or ev.geom is None or ev.status == "refuted" or
-                                        (wide and (cat.key not in TOWNWIDE or ev.status == "checking")))
+                                        (wide and (cat.key not in TOWNWIDE or ev.status == "checking")) or
+                                        (nowhere(ev) and not (official or feed or authority)))
     return Judged(value, cases, cat, official, feed, authority, ev.status == "checking" and ev.confidence < 0.5 and not official, wide, lost)
 
 

@@ -114,14 +114,18 @@ def follow(plan: Plan) -> list[dict]:
         first, last = day_of(town.start), day_of(town.end) or day_of(town.start)
         if a <= first and last <= b:
             continue
-        was = (town.start, town.end)
-        for it in plan.items:                                          # and what was only meant for "while we are there"
-            if it is town or it.sight and not has_time(it.start) and (it.start, it.end) == was and town_of(it.place, [town]):
-                before = it.model_copy(deep=True)
-                it.start, it.end = a.isoformat(), b.isoformat() if b > a else None
-                if it is town:
-                    out.append(change("update", before, it))
+        before = town.model_copy(deep=True)
+        town.start, town.end = a.isoformat(), b.isoformat() if b > a else None
+        _along(plan, town, before)
+        out.append(change("update", before, town))
     return out
+
+
+def _along(plan: Plan, town: Item, was: Item) -> None:
+    """What was only meant for "while we are there" goes with the days of the town."""
+    for it in plan.items:
+        if it.sight and not has_time(it.start) and (it.start, it.end) == (was.start, was.end) and town_of(it.place, [town]):
+            it.start, it.end = town.start, town.end
 
 
 def day_towns(items: list[Item], since: date, most: int = 60) -> dict[date, str]:
@@ -160,7 +164,13 @@ def day_towns(items: list[Item], since: date, most: int = 60) -> dict[date, str]
 
 
 def settle(old: Optional[Plan], new: Plan) -> list[dict]:
-    """[follow], once a journey or a stay came in, moved or left. A town they date by hand stays as they say."""
+    """[follow], once a journey or a stay came in, moved or left. A town they date by hand stays as they say. The changes they kept on a
+    preview name the towns only: what goes along with them moves here."""
+    before = {it.id: it for it in old.items if it.town} if old else {}
+    for town in [it for it in new.items if it.town and it.id in before]:
+        if (town.start, town.end) != (before[town.id].start, before[town.id].end):
+            _along(new, town, before[town.id])
+
     def booked(p: Optional[Plan]) -> set:
         return {(it.id, it.start, it.end, called(it.spot())) for it in (p.items if p else []) if it.kind != "visit"}
     return follow(new) if booked(new) - booked(old) else []

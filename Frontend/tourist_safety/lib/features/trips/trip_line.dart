@@ -8,6 +8,7 @@ import '../../core/session/session_manager.dart';
 
 import 'trip_api.dart';
 import 'trip_plan.dart';
+import 'trip_towns.dart' show arrivalOf;
 
 /// One line of the always-on notification about the trip, shown from [from] until [until].
 @immutable
@@ -50,7 +51,7 @@ List<TripNote> tripNotes(TripPlan plan, DateTime now) {
   var free = now.subtract(const Duration(minutes: 1));
   for (final it in timed) {
     final start = tripTime(it.start)!;
-    final end = hasClock(it.end) ? tripTime(it.end) : null;
+    final said = hasClock(it.end), end = it.kind == ItemKind.travel ? arrivalOf(it) : (said ? tripTime(it.end) : null);
     final travelling = it.kind == ItemKind.travel && end != null && end.isAfter(start);
     final over = (travelling ? end : start.add(_grace)).isBefore(now);
     if (over) {
@@ -64,7 +65,7 @@ List<TripNote> tripNotes(TripPlan plan, DateTime now) {
       out.add(TripNote('next', 'Next: ${_what(it)} · ${_when(start, now)}', free, nextUntil));
     }
     if (travelling) {
-      out.add(TripNote('now', '${_what(it)} · arrives ${_clock(end)}', start.isAfter(free) ? start : free, end));
+      out.add(TripNote('now', '${_what(it)} · arrives ${said ? _clock(end) : 'about ${_hour(end)}'}', start.isAfter(free) ? start : free, end));
       free = end;
     } else {
       free = nextUntil;
@@ -78,6 +79,9 @@ String _what(TripItem it) => switch (it.kind) {
   ItemKind.visit => it.place?.name ?? it.label,
   ItemKind.travel => it.label,
 };
+
+/// "4 pm": nothing more exact is known where the ticket does not say when it arrives.
+String _hour(DateTime t) => DateFormat('h a').format(t.add(const Duration(minutes: 30))).toLowerCase();
 
 String _clock(DateTime t) => DateFormat('h:mm a').format(t).toLowerCase();
 

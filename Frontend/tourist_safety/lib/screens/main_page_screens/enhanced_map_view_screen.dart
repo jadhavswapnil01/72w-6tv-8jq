@@ -2514,8 +2514,12 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
     final next = plan == null ? null : nextItem(plan.items, now, after: itemOnNow(plan.items, now));
     final day = tripDay(next?.start);
     if (next != null && day != null) {
-      final today = day == DateUtils.dateOnly(now);
-      return '${today && hasClock(next.start) ? clockText(next.start) : _dayWord(day)}: ${next.label}';
+      if (!hasClock(next.start)) return '${_dayWord(day)}: ${next.label}';
+      final at = tripTime(next.start)!, clock = clockText(next.start);
+      if (day == DateUtils.dateOnly(now)) return '$clock: ${next.label}';
+      // The train at two is tonight's, whatever the calendar says.
+      if (at.hour < 5 && at.difference(now) < const Duration(hours: 18)) return 'Tonight $clock: ${next.label}';
+      return '${_dayWord(day)}: ${next.label}';
     }
     final n = _itinerary.length;
     return n == 0 ? 'Hold the map to add a place' : '$n place${n == 1 ? '' : 's'}, tap to see them';

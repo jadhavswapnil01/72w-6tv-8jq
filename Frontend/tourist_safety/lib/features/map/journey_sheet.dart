@@ -29,6 +29,8 @@ import '../trips/trip_parts.dart';
 import '../trips/trip_plan.dart';
 import '../trips/trip_sections.dart';
 import 'map_sheet.dart';
+import '../trips/trip_item_sheet.dart' show wakes;
+import '../reminders/place_reminders.dart' show PlaceReminders;
 
 class JourneySheet extends StatefulWidget {
   const JourneySheet({
@@ -116,6 +118,7 @@ class _JourneySheetState extends State<JourneySheet> {
   void initState() {
     super.initState();
     unawaited(TripMoney.instance.ready());
+    unawaited(PlaceReminders.instance.load());
     unawaited(
       NowData.kept().then((d) {
         if (mounted && d?.tempC != null) setState(() => _degrees = d!.tempC);
@@ -132,9 +135,10 @@ class _JourneySheetState extends State<JourneySheet> {
   }
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: MeStore.instance.state,
-    builder: (context, me, _) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([MeStore.instance.state, PlaceReminders.instance.state]),
+    builder: (context, _) {
+      final me = MeStore.instance.state.value;
       final v = widget.view, now = widget.now ?? DateTime.now(), trip = v?.tripOn(dayMeant(now));
       final items = v?.itemsOf(trip) ?? const <TripItem>[], s = v == null || v.plan.isEmpty ? null : sectionsOf(items, now, me: me);
       return MapSheet(
@@ -170,7 +174,7 @@ class _JourneySheetState extends State<JourneySheet> {
             ? [_waiting()]
             : s == null
             ? _empty()
-            : _parts(v, trip, items, s, now, faceOf(s, now, me: me)),
+            : _parts(v, trip, items, s, now, faceOf(s, now, me: me, woken: (leg) => wakes(leg) != null)),
       );
     },
   );

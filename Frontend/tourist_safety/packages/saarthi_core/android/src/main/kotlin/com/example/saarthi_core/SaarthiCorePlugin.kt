@@ -50,6 +50,7 @@ class SaarthiCorePlugin : FlutterPlugin, ActivityAware, SaarthiCoreHostApi {
     private lateinit var store: CoreStore
     private var locationChannel: MethodChannel? = null
     private var remindersChannel: MethodChannel? = null
+    private val remindersChanged: () -> Unit = { meScope.launch { remindersChannel?.invokeMethod("changed", null) } }
     private var meChannel: MethodChannel? = null
     private var payChannel: MethodChannel? = null
     private var mediaChannel: MediaChannel? = null
@@ -121,6 +122,10 @@ class SaarthiCorePlugin : FlutterPlugin, ActivityAware, SaarthiCoreHostApi {
                             PlaceReminders.remove(context, call.arguments as String)
                             result.success(null)
                         }
+                        "done" -> {
+                            PlaceReminders.done(context, call.arguments as String)
+                            result.success(null)
+                        }
                         "clear" -> {
                             PlaceReminders.clear(context)
                             result.success(null)
@@ -136,6 +141,7 @@ class SaarthiCorePlugin : FlutterPlugin, ActivityAware, SaarthiCoreHostApi {
                 }
             }
         }
+        PlaceReminders.onChange.add(remindersChanged)
         // What the phone saw of the traveller's day (me/Outbox), for accounts that have it.
         meChannel = MethodChannel(binding.binaryMessenger, "saarthi_core/me").also { channel ->
             channel.setMethodCallHandler { call, result ->
@@ -218,6 +224,7 @@ class SaarthiCorePlugin : FlutterPlugin, ActivityAware, SaarthiCoreHostApi {
             ChatHeadless.start(context)
         }
         hadActivity = false
+        PlaceReminders.onChange.remove(remindersChanged)
         remindersChannel?.setMethodCallHandler(null)
         remindersChannel = null
         locationChannel?.setMethodCallHandler(null)

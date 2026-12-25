@@ -62,7 +62,7 @@ def _minutes(v: Optional[str]) -> Optional[int]:
 async def plan_day(body: PlanDayIn, user: Tourist = Depends(get_current_user), s: AsyncSession = Depends(intel_db.get_session)):
     """{"card": the day}, or {"card": null, "notes": [why there is none]}."""
     if not intel_db.FEATURES["postgis"]:
-        raise HTTPException(503, "day plans need the guide database; it starts after the next deploy")
+        raise HTTPException(503, "Day plans are not available right now. Try again in a while.")
     from ..intel.chat import blocks, day_plan, memory
     from ..intel.me import likes
     from ..intel.plans import draft

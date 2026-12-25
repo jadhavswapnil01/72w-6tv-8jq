@@ -47,6 +47,7 @@ Future<void> showOfflineSetupSheet(BuildContext context, {bool firstOffer = fals
     ..hideCurrentSnackBar()
     ..showSnackBar(
       SnackBar(
+        persist: MediaQuery.accessibleNavigationOf(messenger.context),
         content: Text(switch (started) {
           null => 'This phone does not have room for an offline model right now.',
           _ when choice.installed => '${started.displayName} now answers when you are offline.',

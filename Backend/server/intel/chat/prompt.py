@@ -11,7 +11,7 @@ from ..me import words as me_words
 from ..rail import rules as rail_rules
 from ..rail import ticket
 from ..trips import plan as plan_mod
-from ..trips.plan import MODES, Item, Moment, Plan, at, day_of, has_time
+from ..trips.plan import MODES, Item, Moment, Plan, arrives, at, day_of, has_time
 from . import day_plan, memory, thread, whereabouts
 from .route import Look
 
@@ -35,6 +35,8 @@ ALWAYS
 - Times, prices, distances, seats, platforms, phone numbers and opening hours come from the facts above or from a tool,
   never from memory. If they are not there, say so in a few words and who would know.
 - Write a time as people here say it, 10:45 pm and not 22:45, in the words of the language you reply in.
+  They have a clock: what time it is now you say only when they ask; that a sight they speak of going to is shut at this hour you
+  say first.
 - Use the tools when the facts are not enough. What was already looked up for this message is in the conversation: use its
   details (names, times, prices), and do not add places or prices it does not have.
 - Something is set, added, shared or sent only when a tool says so in this turn; otherwise it waits for their tap, and you
@@ -156,6 +158,9 @@ def item_text(it: Item, now: datetime, *, on: bool = False, soon: bool = True) -
             out += f" ({left(it.start)})"
         if it.end:
             out += f", arrives {_clock(it.end, now)}" + (f" ({left(it.end)})" if on and left(it.end) else "")
+        elif has_time(it.start) and (t := arrives(it)) is not None:
+            hour = (t + timedelta(minutes=30)).replace(minute=0, second=0, microsecond=0)
+            out += f", arrives about {_clock(hour.isoformat()[:16], now)} by the distance (their ticket does not say; a timetable for another start is no help)"
         if it.seat:
             out += f", coach and seat {it.seat}"
         return out + (f", {_STATUS[it.status]}" if it.status in _STATUS else "")
@@ -295,7 +300,8 @@ def _phone_lines(ctx, look: Look) -> list[str]:
 
 def language_name(code: str) -> str:
     code = (code or "en").lower()
-    return "Hinglish (Hindi written in Latin letters)" if code == "hi-latn" else LANGUAGES.get(code.split("-")[0], "English")
+    latin = {"hi-latn": "Hinglish (Hindi written in Latin letters)", "mr-latn": "Marathi written in Latin letters"}
+    return latin.get(code) or LANGUAGES.get(code.split("-")[0], "English")
 
 
 def system(look: Look, facts_text: str, language: str = "en", *, message: str = "", can_ask: bool = True,

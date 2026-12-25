@@ -129,7 +129,7 @@ def _zone_item(z: Zone, sc: dict, now: datetime) -> dict:
         where = "where you are" if (sc["km"] or 0) <= 0.3 else f"{sc['km']:.1f} km away"
     else:
         where = f"near {sc['stop']}" if sc.get("stop") else "on your trip"
-    line = f"{where.capitalize()} · {when}" + (" · not confirmed yet" if z.kind == "checking" else "")
+    line = f"{where[:1].upper()}{where[1:]} · {when}" + (" · not confirmed yet" if z.kind == "checking" else "")
     return {"kind": "zone", "icon": "warning", "level": sc["peak"], "title": f"{LEVEL_LABEL[sc['peak']]}: {z.title}",
             "line": line, "route": f"/zones/{z.id}", "rank": 0.4 + sc["relevance"]}
 

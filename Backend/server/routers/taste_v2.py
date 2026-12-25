@@ -25,7 +25,7 @@ router = APIRouter(prefix="/v2/me/taste", tags=["Taste"])
 async def theirs(user: Tourist = Depends(get_current_user)) -> Tourist:
     await switches.begin(user)
     if not intel_db.FEATURES["postgis"]:
-        raise HTTPException(503, "not ready yet; it starts after the next deploy")
+        raise HTTPException(503, "This is not available right now. Try again in a while.")
     if await cache.incr_window(f"intel:taste:rl:{_uid(user)}:{datetime.now(timezone.utc):%Y%m%d%H}", 3700) > 600:
         raise HTTPException(429, "Too many changes for now; try again later.")
     return user

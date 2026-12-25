@@ -76,13 +76,8 @@ class ChatV2Api {
     final res = await http.Response.fromStream(
       await _client.send(req).timeout(patience),
     );
-    if (res.statusCode == 503)
-      throw const ChatV2Exception(
-        'This needs the new Saarthi server, which is not running yet.',
-        status: 503,
-      );
     if (res.statusCode >= 400) {
-      var detail = 'Saarthi could not do that (${res.statusCode}).';
+      var detail = res.statusCode == 503 ? 'Saarthi cannot do that right now. Try again in a while.' : 'Saarthi could not do that (${res.statusCode}).';
       try {
         final j = jsonDecode(res.body);
         if (j is Map && j['detail'] is String) detail = j['detail'] as String;

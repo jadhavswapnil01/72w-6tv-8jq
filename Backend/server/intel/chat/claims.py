@@ -33,6 +33,10 @@ _PEOPLE = r"contacts?|family|group|friends?|parents?|mother|father|mom|mum|dad|w
 
 _MEDIA = r"stor(?:y|ies)|films?|reels?|videos?|clips?|collages?|scrapbooks?|postcards?|(?:trip|photo|travel) ?(?:books?|albums?)|(?:insta\w*|whatsapp) (?:post|status)"
 
+# "kar diya", "kar dunga", "kar deta hoon", "kar raha hoon": done, or said to be done right away. "aap kar rahe hain" is about them.
+_KAR = r"(?:diya|di|liya|li|dunga|doonga|dungi|doongi|denge|(?:det[ai]|rah[ai]|let[ai]) (?:hoon|hun|hu|hoo))"
+_KAR_HI = r"(?:दिया|दी|लिया|ली|दूंगा|दूँगा|दूंगी|दूँगी|देंगे|(?:देता|देती|रहा|रही|लेता|लेती)\s(?:हूं|हूँ))"
+
 _CLAIMS: dict[str, str] = {
     "reminder": "|".join([
         _says("remind|nudge|ping", "remind(?:ing)", r" you\b(?! that)"),
@@ -45,7 +49,7 @@ _CLAIMS: dict[str, str] = {
         r"\byou(?:'ll| will) (?:get|hear|receive|see) (?:a |an |my |the )?(?:reminder|nudge)\b",
         r"\byou(?:'ll| will) be (?:reminded|nudged)\b",
         r"\byaad (?:dila|kara|dilwa)\w*(?: \w+)?(?:unga|oonga|ungi|oongi|enge|ega|egi)\b",
-        r"\b(?:reminder|alarm) (?:set|laga|add)\w*(?: kar)? (?:diya|di|liya|gaya|ho gaya)\b",
+        rf"\b(?:reminder|alarm) (?:set|laga|add)\w*(?: kar)? (?:{_KAR}|gaya|ho gaya)\b",
         r"याद (?:दिला|करा)\S*(?:\s\S+)?ग[ाीे](?=[\s.,!।]|$)",
         r"(?:रिमाइंडर|अलार्म) (?:सेट|लगा|जोड़)\S*(?:\sकर)?\s(?:दिया|दी|लिया|गया|हो गया|दूंगा|दूँगा)",
         r"आठवण (?:करून )?दे(?:ईन|ईल|तो|ते|ऊ)|(?:रिमाइंडर|अलार्म) (?:सेट|लाव)\S*\s?(?:केला|केले|केलं|ला|ले)",
@@ -60,8 +64,9 @@ _CLAIMS: dict[str, str] = {
         r"\b(?:has|have) been (?:added|moved|saved)\b[^.]{0,20}\byour (?:trip|plan|itinerary)\b",
         r"\byour (?:trip|itinerary) (?:is|has been) (?:now )?(?:updated|changed)\b",
         r"^(?:done|okay|ok|sure)?[,:!\s-]*(?:added|moved|removed)\b[^.]{0,90}\byour (?:trip|plan|itinerary)\b",
-        r"\b(?:trip|plan) (?:me|mein|mai|men) (?:add|jod|daal|dal)\w*(?: kar)? (?:diya|di|liya|dunga|doonga|denge)\b",
-        r"(?:ट्रिप|यात्रा|प्लान) में \S*\s?(?:जोड़|ऐड|डाल)\S*(?:\sकर)?\s(?:दिया|दी|लिया|दूंगा|दूँगा)",
+        rf"\b(?:trip|plan|itinerary|yatra)\b[^.]{{0,50}}\b(?:add|jod|daal|dal|badl\w*|badal|change|update|shift|move|edit|hata|remove|theek|thik|set)\w*"
+        rf"(?: \w+)?(?: kar)? {_KAR}\b",
+        rf"(?:ट्रिप|यात्रा|प्लान)[^।.]{{0,50}}(?:जोड़|ऐड|डाल|बदल|अपडेट|शिफ्ट|हटा|ठीक)\S*(?:\s\S+)?(?:\sकर)?\s{_KAR_HI}",
     ]),
     "share_location": "|".join([
         _says("share|send", "shared|sharing|sent|sending", r"[^.]{0,40}\blocation\b"),
@@ -70,8 +75,8 @@ _CLAIMS: dict[str, str] = {
         r"\byour (?:live )?location (?:has been|is being|is now(?: being)?) (?:shared|sent)\b",
         rf"\b(?:your|the) (?:{_PEOPLE}) (?:has|have) been (?:told|informed|alerted|notified)\b",
         r"\bsos (?:has been|is now|is) (?:sent|activated|triggered|raised)\b",
-        r"\blocation (?:share|bhej)\w*(?: kar)? (?:diya|di|dunga|doonga|denge)\b",
-        r"लोकेशन (?:शेयर|भेज)\S*(?:\sकर)?\s(?:दिया|दी|दूंगा|दूँगा)",
+        rf"\blocation (?:share|bhej)\w*(?: kar)? {_KAR}\b",
+        rf"लोकेशन (?:शेयर|भेज)\S*(?:\sकर)?\s{_KAR_HI}",
     ]),
     "call": "|".join([
         _says("call|phone|ring|dial|contact", "called|calling|phoned|phoning|rang|dialled|dialed|contacted|contacting",
@@ -79,7 +84,7 @@ _CLAIMS: dict[str, str] = {
         r"\bhelp is (?:on (?:the|its) way|coming)\b",
         r"\b(?:police|ambulance|fire brigade|responders?) (?:is|are|has been|have been) "
         r"(?:on (?:the|its|their) way|coming|called|informed|alerted|notified)\b",
-        r"\bcall kar (?:diya|di|liya|dunga|doonga)\b",
+        rf"\bcall kar {_KAR}\b",
     ]),
     "profile": _says("add|save|update|remove|put", "added|saved|updated|removed|changed|put",
                      r"[^.]{0,60}\b(?:emergency (?:contacts?|profile|list)|sos contacts?|health notes?|"
@@ -103,8 +108,8 @@ _CLAIMS: dict[str, str] = {
         _says("book|reserve|order|buy|purchase|pay|cancel", "booked|booking|reserved|reserving|ordered(?! .{0,30}\\bby\\b)|ordering|"
               "bought|purchased|paid|cancelled|canceled"),
         _says("confirm", "confirmed", r" (?:your|the) (?:booking|reservation|tickets?|seats?|room)\b"),
-        r"\b(?:book|cancel|order) kar (?:diya|di|liya|dunga|doonga|denge)\b",
-        r"(?:बुक|कैंसल|ऑर्डर) कर (?:दिया|दी|लिया|दूंगा|दूँगा|देंगे)",
+        rf"\b(?:book|cancel|order) kar {_KAR}\b",
+        rf"(?:बुक|कैंसल|ऑर्डर) कर {_KAR_HI}",
     ]),
 }
 _FOUND = {k: re.compile(p, re.I) for k, p in _CLAIMS.items()}

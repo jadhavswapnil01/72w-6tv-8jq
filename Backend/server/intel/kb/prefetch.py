@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .. import cities
 from ..cities import ATTACH_KM, km, parse_day
 from ..common import cache
+from ..geo import towns
 from ..models import City
 from . import build, skeleton
 
@@ -27,6 +28,7 @@ SOON_DAYS = 3
 WIFI_DAYS = 10
 MIN_PLACES = 15              # fewer known places than this is not a town worth a guide of its own
 NEAREST_KM = 60.0            # how far the guide used instead may be
+THIN_KM = 20.0               # and how far a finished one that is better than a few places
 IST = timezone(timedelta(hours=5, minutes=30))
 
 
@@ -49,7 +51,7 @@ async def city_at(s: AsyncSession, lat: float, lng: float, register: bool = True
         return None
     await cache.set_json(cell, 1, 7 * 86400)
     try:
-        r = await cities.resolve_point(lat, lng)
+        r = await cities.town_for(lat, lng, towns.at(lat, lng))
     except Exception as exc:  # noqa: BLE001
         logger.info("prefetch: no city at %.3f,%.3f: %s", lat, lng, exc)
         return None
@@ -70,6 +72,18 @@ async def nearest_guide(s: AsyncSession, lat: float, lng: float) -> Optional[Cit
     near = [(c.kb_status != "ready", km(lat, lng, c.lat, c.lng), c) for c in rows if not build.set_aside(c)]
     near = sorted((x for x in near if x[1] <= NEAREST_KM), key=lambda x: x[:2])
     return near[0][2] if near else None
+
+
+async def serving(s: AsyncSession, c: Optional[City], lat: float, lng: float) -> Optional[City]:
+    """The guide that serves this point: the town's own, but for a hamlet the one of the town beside it."""
+    if c is None or build.set_aside(c):
+        return await nearest_guide(s, lat, lng)
+    places = ((c.meta or {}).get("kb_counts") or {}).get("places")
+    if not c.pilot and c.kb_status != "ready" and places is not None and int(places) < MIN_PLACES:
+        other = await nearest_guide(s, lat, lng)
+        if other is not None and other.kb_status == "ready" and km(lat, lng, other.lat, other.lng) <= THIN_KM:
+            return other
+    return c
 
 
 def _today() -> date:
@@ -116,8 +130,7 @@ async def plan(s: AsyncSession, lat: Optional[float], lng: Optional[float], trip
     for _, _, d, start in stops:
         c = await city_at(s, d["lat"], d["lng"], register=looked_up < 3)
         looked_up += 1
-        if small(c):
-            c = await nearest_guide(s, d["lat"], d["lng"])
+        c = await serving(s, c, d["lat"], d["lng"])
         if c is None or (here and c.id == here.id):
             continue
         dist = km(lat, lng, c.lat, c.lng) if lat is not None and lng is not None else None

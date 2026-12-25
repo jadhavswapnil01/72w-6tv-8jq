@@ -219,6 +219,7 @@ class _Trip:
     end: Optional[int] = None
     here: Optional[Point] = None                                         # where they sleep
     on: Optional[Point] = None                                           # where the day goes on from: they arrive there, or are there now
+    came: str = ""                                                       # "Train 12345 gets in at about 8:30 pm"
     fixed: list[tuple[Any, Stop]] = field(default_factory=list)          # their own items of the day
     begun: list[tuple[Any, Stop]] = field(default_factory=list)          # those that have begun by now, or are over
     others: list[Spot] = field(default_factory=list)                     # what they see on other days
@@ -286,6 +287,9 @@ def _trip_on(plan: Optional[Plan], day: date, city: Any, now: int = -1, still: I
                 out.end = min(out.end or leaves, leaves) if leaves > now and _passes(it.origin, it.to, city) else out.end
             there = arrives(it) if it.to is not None and _there(it.to, city) and _passes(it.to, it.origin, city) else None          # reckoned when the ticket does not say
             if there and there.date() == day and (out_by := there.hour * 60 + there.minute + (45 if it.mode == "flight" else 30)) > now:
+                if out_by > (out.start or 0):
+                    in_at = _clock(there.hour * 60 + there.minute) if has_time(it.end) else f"about {_clock(round((there.hour * 60 + there.minute) / 30) * 30)}"
+                    out.came = f"{it.label()} gets in at {in_at}"
                 out.start, out.on = max(out.start or 0, out_by), _point(it.to) or out.on
     return out
 
@@ -422,7 +426,7 @@ def _one_day(town: Town, ask: Ask, day: date, now: datetime, here: Optional[Poin
     if end - start < 60 and ask.order is None:
         leaves = next((it for it, s in trip.fixed if s.kind == "leave"), None)
         out.notes.append({"icon": "schedule", "text": f"No time for a plan: {leaves.label()} leaves at {_clock(_minute(leaves.start))}" if leaves
-                          else "The day is nearly over: tomorrow is free to plan"})
+                          else f"No time for a plan: {trip.came}" if trip.came and start == trip.start else "The day is nearly over: tomorrow is free to plan"})
         return out
 
     stops, own = [], set()
@@ -475,6 +479,8 @@ def _one_day(town: Town, ask: Ask, day: date, now: datetime, here: Optional[Poin
                                 spare=0 if ask.pace == "easy" else 1, lie_in=90 if ask.pace == "easy" else 45, way=way,
                                 meals=_meals(ask, over))
     out.notes += _notes(out, wet, hot, start, end)
+    if trip.came and start == trip.start and not any(v.stop.kind != "meal" for v in out.plan.visits):
+        out.notes.insert(0, {"icon": "schedule", "text": f"Too late for a plan: {trip.came}"})
     return out
 
 

@@ -44,7 +44,7 @@ List<String> suggestionsFor(SuggestionContext c, {int max = 4}) {
   final part = c.hour < 12 ? 'this morning' : (c.hour < 17 ? 'this afternoon' : 'this evening');
 
   if (c.online) {
-    out.add(c.night ? 'Places still open near me' : "What's good to do $part?");
+    out.add(c.night ? 'Food still open near me' : "What's good to do $part?");
     out.add(city != null ? 'Tell me about $city' : 'Hidden gems near me');
     if (c.nextStop != null) out.add('Best way to get to ${c.nextStop}');
     out.add(city != null ? 'Local food to try in $city' : 'Local food to try');

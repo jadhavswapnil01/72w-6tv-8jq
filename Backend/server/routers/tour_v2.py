@@ -37,7 +37,7 @@ async def _write(place_id: int) -> None:
 
 def _ready():
     if not intel_db.FEATURES["postgis"]:
-        raise HTTPException(503, "The guide needs the new Saarthi server, which is not running yet.")
+        raise HTTPException(503, "The guide is not available right now. Try again in a while.")
 
 
 @router.get("/tour/{place_id}")

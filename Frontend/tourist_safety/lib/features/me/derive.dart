@@ -132,6 +132,12 @@ class _Leg {
   final List<Why> why;
   String? ask;
 
+  /// Arrived, and already somewhere else.
+  bool gone = false;
+
+  /// Just arrived there.
+  bool fresh(DateTime now) => state == 'arrived' && !gone && since != null && now.difference(since!) <= _arriving;
+
   void because(String text, DateTime? at, [String by = 'phone']) => why.insert(0, Why(text, at: at, by: by));
 
   MeLeg out() => MeLeg(
@@ -203,6 +209,7 @@ _Leg? _leg(TripItem it, Seen seen, List<Word> words, DateTime now) {
         ..sure = 0.95
         ..since = there.at
         ..part = 1
+        ..gone = _toSpot(f!, d) > (it.mode == TravelMode.flight ? 12000 : 3000) + f.acc
         ..because('Phone near ${d.name}', there.at);
       return leg;
     }
@@ -295,7 +302,7 @@ _Leg? _leg(TripItem it, Seen seen, List<Word> words, DateTime now) {
 /// The journey that matters most now.
 _Leg? _which(List<_Leg> legs, DateTime now) {
   (int, int) rank(_Leg v) {
-    final fresh = v.state == 'arrived' && v.since != null && now.difference(v.since!) <= _arriving;
+    final fresh = v.fresh(now);
     final order = switch (v.state) {
       'on' => 0,
       'waiting' || 'heading' => 1,
@@ -486,10 +493,14 @@ MeState derive(TripPlan? plan, Seen seen, List<Word> heard, {List<Spot> known = 
       if (it.kind == ItemKind.travel) ?_leg(it, seen, words, now),
   ];
   final leg = _which(legs, now);
-  final showLeg = leg != null && (leg.state != 'arrived' || leg.ask != null || (leg.since != null && now.difference(leg.since!) <= _arriving));
+  final showLeg = leg != null && (leg.state != 'arrived' || leg.ask != null || leg.fresh(now));
   final today = [
     for (final it in items)
       if (it.isSight && planDay(it.start) == day) _did(it, stays, seen, words, now),
+    // Rides they got off, or did not take.
+    for (final v in legs)
+      if (v.ask == null && (v.state == 'arrived' || v.state == 'missed'))
+        MeDid(v.item.id, v.state == 'arrived' ? 'done' : 'missed', sure: v.sure, start: v.start, end: v.since),
   ];
   final sleeps = plan == null ? null : _tonight(plan, day), bed = sleeps?.place;
   final tonight = bed == null ? null : Where(bed.name, sleeps!.locked ? 0.9 : 0.75, lat: bed.lat, lng: bed.lng, item: sleeps.id);
@@ -553,7 +564,7 @@ DateTime? _since(Seen seen, TownSpot town) {
   }
   if (leg != null && leg.state == 'arrived' && leg.since != null) {
     final ago = now.difference(leg.since!);
-    if ((ago <= _arriving && !(stay != null && named != null && named.spot.kind != 'station')) || (leg.ask != null && trust < _seen && ago <= _soon)) {
+    if ((leg.fresh(now) && !(stay != null && named != null && named.spot.kind != 'station')) || (leg.ask != null && trust < _seen && ago <= _soon)) {
       return (MePhase.arriving, leg.sure, leg.why, null);
     }
   }

@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import set_committed_value
 
 from . import db
-from .geo import google, osm
+from .geo import google, osm, towns as table
 from .models import City
 from .web import wiki
 
@@ -71,6 +71,7 @@ PILOTS = [
 ]
 
 ATTACH_KM = 25.0
+OUTING_KM = 20.0            # so far out a sight still belongs to the town they stay in or come to
 
 
 def norm(name: str) -> str:
@@ -166,7 +167,7 @@ async def resolve_point(lat: float, lng: float, name_hint: Optional[str] = None,
 async def _existing(s: AsyncSession, r: dict) -> Optional[City]:
     """Same city under another key: an alias or name match in the same state within ATTACH_KM."""
     row = (await s.execute(select(City).where(City.key == r["key"]))).scalar_one_or_none()
-    if row:
+    if row and norm(row.name) == norm(r["name"]):
         return row
     names = {norm(n) for n in [r["name"], *r.get("aliases", [])] if n}
     near = (await s.execute(select(City).where(
@@ -179,7 +180,7 @@ async def _existing(s: AsyncSession, r: dict) -> Optional[City]:
         for c in near:
             if c.kind != "destination_area" and km(c.lat, c.lng, r["lat"], r["lng"]) <= ATTACH_KM:
                 return c
-    return None
+    return row
 
 
 async def upsert(s: AsyncSession, r: dict, trip_start: Optional[date] = None, pilot: bool = False) -> City:
@@ -199,6 +200,9 @@ async def upsert(s: AsyncSession, r: dict, trip_start: Optional[date] = None, pi
         if new_id:
             logger.info("City registry: new city %s (%s)", city.name, city.key)
         return city
+    if r.get("known_as") and norm(city.name) != norm(r["name"]) and not table.named(city.name):
+        city.name = r["name"]                      # kept as the village until now: its guide is about the town
+        await note(s, city, gone=("kb_skeleton_at",))
     merged = list(dict.fromkeys([*(city.aliases or []), *(r.get("aliases") or []), r["name"]]))
     city.aliases = merged
     if not pilot:                                  # the list of first towns is no traveller
@@ -225,16 +229,39 @@ def parse_day(raw) -> Optional[date]:
         return None
 
 
+def _towns_of(stops: list[tuple[float, float, dict]]) -> list[Optional[table.Town]]:
+    """The town each stop of a trip belongs to. For a waterfall the map names the village beside it; the traveller goes there from the town
+    they sleep in or come to."""
+    base = [t for lat, lng, d in stops if d.get("kind") != "visit" and (t := table.at(lat, lng))]
+    out = []
+    for lat, lng, d in stops:
+        own = table.at(lat, lng)
+        if d.get("kind") == "visit" and own not in base and not (own and table.well_known(own)):
+            near = min(((km(lat, lng, t.lat, t.lng), t) for t in base), default=None)
+            own = near[1] if near and near[0] <= OUTING_KM else own
+        out.append(own or table.at(lat, lng, 2.0))
+    return out
+
+
+async def town_for(lat: float, lng: float, town: Optional[table.Town], name: Optional[str] = None, said: Optional[str] = None) -> Optional[dict]:
+    """[resolve_point] of the [town] this point belongs to, under the name travellers know: the map calls the middle of some a village."""
+    if town is None:
+        return await resolve_point(lat, lng, name, said)
+    r = await resolve_point(town.lat, town.lng, town.name, town.name)
+    if r and norm(town.name) not in {norm(a) for a in [r["name"], *r["aliases"]]} and not table.named(r["name"]):
+        r = {**r, "known_as": True, "name": canonical_name(town.name), "aliases": list(dict.fromkeys([*aliases_for(town.name), *r["aliases"], r["name"]]))}
+    return r
+
+
 async def register_destinations(destinations: Iterable[dict]) -> list[int]:
     """Called after a trip changes: each destination's city is in the registry. Returns city ids."""
     ids: list[int] = []
+    stops = [(float(lat), float(lng), d) for d in destinations if (lat := d.get("latitude", d.get("lat"))) is not None
+             and (lng := d.get("longitude", d.get("lng"))) is not None]
     async with db.session() as s:
-        for d in destinations:
-            lat, lng = d.get("latitude", d.get("lat")), d.get("longitude", d.get("lng"))
-            if lat is None or lng is None:
-                continue
+        for (lat, lng, d), town in zip(stops, _towns_of(stops)):
             try:
-                r = await resolve_point(float(lat), float(lng), d.get("name"), d.get("city"))
+                r = await town_for(lat, lng, town, d.get("name"), d.get("city"))
                 if r:
                     city = await upsert(s, r, parse_day(d.get("date_range_start")))
                     ids.append(city.id)

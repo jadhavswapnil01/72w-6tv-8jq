@@ -28,6 +28,7 @@ import 'package:tourist_safety/app/theme/tokens.dart';
 import 'package:tourist_safety/features/chat/ui/messages_section.dart';
 import 'package:tourist_safety/features/home/alerts_carousel.dart';
 import 'package:tourist_safety/features/home/home_actions_section.dart';
+import 'package:tourist_safety/features/home/journey_card.dart';
 import 'package:tourist_safety/features/home/smart_actions.dart';
 import 'package:tourist_safety/features/me/me_question.dart';
 import 'package:tourist_safety/features/near/near_list.dart';
@@ -332,6 +333,8 @@ Future<void> _refreshAll() async {
                     // Scrolls away like the rest (fading it left a blank gap); the header
                     // shows the score once the ring is under it.
                     Entrance(child: _buildSafetyCard()),
+                    // The train that leaves soon, or the one they are in.
+                    const JourneyCard(),
                     // What only they can tell, while there is something to ask.
                     const OpenQuestion(padding: EdgeInsets.only(top: AppSpacing.lg)),
                     // A running "Walk me home" check-in (time left, I'm safe), or at night an invitation to start one.
@@ -738,6 +741,7 @@ Future<void> _uploadMedicalDocument() async {
   ScaffoldMessenger.of(context).showSnackBar(
     SnackBar(
       content: const Text('Document uploaded and analyzed'),
+      persist: MediaQuery.accessibleNavigationOf(context),
       behavior: SnackBarBehavior.floating,
       action: SnackBarAction(label: 'View', onPressed: _navigateToMedicalRecords),
     ),

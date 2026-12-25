@@ -333,7 +333,7 @@ async def resolve(body: ResolveIn, user: Tourist = Depends(get_current_user)):
     """A typed name ("Coimbatore Jn", "CBE", "Hotel Lakeview, Ooty") as a place on the map, or 404."""
     await _limit(user.id, "resolve", 120)
     if not intel_db.FEATURES.get("postgis"):
-        raise HTTPException(503, "the trip planner starts after the next deploy")
+        raise HTTPException(503, "The trip planner is not available right now. Try again in a while.")
     async with intel_db.session() as s:
         sp = await places.resolve(s, Spot(name=body.name, city=body.city, code=body.code), body.role)
     if sp.lat is None:
@@ -421,7 +421,7 @@ async def start_import(user: Tourist = Depends(get_current_user),
     poll."""
     await _limit(user.id, "import", 20)
     if not intel_db.FEATURES.get("postgis"):
-        raise HTTPException(503, "the trip planner starts after the next deploy")
+        raise HTTPException(503, "The trip planner is not available right now. Try again in a while.")
     inputs = await _inputs(text, files)
     if not inputs:
         raise HTTPException(422, "Add a ticket, a photo, a voice note or some text first")

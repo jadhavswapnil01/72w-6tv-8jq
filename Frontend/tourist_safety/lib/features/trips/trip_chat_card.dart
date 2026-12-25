@@ -70,6 +70,7 @@ class _TripChangeCardState extends State<TripChangeCard> {
       _mark('kept', rev: saved.plan.rev, summary: 'The traveller kept the trip change "${card['title']}".');
       messenger?.showSnackBar(
         SnackBar(
+          persist: MediaQuery.accessibleNavigationOf(context),
           content: Text(saved.missing.isEmpty ? 'Kept in your trip' : 'Kept. Not on the map yet: ${saved.missing.join(', ')}'),
           action: SnackBarAction(
             label: 'Undo',

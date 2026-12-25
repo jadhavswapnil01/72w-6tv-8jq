@@ -15,7 +15,7 @@ import logging
 import math
 import re
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import Iterable, Optional
 from urllib.parse import quote
 
 from sqlalchemy import select, update
@@ -170,14 +170,19 @@ async def osm_places(city: City) -> list[dict]:
     return out
 
 
-def dedupe(places: list[dict]) -> list[dict]:
+def dedupe(places: list[dict], towns: Iterable[str] = ()) -> list[dict]:
     """OSM often maps one lake or park twice (a node and an area): the same name within 1.5 km is one place, and so is one that
-    only is written differently within 400 m."""
+    only is written differently within 400 m. [towns]: the names of the town, so that "Mysore Palace" and "Mysuru Palace" are one."""
     keep: list[dict] = []
+    town = re.compile("|".join(rf"\b{re.escape(t)}\b" for t in sorted(towns, key=len, reverse=True) if len(t) > 3) or r"(?!)", re.I)
+
+    def one_town(a: str, b: str) -> bool:
+        x, y = town.sub("townof", a), town.sub("townof", b)
+        return "townof" in x and "townof" in y and plain(x) == plain(y)
     for p in sorted(places, key=lambda p: -(len(p["details"]) + p["score"] * 10)):
         twin = None if p["service"] else next(
             (k for k in keep if not k["service"] and (d := km(k["lat"], k["lng"], p["lat"], p["lng"])) < 1.5
-             and (plain(k["name"]) == plain(p["name"]) or (d < 0.4 and spelt_alike(k["name"], p["name"])))), None)
+             and (plain(k["name"]) == plain(p["name"]) or (d < 0.4 and (spelt_alike(k["name"], p["name"]) or one_town(k["name"], p["name"]))))), None)
         if twin is None:
             keep.append(p)
         else:
@@ -454,7 +459,7 @@ async def build(city_id: int) -> dict:
             places, mapped = [], False
         wv_text = await wiki.page_wikitext(city.wikivoyage_title) if city.wikivoyage_title else None
         listings = list(wikitext.listings(wv_text)) if wv_text else []
-        places = dedupe(places)
+        places = dedupe(places, [city.name, *(city.aliases or [])])
         places = merge_wikivoyage(places, listings, city)
         city_words = {w.lower() for n in [city.name, *(city.aliases or [])] for w in re.findall(r"[A-Za-z]{3,}", n)}
         wp_title = None

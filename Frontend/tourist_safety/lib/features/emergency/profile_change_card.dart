@@ -143,6 +143,7 @@ class _ProfileChangeCardState extends State<ProfileChangeCard> {
       _mark('kept', 'The traveller kept the emergency profile change "$title".');
       messenger?.showSnackBar(
         SnackBar(
+          persist: MediaQuery.accessibleNavigationOf(context),
           behavior: SnackBarBehavior.floating,
           content: Text(after.missing.isEmpty ? 'Saved to your emergency profile' : 'Saved. Not found: ${after.missing.join(', ')}'),
           action: SnackBarAction(

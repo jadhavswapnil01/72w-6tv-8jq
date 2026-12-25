@@ -144,7 +144,9 @@ class _QuestionBoxState extends State<QuestionBox> {
             ),
           ),
         );
-      } else if (word == null && over != null) {
+      } else if (word != null) {
+        tell('Noted', FeedbackKind.success);
+      } else if (over != null) {
         tell('Put away', FeedbackKind.info, SnackBarAction(label: 'Why?', onPressed: () => unawaited(tellWhy(over, SmartPlace.question, q.key, shown: shown))));
       }
     } catch (e) {

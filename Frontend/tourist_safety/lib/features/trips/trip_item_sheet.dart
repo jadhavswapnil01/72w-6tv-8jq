@@ -1,6 +1,7 @@
 // lib/features/trips/trip_item_sheet.dart
 import 'dart:async';
 
+import 'package:geolocator/geolocator.dart' show Geolocator;
 import 'package:go_router/go_router.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:material_ui/material_ui.dart';
@@ -14,7 +15,8 @@ import '../flex/maker_scope.dart';
 import '../flex/telling.dart';
 import '../map/way_on_map.dart';
 import '../photo_ideas/ideas_sheet.dart';
-import '../reminders/place_reminders.dart' show ReminderReach;
+import '../../widgets/app_feedback.dart';
+import '../reminders/place_reminders.dart' show PlaceReminder, PlaceReminders, ReminderReach;
 import '../reminders/reminders_screen.dart' show ReminderPlace, showReminderSheet;
 import 'money.dart' show rupees;
 import 'rail.dart';
@@ -29,13 +31,27 @@ void wayTo(BuildContext context, TripSpot spot) =>
     WayOnMap.show(context, spot.name, lat: spot.lat, lng: spot.lng, googleId: spot.gplace, address: spot.address, city: spot.city);
 
 /// An alarm shortly before the train or the bus reaches where they get off.
-Future<void> wakeBefore(BuildContext context, TripItem leg) => showReminderSheet(
-  context,
-  note: 'Get off at ${leg.to!.name}',
-  place: ReminderPlace(leg.to!.name, leg.to!.lat!, leg.to!.lng!, city: true),
-  reach: ReminderReach.city,
-  alarm: true,
-);
+Future<void> wakeBefore(BuildContext context, TripItem leg) async {
+  final set = wakes(leg);
+  final saved = await showReminderSheet(
+    context,
+    editing: set,
+    note: set == null ? 'Get off at ${leg.to!.name}' : null,
+    place: set == null ? ReminderPlace(leg.to!.name, leg.to!.lat!, leg.to!.lng!, city: true) : null,
+    reach: set == null ? ReminderReach.city : null,
+    alarm: true,
+  );
+  if (saved && context.mounted) AppFeedback.show(context, 'Alarm on. It rings before ${leg.to!.city ?? leg.to!.name}');
+}
+
+/// The alarm that wakes them before they get off, when one is set.
+PlaceReminder? wakes(TripItem leg) {
+  final to = leg.to;
+  if (to == null || !to.placed) return null;
+  return PlaceReminders.instance.state.value.reminders
+      .where((r) => r.alarm && r.lastFiredMs == 0 && Geolocator.distanceBetween(r.lat, r.lon, to.lat!, to.lng!) < 1500)
+      .firstOrNull;
+}
 
 /// An item's details, its suggestions and what can be done with it.
 class TripItemSheet extends StatefulWidget {

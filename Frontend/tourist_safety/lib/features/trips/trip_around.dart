@@ -51,7 +51,7 @@ class _TripAroundState extends State<TripAround> {
   }
 
   Future<void> _find() async {
-    final spot = widget.spot, part = dayPartOf(widget.now), key = '${spot?.lat} ${spot?.lng} ${spot?.city} $part ${widget.items.length}';
+    final spot = widget.spot, part = dayPartOf(widget.now), key = '${spot?.lat} ${spot?.lng} ${spot?.city} ${widget.now.hour} ${widget.items.length}';
     if (key == _for) return;
     _for = key;
     CityPack? pack;
@@ -65,7 +65,7 @@ class _TripAroundState extends State<TripAround> {
     if (pack != null && lat != null && lng != null) {
       final ids = {for (final i in widget.items) ?i.place?.placeId}, names = {for (final i in widget.items) i.label.toLowerCase()};
       bool fresh((PackPlace, double) p) => !ids.contains(p.$1.id) && !names.contains(p.$1.name.toLowerCase());
-      final around = pickExplorePlaces(pack, lat, lng, part, limit: 12, maxKm: 12, interests: TravelStyle.interests, tastes: TasteStore.instance.now.value).where(fresh).take(4).toList();
+      final around = pickExplorePlaces(pack, lat, lng, part, limit: 12, maxKm: 12, interests: TravelStyle.interests, tastes: TasteStore.instance.now.value, at: widget.now).where(fresh).take(4).toList();
       // What must be seen there, whatever the hour.
       final seen = {for (final p in around) p.$1.id};
       final must = pickExplorePlaces(pack, lat, lng, DayPart.midday, limit: 30, maxKm: 40)
@@ -97,7 +97,7 @@ class _TripAroundState extends State<TripAround> {
             separatorBuilder: (_, _) => const SizedBox(width: AppSpacing.sm),
             itemBuilder: (context, i) {
               final (p, km) = _places[i];
-              return _Tile(place: p, km: km, good: goodNow(p.category, part), onTap: () => showPlaceSheet(context, pack: pack, place: p, km: km));
+              return _Tile(place: p, km: km, good: goodNow(p.category, part, at: widget.now), onTap: () => showPlaceSheet(context, pack: pack, place: p, km: km));
             },
           ),
         ),

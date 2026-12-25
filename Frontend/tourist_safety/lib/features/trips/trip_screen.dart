@@ -61,6 +61,7 @@ import 'trip_sections.dart';
 import 'trip_towns.dart';
 import 'trip_widgets.dart';
 import 'trips_list.dart';
+import '../reminders/place_reminders.dart' show PlaceReminders;
 
 class TripScreen extends StatefulWidget {
   const TripScreen({super.key, this.clock});
@@ -111,6 +112,8 @@ class _TripScreenState extends State<TripScreen> {
     _tab.addListener(_onTab);
     Tour.showing.addListener(_onTour);
     askedTripPart.addListener(_onAsked);
+    PlaceReminders.instance.state.addListener(_onAlarms);
+    unawaited(PlaceReminders.instance.load());
     if (askedTripPart.value case final p?) {
       _part = p;
       askedTripPart.value = null;
@@ -127,9 +130,15 @@ class _TripScreenState extends State<TripScreen> {
     _tab.dispose();
     Tour.showing.removeListener(_onTour);
     askedTripPart.removeListener(_onAsked);
+    PlaceReminders.instance.state.removeListener(_onAlarms);
     _minute?.cancel();
     _scroll.dispose();
     super.dispose();
+  }
+
+  /// "Wake me" says when its alarm is on.
+  void _onAlarms() {
+    if (_tab.value && mounted && _view != null) setState(() {});
   }
 
   void _onAsked() {
@@ -563,7 +572,7 @@ class _TripScreenState extends State<TripScreen> {
       for (final x in v.suggestions)
         if (x.warn && !past.contains(x.item) && (ids.contains(x.item) || !v.plan.items.any((i) => i.id == x.item))) x,
     ];
-    final face = faceOf(s, now, me: me), known = s.seen ? me : null;
+    final face = faceOf(s, now, me: me, woken: (leg) => wakes(leg) != null), known = s.seen ? me : null;
     final around = switch (s.stage) {
       TripStage.on => s.now?.spot ?? s.today.where((i) => !s.behind.contains(i.id)).firstOrNull?.spot ?? s.tonight?.place ?? s.today.lastOrNull?.spot,
       TripStage.over => null,
@@ -596,6 +605,11 @@ class _TripScreenState extends State<TripScreen> {
       onLook: _onSuggestion,
       on: s.now,
     );
+    (TripItem, String)? away(DateTime? day, List<TripItem> its) {
+      final leg = day == null || day.isBefore(s.day) ? null : awayInto(v.plan.withItems(items), day);
+      return leg == null || its.any((i) => i.id == leg.id) ? null : (leg, untilWords(leg, day!));
+    }
+
     Widget tile(DateTime? day, List<TripItem> its) => Padding(
       key: _keys[day] ??= GlobalKey(),
       padding: const EdgeInsets.only(bottom: AppSpacing.sm),
@@ -607,6 +621,8 @@ class _TripScreenState extends State<TripScreen> {
         onTap: () => setState(() => _days[day] = !_isOpen(day, s)),
         onAdd: day != null && day.isBefore(s.day) ? null : () => unawaited(_addMenu(day: day)),
         town: day == null ? null : townsWords(townsOn(v.plan.withItems(items), day)),
+        away: away(day, its),
+        onAway: () => _open(away(day, its)!.$1),
         tools: [
           if (arrange(day, its) case final go?) AddLine(icon: Iconsax.arrow_3, label: 'Arrange', onTap: go),
           if (plan(day, its) case final go?) AddLine(icon: Iconsax.magic_star, label: 'Let Saarthi plan it', onTap: go),
@@ -626,7 +642,7 @@ class _TripScreenState extends State<TripScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (v.keptAt != null) PointLine(icon: Iconsax.cloud_cross, text: 'Offline: as it was ${whenText(wireTime(v.keptAt!))}'),
+            if (v.keptAt != null && _error != null) PointLine(icon: Iconsax.cloud_cross, text: 'Offline: as it was ${whenText(wireTime(v.keptAt!))}'),
             if (trip?.id != own?.id)
               Align(
                 alignment: Alignment.centerLeft,

@@ -24,6 +24,8 @@ class AssistantLanguage {
     speechLocale: 'hi-IN',
   );
 
+  static const marathi = AssistantLanguage('mr-Latn', 'Marathi in Latin letters', speechLocale: 'mr-IN');
+
   static const _scripts = <(int, int, AssistantLanguage)>[
     (0x0900, 0x097F, hindi), // Devanagari (Hindi; Marathi and Nepali share it)
     (0x0980, 0x09FF, AssistantLanguage('bn', 'Bengali', speechLocale: 'bn-IN')),
@@ -45,33 +47,33 @@ class AssistantLanguage {
     (0x0600, 0x06FF, AssistantLanguage('ur', 'Urdu', speechLocale: 'ur-IN')),
   ];
 
+  // Words no English sentence has; "main", "to", "the", "hi" would be taken for the other language.
   static const _hinglishWords = {
-    'kya',
-    'hai',
-    'hain',
-    'kaise',
-    'kahan',
-    'kaha',
-    'nahi',
-    'nahin',
-    'mujhe',
-    'mera',
-    'meri',
-    'aap',
-    'tum',
-    'paas',
-    'chahiye',
-    'batao',
-    'bataiye',
-    'kripya',
-    'kitna',
-    'kitne',
-    'abhi',
-    'raat',
-    'ghar',
-    'madad',
-    'accha',
-    'thik',
+    'kya', 'hai', 'hain', 'hu', 'hoon', 'tha', 'thi', 'kaise', 'kaisa', 'kaisi', 'kahan', 'kaha', 'kidhar', 'idhar', //
+    'udhar', 'yahan', 'yaha', 'wahan', 'waha', 'nahi', 'nahin', 'mujhe', 'mujko', 'muje', 'mera', 'meri', 'mere', //
+    'hum', 'hume', 'hame', 'humko', 'humara', 'hamara', 'hamare', 'apna', 'apne', 'apni', 'aap', 'aapka', 'tum', //
+    'tumhara', 'tera', 'teri', 'paas', 'chahiye', 'chaiye', 'batao', 'bataiye', 'bata', 'btao', 'kripya', 'kitna', //
+    'kitne', 'kitni', 'kab', 'kabhi', 'abhi', 'aaj', 'parso', 'subah', 'shaam', 'raat', 'dopahar', 'ghar', 'madad', //
+    'accha', 'acha', 'achha', 'acche', 'thik', 'theek', 'sahi', 'galat', 'bhai', 'yaar', 'khana', 'khane', 'peena', //
+    'pani', 'paani', 'bhook', 'bhookh', 'lagi', 'laga', 'lagao', 'gaya', 'gayi', 'gaye', 'jana', 'jaana', 'jao', //
+    'jaye', 'jau', 'jaunga', 'jaungi', 'jaenge', 'jayenge', 'aana', 'aao', 'aaye', 'aaya', 'raha', 'rahe', 'rahi', //
+    'rahenge', 'karo', 'karna', 'kar', 'karke', 'karenge', 'kiya', 'dena', 'dedo', 'dijiye', 'lena', 'lelo', 'lenge', //
+    'leke', 'liye', 'milega', 'milegi', 'milenge', 'mila', 'rukna', 'ruk', 'ruko', 'utarna', 'utar', 'pahuchte', //
+    'pahucha', 'pahuche', 'pahuch', 'pahuchna', 'pahuchunga', 'pahunch', 'pahunchte', 'pahunchna', 'pahunche', //
+    'bajana', 'bajao', 'bajna', 'yaad', 'dilana', 'dilao', 'dila', 'dikhao', 'dikha', 'dekho', 'dekhna', 'dekhne', //
+    'sasta', 'sasti', 'mehnga', 'zyada', 'jyada', 'bahut', 'bohot', 'thoda', 'thodi', 'aur', 'lekin', 'magar', //
+    'kyun', 'kyu', 'kyunki', 'kaun', 'kaunsa', 'konsa', 'kaunsi', 'konsi', 'wala', 'wali', 'wale', 'ka', 'ki', 'ke', //
+    'ko', 'se', 'mein', 'tak', 'bhi', 'sirf', 'phir', 'agar', 'toh', 'nikalna', 'nikal', 'nikle', 'nikalu', 'khula', //
+    'khuli', 'khule', 'kholo', 'baje', 'gaadi', 'gadi', 'rasta', 'raasta', 'mandir', 'dost', 'sab', 'sabse', 'kuch', //
+    'koi', 'jaisa', 'aisa', 'jaldi', 'hota', 'hoti', 'hote', 'hoga', 'hogi', 'honge', 'sakta', 'sakte', 'sakti',
+  };
+
+  static const _marathiWords = {
+    'kuthe', 'kuthli', 'kuthla', 'aahe', 'ahe', 'aahet', 'ahet', 'ahot', 'kay', 'kasa', 'kashi', 'kase', 'mala', //
+    'amhala', 'aamhala', 'tumhi', 'aamhi', 'amhi', 'pahije', 'pahijet', 'havay', 'nahiye', 'jaycha', 'jaychay', //
+    'jayche', 'jaaycha', 'kiti', 'kadhi', 'sanga', 'dakhva', 'dakhav', 'javal', 'jawal', 'udya', 'ratri', 'sakali', //
+    'sandhyakali', 'jevan', 'jevayla', 'tithe', 'ithe', 'ikde', 'tikde', 'mhanje', 'aani', 'khup', 'nako', 'zala', //
+    'jhala', 'milel', 'yeil', 'jail',
   };
 
   /// The language of [text]; English when unsure.
@@ -96,8 +98,11 @@ class AssistantLanguage {
       if (best.value >= 3 || best.value > letters) return best.key;
     }
     final words = text.toLowerCase().split(RegExp('[^a-z]+'));
-    final hits = words.where(_hinglishWords.contains).length;
-    if (hits >= 2) return hinglish;
+    // Two of them, or one in a message of a few words ("hotel chahiye").
+    int found(Set<String> of) => words.where(of.contains).length;
+    final few = words.where((w) => w.isNotEmpty).length <= 4 ? 1 : 2, hi = found(_hinglishWords), mr = found(_marathiWords);
+    if (mr >= few && mr >= hi) return marathi;
+    if (hi + mr >= few) return hinglish;
     return english;
   }
 
@@ -107,6 +112,7 @@ class AssistantLanguage {
     if (isEnglish) return null;
     if (code == 'hi-Latn')
       return 'Reply in simple Hinglish (Hindi written in English letters), the way the traveller wrote.';
+    if (code == 'mr-Latn') return 'Reply in simple Marathi written in English letters, the way the traveller wrote.';
     if (code == 'hi')
       return 'Reply in the language and script the traveller wrote in (Hindi, Marathi or Nepali), in simple words.';
     return 'Reply in $name, in simple words. Keep numbers and place names recognisable.';

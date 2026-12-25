@@ -78,6 +78,8 @@ def by_words(name: str, category: str = "", text: str = "") -> dict[str, float]:
     for k in _WORDS:
         if k in out or k == "history" and category not in _OLD and not _MONUMENT.search(first):
             continue
+        if k == "gardens" and category in ("market", "shopping"):           # flowers are sold there
+            continue
         if _IN_NAME[k].search(name):
             out[k] = MAIN if not kinds else ALSO
         elif _IN_TEXT[k].search(first):

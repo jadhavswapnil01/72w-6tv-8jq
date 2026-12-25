@@ -78,7 +78,7 @@ void main() {
       'Crowded market 300 m north after 9 pm',
     ]);
     expect(of(f, FactorKind.zones).level, FactorLevel.watch, reason: 'a zone line that is not all-clear');
-    expect(of(f, FactorKind.health).status, 'Watch');
+    expect(of(f, FactorKind.health).status, 'Air 90');
   });
 
   test('factor names read the same on the tile and in the opened card', () {

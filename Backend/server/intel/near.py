@@ -84,7 +84,7 @@ KINDS: dict[str, Kind] = {
 }
 _OLD = {"transport": "station"}                     # the names used before 3.2
 _WORDS = {k: re.compile(rf"\b(?:{v.says})(?!\w)", re.I) for k, v in KINDS.items()}
-_FILLER = re.compile(r"\b(?:the|a|an|any|some|near(?:est|by)?|closest|close|around|here|me|my|us|to|in|of|for|and|or|with|open|now|late|night|"
+_FILLER = re.compile(r"\b(?:the|a|an|any|some|near(?:est|by)?|closest|close|around|here|me|my|us|to|in|of|for|and|or|with|open|now|still|late|night|"
                      r"24|hours?|hrs?|good|best|nice|decent|cheap\w*|clean|local|shops?|stores?|places?|stands?|stops?|where|is|are|there|"
                      r"find|get|need|buy|i|can|small|big)\b|[^\w\s]", re.I)
 
@@ -170,6 +170,18 @@ def distance_text(metres: int, walk_min: Optional[int] = None) -> str:
     return f"{d}, {walk_min} min walk" if walk_min and walk_min <= 45 else d
 
 
+IN_TIME = 25                               # so many minutes a meal or a look around needs before they close; a shop needs five
+
+
+def too_late(p: Near, now: datetime, quick: bool = False) -> bool:
+    """Open now, and shut before they have got there and had something of it."""
+    if not p.open_now or not p.closes:
+        return False
+    way = p.walk_min if p.walk_min is not None and p.walk_min <= 45 else round((p.distance_m or 0) / 400) + 5       # else in an auto
+    left = datetime.fromisoformat(p.closes) - now          # over already, and still said to be open: that hour says nothing
+    return timedelta(0) < left < timedelta(minutes=way + (5 if quick else IN_TIME))
+
+
 def open_text(p: Near, now: datetime) -> str:
     """open until 22:30 · closed, opens Fri 09:00 · open 24 hours"""
     def clock(v: Optional[str]) -> str:
@@ -180,7 +192,8 @@ def open_text(p: Near, now: datetime) -> str:
     if p.open_now is None:
         return "open 24 hours" if p.hours == "24/7" else f"hours: {p.hours}" if p.hours else ""
     if p.open_now:
-        return f"open until {clock(p.closes)}" if p.closes else "open now"
+        return f"open until {clock(p.closes)}{', too late to go now' if too_late(p, now, not (p.category in KINDS and KINDS[p.category].good)) else ''}" \
+            if p.closes else "open now"
     return f"closed, opens {clock(p.opens)}" if p.opens else "closed now"
 
 
@@ -299,7 +312,11 @@ async def find(s: AsyncSession, lat: float, lng: float, what: str, *, limit: int
                far_m: Optional[int] = None, language: str = "en", whole: bool = False, taste: Optional[Taste] = None) -> Found:
     """[closest]: sorted by the way there; left out, food, stays and sights are sorted by how good they are as well.
     [whole]: a town as a whole, of which lat, lng is only the middle: no way from there says anything, so none is given."""
-    key, words = await kind_in_any_language(what)
+    now = datetime.now(IST).replace(tzinfo=None)
+    if not _FILLER.sub(" ", what or "").strip():         # "places still open near me" names no kind: it is where people go at that hour
+        key, words = "food" if now.hour >= 19 or now.hour < 5 else "sight", ""
+    else:
+        key, words = await kind_in_any_language(what)
     kind = KINDS.get(key) if key else None
     closest = not whole and (not (kind and kind.good) if closest is None else closest)
     reach = min(max(far_m or (kind.far_m if kind else 5000), 300), 50_000)
@@ -323,7 +340,7 @@ async def find(s: AsyncSession, lat: float, lng: float, what: str, *, limit: int
     adds = {id(p): _nudge(p, key, taste) for p in rows}
 
     def best(p: Near):
-        return p.open_now is False, p.distance_m if closest else -_worth(p, whole) - adds[id(p)]
+        return p.open_now is False, too_late(p, now, closest), p.distance_m if closest else -_worth(p, whole) - adds[id(p)]
     rows = sorted(rows, key=best)[:limit]
     if whole:
         for p in rows:

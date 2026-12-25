@@ -29,6 +29,7 @@ NIGHT_FROM, NIGHT_TO, DAY_FROM = time(21, 0), time(6, 0), 4                # unt
 SOON = timedelta(hours=3)               # so long before it leaves a journey is what matters
 SLOW = timedelta(minutes=45)            # so late anything may be before it is asked about
 ARRIVING = timedelta(minutes=45)
+MOVED_ON = {"flight": 12_000.0}         # so far from where they got off they have gone on, else 3 km
 SETTLED = timedelta(minutes=45)         # still for so long in the evening: this is where they sleep
 OVER = timedelta(hours=12)
 EARLY = {"flight": 120, "train": 30, "bus": 20, "ferry": 30}               # minutes to be there before it leaves
@@ -255,6 +256,11 @@ class _Leg:
     since: Optional[datetime] = None
     why: list[Why] = field(default_factory=list)
     ask: Optional[str] = None
+    gone: bool = False                  # arrived, and already somewhere else
+
+    def fresh(self, now: datetime) -> bool:
+        """Just arrived there."""
+        return self.state == "arrived" and not self.gone and self.since is not None and now - self.since <= ARRIVING
 
     def out(self) -> Leg:
         it = self.item
@@ -301,6 +307,7 @@ def _leg(it: Item, seen: Seen, words: list[Word], now: datetime) -> Optional[_Le
         if there:
             leg.state, leg.sure, leg.since, leg.part = "arrived", 0.95, there.at, 1.0
             leg.why.insert(0, Why(text=f"Phone near {d.name}", at=there.at))
+            leg.gone = _off(last, d) > MOVED_ON.get(it.mode or "", 3_000.0) + last.acc
             return leg
 
     f = after[-1] if after else None
@@ -364,7 +371,7 @@ def _leg(it: Item, seen: Seen, words: list[Word], now: datetime) -> Optional[_Le
 def _which(legs: list[_Leg], now: datetime) -> Optional[_Leg]:
     """The journey that matters most now."""
     def rank(v: _Leg) -> tuple:
-        fresh = v.state == "arrived" and v.since is not None and now - v.since <= ARRIVING
+        fresh = v.fresh(now)
         order = {"on": 0, "waiting": 1, "heading": 1}.get(v.state, 2 if fresh else 3 if v.state == "unclear" else 4 if v.state == "ahead" else 5)
         return (order, -(v.start or now).timestamp() if v.state in ("on", "arrived") else (v.start or now).timestamp())
     return min(legs, key=rank) if legs else None
@@ -484,9 +491,12 @@ def derive(plan: Optional[Plan], seen: Seen, words: list[Word], *, known: list[S
 
     legs = [v for it in items if it.kind == "travel" and (v := _leg(it, seen, words, now))]
     leg = _which(legs, now)
-    if leg and (leg.state != "arrived" or leg.ask or leg.since and now - leg.since <= ARRIVING):
+    if leg and (leg.state != "arrived" or leg.ask or leg.fresh(now)):
         out.leg = leg.out()
     out.today = [_did(it, stays, seen, words, now) for it in items if it.sight and day_of(it.start) == day]
+    # Rides they got off, or did not take.
+    out.today += [Did(item=v.item.id, state="done" if v.state == "arrived" else "missed", sure=round(v.sure, 2), start=v.start, end=v.since)
+                  for v in legs if not v.ask and v.state in ("arrived", "missed")]
     if plan:
         out.next = _next(plan, out.today, legs, seen, now, day)
     sleeps = _tonight(plan, day) if plan else None
@@ -524,7 +534,7 @@ def _phase(plan: Optional[Plan], items: list[Item], seen: Seen, words: list[Word
             return "journey", leg.sure, leg.why
         if leg.state in ("waiting", "heading"):
             return "waiting" if leg.state == "waiting" else "to_station", leg.sure, leg.why
-    if leg and leg.state == "arrived" and leg.since and now - leg.since <= ARRIVING and not (stay and named and named.spot.kind != "station"):
+    if leg and leg.fresh(now) and not (stay and named and named.spot.kind != "station"):
         return "arriving", leg.sure, leg.why
     if leg and leg.state == "arrived" and leg.ask and trust < SEEN and leg.since and now - leg.since <= SOON:
         return "arriving", leg.sure, leg.why                 # by the clock only: nothing was seen since it left

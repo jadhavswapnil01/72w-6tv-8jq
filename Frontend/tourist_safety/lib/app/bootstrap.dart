@@ -30,6 +30,7 @@ import 'router.dart';
 import 'routes.dart';
 import 'startup_runner.dart';
 import '../core/session/session_guard.dart';
+import '../features/trips/leave_reminders.dart';
 
 Future<void> _afterContent() => StartupGates.firstContent;
 
@@ -127,6 +128,7 @@ Future<void> resetBootstrap() async {
   await LiveAlerts.instance.stop();
   await DownloadEvents.instance.stop();
   await AssistantSession.instance.forget();
+  await LeaveReminders.instance.stop();
 }
 
 /// "Make Saarthi yours" once, first of the first-run pages: a few taps that make ideas and answers

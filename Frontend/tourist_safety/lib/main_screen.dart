@@ -29,6 +29,9 @@ import 'package:tourist_safety/features/guide/tour/guide_walk.dart';
 import 'package:tourist_safety/features/guide/tour/tour_parts.dart' show WalkStrip;
 import 'package:tourist_safety/features/map/map_warmup.dart';
 import 'package:tourist_safety/features/me/me_store.dart';
+import 'package:tourist_safety/features/reminders/alarm_ringing.dart';
+import 'package:tourist_safety/features/reminders/place_reminders.dart';
+import 'package:tourist_safety/features/trips/leave_reminders.dart';
 import 'package:tourist_safety/features/me/tastes.dart';
 import 'package:tourist_safety/features/mesh/mesh_radio_status.dart';
 import 'package:tourist_safety/features/sos/sos_controller.dart';
@@ -108,6 +111,16 @@ class MainShellState extends ConsumerState<MainShell>
     context.go(Routes.tabs[index]);
   }
 
+  /// An alarm rings while the app is open: its "Done" is here, not at the bottom of a full drawer.
+  void _onAlarm() {
+    final on = PlaceReminders.instance.state.value.ringing.firstOrNull;
+    if (on == null || !mounted || _alarmShown) return;
+    _alarmShown = true;
+    unawaited(showAlarm(context, on).whenComplete(() => _alarmShown = false));
+  }
+
+  bool _alarmShown = false;
+
   final SosController _sos = SosController.instance;
 
   late AnimationController _sosIndicatorController;
@@ -120,13 +133,17 @@ class MainShellState extends ConsumerState<MainShell>
   void initState() {
     super.initState();
     MainShell.currentTab.value = widget.tab;
+    PlaceReminders.instance.state.addListener(_onAlarm);
+    unawaited(PlaceReminders.instance.load());
     _life = AppLifecycleListener(onResume: () {
+      unawaited(PlaceReminders.instance.load());
       _checkProtection();
       _checkForUpdate();
       unawaited(DevAccess.instance.refresh());
     });
     unawaited(DevAccess.instance.restore().then((_) {
       MeStore.instance.start();
+      unawaited(LeaveReminders.instance.start());
       TasteStore.instance.start();
     }));
     Future.delayed(const Duration(seconds: 8), DevAccess.instance.refresh);
@@ -240,6 +257,7 @@ class MainShellState extends ConsumerState<MainShell>
     TourService.replays.removeListener(_offerTour);
     TourLater.instance.stop();
     _life.dispose();
+    PlaceReminders.instance.state.removeListener(_onAlarm);
     _sos.removeListener(_onSosChanged);
     _sosIndicatorController.dispose();
     _pageController.dispose();

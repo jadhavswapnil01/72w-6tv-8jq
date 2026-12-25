@@ -218,9 +218,14 @@ def arrives(it: Item) -> Optional[datetime]:
     return at(it.start) + timedelta(hours=hours + (0.5 if it.mode == "flight" else 0))
 
 
+ALL_DAY = timedelta(hours=10)
+
+
 def _is_town(it: Item) -> bool:
     sp = it.place
-    if it.kind != "visit" or sp is None or has_time(it.start) or it.title:
+    if it.kind != "visit" or sp is None or it.title:
+        return False
+    if has_time(it.start) and (not has_time(it.end) or at(it.end) - at(it.start) < ALL_DAY):
         return False
     if sp.category == TOWN:
         return True
@@ -229,8 +234,10 @@ def _is_town(it: Item) -> bool:
 
 
 def _heads(it: Item) -> None:
-    if _is_town(it):
+    if _is_town(it):                       # "Hampi, 8 am to 10 pm" is the day there, nothing to be on time for
         it.place.category, it.place.place_id = TOWN, None
+        it.start, last = it.start and it.start[:10], it.end and it.end[:10]
+        it.end = last if last != it.start else None
 
 
 _DEFAULT_HOUR = {"travel": 8, "stay": 14, "visit": 10}
@@ -242,13 +249,18 @@ def sort_key(it: Item) -> tuple:
 
 
 def _after_arrival(items: list[Item]) -> list[Item]:
-    """A stay without a clock is not reached before the journey to it: it stands after the day's last arrival within its town."""
+    """What has no clock is not reached before the journey to it: a stay stands after the day's last arrival within its town, a sight as well,
+    unless the day begins there."""
     from ..cities import km
     out = list(items)
     for it in items:
         sp, d = it.place, day_of(it.start)
-        if it.kind != "stay" or d is None or has_time(it.start) or sp is None or sp.lat is None:
+        if not (it.kind == "stay" or it.sight) or d is None or has_time(it.start) or sp is None or sp.lat is None:
             continue
+        if it.sight:
+            first = next((w for w in out if w.kind == "travel" and has_time(w.start) and at(w.start).date() == d), None)
+            if first and first.origin and first.origin.lat is not None and km(first.origin.lat, first.origin.lng, sp.lat, sp.lng) <= 25:
+                continue
         ways = [w for w in out if w.kind == "travel" and has_time(w.start) and (arrives(w) or at(w.start)).date() == d and w.to is not None
                 and w.to.lat is not None and km(w.to.lat, w.to.lng, sp.lat, sp.lng) <= 25]
         if ways and out.index(ways[-1]) > out.index(it):

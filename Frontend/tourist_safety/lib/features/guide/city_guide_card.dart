@@ -12,6 +12,8 @@ import '../ai/rag/city_guides_service.dart';
 import '../../core/ui/glance.dart';
 import '../ai/assistant/chat_cards.dart' show cardIcon;
 import '../home/trip_today_card.dart' show pickTripFocus, TripPhase;
+import '../trips/trip_api.dart';
+import '../trips/trip_plan.dart';
 import 'arrival_screen.dart' show ArrivalMemory;
 import 'city_pack.dart';
 
@@ -58,6 +60,16 @@ class _CityGuideCardState extends State<CityGuideCard> {
         }),
   );
 
+  /// The first journey of the trip leaves from this town: nobody arrives at home.
+  Future<bool> _setsOutFrom(CityPack here) async {
+    final legs = [
+      for (final i in (await TripApi.instance.kept())?.plan.items ?? const <TripItem>[])
+        if (i.kind == ItemKind.travel && i.start != null) i,
+    ]..sort((a, b) => a.start!.compareTo(b.start!));
+    final from = legs.firstOrNull?.from;
+    return from != null && from.placed && here.covers(from.lat!, from.lng!, marginKm: 10);
+  }
+
   Future<({CityPack pack, String kicker, bool arrival})?> _choose() async {
     final packs = CityPacks.instance;
     try {
@@ -65,11 +77,13 @@ class _CityGuideCardState extends State<CityGuideCard> {
       if (at != null) {
         final here = await packs.near(at.lat, at.lon, withinKm: 25);
         if (here != null) {
+          final now = DateTime.now();
           final onTrip = (widget.trip ?? const []).any((st) {
             final (lat, lng) = (st['latitude'], st['longitude']);
-            return lat is num && lng is num && here.covers(lat.toDouble(), lng.toDouble(), marginKm: 10);
+            final since = DateTime.tryParse('${st['date_range_start']}');
+            return lat is num && lng is num && !(since?.isAfter(now) ?? false) && here.covers(lat.toDouble(), lng.toDouble(), marginKm: 10);
           });
-          final arrival = await ArrivalMemory.offer(here.id, onTrip: onTrip);
+          final arrival = !await _setsOutFrom(here) && await ArrivalMemory.offer(here.id, onTrip: onTrip);
           return (pack: here, kicker: 'You are in', arrival: arrival);
         }
       }
