@@ -14,12 +14,14 @@ class Pick {
   final List<String> why;
 }
 
-/// Taken within seconds of each other, or looking the same.
-bool twins(PhotoFacts a, PhotoFacts b) {
+/// Taken within seconds of each other, or looking the same. [near] is how alike they are ([alike]): a second shot of a scene lies around
+/// 0.95, two different photos of the same kind of thing stay below 0.90 in 99 of 100 cases (measured, design 23.6).
+bool twins(PhotoFacts a, PhotoFacts b, [double? near]) {
   if (a.burst != null && a.burst == b.burst) return true;
   final gap = a.at.difference(b.at).inSeconds.abs();
   final d = a.seen == null || b.seen == null ? 64 : apart(a.seen!.hash, b.seen!.hash);
-  return gap <= 4 || (gap < 600 && d <= 12) || d <= 5;
+  final n = near ?? alike(a.seen, b.seen) ?? 0;
+  return gap <= 4 || (gap < 600 && (d <= 12 || n >= 0.87)) || d <= 5 || n >= 0.93;
 }
 
 /// What Saarthi may choose from by itself: no papers, no screens, nothing it made, no received pictures while there are enough own ones.
@@ -64,11 +66,23 @@ List<Pick?> choose(
   int shuffle = 0,
   double Function(PhotoFacts)? lean,
 }) {
-  final from = mayUse(all), out = List<Pick?>.filled(slots.length, null), taken = <PhotoFacts>[];
+  final from = mayUse(all), out = List<Pick?>.filled(slots.length, null);
+  // What is out because it is in already, and how much of what is left was shown before.
+  final gone = <int>{}, shown = <int, double>{};
+  void take(PhotoFacts t) {
+    gone.add(t.id);
+    for (final p in from) {
+      if (gone.contains(p.id)) continue;
+      final near = alike(t.seen, p.seen) ?? 0;
+      if (twins(t, p, near)) gone.add(p.id);
+      if (near > (shown[p.id] ?? 0)) shown[p.id] = near;
+    }
+  }
+
   for (final MapEntry(key: i, value: p) in keep.entries) {
     if (i >= slots.length) continue;
     out[i] = Pick(p, const ['Your choice']);
-    taken.add(p);
+    take(p);
   }
   // Rare things first: there may be only one photo of food, but any of them does for "any photo".
   final order =
@@ -83,10 +97,12 @@ List<Pick?> choose(
   for (final i in order) {
     final slot = slots[i], found = <(double, PhotoFacts)>[];
     for (final p in from) {
-      if (taken.any((t) => t.id == p.id || twins(t, p)) || (slot.least > 0 && quality(p) < slot.least)) continue;
+      if (gone.contains(p.id) || (slot.least > 0 && quality(p) < slot.least)) continue;
       final show = shows(p, slot.role);
       if (show < (slot.optional ? 0.3 : 0.12) && slot.role != Role.any) continue;
-      found.add((fits(p, slot) - (seenAt[p.item] ?? 0) * 0.06 + (lean?.call(p) ?? 0), p));
+      // The same motif again has to be clearly better than something new.
+      final again = (((shown[p.id] ?? 0) - 0.78) / 0.15).clamp(0.0, 1.0) * 0.25;
+      found.add((fits(p, slot) - (seenAt[p.item] ?? 0) * 0.06 - again + (lean?.call(p) ?? 0), p));
     }
     if (found.isEmpty) continue;
     found.sort((a, b) => b.$1.compareTo(a.$1));
@@ -95,7 +111,7 @@ List<Pick?> choose(
     final p = close[shuffle % close.length].$2, why = <String>[];
     fits(p, slot, why);
     out[i] = Pick(p, {...why}.toList());
-    taken.add(p);
+    take(p);
     seenAt[p.item] = (seenAt[p.item] ?? 0) + 1;
   }
   if (inOrder && keep.isEmpty && out.length > 1) {

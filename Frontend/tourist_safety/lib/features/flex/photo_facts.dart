@@ -2,6 +2,10 @@
 //
 // What is known about one photo or video of a trip: what its file says, where on the trip it belongs, and what the phone saw on it.
 // It stays on the phone. "Not known" is an answer: nothing here is guessed without being marked so.
+import 'dart:convert';
+import 'dart:math' as math;
+import 'dart:typed_data';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart' show Alignment, Color;
 
@@ -17,6 +21,33 @@ enum PlaceBy {
 
 /// Where a file came from, by the folder it lies in.
 enum Origin { camera, received, screenshot, made, other }
+
+/// What a photo can be of, as far as a choice depends on it (small_eyes.dart).
+enum Kind {
+  view,
+  water,
+  waterfall,
+  sunset,
+  monument,
+  temple,
+  street,
+  market,
+  flower,
+  food,
+  drink,
+  people,
+  crowd,
+  train,
+  road,
+  boat,
+  animal,
+  room,
+  night,
+  paper,
+  sign,
+  screen,
+  craft,
+}
 
 /// A face on a photo, as parts of its width and height. Whose it is nobody asks.
 @immutable
@@ -57,6 +88,8 @@ class Seen {
     this.hash = '',
     this.faces,
     this.labels,
+    this.kinds,
+    this.like,
   });
 
   factory Seen.fromJson(Map<String, Object?> j) {
@@ -76,6 +109,17 @@ class Seen {
       hash: j['hash'] as String? ?? '',
       faces: j['faces'] == null ? null : [for (final f in j['faces']! as List) Face.fromJson(f as List)],
       labels: j['labels'] == null ? null : {for (final e in (j['labels']! as Map).entries) '${e.key}': (e.value as num).toDouble()},
+      kinds: j['kinds'] == null
+          ? null
+          : {
+              for (final e in (j['kinds']! as Map).entries)
+                if (Kind.values.asNameMap()['${e.key}'] case final k?) k: (e.value as num).toDouble(),
+            },
+      like: switch (j['like']) {
+        final String s => base64.decode(s).buffer.asInt8List(),
+        final Float32List v => Int8List.fromList([for (final x in v) (x * 254).round().clamp(-127, 127)]),
+        _ => null,
+      },
     );
   }
 
@@ -99,7 +143,33 @@ class Seen {
   final List<Face>? faces;
   final Map<String, double>? labels;
 
+  /// What it is of, surest parts only. Null until the small model has looked.
+  final Map<Kind, double>? kinds;
+
+  /// Its place among all pictures: photos of the same thing lie close together ([alike]).
+  final Int8List? like;
+
   bool get whole => faces != null && labels != null;
+
+  Seen of(Map<Kind, double> all) => Seen(
+    sharp: sharp,
+    bright: bright,
+    contrast: contrast,
+    dark: dark,
+    burnt: burnt,
+    colour: colour,
+    warm: warm,
+    tint: tint,
+    busy: busy,
+    hash: hash,
+    faces: faces,
+    labels: labels,
+    kinds: {
+      for (final MapEntry(key: k, value: v) in all.entries)
+        if (v >= 0.02) k: (v * 100).round() / 100,
+    },
+    like: like,
+  );
   Color get color => Color(0xFF000000 | tint);
 
   Map<String, Object?> toJson() => {
@@ -115,7 +185,22 @@ class Seen {
     'hash': hash,
     if (faces case final f?) 'faces': [for (final x in f) x.toJson()],
     'labels': ?labels,
+    if (kinds case final k?) 'kinds': {for (final e in k.entries) e.key.name: e.value},
+    if (like case final l?) 'like': base64.encode(l.buffer.asUint8List(l.offsetInBytes, l.length)),
   };
+}
+
+/// From 0 (nothing in common) to 1 (the same picture); null when one of them was not looked at.
+double? alike(Seen? a, Seen? b) {
+  final x = a?.like, y = b?.like;
+  if (x == null || y == null || x.length != y.length) return null;
+  var (s, m, n) = (0, 0, 0);
+  for (var i = 0; i < x.length; i++) {
+    s += x[i] * y[i];
+    m += x[i] * x[i];
+    n += y[i] * y[i];
+  }
+  return m == 0 || n == 0 ? null : s / math.sqrt(m * n);
 }
 
 @immutable
@@ -156,6 +241,7 @@ class PhotoFacts {
     this.town,
     this.seen,
     this.used = 0,
+    this.stock,
   });
 
   /// From the phone's list of files and from the file itself (Media.list and Media.facts).
@@ -242,6 +328,7 @@ class PhotoFacts {
       edited: j['edited'] == true,
       liked: j['liked'] == true,
       origin: Origin.values.asNameMap()[j['origin']] ?? Origin.other,
+      stock: j['stock'] as String?,
     );
   }
 
@@ -284,6 +371,7 @@ class PhotoFacts {
     'edited': edited,
     'liked': liked,
     'origin': origin.name,
+    'stock': ?stock,
   };
 
   final int id;
@@ -317,6 +405,9 @@ class PhotoFacts {
 
   /// How often it stands in something they made.
   final int used;
+
+  /// Not theirs: a free photo, and who took it (stock.dart).
+  final String? stock;
 
   DateTime get at => taken.add(clockOff);
   double get shape => width > 0 && height > 0 ? width / height : 1;
@@ -382,6 +473,7 @@ class PhotoFacts {
     town: town ?? this.town,
     seen: seen ?? this.seen,
     used: used ?? this.used,
+    stock: stock,
   );
 }
 

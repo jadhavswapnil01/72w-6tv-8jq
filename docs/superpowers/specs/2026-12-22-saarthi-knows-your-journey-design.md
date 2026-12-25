@@ -720,7 +720,9 @@ gets a planned story: every photo looked at, several versions made and compared,
 is ready. No copy of a photo leaves the phone for it: the free model service we use forbids personal content, so only words
 about the photos go out.
 
-**If a picture is missing:** the drawn map, an illustration, or a free stock photo clearly marked in the editor.
+**If a picture is missing:** the drawn map, an illustration, or a free stock photo clearly marked in the editor. As built: a tap on the
+place offers the gallery, a map of that very stop in the shape of the place, or "Free photo": pictures from Wikimedia Commons whose
+owners gave them away without any condition (CC0), found by the stop's name, the town or their own word. Saarthi never puts one in.
 
 **How it is made.** One scene description drives preview, picture and video, so new templates are data, not new
 screens. Video is made on the phone by a very new package that turns app drawings into MP4 with music; behind our own
@@ -995,11 +997,52 @@ Read from the model pages on Hugging Face; nothing here is taken on a maker's wo
 
 ---
 
-### 23.6 Models that look at pictures (to be measured in Task 10.5)
+### 23.6 Models that look at pictures (measured on 25 December 2026)
 
-Read from the model pages on 24 December: free to use are SigLIP 2 base (375 M), SmolVLM2 (256 and 500 M), VisionPsy2 (490 and
-850 M), Qwen3.5 0.8B, MiniCPM-V 4.7 1B, Gemma 4 E2B (all Apache-2.0) and Florence-2 base (232 M, MIT). MobileCLIP2, FastVLM
-and LFM2.5-VL have licences of their own and stay out. The table with rightness, seconds and memory goes here.
+Free to use are SigLIP 2 (Apache-2.0), PE-Core (Apache-2.0), TinyCLIP (MIT), SmolVLM2, VisionPsy2, Qwen3.5 0.8B (Apache-2.0).
+MobileCLIP2, FastVLM and LFM2.5-VL have licences of their own and stay out.
+
+Measured on 310 free photos from Wikimedia Commons, marked by eye with one or more of 23 kinds (view, water, waterfall, sunset,
+monument, temple, street, market, flower, food, drink, people, crowd, train, road, boat, animal, room, night, paper, sign, screen,
+craft). "Kind": the first answer is right. "Place": it would stand in a right place of a template. "Papers": of 32 papers and screens
+found, and photos wrongly taken for one.
+
+| Model | Kind | Place | Papers | A photo, on the laptop's graphics card |
+|---|---|---|---|---|
+| SigLIP 2 b16, 224 | 93 % | 95 % | 30, 0 wrongly | 11 ms |
+| SigLIP 2 b32, 256 | 92 % | 95 % | 30, 1 | 9 ms |
+| TinyCLIP 40M | 90 % | 94 % | 28, 2 | 5 ms |
+| PE-Core s16, 384 | 89 % | 93 % | 29, 1 | 13 ms |
+| TinyCLIP 8M | 86 % | 92 % | 28, 2 | 6 ms |
+| PE-Core t16, 384 | 86 % | 92 % | 28, 2 | 9 ms |
+| Qwen3.5 0.8B (asked in words) | 78 % | 79 % | 12, 1 | 623 ms |
+| VisionPsy2 490M (asked) | 33 % | 44 % | 2 | 672 ms |
+| SmolVLM2 500M (asked) | 32 % | 43 % | 3 | 332 ms |
+| SmolVLM2 256M (asked) | 26 % | 33 % | 1 | 1,119 ms |
+
+Models that talk are fifty times slower and see worse at this size. Packed for a phone: SigLIP 2 b32 in 58 MB keeps 91 % (81 ms on
+four processor threads, 73 % when packed to whole numbers); **TinyCLIP 8M in 24 MB keeps 85 % at 25 ms and is taken.**
+
+What it is asked with counts more than its size. Tried with 942 photos of Open Images (labels checked by people) to learn from, always
+measured on the 310 it never learned from:
+
+| TinyCLIP 8M, 24 MB, as the phone runs it | Kind | Place | Papers |
+|---|---|---|---|
+| One set of phrases | 83 % | 91 % | 29, 3 wrongly |
+| The same, with a start value for each kind | 88 % | 93 % | 29, 3 |
+| **273 phrases and a start value for each kind (taken)** | **92 %** | **95 %** | **30, 3** |
+| Only the phrases that did best on the learning photos | 89 % | 93 % | 31, 3 |
+| A taught layer of our own | 90 % | 93 % | 31, 10 |
+
+So the smallest one is as good as the large ones, and nothing of ours has to be taught or delivered: the app holds words and 24
+numbers, and the phone turns the words into vectors with the model's other half, once. The choice among these five rows was made on
+the same 310 photos, so the 92 % may flatter by a point or two.
+
+Two photos of the same scene lie at 0.94 to 0.97 (a burst) or 0.89 to 0.94 (a step aside); 99 of 100 pairs of different photos of the
+same kind stay below 0.90. From 0.93 on they count as twins, and from 0.78 on the second one has to be clearly better.
+
+Not measured: how good a picture is by a model (the plain sums for sharpness, light and faces stay), MiniCPM-V, Gemma 4 E2B and
+Florence-2, films, and what it takes on a real phone.
 
 | Moment | Budget | Who does it |
 |---|---|---|
@@ -1114,7 +1157,7 @@ files move there), Kotlin language server (small gain).
 | `YOUTUBE_API_KEY` | Videos in guides | Free | R7 |
 | 15 minutes: mark 50 zones and 60 answers right or wrong | Measuring instead of guessing | | R2, R7 |
 | Facebook App ID (from developers.facebook.com) | Opening Instagram stories directly; without it the normal share menu is used | Free | R10 |
-| `PEXELS_KEY`, `VIATOR_KEY` | Stock photos, bookable tours | Free | R9, R10, optional |
+| `VIATOR_KEY` | Bookable tours | Free | R9, optional |
 | A few of your own trip photos | Judging the templates | | R10, optional |
 | The phone checks after each release | Bluetooth, camera, notifications, speed cannot be tested in the cloud | | Each release |
 

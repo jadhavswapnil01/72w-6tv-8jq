@@ -13,11 +13,14 @@ import '../../core/ui/glance.dart';
 import '../../core/ui/motion.dart';
 import '../../core/ui/presentation.dart';
 import '../../utils/app_colors.dart';
+import '../../widgets/app_feedback.dart';
 import 'maker.dart';
+import 'maker_parts.dart';
 import 'maker_scope.dart';
 import 'media.dart';
 import 'photo_facts.dart';
 import 'scene.dart';
+import 'stock.dart';
 import 'template.dart';
 
 /// Their choice for a place; without a photo Saarthi chooses again.
@@ -47,7 +50,7 @@ Future<PhotoChoice?> showPhotoSheet(BuildContext context, Maker m, Template t, i
   builder: (_) => _PhotoSheet(m: m, t: t, slot: slot),
 );
 
-class _PhotoSheet extends StatelessWidget {
+class _PhotoSheet extends StatefulWidget {
   const _PhotoSheet({required this.m, required this.t, required this.slot});
 
   final Maker m;
@@ -55,12 +58,46 @@ class _PhotoSheet extends StatelessWidget {
   final int slot;
 
   @override
+  State<_PhotoSheet> createState() => _PhotoSheetState();
+}
+
+class _PhotoSheetState extends State<_PhotoSheet> {
+  Maker get m => widget.m;
+  Template get t => widget.t;
+  int get slot => widget.slot;
+
+  bool _drawing = false;
+
+  Future<void> _gallery() async {
+    final got = await m.pick(most: 1);
+    if (got.isNotEmpty && mounted) Navigator.pop(context, PhotoChoice(got.first));
+  }
+
+  Future<void> _stock() async {
+    final got = await showStockSheet(context, at: m.haltOf(t, slot), town: m.tellingOf(t).towns.firstOrNull, role: m.slotsOf(t)[slot].role);
+    if (got != null && mounted) Navigator.pop(context, PhotoChoice(got));
+  }
+
+  Future<void> _map() async {
+    if (_drawing) return;
+    setState(() => _drawing = true);
+    final got = await m.mapFor(t, slot).catchError((Object e) {
+      debugPrint('[flex] map for a place: $e');
+      return null;
+    });
+    if (!mounted) return;
+    setState(() => _drawing = false);
+    got == null ? AppFeedback.error(context, 'The map could not be drawn. Try again.') : Navigator.pop(context, PhotoChoice(got));
+  }
+
+  @override
   Widget build(BuildContext context) {
     final now = m.picksOf(t)[slot], role = m.slotsOf(t)[slot].role, others = m.othersFor(t, slot);
-    final height = MediaQuery.sizeOf(context).height;
-    return SizedBox(
-      height: height * 0.72,
+    final height = MediaQuery.sizeOf(context).height * 0.72;
+    return ConstrainedBox(
+      constraints: BoxConstraints(minHeight: others.length > 1 ? height : 0, maxHeight: height),
       child: CustomScrollView(
+        shrinkWrap: others.length < 2,
         slivers: [
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.xs, AppSpacing.lg, AppSpacing.md),
@@ -86,7 +123,10 @@ class _PhotoSheet extends StatelessWidget {
                           spacing: 6,
                           runSpacing: 6,
                           children: [
-                            for (final w in now.why.isEmpty ? const ['The best that fits'] : now.why.take(5)) _Why(w),
+                            if (now.photo.stock case final by?)
+                              for (final w in ['Stock photo', 'By $by']) _Why(w)
+                            else
+                              for (final w in now.why.isEmpty ? const ['The best that fits'] : now.why.take(5)) _Why(w),
                           ],
                         ),
                       ),
@@ -95,28 +135,13 @@ class _PhotoSheet extends StatelessWidget {
                 else
                   PointLine(icon: role.icon, text: '${role.label} looks best here'),
                 const SizedBox(height: AppSpacing.md),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () async {
-                          final got = await m.pick(most: 1);
-                          if (got.isNotEmpty && context.mounted) Navigator.pop(context, PhotoChoice(got.first));
-                        },
-                        icon: const Icon(Iconsax.gallery_add, size: 18),
-                        label: const Text('From gallery', maxLines: 1, overflow: TextOverflow.ellipsis),
-                      ),
-                    ),
-                    if (now != null && now.why.contains('Your choice')) ...[
-                      const SizedBox(width: AppSpacing.sm),
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () => Navigator.pop(context, const PhotoChoice(null)),
-                          icon: const Icon(Iconsax.magicpen, size: 18),
-                          label: const Text('Let Saarthi pick', maxLines: 1, overflow: TextOverflow.ellipsis),
-                        ),
-                      ),
-                    ],
+                ToolRow(
+                  tools: [
+                    (Iconsax.gallery_add, 'From gallery', () => unawaited(_gallery())),
+                    if (m.canMap(t, slot)) (Iconsax.map_1, _drawing ? 'Drawing' : 'Map', () => unawaited(_map())),
+                    (Iconsax.gallery_import, 'Free photo', () => unawaited(_stock())),
+                    if (now != null && now.why.contains('Your choice'))
+                      (Iconsax.magicpen, 'Saarthi picks', () => Navigator.pop(context, const PhotoChoice(null))),
                   ],
                 ),
                 if (others.length > 1) ...[

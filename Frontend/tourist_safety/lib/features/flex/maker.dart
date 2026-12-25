@@ -7,17 +7,21 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart' show Alignment, Offset, Rect, Size;
 import 'package:image_picker/image_picker.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import 'director.dart';
 import 'export.dart';
+import 'map_layer.dart' show MapInk;
+import 'maker_taste.dart';
 import 'map_piece.dart';
 import 'media.dart';
 import 'photo_book.dart';
 import 'photo_facts.dart';
 import 'photo_finder.dart';
 import 'photo_score.dart';
+import 'small_eyes.dart';
 import 'scene.dart';
 import 'song.dart';
 import 'telling.dart';
@@ -181,10 +185,10 @@ class Maker extends ChangeNotifier {
   /// The templates this trip can fill; after a wish those that show it best come first.
   late List<Template> offered =
       _pagesOf?.call(this) ??
-      [
+      _taste.sorted([
         for (final t in templates)
           if (t.fits?.call(_telling) ?? true) t,
-      ];
+      ]);
 
   /// The first choice stands; the rest of the photos is still being looked at, and a book may get better ones.
   bool refining = false;
@@ -220,8 +224,13 @@ class Maker extends ChangeNotifier {
   SceneAssets assets = SceneAssets.none;
   bool _closed = false;
 
+  /// What they changed and used before.
+  final _taste = MakerTaste.instance;
+
   Future<void> start() async {
     if (_pagesOf == null) map = _map();
+    await _taste.known();
+    if (_closed) return;
     final a = await Media.access();
     if (_closed) return;
     someOnly = !a.all && a.some;
@@ -404,9 +413,17 @@ class Maker extends ChangeNotifier {
     final got = await MapPieces.instance.of(whole);
     if (_closed) return;
     piece = got;
+    if (!got.rough) _streets = whole.world;
     mapComing = false;
     _changed();
   }
+
+  /// How far the streets of [piece] reach.
+  Rect? _streets;
+
+  Future<MapPiece> _pieceFor(MapView v) async => (_streets?.contains(v.world.topLeft) ?? false) && _streets!.contains(v.world.bottomRight)
+      ? piece!
+      : await MapPieces.instance.of(v).timeout(const Duration(seconds: 12), onTimeout: MapPieces.instance.country);
 
   final _pieces = <String, MapPiece>{};
 
@@ -463,9 +480,10 @@ class Maker extends ChangeNotifier {
       );
     }
     if (out.isEmpty || _closed) return const [];
-    final seen = await Future.wait([
-      for (final p in out) Media.look(p.uri).then((s) => s == null ? p : p.copyWith(seen: Seen.fromJson(s))).catchError((Object e) => p),
-    ]);
+    final eyes = await SmallEyes.instance.open(),
+        seen = await Future.wait([
+          for (final p in out) PhotoBook.lookAt(p, eyes: eyes).then((s) => s == null ? p : p.copyWith(seen: s)).catchError((Object e) => p),
+        ]);
     final known = placed(seen, _telling);
     photos = [
       ...known,
@@ -476,6 +494,53 @@ class Maker extends ChangeNotifier {
     if (_pagesOf != null) _rank();
     _changed(picks: true);
     return known;
+  }
+
+  /// Where the photo of a place in a template belongs, when that is known.
+  Halt? haltOf(Template t, int slot) {
+    final id = slotsOf(t)[slot].item;
+    return _telling.halts.where((h) => id == null ? _telling.halts.length == 1 : h.item == id).firstOrNull;
+  }
+
+  bool canMap(Template t, int slot) => (haltOf(t, slot)?.placed ?? false) || _telling.halts.any((h) => h.placed);
+
+  /// Our own map as a picture, for a place without a photo: of that place, else of the whole way.
+  Future<PhotoFacts?> mapFor(Template t, int slot) async {
+    final halt = haltOf(t, slot), look = t.looks[lookOf(t)], told = halt?.placed ?? false ? _telling.only(halt!) : _telling;
+    // In the size and shape it has in the picture, so that the names are as large as on any other map.
+    final scene = _build(t, probe: slot), whole = scene.shape.whole;
+    final place = [
+      for (final l in scene.layers)
+        for (final (p, shift) in l.photos)
+          if (p.image == 'probe') p.box.shift(shift),
+    ].firstOrNull;
+    final wide = slotsOf(t)[slot].shape, size = place?.size ?? Size(520, 520 / wide);
+    final box = Alignment.center.inscribe(Size(size.width.clamp(300, 1080), size.height.clamp(300, 1920)), Offset.zero & SceneShape.story.size);
+    // What a template lays over its photos (a sign in the middle, a title below) lies nearer to the middle or the lower edge.
+    final corner = Alignment(
+      place != null && place.center.dx > whole.center.dx + 1 ? 1 : -1,
+      place != null && place.center.dy > whole.center.dy + 1 ? 1 : -1,
+    );
+    final view = Sheet.viewOf(told, box.size, room: (Offset.zero & box.size).deflate(20));
+    if (view == null) return null;
+    final s = Sheet(shape: SceneShape.story, telling: told, look: look, at: 0, piece: await _pieceFor(view));
+    final ink = look.ground.computeLuminance() < 0.2 ? MapInk.night : MapInk.paper;
+    final map = s.map(box, ink, room: box.deflate(20), places: true);
+    if (map == null) return null;
+    final path = await FlexExport.picture(
+      s.scene([map, s.credit(ink.name, ink.ground, at: corner, within: box.deflate(18))]),
+      const {},
+      part: box,
+      scale: 1600 / box.longestSide,
+    );
+    return PhotoFacts(
+      id: -(path.hashCode.abs() + 1),
+      uri: Uri.file(path).toString(),
+      taken: _telling.from ?? DateTime.now(),
+      width: box.width.round(),
+      height: box.height.round(),
+      origin: Origin.made,
+    );
   }
 
   /// Upright size, without reading the whole picture into the memory twice.
@@ -521,7 +586,7 @@ class Maker extends ChangeNotifier {
       },
       inOrder: inOrder,
       shuffle: _mix[t.id] ?? 0,
-      lean: w == null ? null : (p) => w.lean(p) + (ids.contains(p.id) ? 0.5 : 0),
+      lean: (p) => _taste.lean(p) + (w?.lean(p) ?? 0) + (ids.contains(p.id) ? 0.5 : 0),
     );
     if (inOrder && told.isNotEmpty) {
       for (var i = 0; i < got.length; i++) {
@@ -532,7 +597,7 @@ class Maker extends ChangeNotifier {
   }
 
   /// A book has one for all its pages, also for those that come in later.
-  int lookOf(Template t) => (_look[_pagesOf == null ? t.id : ''] ?? 0) % t.looks.length;
+  int lookOf(Template t) => (_pagesOf == null ? _look[t.id] ?? _taste.lookOf(t.id) ?? 0 : _look[''] ?? 0) % t.looks.length;
 
   void setLook(Template t, int i) {
     _look[t.id] = i;
@@ -558,21 +623,21 @@ class Maker extends ChangeNotifier {
     'lines': {..._lines},
     'photos': {
       for (final MapEntry(key: id, value: own) in _own.entries)
-        if ({
-              for (final MapEntry(key: i, value: p) in own.entries)
-                if (p.id > 0) '$i': p.id,
-            }
-            case final chosen when chosen.isNotEmpty)
-          id: chosen,
+        if ({for (final MapEntry(key: i, value: p) in own.entries) '$i': p.id} case final chosen when chosen.isNotEmpty) id: chosen,
     },
+    // Not of the trip: from elsewhere in the gallery, free ones, maps.
+    'added': [
+      for (final p in {for (final own in _own.values) ...own.values})
+        if (p.id < 0) p.toJson(),
+    ],
   };
 
-  void restore(Map<String, Object?> j) {
+  void restore(Map<String, Object?> j, {List<PhotoFacts> added = const []}) {
     if (j['title'] case final String title) say(title: title);
     for (final MapEntry(:key, :value) in (j['lines'] as Map? ?? const {}).entries) {
       _lines['$key'] = '$value';
     }
-    final by = {for (final p in photos) p.id: p};
+    final by = {for (final p in added.followedBy(photos)) p.id: p};
     for (final MapEntry(:key, :value) in (j['photos'] as Map? ?? const {}).entries) {
       for (final MapEntry(key: i, value: id) in (value as Map).entries) {
         // It may be gone from the phone.
@@ -593,6 +658,7 @@ class Maker extends ChangeNotifier {
 
   /// Their own choice for a place; null lets Saarthi choose again.
   void put(Template t, int slot, PhotoFacts? p) {
+    if ((p, picksOf(t).elementAtOrNull(slot)?.photo) case (final into?, final out?)) _taste.swapped(out, into);
     final own = _own.putIfAbsent(t.id, () => {});
     // The photo that stood somewhere else moves here instead of standing twice.
     own.removeWhere((_, o) => o.id == p?.id);
@@ -614,7 +680,10 @@ class Maker extends ChangeNotifier {
     if (!_closed) notifyListeners();
   }
 
-  Scene sceneOf(Template t) => _scenes[_key(t)] ??= () {
+  Scene sceneOf(Template t) => _scenes[_key(t)] ??= _build(t);
+
+  /// [probe]: a slot whose place in the picture is looked for.
+  Scene _build(Template t, {int? probe}) {
     final slots = slotsOf(t), i = lookOf(t), telling = tellingOf(t);
     return t.build(
       Sheet(
@@ -628,7 +697,9 @@ class Maker extends ChangeNotifier {
         length: t.film ? _length : null,
         photos: [
           for (final (k, p) in picksOf(t).indexed)
-            if (p == null)
+            if (k == probe)
+              Placed('probe', shape: slots[k].shape)
+            else if (p == null)
               null
             else
               Placed(
@@ -641,7 +712,7 @@ class Maker extends ChangeNotifier {
         ],
       ),
     );
-  }();
+  }
 
   // Pictures for the preview -----------------------------------------------------------------------------------------------------------
 
@@ -735,10 +806,19 @@ class Maker extends ChangeNotifier {
   Future<String> pdf(List<Template> pages, {void Function(int done)? onPage, bool Function()? stop}) =>
       FlexExport.book([for (final t in pages) () => (sceneOf(t), _used(t))], onPage: onPage, stop: stop);
 
-  Future<void> went(Template t) => PhotoBook.instance.usedNow([
-    for (final p in picksOf(t))
-      if (p != null && p.photo.id > 0) p.photo.id,
-  ]);
+  /// Saved or shared, all of [made] as one thing.
+  Future<void> went(List<Template> made) async {
+    final on = [for (final t in made) ...picksOf(t).nonNulls], items = {for (final p in on) ?p.photo.item};
+    await PhotoBook.instance.usedNow({
+      for (final p in on)
+        if (p.photo.id > 0) p.photo.id,
+    });
+    await _taste.made(
+      _pagesOf == null ? made.first : null,
+      lookOf(made.first),
+      _telling.halts.where((h) => h.item != null && items.contains(h.item)),
+    );
+  }
 
   /// Others that could stand in a place, the best first.
   List<PhotoFacts> othersFor(Template t, int slot) {

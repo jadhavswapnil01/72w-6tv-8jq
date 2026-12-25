@@ -4,12 +4,14 @@
 // print or to keep. What they changed is still there the next time.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -24,6 +26,8 @@ import '../maker.dart';
 import '../maker_parts.dart';
 import '../maker_sheets.dart';
 import '../media.dart';
+import '../photo_book.dart';
+import '../photo_facts.dart';
 import '../scene.dart';
 import '../telling.dart';
 import '../template.dart';
@@ -45,13 +49,55 @@ abstract final class BookNotes {
 
   static Future<Map<String, Object?>?> of(String trip) async => ((await _all())[trip] as Map?)?.cast<String, Object?>();
 
-  static Future<void> keep(String trip, Map<String, Object?> notes) async {
+  static Future<void> _last = Future.value();
+
+  /// One after the other, so that the newest is what stays.
+  static Future<void> keep(String trip, Map<String, Object?> notes) =>
+      _last = _last.then((_) => _keep(trip, notes)).catchError((Object e) => debugPrint('[book] keep: $e'));
+
+  static Future<void> _keep(String trip, Map<String, Object?> notes) async {
     final all = await _all()
       ..remove(trip);
+    notes = {
+      ...notes,
+      'added': [for (final a in notes['added'] as List? ?? const []) await _own(a as Map)],
+    };
     // The last six books; the newest is last.
     final kept = {for (final k in all.keys.skip(math.max(0, all.length - 5))) k: all[k], trip: notes};
     await (await SharedPreferences.getInstance()).setString(key, jsonEncode(kept));
+    await _tidy(kept);
   }
+
+  static Future<Directory> _folder() async => Directory(p.join((await getApplicationSupportDirectory()).path, 'book_photos'));
+
+  /// What came from outside the trip lies in a place that Android empties when it needs room: the book takes a copy.
+  static Future<Map> _own(Map photo) async {
+    final from = File.fromUri(Uri.parse('${photo['uri']}')), dir = await _folder();
+    if (p.isWithin(dir.path, from.path) || !await from.exists()) return photo;
+    await dir.create(recursive: true);
+    final to = p.join(dir.path, '${(photo['id'] as num).abs()}${p.extension(from.path)}');
+    if (!await File(to).exists()) await from.copy(to);
+    return {...photo, 'uri': Uri.file(to).toString()};
+  }
+
+  static Future<void> _tidy(Map<String, Object?> books) async {
+    final dir = await _folder();
+    if (!await dir.exists()) return;
+    final used = {
+      for (final b in books.values)
+        for (final a in (b as Map)['added'] as List? ?? const []) p.basename(Uri.parse('${(a as Map)['uri']}').path),
+    };
+    await for (final f in dir.list()) {
+      if (!used.contains(p.basename(f.path))) await f.delete();
+    }
+  }
+
+  /// The photos of [notes] that are not of the trip, as far as they are still there.
+  static Future<List<PhotoFacts>> added(Map<String, Object?> notes) async => [
+    for (final a in notes['added'] as List? ?? const [])
+      if (PhotoFacts.fromJson((a as Map).cast()) case final f when await File.fromUri(Uri.parse(f.uri)).exists())
+        f.copyWith(seen: await PhotoBook.lookAt(f, eyes: false).catchError((Object e) => null)),
+  ];
 }
 
 class BookPage extends StatefulWidget {
@@ -77,7 +123,10 @@ class _BookPageState extends State<BookPage> {
 
   /// How many pages of the file are done; null when none is made.
   int? _made;
-  bool _stop = false, _restored = false, _touched = false;
+  bool _stop = false, _touched = false;
+
+  /// Once without photos, and again when they have come.
+  MakerStage? _restored;
   (String, int)? _file;
 
   Template get _t => _m.offered[_at.clamp(0, _m.offered.length - 1)];
@@ -113,8 +162,8 @@ class _BookPageState extends State<BookPage> {
 
   void _onMaker() {
     if (!mounted) return;
-    if (!_restored && (_m.stage == MakerStage.ready || _m.stage == MakerStage.asking)) {
-      _restored = _m.stage == MakerStage.ready;
+    if (_restored != _m.stage && _restored != MakerStage.ready && (_m.stage == MakerStage.ready || _m.stage == MakerStage.asking)) {
+      _restored = _m.stage;
       unawaited(_restore());
     }
     // It stands on another page's place when a page came in before it.
@@ -125,8 +174,10 @@ class _BookPageState extends State<BookPage> {
     final was = await BookNotes.of(_trip);
     // What they just asked for counts more than what they changed another day.
     if (was == null || !mounted || _touched || widget.wish != null) return;
+    final added = await BookNotes.added(was);
+    if (!mounted || _touched) return;
     _out.addAll([for (final id in was['out'] as List? ?? const []) '$id']);
-    _m.restore(was);
+    _m.restore(was, added: added);
   }
 
   Future<void> _keep() => BookNotes.keep(_trip, {
@@ -150,11 +201,6 @@ class _BookPageState extends State<BookPage> {
     final name = s.photoAt(d.localPosition * (s.shape.width / size.width), s.rest);
     final slot = name == null ? picks.indexWhere((p) => p == null) : picks.indexWhere((p) => '${p?.photo.id}' == name);
     if (slot < 0) return;
-    if (_m.stage == MakerStage.asking) {
-      final got = await _m.pick(most: 1);
-      if (got.isNotEmpty && mounted) _changed(() => _m.put(t, slot, got.first));
-      return;
-    }
     final to = await showPhotoSheet(context, _m, t, slot);
     if (to != null && mounted) _changed(() => _m.put(t, slot, to.photo));
   }
@@ -194,7 +240,7 @@ class _BookPageState extends State<BookPage> {
       final path = await _m.pdf(pages, stop: () => _stop, onPage: (n) => mounted ? setState(() => _made = n) : null);
       if (!mounted) return null;
       unawaited(HapticFeedback.mediumImpact());
-      unawaited(Future.wait([for (final t in pages) _m.went(t)]));
+      unawaited(_m.went(pages));
       return _file = (path, pages.length);
     } on Stopped {
       return null;

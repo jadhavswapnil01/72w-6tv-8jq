@@ -56,6 +56,8 @@ dependencies {
     // Google's own small models, kept by Play services: whose eyes are open, and what is on a photo.
     implementation("com.google.android.gms:play-services-mlkit-face-detection:17.1.0")
     implementation("com.google.android.gms:play-services-mlkit-image-labeling:16.0.8")
+    // Runs the small model that tells a dish, a monument and a ticket apart (media/Eyes.kt).
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
 
     testImplementation("org.jetbrains.kotlin:kotlin-test")
     // android.jar only stubs org.json; the real one lets the JSON codecs run on the JVM.

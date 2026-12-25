@@ -42,6 +42,14 @@ abstract final class Media {
   static Future<Map<String, Object?>?> look(String uri, {bool film = false, Duration at = Duration.zero}) =>
       channel.invokeMapMethod<String, Object?>('look', {'uri': uri, 'film': film, 'at': at.inMilliseconds});
 
+  /// Opens the small model for what a photo is of: from then on [look] also gives "like", its 512 numbers. False where it cannot run.
+  static Future<bool> eyesOpen(String path) async => await channel.invokeMethod<bool>('eyes.open', {'path': path}) ?? false;
+
+  /// Words in the same numbers; [ids] is how the model writes them.
+  static Future<Float32List> eyesRead(List<int> ids) async =>
+      (await channel.invokeMethod<Float32List>('eyes.read', {'ids': Int64List.fromList(ids)}))!;
+  static Future<void> eyesClose() => channel.invokeMethod<void>('eyes.close');
+
   static Future<void> jpeg(Uint8List pixels, int width, int height, String path, {int quality = 93}) =>
       channel.invokeMethod<void>('jpeg', {'pixels': pixels, 'width': width, 'height': height, 'path': path, 'quality': quality});
 

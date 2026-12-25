@@ -19,6 +19,7 @@ import '../trips/trip_api.dart';
 import '../trips/trip_plan.dart';
 import 'book/pages.dart';
 import 'maker_scope.dart';
+import 'maker_taste.dart';
 import 'scene.dart';
 import 'telling.dart';
 import 'template.dart';
@@ -126,6 +127,12 @@ class FlexFan extends StatefulWidget {
 class _FlexFanState extends State<FlexFan> {
   late List<Scene> _scenes = _make();
   bool _asked = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(MakerTaste.instance.known());
+  }
 
   @override
   void didUpdateWidget(FlexFan old) {

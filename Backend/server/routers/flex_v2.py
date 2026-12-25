@@ -6,12 +6,13 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 
 from server.db import Tourist
 from server.routers.auth import get_current_user
 
 from ..intel.common import cache
-from ..intel.flex import director, photos
+from ..intel.flex import director, photos, stock
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/v2/flex", tags=["Pictures of a trip"])
@@ -61,6 +62,39 @@ async def plan(body: director.Ask, user: Tourist = Depends(theirs)):
 async def album(body: photos.Album, user: Tourist = Depends(theirs)):
     """How many photos there are of each place of a trip and what is on them, counted on the phone. No picture, no exact place."""
     await photos.put(user.id, body)
+
+
+class Shown(BaseModel):
+    """A place of their plan, as the plan has it: not where a photo was taken."""
+    name: str = Field(min_length=1, max_length=200)
+    lat: Optional[float] = Field(None, ge=-90, le=90)
+    lng: Optional[float] = Field(None, ge=-180, le=180)
+    kind: Optional[str] = Field(None, max_length=40)
+
+
+class Made(BaseModel):
+    places: list[Shown] = Field(max_length=12)
+
+
+@router.post("/made", status_code=204)
+async def made_of(body: Made, user: Tourist = Depends(theirs)):
+    """They saved or shared something of these places, which says that they liked them (intel/me/likes.py)."""
+    from ..intel.me import likes
+    likes.behind(likes.showed(user.id, [(p.name, p.lat, p.lng, p.kind or "") for p in body.places]))
+
+
+@router.get("/stock")
+async def stock_photos(place: Optional[str] = Query(None, max_length=200), town: Optional[str] = Query(None, max_length=80),
+                       role: str = Query("any", pattern="^(wide|person|detail|food|road|any)$"), q: Optional[str] = Query(None, max_length=80),
+                       user: Tourist = Depends(theirs)):
+    """Free photos to choose one from where none was taken: {"photos": [{"small", "large", "by", "page", "width", "height"}]}."""
+    from .intel_v2 import _uid
+    if await cache.incr_window(f"intel:flex:stock:{_uid(user)}:{datetime.now(timezone.utc):%Y%m%d}", 90000) > 60:
+        raise HTTPException(429, "Enough for today; try again tomorrow.")
+    got = await stock.find(place, town, role, q)
+    if got is None:
+        raise HTTPException(503, "No answer from the photo library just now.")
+    return {"photos": got}
 
 
 @router.get("/map")

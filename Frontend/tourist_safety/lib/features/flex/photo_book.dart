@@ -15,6 +15,7 @@ import '../../core/session/session_manager.dart';
 import 'media.dart';
 import 'photo_facts.dart';
 import 'photo_finder.dart';
+import 'small_eyes.dart';
 import 'telling.dart';
 
 class PhotoBook {
@@ -124,9 +125,12 @@ class PhotoBook {
     void Function(PhotoFacts)? onSeen,
     bool Function()? stop,
   }) async {
+    unawaited(SmallEyes.instance.want());
+    // Nobody waits long for it: without it the photos are chosen by the plain facts, and looked at again another time.
+    final eyes = await SmallEyes.instance.open().timeout(const Duration(seconds: 4), onTimeout: () => false);
     final todo = [
       for (final f in worthALook(all, all.length))
-        if (f.seen == null || !f.seen!.whole) f,
+        if (f.seen == null || !f.seen!.whole || (eyes && f.seen!.kinds == null)) f,
     ].take(most).toList();
     if (todo.isEmpty) return all;
     final seen = <int, Seen>{}, clock = Stopwatch()..start(), db = await _open();
@@ -136,9 +140,9 @@ class PhotoBook {
       while (next < todo.length && !(stop?.call() ?? false) && (budget == null || clock.elapsed < budget)) {
         final f = todo[next++];
         try {
-          final got = await Media.look(f.uri, film: f.film, at: f.length ~/ 3);
-          if (got == null) continue;
-          final s = seen[f.id] = Seen.fromJson(got);
+          final s = await lookAt(f, eyes: eyes);
+          if (s == null) continue;
+          seen[f.id] = s;
           await db.update('photos', {'seen': jsonEncode(s.toJson())}, where: 'id = ?', whereArgs: [f.id]);
           onSeen?.call(f.copyWith(seen: s));
         } catch (e) {
@@ -150,6 +154,18 @@ class PhotoBook {
 
     await Future.wait([worker(), worker()]);
     return [for (final f in all) seen[f.id] == null ? f : f.copyWith(seen: seen[f.id])];
+  }
+
+  /// One photo, by all that is on the phone to look with. [eyes]: the small model is open.
+  static Future<Seen?> lookAt(PhotoFacts f, {required bool eyes}) async {
+    if (eyes) SmallEyes.instance.stay();
+    final got = await Media.look(f.uri, film: f.film, at: f.length ~/ 3);
+    if (got == null) return null;
+    final s = Seen.fromJson(got);
+    return switch (got['like']) {
+      final Float32List v when eyes => s.of(SmallEyes.instance.kinds(v)),
+      _ => s,
+    };
   }
 
   /// They stand in something that was saved or shared.

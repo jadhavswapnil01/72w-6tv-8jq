@@ -137,7 +137,10 @@ class Wish {
     final s = p.seen;
     if (p.front || s?.faces == null) return false;
     double sure(String k) => s!.labels?[k] ?? 0;
-    return s!.faces!.every((f) => f.height < 0.035) && sure('Selfie') < 0.5 && sure('Person') < 0.7;
+    return s!.faces!.every((f) => f.height < 0.035) &&
+        sure('Selfie') < 0.5 &&
+        sure('Person') < 0.7 &&
+        (s.kinds?[Kind.people] ?? 0) + (s.kinds?[Kind.crowd] ?? 0) < 0.5;
   }
 
   /// What a photo gains because it shows what they asked for.

@@ -69,6 +69,11 @@ Future<StorageReport> measureStorage(StorageLocations at) async {
       await _size(Directory(p.join(at.documents.path, 'rag'))),
     ),
     StoragePart(
+      'eyes',
+      'Photo choice',
+      await _size(Directory(p.join(at.support.path, 'photo_eyes'))),
+    ),
+    StoragePart(
       'voice',
       'Voice messages',
       await _size(Directory(p.join(at.support.path, 'chat_voice'))),
@@ -81,7 +86,8 @@ Future<StorageReport> measureStorage(StorageLocations at) async {
     StoragePart(
       'data',
       'Chats, alerts and settings',
-      await _size(at.databases),
+      await _size(at.databases) +
+          await _size(Directory(p.join(at.support.path, 'book_photos'))),
     ),
     StoragePart('cache', 'Cache', await _size(at.temp) - engine),
   ]);

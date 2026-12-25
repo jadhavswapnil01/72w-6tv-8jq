@@ -61,12 +61,14 @@ abstract final class FlexExport {
     }
   }
 
-  static Future<Uint8List> _pixels(Scene s, SceneAssets a, double t, double scale) async {
-    final recorder = ui.PictureRecorder();
-    final c = Canvas(recorder)..scale(scale);
+  static Future<Uint8List> _pixels(Scene s, SceneAssets a, double t, double scale, [Rect? part]) async {
+    final recorder = ui.PictureRecorder(), r = part ?? s.shape.whole;
+    final c = Canvas(recorder)
+      ..scale(scale)
+      ..translate(-r.left, -r.top);
     paintScene(c, s, a, t: t);
     final picture = recorder.endRecording();
-    final image = await picture.toImage((s.shape.width * scale).round(), (s.shape.height * scale).round());
+    final image = await picture.toImage((r.width * scale).round(), (r.height * scale).round());
     picture.dispose();
     try {
       return (await image.toByteData())!.buffer.asUint8List();
@@ -113,8 +115,9 @@ abstract final class FlexExport {
   }
 
   /// The picture of a scene at its full size, as a JPEG.
-  static Future<String> picture(Scene s, Map<String, PhotoFacts> photos, {double scale = 1, int quality = 93}) async {
-    final images = <String, ui.Image>{};
+  /// Only [part] of it when that is given.
+  static Future<String> picture(Scene s, Map<String, PhotoFacts> photos, {double scale = 1, int quality = 93, Rect? part}) async {
+    final r = part ?? s.shape.whole, images = <String, ui.Image>{};
     try {
       final wanted = <String, int>{};
       for (final l in s.layers) {
@@ -127,9 +130,9 @@ abstract final class FlexExport {
       }
       final path = await _path(s.shape.name, 'jpg');
       await Media.jpeg(
-        await _pixels(s, SceneAssets(images), s.rest, scale),
-        (s.shape.width * scale).round(),
-        (s.shape.height * scale).round(),
+        await _pixels(s, SceneAssets(images), s.rest, scale, part),
+        (r.width * scale).round(),
+        (r.height * scale).round(),
         path,
         quality: quality,
       );

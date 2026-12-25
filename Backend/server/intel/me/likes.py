@@ -114,7 +114,7 @@ def put(data: dict, kind: str, dims: dict[str, float], now: datetime, name: str 
     if kind not in T.WEIGHT or not dims and place is None:
         return False
     same = [x for x in data["signs"] if x["kind"] == kind and x.get("name", "") == name and (name or x["dims"] == dims)]
-    if any(now - datetime.fromtimestamp(x["at"], timezone.utc) < (AGAIN if name and kind in ("added", "saved") else ONCE) for x in same):
+    if any(now - datetime.fromtimestamp(x["at"], timezone.utc) < (AGAIN if name and kind in ("added", "saved", "showed") else ONCE) for x in same):
         return False
     if kind == "took_out":
         added = [x for x in data["signs"] if x["kind"] == "added" and x.get("name") == name]
@@ -170,6 +170,13 @@ async def did(account: str, kind: str, name: str, lat: Optional[float] = None, l
     async with db.session() as s:
         dims, pid = await about(s, name, lat, lng, place_id, category)
     return await heard(account, [(kind, dims, name, pid)])
+
+
+async def showed(account: str, places: Iterable[tuple[str, Optional[float], Optional[float], str]]) -> int:
+    """Places somebody made a story, a film or a book of: (name, lat, lng, kind)."""
+    async with db.session() as s:
+        signs = [("showed", *(await about(s, name, lat, lng, kind=kind)), name) for name, lat, lng, kind in places]
+    return await heard(account, [(sign, dims, name, pid) for sign, dims, pid, name in signs])
 
 
 def changes(old: Plan, new: Plan, now: datetime) -> list[tuple[str, Item]]:

@@ -1074,16 +1074,19 @@ trip, item, day, seen, usedIn)`; `PhotoBook.instance.{read(trip), of(trip), find
 
 The backend and the phone must know what is on a picture, not guess it from the place or the file's time.
 
-**Files:** `training/eyes_compare.py`, `training/out/eyes/` (results, not in git), `small_models.dart`,
-`intel/ml/eyes.py`; results as a table in design 23.6.
+**Files:** `training/eyes_compare.py`, `training/eyes_teach.py`, `training/eyes/` (marks and phrases), `training/out/eyes/` (results,
+not in git), `lib/features/flex/small_eyes.dart`, `small_words.dart`, Kotlin `media/Eyes.kt`; results as a table in design 23.6.
+Nothing of it runs on the server, because no photo goes there.
 
-- [ ] One list of what must be known: scene (wide view, street, inside), subject (monument, dish, people, animal, vehicle,
+- [x] One list of what must be known: scene (wide view, street, inside), subject (monument, dish, people, animal, vehicle,
   ticket, sign), people (how many, how large, from behind, faces turned, eyes open), light (golden hour, night, backlight),
   room for text (which third is calm), colours, sharpness, tilt, near-twins; in videos also movement, shake, best three
   seconds, speech or wind. Each answer has a certainty; "not sure" is an answer.
-- [ ] A test set of 400 free photos and 40 short videos (Wikimedia Commons, Indian sights and dishes, own test shots), marked
+- [x] *(Changed: 310 photos of 23 kinds, no videos; a film is judged by a picture out of it.)* A test set of 400 free photos and 40 short videos (Wikimedia Commons, Indian sights and dishes, own test shots), marked
   by hand, never used for teaching. No traveller's photo is in it.
-- [ ] Compared on it, each at its own job, for rightness, seconds, memory and battery:
+- [x] *(Changed: five picture models and four talking ones. Not measured: MiniCPM-V, Gemma 4 E2B and Florence-2, because models
+  half their size were already too slow or too weak for a phone; NIMA, the plain sums for sharpness, light and faces stay; battery and
+  seconds on a phone, which only a phone can tell.)* Compared on it, each at its own job, for rightness, seconds, memory and battery:
 
 | Job | To compare | Licence | Size |
 |---|---|---|---|
@@ -1094,19 +1097,23 @@ The backend and the phone must know what is on a picture, not guess it from the 
 | Faces, eyes, smile, people cut out | ML Kit faces and selfie segmentation | Google | few MB |
 | Yes or no on newer phones | ML Kit Decisions with a picture, where the phone has it | Google | none |
 
-- [ ] Left out for their licence unless it changes: MobileCLIP2, FastVLM, LFM2.5-VL.
-- [ ] Taken is the smallest one that is right often enough per job, not one model for all. Files are pinned with checksum,
+- [x] Left out for their licence unless it changes: MobileCLIP2, FastVLM, LFM2.5-VL.
+- [x] Taken is the smallest one that is right often enough per job, not one model for all. Files are pinned with checksum,
   downloaded like the other models ("Wi-Fi only" switch holds), each can be switched off, and without them the plain facts
   of 10.4 still choose. Results in design 23.6. Commit.
+  *(TinyCLIP 8M, packed to 24 MB, with 273 plain phrases and one start value a kind. A taught layer was no better and is left out.)*
 
 ### Task 10.6: The right photo
 
 - [x] Built (slots in `template.dart`). Was: `slots.dart` (`Slot(role, shape, optional, hint)`), `photo_finder.dart` (asks the `PhotoBook` of 10.4), `photo_score.dart` (NIMA,
   faces, labels, sharpness, duplicates). Tests with eight sample pictures: `a blurred twin loses`; `closed eyes lose`; `wide
   view slot does not take a selfie`; `photos never leave the phone`. The two models come through `small_models.dart`.
-- [ ] The Eyes model (2.14) tells a dish, a monument, a ticket and a sign apart, so a slot "food" gets food.
-- [ ] A missing picture is offered as our map, a drawing, or a free stock photo (`PEXELS_KEY`) marked "Stock photo" in the
-  editor. Test: `a stock photo is never used without the traveller choosing it`. Commit.
+- [x] The Eyes model (2.14) tells a dish, a monument, a ticket and a sign apart, so a slot "food" gets food. *(The small one of 10.5.
+  It also tells when two photos show the same scene: from 0.93 on only one is taken, from 0.78 on the second has to be clearly better.)*
+- [x] A missing picture is offered as our map, a drawing, or a free stock photo (`PEXELS_KEY`) marked "Stock photo" in the
+  editor. *(Changed: no key exists, so they come from Wikimedia Commons, and only those given away without any condition (CC0):
+  `intel/flex/stock.py`, `GET /v2/flex/stock`. A stock photo gets in only through the traveller's own tap; Saarthi's choice never
+  sees one, so there is no test for it.)* Commit.
 
 ### Task 10.7: Fourteen template families
 
@@ -1161,7 +1168,9 @@ length, people, words, music)`.
   numbers and names it made up are thrown away: `intel/flex/director.py`, `POST /v2/flex/plan`.)*
 - [x] Every choice can be looked at ("why this photo": sharp, eyes open, golden light) and changed by one tap. Nothing is
   posted by itself. Commit.
-- [ ] What was changed teaches the taste (8.2).
+- [x] What was changed teaches the taste (8.2). *(Two parts. On the phone only, `maker_taste.dart`: photos swapped for others, colours
+  and templates that were really used tip the next choice. Our server hears which places of the plan something was made of,
+  `POST /v2/flex/made`: who makes a story of a place liked it. Paused and deleted with "What you like".)*
 
 ### Task 10.11: Photo ideas
 

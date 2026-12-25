@@ -79,7 +79,11 @@ abstract final class Director {
   /// The surest words first; what a photo is judged by here anyway needs no name.
   static List<String> _seen(PhotoFacts p) {
     final all = [...?p.seen?.labels?.entries.where((e) => e.value > 0.6)]..sort((a, b) => b.value.compareTo(a.value));
-    return [for (final e in all.take(5)) e.key];
+    return {
+      for (final e in [...?p.seen?.kinds?.entries])
+        if (e.value > 0.5) e.key.name,
+      for (final e in all.take(5)) e.key,
+    }.toList();
   }
 
   /// Out of what [can] be filled, each with its places for photos. Empty when it cannot be reached: then the phone's own choice stands.

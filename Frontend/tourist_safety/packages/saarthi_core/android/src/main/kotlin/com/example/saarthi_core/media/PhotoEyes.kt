@@ -19,9 +19,12 @@ import kotlin.math.sqrt
 
 /**
  * Looks at a photo on the phone itself: how sharp, how light, where it is calm enough for words, whose eyes are open, what is on it.
- * The two models (faces, labels) are Google's and sit in Play services; until they are there the measured part still stands.
+ * The two models (faces, labels) are Google's and sit in Play services; until they are there the measured part still stands. [small] is the
+ * third, for what a photo is of; it is only asked while it is open.
  */
 internal class PhotoEyes {
+    val small = Eyes.Holder()
+
     private val faces: FaceDetector by lazy {
         FaceDetection.getClient(
             FaceDetectorOptions.Builder()
@@ -54,6 +57,7 @@ internal class PhotoEyes {
                 }
             }
             out["labels"] = seen { labels.process(image).await().take(14).associate { it.text to it.confidence.toDouble() } }
+            small.use { runCatching { it.see(bitmap) }.getOrNull() }?.let { out["like"] = it }
             return out
         } finally {
             bitmap.recycle()
@@ -72,6 +76,7 @@ internal class PhotoEyes {
     fun close() {
         runCatching { faces.close() }
         runCatching { labels.close() }
+        small.close()
     }
 
     companion object {

@@ -24,7 +24,7 @@ NEW_EVERY = 8
 CLOSE = 1.0                                     # what being like the places they liked adds, against the tastes themselves
 
 WEIGHT = {
-    "said": 5.0, "stayed": 3.0, "added": 2.0, "saved": 2.0, "useful": 2.0, "chose": 1.0, "asked": 0.7, "opened": 0.3,
+    "said": 5.0, "stayed": 3.0, "added": 2.0, "saved": 2.0, "useful": 2.0, "showed": 1.5, "chose": 1.0, "asked": 0.7, "opened": 0.3,
     "not_my_kind": -3.0, "skipped": -1.0, "took_out": -1.0, "dismissed": -0.5,
 }
 

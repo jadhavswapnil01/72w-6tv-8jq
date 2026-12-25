@@ -45,10 +45,37 @@ const _papers = {
   'Menu',
 };
 
+/// What each kind is worth where something is asked for.
+const _worth = <Role, Map<Kind, double>>{
+  Role.wide: {
+    Kind.view: 1, Kind.water: 1, Kind.waterfall: 1, Kind.sunset: 1, Kind.monument: 1, Kind.temple: 1, Kind.night: 0.9, //
+    Kind.street: 0.5, Kind.boat: 0.5, Kind.flower: 0.3, Kind.crowd: 0.3, Kind.market: 0.3, Kind.road: 0.25, Kind.train: 0.2,
+  },
+  Role.person: {Kind.people: 1, Kind.crowd: 0.6},
+  Role.food: {Kind.food: 1, Kind.drink: 0.9, Kind.market: 0.2},
+  Role.road: {Kind.train: 1, Kind.road: 1, Kind.boat: 0.9, Kind.street: 0.3},
+  Role.detail: {
+    Kind.flower: 1,
+    Kind.craft: 1,
+    Kind.animal: 0.9,
+    Kind.food: 0.6,
+    Kind.drink: 0.6,
+    Kind.market: 0.5,
+    Kind.sign: 0.4,
+    Kind.temple: 0.15,
+  },
+};
+
+double _of(Map<Kind, double> k, Role role) => _worth[role]!.entries.fold(0.0, (s, e) => s + e.value * (k[e.key] ?? 0));
+
 double _most(Map<String, double>? l, Set<String> of) => l == null ? 0 : of.fold(0.0, (a, k) => math.max(a, l[k] ?? 0));
 double _ramp(double v, double from, double to) => ((v - from) / (to - from)).clamp(0.0, 1.0);
 
-bool paper(PhotoFacts p) => _most(p.seen?.labels, _papers) > 0.62;
+/// Two models look for them. One is enough, unless the other is sure that it is something else.
+bool paper(PhotoFacts p) {
+  final k = p.seen?.kinds, sure = k == null ? null : (k[Kind.paper] ?? 0) + (k[Kind.screen] ?? 0);
+  return (sure ?? 0) > 0.5 || (_most(p.seen?.labels, _papers) > 0.62 && (sure ?? 1) > 0.04);
+}
 
 /// From 0 to 1, whatever it shows. [why] gathers what speaks for it, in words for the traveller.
 double quality(PhotoFacts p, [List<String>? why]) {
@@ -93,7 +120,7 @@ double quality(PhotoFacts p, [List<String>? why]) {
 
 /// How much it shows what the place asks for, from 0 (something else) over 0.5 (cannot tell) to 1.
 double shows(PhotoFacts p, Role role) {
-  final s = p.seen, l = s?.labels, faces = s?.faces;
+  final s = p.seen, l = s?.labels, faces = s?.faces, k = s?.kinds;
   if (role == Role.any) return 0.75;
   if (l == null || faces == null) {
     // Not looked at yet: only what the file itself says.
@@ -106,18 +133,24 @@ double shows(PhotoFacts p, Role role) {
   final face = p.largestFace?.height ?? 0, big = faces.where((f) => f.height > 0.08).length;
   switch (role) {
     case Role.wide:
+      final near = _ramp(face, 0.08, 0.25) * 0.85;
+      if (k != null) return (_of(k, role) + 0.05 - near).clamp(0.0, 1.0);
       final sight = math.max(_most(l, _views), _most(l, _built));
-      return (sight * 0.95 + 0.12 - _ramp(face, 0.08, 0.25) * 0.85 - _most(l, _dishes) * 0.5).clamp(0.0, 1.0);
+      return (sight * 0.95 + 0.12 - near - _most(l, _dishes) * 0.5).clamp(0.0, 1.0);
     case Role.person:
-      if (big == 0) return math.max(l['Person'] ?? 0, l['Crowd'] ?? 0) * 0.45;
+      // From behind or far away.
+      if (big == 0) return k != null ? _of(k, role) * 0.5 : math.max(l['Person'] ?? 0, l['Crowd'] ?? 0) * 0.45;
       // Someone in a place, not only a face.
       return (0.72 + 0.28 * (1 - _ramp((face - 0.24).abs(), 0.05, 0.45))).clamp(0.0, 1.0);
     case Role.food:
-      return (_most(l, _dishes) * 1.05 - _ramp(face, 0.1, 0.3) * 0.6).clamp(0.0, 1.0);
+      return ((k != null ? _of(k, role) : _most(l, _dishes) * 1.05) - _ramp(face, 0.1, 0.3) * 0.6).clamp(0.0, 1.0);
     case Role.road:
-      return (_most(l, _moving) - _ramp(face, 0.15, 0.4) * 0.4).clamp(0.0, 1.0);
+      return ((k != null ? _of(k, role) : _most(l, _moving)) - _ramp(face, 0.15, 0.4) * 0.4).clamp(0.0, 1.0);
     case Role.detail:
-      return (math.max(_most(l, _small), _most(l, _dishes) * 0.7) + 0.05 - _ramp(face, 0.08, 0.25) * 0.8).clamp(0.0, 1.0);
+      return ((k != null ? _of(k, role) : math.max(_most(l, _small), _most(l, _dishes) * 0.7) + 0.05) - _ramp(face, 0.08, 0.25) * 0.8).clamp(
+        0.0,
+        1.0,
+      );
     case Role.any:
       return 0.75;
   }

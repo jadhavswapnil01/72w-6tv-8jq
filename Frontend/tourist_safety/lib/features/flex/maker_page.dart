@@ -207,11 +207,6 @@ class _MakerPageState extends State<MakerPage> with TickerProviderStateMixin {
   Future<void> _change(int slot) async {
     unawaited(HapticFeedback.selectionClick());
     final t = _t;
-    if (_m.stage == MakerStage.asking) {
-      final got = await _m.pick(most: 1);
-      if (got.isNotEmpty) _m.put(t, slot, got.first);
-      return;
-    }
     final to = await showPhotoSheet(context, _m, t, slot);
     if (to == null || !mounted) return;
     setState(() => _changedOne = true);
@@ -303,7 +298,7 @@ class _MakerPageState extends State<MakerPage> with TickerProviderStateMixin {
     if (path == null || !mounted) return;
     try {
       if (await Media.keep(path, p.basename(path), _mime(path))) {
-        unawaited(_m.went(t));
+        unawaited(_m.went([t]));
         if (mounted) AppFeedback.show(context, 'Saved in your gallery, folder Saarthi', kind: FeedbackKind.success);
         return;
       }
@@ -318,7 +313,7 @@ class _MakerPageState extends State<MakerPage> with TickerProviderStateMixin {
     final t = _t, path = await _make();
     if (path == null || !mounted) return;
     final went = await showOutSheet(context, path, _mime(path), onSave: _save);
-    if (went) unawaited(_m.went(t));
+    if (went) unawaited(_m.went([t]));
   }
 
   // ------------------------------------------------------------------------------------------------------------------------------------
@@ -458,6 +453,7 @@ class _MakerPageState extends State<MakerPage> with TickerProviderStateMixin {
                     fit: StackFit.expand,
                     children: [
                       SceneView(s, _m.assets, clock: here && (_clock.isAnimating || _clock.value > 0) ? _clock : null, radius: 18),
+                      if (here && !_clock.isAnimating && _making == null) ..._stockMarks(t, s, box.biggest),
                       if (here && film && _making == null) _player(),
                       if (here && _making != null) _progress(film),
                     ],
@@ -469,6 +465,28 @@ class _MakerPageState extends State<MakerPage> with TickerProviderStateMixin {
         ),
       ),
     );
+  }
+
+  /// Says of a free photo that it is not theirs. Only here: the picture they share is their own to explain.
+  Iterable<Widget> _stockMarks(Template t, Scene s, Size size) sync* {
+    final free = {
+          for (final p in _m.picksOf(t))
+            if (p?.photo.stock != null) '${p!.photo.id}',
+        },
+        part = size.width / s.shape.width;
+    if (free.isEmpty) return;
+    for (final l in s.layers) {
+      if (s.rest < l.from || s.rest >= l.until) continue;
+      for (final (p, shift) in l.photos) {
+        if (!free.remove(p.image)) continue;
+        final at = p.box.shift(shift);
+        yield Positioned(
+          left: at.left.clamp(0, s.shape.width) * part + 8,
+          top: at.top.clamp(0, s.shape.height) * part + 8,
+          child: const IgnorePointer(child: StockMark()),
+        );
+      }
+    }
   }
 
   Widget _player() => AnimatedBuilder(

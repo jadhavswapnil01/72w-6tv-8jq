@@ -98,6 +98,21 @@ class AskPhotos extends StatelessWidget {
   );
 }
 
+/// On a photo that is not theirs, while they work on it.
+class StockMark extends StatelessWidget {
+  const StockMark({super.key});
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+    decoration: const BoxDecoration(color: Color(0xCC14181D), borderRadius: AppRadii.pillAll),
+    child: const Text(
+      'Stock photo',
+      style: TextStyle(fontSize: 11, height: 1.2, fontWeight: FontWeight.w600, color: Colors.white),
+    ),
+  );
+}
+
 /// Small signs with a word under each.
 class ToolRow extends StatelessWidget {
   const ToolRow({super.key, required this.tools, this.on = true, this.before});

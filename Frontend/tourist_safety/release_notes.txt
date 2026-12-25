@@ -5,5 +5,6 @@ Show your trip :: Fourteen templates put your photos, map and numbers together, 
 Just ask :: "A 15 second film of today, no faces": Saarthi understands, and asks how long you can wait :: chat
 Trip book :: A page for each day with your photos, a map and your own words. Share it as a PDF, print it or save it :: offline
 Photo ideas :: For every stop: what to photograph, from where and in which light, with a camera that shows the outline :: map
-The right photo :: Saarthi finds sharp ones with open eyes and good light. Tap one to see why, or to change it :: group
+The right photo :: Saarthi sees what is on your photos and takes sharp ones with open eyes and good light. Tap one to change it :: group
+No photo of a place? :: Tap the empty spot: put a map there, or choose a free photo :: map
 Only yours :: Photos stay on your phone, and no place, time or camera is inside the file you share :: shield

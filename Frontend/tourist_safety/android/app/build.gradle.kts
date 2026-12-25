@@ -132,6 +132,14 @@ kotlin {
     }
 }
 
+// What no phone can use stays out of the release: x86_64 is only there for emulators (a release has no Flutter engine for it), and
+// the models need a 64-bit phone.
+androidComponents {
+    onVariants(selector().withBuildType("release")) {
+        it.packaging.jniLibs.excludes.addAll("lib/x86_64/**", "lib/armeabi-v7a/libonnxruntime*.so")
+    }
+}
+
 flutter {
     source = "../.."
 }

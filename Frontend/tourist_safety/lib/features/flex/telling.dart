@@ -141,6 +141,9 @@ class Telling {
     ],
   );
 
+  /// One place of it.
+  Telling only(Halt h) => Telling(title: h.name, trip: trip, from: h.at ?? from, until: h.until ?? h.at ?? until, halts: [h]);
+
   final String title;
   final String? trip;
   final DateTime? from, until;

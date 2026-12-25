@@ -55,6 +55,9 @@ internal class MediaChannel(private val context: Context, messenger: BinaryMesse
                 PhotoShelf.picture(context, Uri.parse(text("uri")), film, int("side"), call.argument<Number>("at")?.toLong() ?: 0)
             }
             "look" -> withContext(Dispatchers.Default) { eyes.look(context, Uri.parse(text("uri")), film, call.argument<Number>("at")?.toLong() ?: 0) }
+            "eyes.open" -> withContext(Dispatchers.IO) { eyes.small.open(text("path")) }
+            "eyes.read" -> withContext(Dispatchers.Default) { eyes.small.use { it.read(call.argument<LongArray>("ids")!!) } }
+            "eyes.close" -> withContext(Dispatchers.IO) { eyes.small.close() }.let { null }
             "jpeg" -> withContext(Dispatchers.IO) { MediaOut.jpeg(call.argument<ByteArray>("pixels")!!, int("width"), int("height"), text("path"), int("quality")) }.let { null }
             "keep" -> withContext(Dispatchers.IO) { MediaOut.keep(context, text("path"), text("name"), text("mime")) }
             "print" -> activity?.let { PrintOut.open(it, text("path"), text("name"), int("pages")) } ?: false

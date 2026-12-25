@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:iconsax/iconsax.dart';
@@ -5,8 +7,10 @@ import 'package:saarthi_core/saarthi_core.dart';
 
 import '../../app/routes.dart';
 import '../../app/theme/tokens.dart';
+import '../../core/net/wifi_only.dart';
 import '../../utils/app_colors.dart';
 import '../ai/ui/model_hub_logic.dart' show sizeLabel;
+import '../flex/small_eyes.dart';
 import 'settings_device.dart';
 import 'settings_page.dart';
 import 'storage_usage.dart';
@@ -249,12 +253,52 @@ class _StorageSettingsScreenState extends State<StorageSettingsScreen> {
                         await widget.device.setWifiOnlyDownloads(on);
                       },
               ),
+              const _PhotoEyes(),
             ],
           ),
         ],
       ],
     );
   }
+}
+
+/// The small model that knows a dish from a fort: whether it is wanted, and how far it is.
+class _PhotoEyes extends StatefulWidget {
+  const _PhotoEyes();
+
+  @override
+  State<_PhotoEyes> createState() => _PhotoEyesState();
+}
+
+class _PhotoEyesState extends State<_PhotoEyes> {
+  @override
+  void initState() {
+    super.initState();
+    unawaited(SmallEyes.instance.known());
+  }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: SmallEyes.instance.state,
+    builder: (context, s, _) => SwitchListTile(
+      key: const ValueKey('photo-eyes-switch'),
+      secondary: const SettingsIcon(Iconsax.gallery_tick),
+      title: const Text('Smarter photo choice'),
+      subtitle: Text(switch (s.phase) {
+        EyesPhase.off =>
+          'Tells food, forts and tickets apart. ${sizeLabel(SmallEyes.bytes)}',
+        EyesPhase.absent =>
+          'Loads with your first story. ${sizeLabel(SmallEyes.bytes)}',
+        EyesPhase.waiting => WifiOnly.waiting,
+        EyesPhase.loading => 'Loading, ${(s.progress * 100).round()}%',
+        EyesPhase.ready => 'On this phone. Your photos never leave it',
+        EyesPhase.failed =>
+          'Did not load. It is tried again with your next story',
+      }),
+      value: s.phase != EyesPhase.off,
+      onChanged: (on) => unawaited(SmallEyes.instance.turn(on)),
+    ),
+  );
 }
 
 /// A button under a row's description. [flush]: a text button's label lines up with the text above.
