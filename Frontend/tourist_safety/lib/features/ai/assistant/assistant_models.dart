@@ -60,8 +60,9 @@ class AssistantMessage extends ChangeNotifier {
   /// Buttons offered with the answer (call, directions, add to trip...).
   List<ChatAction> actions;
 
-  /// How many of them came before the first word: the buttons for an emergency. They stand above it.
-  int urgent = 0;
+  /// How many of them came before the first word: the buttons for an emergency. They stand above it, also
+  /// when the chat is opened again.
+  late int urgent = actions.takeWhile((a) => urgentButtons.any(a.same)).length;
 
   /// When all the words were there and the cards came, if that was just now: they build themselves under them.
   DateTime? builtAt;

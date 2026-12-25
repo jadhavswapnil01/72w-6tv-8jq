@@ -247,6 +247,23 @@ double nameScore(String name, String place) {
   return (strong.isEmpty ? 0.4 : 0.8) * cover;
 }
 
+/// The place of the guides on the phone whose whole name stands in [said] ("tell me about Shaniwar Wada"), the longest name first.
+GuidePlace? placeSaid(List<CityPack> packs, String said) {
+  final text = ' ${_norm(said)} ';
+  GuidePlace? best;
+  var most = 0;
+  for (final p in packs) {
+    for (final pl in p.places) {
+      final name = _norm(pl.name);
+      if (name.length <= most || !text.contains(' $name ')) continue;
+      if (name.split(' ').every((w) => _generic.contains(w) || w.length < 3)) continue;
+      best = (pack: p, place: pl, km: null);
+      most = name.length;
+    }
+  }
+  return best;
+}
+
 /// A guide-worthy place named [name] in the city guides on the phone, the one in the city the traveller
 /// is in first; with no name, the nearest within [withinKm] of [at].
 GuidePlace? guidePlace(

@@ -7,8 +7,10 @@ import 'package:saarthi_core/saarthi_core.dart';
 
 import '../../app/routes.dart';
 import '../../app/theme/tokens.dart';
+import '../../core/net/small_file.dart';
 import '../../core/net/wifi_only.dart';
 import '../../utils/app_colors.dart';
+import '../ai/reader/phone_reader.dart';
 import '../ai/ui/model_hub_logic.dart' show sizeLabel;
 import '../flex/small_eyes.dart';
 import 'settings_device.dart';
@@ -253,7 +255,18 @@ class _StorageSettingsScreenState extends State<StorageSettingsScreen> {
                         await widget.device.setWifiOnlyDownloads(on);
                       },
               ),
-              const _PhotoEyes(),
+              _SmallModel(
+                key: const ValueKey('photo-eyes-switch'),
+                file: SmallEyes.instance.file,
+                icon: Iconsax.gallery_tick,
+                title: 'Smarter photo choice',
+                does: 'Tells food, forts and tickets apart.',
+                comes: 'Loads with your first story.',
+                here: 'On this phone. Your photos never leave it',
+                bytes: SmallEyes.bytes,
+                turn: SmallEyes.instance.turn,
+              ),
+              const _MessageReader(),
             ],
           ),
         ],
@@ -262,42 +275,89 @@ class _StorageSettingsScreenState extends State<StorageSettingsScreen> {
   }
 }
 
-/// The small model that knows a dish from a fort: whether it is wanted, and how far it is.
-class _PhotoEyes extends StatefulWidget {
-  const _PhotoEyes();
+/// A small model that loads by itself: whether it is wanted, and how far it is.
+class _SmallModel extends StatefulWidget {
+  const _SmallModel({
+    super.key,
+    required this.file,
+    required this.icon,
+    required this.title,
+    required this.does,
+    required this.comes,
+    required this.here,
+    required this.bytes,
+    required this.turn,
+  });
+
+  final SmallFile file;
+  final IconData icon;
+
+  /// [does]: what it is good for; [comes]: when it loads; [here]: once it is on the phone.
+  final String title, does, comes, here;
+  final int? bytes;
+  final Future<void> Function(bool on) turn;
 
   @override
-  State<_PhotoEyes> createState() => _PhotoEyesState();
+  State<_SmallModel> createState() => _SmallModelState();
 }
 
-class _PhotoEyesState extends State<_PhotoEyes> {
+class _SmallModelState extends State<_SmallModel> {
   @override
   void initState() {
     super.initState();
-    unawaited(SmallEyes.instance.known());
+    unawaited(widget.file.known());
   }
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: SmallEyes.instance.state,
-    builder: (context, s, _) => SwitchListTile(
-      key: const ValueKey('photo-eyes-switch'),
-      secondary: const SettingsIcon(Iconsax.gallery_tick),
-      title: const Text('Smarter photo choice'),
-      subtitle: Text(switch (s.phase) {
-        EyesPhase.off =>
-          'Tells food, forts and tickets apart. ${sizeLabel(SmallEyes.bytes)}',
-        EyesPhase.absent =>
-          'Loads with your first story. ${sizeLabel(SmallEyes.bytes)}',
-        EyesPhase.waiting => WifiOnly.waiting,
-        EyesPhase.loading => 'Loading, ${(s.progress * 100).round()}%',
-        EyesPhase.ready => 'On this phone. Your photos never leave it',
-        EyesPhase.failed =>
-          'Did not load. It is tried again with your next story',
-      }),
-      value: s.phase != EyesPhase.off,
-      onChanged: (on) => unawaited(SmallEyes.instance.turn(on)),
-    ),
+    valueListenable: widget.file.state,
+    builder: (context, s, _) {
+      final size = widget.bytes == null ? '' : ' ${sizeLabel(widget.bytes!)}';
+      return SwitchListTile(
+        secondary: SettingsIcon(widget.icon),
+        title: Text(widget.title),
+        subtitle: Text(switch (s.phase) {
+          SmallPhase.off => '${widget.does}$size',
+          SmallPhase.absent => '${widget.comes}$size',
+          SmallPhase.waiting => WifiOnly.waiting,
+          SmallPhase.loading => 'Loading, ${(s.progress * 100).round()}%',
+          SmallPhase.ready => widget.here,
+          SmallPhase.failed => 'Did not load. It is tried again by itself',
+        }),
+        value: s.phase != SmallPhase.off,
+        onChanged: (on) => unawaited(widget.turn(on)),
+      );
+    },
+  );
+}
+
+/// The Reader for messages: only where the server has one for them, or it is on the phone.
+class _MessageReader extends StatefulWidget {
+  const _MessageReader();
+
+  @override
+  State<_MessageReader> createState() => _MessageReaderState();
+}
+
+class _MessageReaderState extends State<_MessageReader> {
+  late final Future<bool> _there = PhoneReader.instance.offered();
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+    future: _there,
+    builder: (context, s) => s.data != true
+        ? const SizedBox.shrink()
+        : _SmallModel(
+            key: const ValueKey('phone-reader-switch'),
+            file: PhoneReader.instance.file,
+            icon: Iconsax.message_question,
+            title: 'Understands you offline',
+            does: 'Help, trip and safety questions without internet.',
+            comes: 'Loads on Wi-Fi when you travel.',
+            here: 'On this phone, in every language Saarthi speaks',
+            bytes: PhoneReader.instance.bytes,
+            turn: PhoneReader.instance.turn,
+          ),
   );
 }
 

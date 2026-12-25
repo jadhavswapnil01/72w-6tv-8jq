@@ -207,6 +207,9 @@ def bundle() -> None:
             packs[job] = json.loads(card.read_text(encoding="utf-8"))
             if not better(job, packs[job]["scores"]):
                 raise SystemExit(f"{job} {packs[job]['version']} answers no better than what the server has: no archive made")
+    phone = OUT / "pack" / "reader-phone" / "card.json"             # measured against the full one when it was made (phone.py)
+    if phone.is_file():
+        packs["reader-phone"] = json.loads(phone.read_text(encoding="utf-8"))
     if not packs:
         raise SystemExit("nothing is packed yet")
     with tarfile.open(out, "w") as t:

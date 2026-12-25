@@ -8,9 +8,6 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import java.nio.LongBuffer
-import java.util.concurrent.locks.ReentrantReadWriteLock
-import kotlin.concurrent.read
-import kotlin.concurrent.write
 import kotlin.math.sqrt
 
 /**
@@ -53,29 +50,6 @@ internal class Eyes private constructor(private val env: OrtEnvironment, private
     private fun floats(n: Int): FloatBuffer = ByteBuffer.allocateDirect(4 * n).order(ByteOrder.nativeOrder()).asFloatBuffer()
 
     override fun close() = session.close()
-
-    /** The one that is open, or none. It is only closed when nobody looks through it any more. */
-    class Holder {
-        private val door = ReentrantReadWriteLock()
-        private var eyes: Eyes? = null
-        private var file: String? = null
-
-        fun open(path: String): Boolean = door.write {
-            if (eyes == null || file != path) {
-                eyes?.close()
-                eyes = Eyes.open(path)
-                file = path
-            }
-            eyes != null
-        }
-
-        fun <T> use(ask: (Eyes) -> T): T? = door.read { eyes?.let(ask) }
-
-        fun close() = door.write {
-            eyes?.close()
-            eyes = null
-        }
-    }
 
     companion object {
         const val SIDE = 224

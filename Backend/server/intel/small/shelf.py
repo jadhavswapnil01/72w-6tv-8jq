@@ -146,7 +146,7 @@ def model(w: Weights, onnx: str, tokenizer: str = "tokenizer.json", wanted: Opti
 
 
 # ---- our own: taught on our own computer (training/), brought to the server as a pack --------------------------------
-OWN = ("reader", "checker")
+OWN = ("reader", "checker", "reader-phone")
 
 
 def _own(job: str) -> Path:
@@ -155,6 +155,18 @@ def _own(job: str) -> Path:
 
 def has_own(job: str) -> bool:
     return (_own(job) / "card.json").is_file()
+
+
+def card(job: str) -> Optional[dict]:
+    """What is written about our own model for [job], or None when there is none."""
+    try:
+        return json.loads((_own(job) / "card.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def own_file(job: str) -> Path:
+    return _own(job) / "model.onnx"
 
 
 def own_pack(job: str, memory_mb: int) -> Path:
@@ -174,12 +186,12 @@ def own_pack(job: str, memory_mb: int) -> Path:
 
 def _own_state(job: str) -> dict:
     out = {"name": f"saarthi-{job}", "loaded": job in _loaded(), "does": {"reader": "What a message asks for, and what it says", "checker":
-           "Finds words of an answer that its facts do not support"}[job], "licence": "ours", "ready": has_own(job), "mb": 0}
+           "Finds words of an answer that its facts do not support", "reader-phone": "The Reader for phones without internet. They load it from here"}[job],
+           "licence": "ours", "ready": has_own(job), "mb": 0}
     if out["ready"]:
-        try:
-            card = json.loads((_own(job) / "card.json").read_text(encoding="utf-8"))
-            out |= {"mb": card.get("mb", 0), "version": card.get("version"), "licence": card.get("base") or "ours"}
-        except (OSError, ValueError):
+        if about := card(job):
+            out |= {"mb": about.get("mb", 0), "version": about.get("version"), "licence": about.get("base") or "ours"}
+        else:
             out["ready"] = False
     return out
 

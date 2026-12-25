@@ -14,6 +14,7 @@ import '../models/model_entry.dart';
 import '../models/model_presets.dart';
 import '../rag/city_guides_service.dart';
 import '../rag/kb_chunker.dart';
+import '../reader/phone_reader.dart';
 import 'assistant_language.dart';
 import 'assistant_prompt.dart';
 import 'assistant_router.dart';
@@ -342,6 +343,7 @@ class LocalAssistant implements LocalBackend {
         ? AssistantTools.pick(
             retrievalQuery(question, history),
             compact: contextFor(entry) < 4096,
+            asked: (await PhoneReader.instance.read(question))?.what,
           )
         : null;
     if (offered != null) {

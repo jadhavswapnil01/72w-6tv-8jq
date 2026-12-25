@@ -696,9 +696,19 @@ moves, DateTime nowIndia)`; `DateTime indiaNow([DateTime? device])`.
 
 - [x] Tests: `the six journeys give the same phase as the server`; `a phone set to London time gives the same day plan`
   (review focus 5); `no fixes: from plan and clock, marked unsure`.
-- [ ] The Reader on the phone (int8, only the letters of Indian languages and English kept) with the same test messages as on
+- [x] The Reader on the phone (int8, only the letters of Indian languages and English kept) with the same test messages as on
   the server; photos: kind of picture and monument by the Eyes model. Newer phones may use ML Kit Decisions; it is never
   needed. Test: `phone and server agree on 95 of 100 messages`.
+  Built as `training/phone.py`: 46,359 of 256,000 word pieces kept, weights in blocks of 8 and 4 bits (shrinking the usual
+  way lost 8 of 23 danger messages), 57 MB instead of 270. It answers like the server's in 98 of 100 of the 418 messages
+  written by hand, sees 24 of 26 dangers with 1 false alarm in 27, 19 ms on two laptop threads (a phone is not measured yet).
+  App: `features/ai/reader/` cuts the text into the same pieces (422 of 422) and runs it with the engine the picture model
+  already brought; it loads by itself on Wi-Fi for people with a trip or a guide on the phone (`GET /models/small/reader`,
+  behind the switch `own_reader`), and has a row in Settings > Storage. Pictures: decided in 10.5 (TinyCLIP, 24 MB).
+  What the phone answers itself without internet and without a big model (`assistant/alone.dart`): danger (112, SOS, nearest
+  police and hospital), help nearby, the trip, safety here, and the closest passages of the guide; by the Reader where it is,
+  else by the words of the near list and of an emergency. "Open SOS" and "Call 112" stand under a message that sounds like
+  danger at once, also while the server is still writing. The offline model gets the right tools for questions in Indian languages.
 - [x] Small helpers download by themselves with a checksum and are listed in Settings: built with the picture model of 10.5.
   Dates and times without internet: `lib/features/reminders/when_said.dart`, **by rules and not by ML Kit entity reading**
   (it knows no Indian language, is a beta and adds up to 5.6 MB:

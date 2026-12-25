@@ -195,8 +195,10 @@ class ToolHost {
   static Future<TripView?> _trip() => TripApi.instance.kept();
 
   static Future<LatLng?> _position() async {
-    final at = (await CityContext.instance.current()).at;
-    return at == null ? null : (lat: at.lat, lng: at.lon);
+    final at = (await CityContext.instance.current(refresh: true)).at;
+    // Where they were hours ago is not near them.
+    if (at == null || DateTime.now().millisecondsSinceEpoch - at.atMs > const Duration(hours: 1).inMilliseconds) return null;
+    return (lat: at.lat, lng: at.lon);
   }
 
   static Future<List<CityPack>> _packs() => CityPacks.instance.onPhone();
@@ -583,12 +585,24 @@ class AssistantTools {
     (RegExp(r'\btime\b|\bdate\b|\bday\b|open now|closing|hours'), [_dateTime]),
   ];
 
+  /// What our own Reader calls the question (features/ai/reader): the words above know English only.
+  static const _asked = <String, List<Tool>>{
+    'near': [_findHelp, _placesNearby, _directions],
+    'way': [_directions, _placesNearby],
+    'trip': [_myTrip],
+    'plan': [_myTrip],
+    'safety': [_safetyHere],
+    'trouble': [_findHelp, _callEmergency, _shareLocation],
+    'app': [_openScreen],
+    'do': [_reminder, _openScreen, _callContact],
+  };
+
   /// The tools to offer for [text] (the question, with the previous one for a follow-up). [compact] is
-  /// for a model with a small context window.
-  static List<Tool> pick(String text, {bool compact = false}) {
+  /// for a model with a small context window. [asked]: what the Reader is sure is asked.
+  static List<Tool> pick(String text, {bool compact = false, String? asked}) {
     final t = text.toLowerCase();
-    final out = <Tool>[_searchCityGuide];
-    var matched = false;
+    final out = <Tool>[_searchCityGuide, ...?_asked[asked]];
+    var matched = out.length > 1;
     for (final (re, tools) in _wants) {
       if (!re.hasMatch(t)) continue;
       matched = true;

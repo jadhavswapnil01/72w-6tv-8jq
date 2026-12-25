@@ -78,6 +78,9 @@ class ChatAction {
   final Map<String, Object?> params;
   final bool confirm;
 
+  /// It does the very same thing, whoever offered it.
+  bool same(ChatAction a) => kind == a.kind && param('number') == a.param('number');
+
   String? param(String key) {
     final v = params[key];
     return v == null || '$v'.trim().isEmpty ? null : '$v'.trim();
@@ -94,6 +97,12 @@ class ChatAction {
 
 /// What arrives with one online answer besides its text: cards, buttons and follow-up
 /// suggestions. The screen listens and copies them onto the answer as they come.
+/// What stands under a message of somebody in danger, before anything else.
+const urgentButtons = [
+  ChatAction(id: 'sos', kind: 'show_sos', label: 'Open SOS', confirm: false),
+  ChatAction(id: 'call-112', kind: 'call', label: 'Call 112', params: {'number': '112'}),
+];
+
 class RichTurn extends ChangeNotifier {
   RichTurn({this.conversationId});
 
@@ -121,7 +130,7 @@ class RichTurn extends ChangeNotifier {
   }
 
   void addAction(ChatAction a) {
-    if (actions.any((x) => x.id == a.id && x.kind == a.kind)) return;
+    if (actions.any((x) => x.id == a.id && x.kind == a.kind || urgentButtons.any(x.same) && x.same(a))) return;
     actions.add(a);
     notifyListeners();
   }
