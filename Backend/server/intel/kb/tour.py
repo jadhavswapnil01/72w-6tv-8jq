@@ -253,6 +253,26 @@ async def build(s: AsyncSession, p: Place, force: bool = False) -> Optional[dict
     return tour
 
 
+async def fuller(s: AsyncSession, p: Place) -> Place:
+    """The same sight under its other name, when the map has it twice and more is known of that one: right beside it, and told about as
+    "The <name of p> is ..."."""
+    own = _own_words(p.name)
+    if not own or current(p) or p.lat is None:
+        return p
+    beside = (await s.execute(select(Place).where(
+        Place.id != p.id, Place.status == "active", Place.category.in_(TOUR_KINDS), Place.lat.between(p.lat - 0.0015, p.lat + 0.0015),
+        Place.lng.between(p.lng - 0.0015, p.lng + 0.0015)).limit(30))).scalars().all()
+
+    def told(o: Place) -> bool:
+        said = re.split(r"\b(?:is|was|are)\b", (o.summary or "")[:160].lower(), maxsplit=1)
+        return len(said) == 2 and all(re.search(rf"\b{re.escape(w)}", said[0]) for w in own)
+    return max((o for o in beside if told(o) and len(o.summary or "") > len(p.summary or "")), key=lambda o: len(o.summary), default=p)
+
+
+def _own_words(name: str) -> list[str]:
+    return [w for w in re.findall(r"[a-z]{4,}", (name or "").lower()) if w not in GENERIC]
+
+
 async def warm(s: AsyncSession, city: City, limit: int = 3) -> dict:
     """Tours for the city's most visited guide-worthy places, a few per knowledge-base step."""
     places = list((await s.execute(select(Place).where(Place.city_id == city.id, Place.status == "active",

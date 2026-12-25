@@ -1231,14 +1231,29 @@ async def t_trip_change(ctx: Ctx, summary: str, changes: Optional[list] = None, 
     return {k: v for k, v in out.items() if v}
 
 
-async def t_start_tour(ctx: Ctx, place: str, city: Optional[str] = None) -> dict:
+async def _sight_here(ctx: Ctx, said: str) -> Optional[Place]:
+    """The sight they stand at: of several the one they name, else the nearest."""
+    from ..kb import tour
+    from .cards import named
+    if ctx.lat is None:
+        return None
+    near = (await ctx.s.execute(select(Place).where(
+        Place.status == "active", Place.category.in_(tour.TOUR_KINDS), Place.lat.between(ctx.lat - 0.008, ctx.lat + 0.008),
+        Place.lng.between(ctx.lng - 0.008, ctx.lng + 0.008)).limit(60))).scalars().all()
+    near = sorted((p for p in near if km(ctx.lat, ctx.lng, p.lat, p.lng) <= 0.7), key=lambda p: km(ctx.lat, ctx.lng, p.lat, p.lng))
+    return next((p for p in near if named(p.name, said)), near[0] if near and km(ctx.lat, ctx.lng, near[0].lat, near[0].lng) <= 0.25 else None)
+
+
+async def t_start_tour(ctx: Ctx, place: str = "", city: Optional[str] = None, here: bool = False) -> dict:
     from ..kb import tour
     c = await find_city(ctx, city) if city else ctx.city
-    p = await find_place(ctx, place, c) or (await find_place(ctx, place) if c else None)
+    p = await _sight_here(ctx, place) if here else None
+    p = p or await find_place(ctx, place, c) or (await find_place(ctx, place) if c else None)
     if p is None:
         return {"error": f"{place} is not in Saarthi's guide."}
     if not tour.is_tour_place(p):
         return {"error": f"{p.name} is a {p.category}; tours are for sights, museums and heritage places."}
+    p = await tour.fuller(ctx.s, p)
     t = tour.current(p)
     ctx.add_block(blocks.tour_card(p, t))
     if t is None:

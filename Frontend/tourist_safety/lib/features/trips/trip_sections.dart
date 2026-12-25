@@ -202,6 +202,7 @@ TripSections sectionsOf(List<TripItem> items, DateTime now, {MeState? me}) {
 
 bool _gotOff(TripItem ride, MeState me) {
   if (me.leg?.item == ride.id) return me.leg!.state == 'arrived';
+  if (me.today.any((d) => d.item == ride.id && d.state == 'done')) return true;
   final to = ride.to, at = me.position;
   return me.phase != MePhase.journey && to != null && to.placed && at != null && at.sure >= 0.5 && distanceKm(at.lat, at.lng, to.lat!, to.lng!) < 25;
 }

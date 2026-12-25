@@ -229,9 +229,10 @@ class ChatCards extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (go != null) part(_NavCard(place: go.place, title: go.title)),
+          // One place, one card: its own when it has something to tell (the way is on it), else the way to it.
+          if (go != null && !(go.card['type'] == 'place_card' && _tells(go.card))) part(_NavCard(place: go.place, title: go.title)),
           for (final c in shown)
-            if (!identical(c, go?.card) || c['type'] != 'place_list' || _maps(c['items']).length > 1)
+            if (!identical(c, go?.card) || (c['type'] == 'place_card' ? _tells(c) : c['type'] != 'place_list' || _maps(c['items']).length > 1))
               part(
                 Padding(
                   padding: const EdgeInsets.only(top: AppSpacing.sm),
@@ -250,6 +251,12 @@ class ChatCards extends StatelessWidget {
       ),
     );
   }
+
+  /// Whether a place's card says more than its name.
+  static bool _tells(Map<String, Object?> c) =>
+      const ['summary', 'hours', 'tickets', 'time_needed', 'best_time', 'how_to_reach'].any((k) => _s(c[k]) != null) ||
+      c['picture'] != null ||
+      const ['facts', 'tips', 'warnings'].any((k) => c[k] is List && (c[k]! as List).isNotEmpty);
 
   /// The place to offer a way to and the card it is on: the first of a list of places, or a single place, unless a route
   /// is already shown. A search for something near says what the first one is.

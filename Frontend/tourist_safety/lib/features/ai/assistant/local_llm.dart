@@ -310,7 +310,7 @@ class LocalAssistant implements LocalBackend {
     final language = replyLanguage ?? AssistantLanguage.detect(question);
     final budget = PromptBudget.forContext(
       entry == null ? 2048 : contextFor(entry),
-      indic: !language.isEnglish && language.code != 'hi-Latn',
+      indic: !language.isEnglish && !language.code.endsWith('-Latn'),
     );
     final where = await CityContext.instance.current();
     // A question about a photo is about the photo: guide passages picked from words like "what is this"

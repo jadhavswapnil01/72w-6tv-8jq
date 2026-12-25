@@ -249,13 +249,18 @@ def sort_key(it: Item) -> tuple:
 
 
 def _after_arrival(items: list[Item]) -> list[Item]:
-    """A stay without a clock is not reached before the journey to it: it stands after the day's last arrival within its town."""
+    """What has no clock is not reached before the journey to it: a stay stands after the day's last arrival within its town, a sight as well,
+    unless the day begins there."""
     from ..cities import km
     out = list(items)
     for it in items:
         sp, d = it.place, day_of(it.start)
-        if it.kind != "stay" or d is None or has_time(it.start) or sp is None or sp.lat is None:
+        if not (it.kind == "stay" or it.sight) or d is None or has_time(it.start) or sp is None or sp.lat is None:
             continue
+        if it.sight:
+            first = next((w for w in out if w.kind == "travel" and has_time(w.start) and at(w.start).date() == d), None)
+            if first and first.origin and first.origin.lat is not None and km(first.origin.lat, first.origin.lng, sp.lat, sp.lng) <= 25:
+                continue
         ways = [w for w in out if w.kind == "travel" and has_time(w.start) and (arrives(w) or at(w.start)).date() == d and w.to is not None
                 and w.to.lat is not None and km(w.to.lat, w.to.lng, sp.lat, sp.lng) <= 25]
         if ways and out.index(ways[-1]) > out.index(it):
