@@ -12,6 +12,7 @@ import '../../utils/app_colors.dart';
 import '../me/me_card.dart' show WayBar;
 import '../me/me_state.dart';
 import '../me/me_words.dart';
+import '../me/timeline.dart' show metres;
 import 'trip_next_up.dart';
 import 'trip_plan.dart';
 import 'trip_sections.dart';
@@ -296,8 +297,10 @@ NowFace faceOf(TripSections s, DateTime now, {MeState? me, bool Function(TripIte
     );
   }
 
-  // What is next today, or free time.
-  if (next != null && n != null && n.today && next.id != s.tonight?.id) {
+  // What is next today, or free time. A sight for any time of these days waits while they are in another part of the country.
+  final far = next != null && n != null && !n.clock && next.isSight && placed(next.spot) && m?.town?.lat != null && m?.town?.lng != null
+      && metres(m!.town!.lat!, m.town!.lng!, next.spot!.lat!, next.spot!.lng!) > 60000;
+  if (next != null && n != null && n.today && !far && next.id != s.tonight?.id) {
     final it = next, away = n.time.difference(now), to = it.kind == ItemKind.travel ? it.from : it.place;
     if (n.clock && away > const Duration(minutes: 100)) {
       return NowFace(
@@ -331,7 +334,7 @@ NowFace faceOf(TripSections s, DateTime now, {MeState? me, bool Function(TripIte
   return NowFace(
     Iconsax.coffee,
     'FREE TIME',
-    'Nothing more today',
+    far ? 'In ${m.town!.name}' : 'Nothing more today',
     line: wake ?? (first == null ? town : 'Next: ${dayText(first.$1)}, ${first.$2.first.label}'),
     hint: s.needsBed ? 'No bed for tonight yet' : null,
     late: s.needsBed,

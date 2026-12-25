@@ -122,13 +122,20 @@ List<(GuideGroup, List<GuideListing>)> arrangeGuides({
   final onPhone = {for (final p in packs) if (p.hasGuide) p.id: p};
   final plan = {for (final (i, p) in planned.indexed) p.cityId: (i, p.reason)};
   final groups = {for (final g in GuideGroup.values) g: <GuideListing>[]};
-  for (final id in {...onPhone.keys, ...rows.keys}) {
+  final ids = {...onPhone.keys, ...rows.keys};
+  double? away(int id) {
+    final lat = (rows[id]?['lat'] as num?)?.toDouble() ?? onPhone[id]?.lat, lng = (rows[id]?['lng'] as num?)?.toDouble() ?? onPhone[id]?.lng;
+    return here == null || lat == null || lng == null ? null : distanceKm(here.$1, here.$2, lat, lng);
+  }
+
+  // A town's guide may reach over the villages around it: they are in one town, the nearest.
+  final around = [
+    for (final id in ids)
+      if (plan[id]?.$2 == 'here' || (here != null && (onPhone[id]?.covers(here.$1, here.$2) ?? false))) id,
+  ]..sort((a, b) => (away(a) ?? double.infinity).compareTo(away(b) ?? double.infinity));
+  for (final id in ids) {
     final (r, pack) = (rows[id], onPhone[id]);
-    final lat = (r?['lat'] as num?)?.toDouble() ?? pack?.lat;
-    final lng = (r?['lng'] as num?)?.toDouble() ?? pack?.lng;
-    final km = here == null || lat == null || lng == null ? null : distanceKm(here.$1, here.$2, lat, lng);
-    final reason = plan[id]?.$2;
-    final isHere = reason == 'here' || (here != null && (pack?.covers(here.$1, here.$2) ?? false));
+    final km = away(id), reason = plan[id]?.$2, isHere = id == around.firstOrNull;
     final legacy = (r?['legacy'] as Map?)?.cast<String, Object?>();
     final item = GuideListing(
       cityId: id,
