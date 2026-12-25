@@ -193,8 +193,8 @@ class _OfflineSetupSheetState extends State<_OfflineSetupSheet> {
     }
     final tier = _tier != null && usable.contains(_tier)
         ? _tier!
-        : usable.contains(ModelTier.moderate)
-            ? ModelTier.moderate
+        : usable.contains(plan.suggested)
+            ? plan.suggested!
             : usable.first;
     final choices = [
       for (final p in plan.listOf(tier))
@@ -209,17 +209,15 @@ class _OfflineSetupSheetState extends State<_OfflineSetupSheet> {
       TierGrid(
         children: [
           for (final t in ModelTier.values)
+            if (plan.pick(t) case final p?)
             TierCard(
               tier: t,
               selected: t == tier,
-              recommended: t == ModelTier.moderate,
+              recommended: t == plan.suggested,
               enabled: usable.contains(t),
-              caption: switch (plan.pick(t)) {
-                null => 'None fits here',
-                final p when ready.contains(p.entry.variantId) => 'Installed',
-                final p when !usable.contains(t) => '${sizeLabel(p.entry.sizeBytes)}, no room',
-                final p => sizeLabel(p.entry.sizeBytes),
-              },
+              caption: ready.contains(p.entry.variantId)
+                  ? 'Installed'
+                  : '${sizeLabel(p.entry.sizeBytes)}${usable.contains(t) ? '' : ', no room'}',
               onTap: () => setState(() {
                 _tier = t;
                 _variant = null;

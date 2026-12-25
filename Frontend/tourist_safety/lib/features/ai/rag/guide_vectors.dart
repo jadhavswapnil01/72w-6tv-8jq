@@ -231,7 +231,7 @@ bool _again(Set<String> a, Set<String> b) {
 }
 
 /// The closest statements of [files] to [question]; what holds [everywhere] may always answer. [only]: the towns they named. [here] and [ahead]: where they are and where their trip goes;
-/// [place]: the sight they named.
+/// [places]: the sight they named; [beside]: whether a statement speaks of something else after all.
 GuideFound closest(
   Float32List question,
   List<GuideVectors> files, {
@@ -239,6 +239,7 @@ GuideFound closest(
   Set<int> here = const {},
   Set<int> ahead = const {},
   Set<int> places = const {},
+  bool Function(String text)? beside,
   int most = 12,
 }) {
   final hits = <GuideNote>[], fits = <String>{};
@@ -250,7 +251,7 @@ GuideFound closest(
     for (var i = 0; i < s.length; i++) {
       final n = f.notes[i], about = n.place != null && places.contains(n.place);
       if (s[i] < (n.asked ? _knowsAsked : about ? _knows : least)) continue;
-      hits.add(n.at(s[i] + near + n.trust * _trust + (about ? 0.05 : 0) - (n.asked ? _asked : 0)));
+      hits.add(n.at(s[i] + near + n.trust * _trust + (about ? 0.05 : 0) - (n.asked ? _asked : 0) - (beside != null && beside(n.text) ? 0.03 : 0)));
       if (s[i] >= (n.asked ? _sureAsked : _sure)) fits.add(n.text);
     }
   }
@@ -412,6 +413,7 @@ class GuideNotes {
     Set<int> here = const {},
     Set<int> ahead = const {},
     Set<int> places = const {},
+    bool Function(String text)? beside,
     int most = 12,
   }) async {
     final all = await files();
@@ -431,6 +433,7 @@ class GuideNotes {
       here: here,
       ahead: ahead,
       places: places,
+      beside: beside,
       most: most,
     );
     debugPrint(

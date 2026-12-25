@@ -13,6 +13,7 @@ import '../models/model_bench.dart';
 import '../models/model_download_manager.dart';
 import '../models/model_entry.dart';
 import '../models/model_presets.dart';
+import '../models/model_profile.dart' show profileOf;
 import '../rag/city_guides_service.dart';
 import '../rag/kb_chunker.dart';
 import '../reader/phone_reader.dart';
@@ -300,6 +301,12 @@ class LocalAssistant implements LocalBackend {
     null => false,
   };
 
+  /// It makes sense of questions in [language]. The smallest ones do so in English only.
+  bool reads(AssistantLanguage language) => switch (ActiveModel.instance.state.value.entry) {
+    final entry? => language.isEnglish || profileOf(entry).hindi > 0,
+    null => false,
+  };
+
   /// It writes soon and fast enough on this phone to be waited for, as measured on its answers here, else by the speed test.
   Future<bool> quick() async {
     final entry = ActiveModel.instance.state.value.entry;
@@ -433,7 +440,11 @@ class LocalAssistant implements LocalBackend {
       system: localSystemPrompt(
         where: where.sentence(),
         notes: notes,
-        languageInstruction: language.instruction,
+        // Asked in Hindi, Hinglish or Marathi, models below two billion understand the question but mix up prices and hours when they
+        // write in it; in English they get them right (measured on 26 December 2026).
+        languageInstruction: language.isEnglish || entry == null || profileOf(entry).hindi >= 2
+            ? language.instruction
+            : 'Answer in English.',
         tools: useTools,
         style: style,
         compact: entry != null && contextFor(entry) < 2048,
@@ -448,7 +459,8 @@ class LocalAssistant implements LocalBackend {
       exact: said.isNotEmpty,
     );
     if (!small || said.isEmpty) {
-      if (fuller) yield '_${byTheModel(language.code, small: false)}_\n\n';
+      // Where no guide speaks of it the line below the answer says whose words these are.
+      if (fuller && said.isNotEmpty) yield '_${byTheModel(language.code, small: false)}_\n\n';
       yield* written;
       return;
     }

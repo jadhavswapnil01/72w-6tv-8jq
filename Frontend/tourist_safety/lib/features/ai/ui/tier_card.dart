@@ -25,7 +25,7 @@ class TierStyle {
 
   static TierStyle of(ModelTier t) => switch (t) {
         ModelTier.fastest => const TierStyle(Iconsax.flash_1, Color(0xFFF59E0B), 4, 1, 'Quick, short answers'),
-        ModelTier.moderate => const TierStyle(Iconsax.speedometer, Color(0xFF10B981), 3, 2, 'Best balance here'),
+        ModelTier.moderate => const TierStyle(Iconsax.speedometer, Color(0xFF10B981), 3, 2, 'Quick and good'),
         ModelTier.accurate => const TierStyle(Iconsax.verify, Color(0xFF3B82F6), 2, 3, 'Better answers, slower'),
         ModelTier.best => const TierStyle(Iconsax.crown_1, Color(0xFF8B5CF6), 1, 4, 'Strongest this phone runs'),
       };

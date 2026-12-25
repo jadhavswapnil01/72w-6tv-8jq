@@ -51,8 +51,9 @@ bool canShorten(String? depth) => depth == 'normal' || depth == 'detailed' || de
 
 /// What the guide on the phone says stands there in its own words. Below it the phone's model can write an answer from it ([fromGuide]), the
 /// guide itself has more to say ([guideGoesOn]), or both.
-const fromGuide = 'guide', guideGoesOn = 'guide-more', guideBoth = 'guide-both';
-bool isOfGuide(String? depth) => depth == fromGuide || depth == guideGoesOn || depth == guideBoth;
+/// Where no guide speaks of it, the model can still say what it was taught ([guideKnowsNot]).
+const fromGuide = 'guide', guideGoesOn = 'guide-more', guideBoth = 'guide-both', guideKnowsNot = 'guide-none';
+bool isOfGuide(String? depth) => depth == fromGuide || depth == guideGoesOn || depth == guideBoth || depth == guideKnowsNot;
 String? ofGuide({required bool model, required bool further}) => model ? (further ? guideBoth : fromGuide) : (further ? guideGoesOn : null);
 
 /// The phone's model wrote it from what it was taught, with nothing of a guide under it.

@@ -1271,3 +1271,39 @@ basics. "What to do" is a wish for ideas by itself or for a place or time; behin
 
 **The safety score without internet** goes on from what the server said last (three hours, ten kilometres) and counts only the
 zones that are different where they are now. Losing the signal makes no place more dangerous, and neither does the night alone.
+
+### 31.1 The models the phone may choose from (26 December 2026)
+
+The engine's catalogue offered some thirty builds, many of them a year old. Sixteen models were tried on a laptop with the engine's own
+runtime, thirteen of them with 53 questions of travellers: 26 the guide's statements answer (asked once as a sure match and once as an unsure one), 10 the
+statements do not answer, 17 about India without any statements. An answer counts when it names what the statement says and nothing else.
+
+| Model | Size | Guide, sure | Guide, unsure | Says it does not know (of 20) | General (of 17) | First word, pieces a second |
+|---|---|---|---|---|---|---|
+| LFM2.5 350M | 248 MB | 19 | 9 | 13 | 6 | 0.5 s, 43 |
+| Qwen3 0.6B, no thinking | 347 MB | 23 | 21 | 17 | 7 | 1.1 s, 23 |
+| **Qwen3.5 0.8B, mixed 4 and 8 bit** | 487 MB | 23 | 19 | 15 | 7 | 0.7 s, 64 |
+| **LFM2.5 1.2B** | 736 MB | 23 | 16 | 16 | 8 | 1.0 s, 38 |
+| Qwen3 1.7B | 977 MB | 23 | 21 | 17 | 9 | 2.3 s, 13 |
+| **MiniCPM 1B** | 1.2 GB | 25 | 25 | 15 | 10 | 2.3 s, 21 |
+| **LFM3 1.7B** | 1.4 GB | 25 | 23 | 18 | 10 | 1.7 s, 17 |
+| **Gemma 4 E2B** | 2.5 GB | 25 | 26 | 20 | 11 | 0.9 s, 20 |
+| *Left out:* Bonsai 1.7B | 766 MB | 22 | 16 | 13 | 8 | 2.6 s, 8 |
+| *Left out:* Qwen2.5 1.5B | 1.6 GB | 24 | 18 | 14 | 8 | 1.9 s, 14 |
+| *Left out:* LFM2.5 2.6B | 1.7 GB | 4 | 1 | 20 | 7 | 11.4 s |
+| *Left out:* SmolLM3 3B | 2.0 GB | 22 | 17 | 18 | 13 | 4.3 s, 7 |
+| *Left out:* Qwen3.5 2B | 2.1 GB | 24 | 20 | 17 | 11 | 2.8 s, 14 |
+
+Out before the last round: Gemma 3 1B (invents most of all), LFM2 700M, LFM2.5 230M. Gemma 4 E4B is too large for that laptop; it is
+offered to phones with 12 GB and more and rated a little above its sister. The numbers stand with each model (`measured_models.dart`), so
+the app chooses by what was measured and not by what a name promises.
+
+- **Levels.** From the strongest a phone can run downwards, each level weaker than the one above and better than the fastest; a level
+  nothing is left for is not shown. Suggested is the strongest that takes at most a third of the memory and writes six pieces a second.
+- **What a small model is not asked.** Without statements the small ones are right in 6 to 10 of 17 questions. So where no guide on the
+  phone speaks of it, the phone says so and "Let the model try" stands below. Jokes and small talk it may do by itself.
+- **Languages.** Asked in Hindi, Hinglish or Marathi with the right statements before them, the models below two billion wrote wrong
+  prices and hours when they answered in that language, and right ones in English (9 to 11 of 12). So they answer in English there. The
+  smallest does not understand such questions and is not asked. The phone's own words, dangers and phrases stay in the language asked.
+- **Licences.** Apache 2.0, and the LFM Open License (free below ten million dollars of yearly revenue). The app points to the makers'
+  files and hands out none itself.

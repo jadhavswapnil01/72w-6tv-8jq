@@ -23,8 +23,8 @@ import 'phrases.dart';
 import 'static_answers.dart';
 
 /// [more]: the guide's own words, from which a model on the phone can write an answer; [sure]: they fit so well that they are one already;
-/// [further]: the guide has more to say about it ([guideGoesOnWith]).
-typedef Alone = ({String text, List<Map<String, Object?>> cards, List<ChatAction> actions, bool more, bool sure, bool further});
+/// [further]: the guide has more to say about it ([guideGoesOnWith]); [nothing]: no guide on the phone speaks of it, a model could only guess.
+typedef Alone = ({String text, List<Map<String, Object?>> cards, List<ChatAction> actions, bool more, bool sure, bool further, bool nothing});
 
 final _around = RegExp(
   r'\b(?:near(?:est|by)?|closest|close by|around (?:here|me)|where (?:can|do) (?:i|we)|where is (?:a|an|the|any)|find (?:me )?an?|paas|nazdeek|kahan|kaha|'
@@ -215,7 +215,7 @@ Future<Alone?> answerAlone(
     if (await _whatIsHere(language, tools) case final here?) return here;
   }
   if (hasModel && quick && !small) return null;
-  return what == null || const {'fact', 'idea', 'plan', 'near', 'way'}.contains(what) ? _guide(said, language, tools, hasModel: hasModel) : null;
+  return what == null || const {'fact', 'idea', 'plan', 'near', 'way'}.contains(what) ? _guide(said, language, tools, hasModel: hasModel, small: small) : null;
 }
 
 /// The first thing to do, in their own script; Hindi has all of it.
@@ -261,6 +261,7 @@ Future<Alone> _urgent(String said, String language, AssistantTools tools) async 
     more: false,
     sure: true,
     further: false,
+    nothing: false,
   );
 }
 
@@ -371,11 +372,12 @@ Future<Alone?> _near(NearKind kind, String language, bool hasModel, AssistantToo
     more: false,
     sure: true,
     further: false,
+    nothing: false,
   );
 }
 
-Alone _only(String text, {bool more = false, bool sure = true, bool further = false, List<Map<String, Object?>> cards = const []}) =>
-    (text: text, cards: cards, actions: const [], more: more, sure: sure, further: further);
+Alone _only(String text, {bool more = false, bool sure = true, bool further = false, bool nothing = false, List<Map<String, Object?>> cards = const []}) =>
+    (text: text, cards: cards, actions: const [], more: more, sure: sure, further: further, nothing: nothing);
 
 /// The steps of the trip [said] asks about: a kind of ride, the hotel, a town of the plan, tomorrow. A wish nothing fits is let go,
 /// the last one first. Steps behind them are never told.
@@ -554,13 +556,21 @@ Future<Alone?> _whatIsHere(String language, AssistantTools tools) async {
     more: false,
     sure: true,
     further: false,
+    nothing: false,
   );
 }
 
 String _fromGuide(String language) => _by(language, '_From the guide on your phone._', '_आपके फ़ोन की गाइड से।_', '_Aapke phone ki guide se._');
 
 /// What the guide on the phone says, in its own words. It is written in English.
-Future<Alone?> _guide(String said, String language, AssistantTools tools, {required bool hasModel}) async {
+Future<Alone?> _guide(String said, String language, AssistantTools tools, {required bool hasModel, required bool small}) async {
+  // Asked 17 general questions, small models had 7 to 13 right and told the rest with the same certainty: they are not asked unless the
+  // traveller wants that.
+  Alone? nothing() => !hasModel
+      ? _only(_notInGuides(language))
+      : small && !_chat.hasMatch(said)
+      ? _only(_notInGuides(language), nothing: true)
+      : null;
   final packs = await tools.host.packs();
   var place = placeSaid(packs, said)?.place;
   if (place == null && _thisPlace.hasMatch(said)) {
@@ -573,7 +583,7 @@ Future<Alone?> _guide(String said, String language, AssistantTools tools, {requi
     // Not close enough to stand there as the answer, it is said that way; more of it, or a model's own answer, is a tap away under it.
     if (found.notes.isNotEmpty) return _said(found, packs, language, tools);
     if (place != null) return _ofPlace(place, said, language, tools);
-    return hasModel ? null : _only(_notInGuides(language));
+    return nothing();
   }
   if (place != null) return _ofPlace(place, said, language, tools);
   final view = await tools.host.trip(), now = tools.host.now();
@@ -593,9 +603,16 @@ Future<Alone?> _guide(String said, String language, AssistantTools tools, {requi
     for (final p in await tools.host.searchGuide(said))
       if (named.isEmpty || named.any(p.startsWith)) p,
   ], towns);
-  if (hits.isEmpty) return null;
+  if (hits.isEmpty) return hasModel ? nothing() : null;
   return _only([...hits, _fromGuide(language)].join('\n\n'));
 }
+
+/// Talk, not a question about the world: nothing to look up.
+final _chat = RegExp(
+  r"\b(?:joke|poem|story|sing|bored|how are you|who are you|your name|what are you|can you (?:help|do)|what can you do|good night|bye|love you|kaise ho|kaisi ho|kya haal|"
+  r"chutkula|kavita|shayari|translate|rewrite|caption|message to|write (?:me )?an?)\b|कैसे हो|कैसी हो|चुटकुला|कविता|शायरी|विनोद",
+  caseSensitive: false,
+);
 
 final _aboutIt = RegExp(r'\b(?:about|tell me|describe|what is|kya hai|bata(?:o|iye)|ke baare)\b|क्या है|बताओ|बताइए|के बारे|माहिती|सांगा', caseSensitive: false);
 

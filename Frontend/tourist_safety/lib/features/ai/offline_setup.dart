@@ -1,7 +1,7 @@
 // FULL REPLACEMENT -> lib/features/ai/offline_setup.dart
 //
 // Changes vs. the old file:
-//  * the starter model is the device's MODERATE tier (server-driven, see planTiers), not a
+//  * the starter model is the tier suggested for the device (server-driven, see planTiers), not a
 //    hard-coded 0.6B list;
 //  * preview() lets the offer dialog show the real model and size before the user agrees;
 //  * start(wifiOnly:) stores the Wi-Fi-only choice made in the dialog (for all downloads);
@@ -63,9 +63,11 @@ ModelEntry? pickStarterModel(
   return allowed.isEmpty ? null : allowed.first;
 }
 
-/// The model offline setup downloads: the Moderate tier, else the Fastest.
-ModelEntry? starterFromPlan(TierPlan plan) =>
-    plan.pick(ModelTier.moderate)?.entry ?? plan.pick(ModelTier.fastest)?.entry;
+/// The model offline setup downloads: the one Saarthi suggests for this phone.
+ModelEntry? starterFromPlan(TierPlan plan) => switch (plan.suggested) {
+  final tier? => plan.pick(tier)?.entry,
+  null => null,
+};
 
 class OfflineSetup {
   OfflineSetup._();

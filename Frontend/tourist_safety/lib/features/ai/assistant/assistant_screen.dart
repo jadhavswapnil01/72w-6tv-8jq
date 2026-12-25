@@ -137,13 +137,17 @@ class _AssistantScreenState extends State<AssistantScreen>
         if (done.card case final card?) _turn?.addCard(card);
         return done.text;
       }
-      final hasModel = await _local.available();
+      final hasModel = await _local.available() && _local.reads(language ?? AssistantLanguage.english);
       final alone = await answerAlone(question, language: code, before: _before(), hasModel: hasModel, small: _local.small, quick: hasModel && !_local.small && await _local.quick());
       if (alone == null) {
         _ofGuide = hasModel ? byModel : null;
         return null;
       }
-      _ofGuide = alone.more ? ofGuide(model: hasModel, further: alone.further) : null;
+      _ofGuide = alone.nothing
+          ? guideKnowsNot
+          : alone.more
+          ? ofGuide(model: hasModel, further: alone.further)
+          : null;
       _judge = alone.more && !alone.sure && hasModel;
       alone.actions.forEach(_turn?.addAction ?? (_) {});
       alone.cards.forEach(_turn?.addCard ?? (_) {});
@@ -877,10 +881,12 @@ class _AssistantScreenState extends State<AssistantScreen>
       if (again == null) answer.depth = turn?.depth;
     } else if (again != null && !answer.failed) {
       // One of the two has been written; the other one can still follow.
-      answer.depth = ofGuide(
-        model: again.want != AnswerWant.more && again.old.depth != guideGoesOn,
-        further: again.want != AnswerWant.further && again.old.depth != fromGuide,
-      );
+      answer.depth = again.old.depth == guideKnowsNot
+          ? byModel
+          : ofGuide(
+              model: again.want != AnswerWant.more && again.old.depth != guideGoesOn,
+              further: again.want != AnswerWant.further && again.old.depth != fromGuide,
+            );
     } else if (_ofGuide != null && !answer.failed) {
       answer.depth = _ofGuide;
     }
@@ -1377,10 +1383,15 @@ class _AssistantScreenState extends State<AssistantScreen>
                               onNotification: _onLength,
                               child: LayoutBuilder(builder: (context, box) => _list(top, box.maxHeight)),
                             ),
+                            // In the middle: the cards have their buttons and ticks at the right edge.
                             Positioned(
-                              right: AppSpacing.md,
+                              left: 0,
+                              right: 0,
                               bottom: AppSpacing.xs,
-                              child: _JumpDown(below: _below, onTap: _jumpDown),
+                              child: Center(
+                                heightFactor: 1,
+                                child: _JumpDown(below: _below, onTap: _jumpDown),
+                              ),
                             ),
                           ],
                         ),
@@ -1974,6 +1985,8 @@ class _Footer extends StatelessWidget {
           if (canSayMore(message.depth)) _LengthChip('More', () => onAgain(AnswerWant.more)),
         ] else if (!ConnectivityService.instance.current.offline)
           _LengthChip('Write a fuller answer', () => onAgain(AnswerWant.more))
+        else if (message.depth == guideKnowsNot)
+          _LengthChip('Let the model try', () => onAgain(AnswerWant.more))
         else ...[
           if (message.depth != guideGoesOn) _LengthChip('Write an answer', () => onAgain(AnswerWant.more)),
           if (message.depth != fromGuide) _LengthChip('More from the guide', () => onAgain(AnswerWant.further)),

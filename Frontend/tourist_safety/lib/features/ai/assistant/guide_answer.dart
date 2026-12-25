@@ -12,7 +12,7 @@ import 'guide_topics.dart' show namesElsewhere, townsSaid;
 /// Null when the guides cannot be searched by meaning on this phone yet.
 Future<GuideFound?> askGuides(String said, ToolHost host, {GuideNotes? notes, int most = 12}) async {
   final packs = await host.packs();
-  final named = {for (final p in townsSaid(packs, said)) p.id};
+  final towns = townsSaid(packs, said), named = {for (final p in towns) p.id};
   final general = notes ?? GuideNotes.instance;
   // "Is alcohol allowed in Gujarat": no guide of it here, but what holds all over India may say it.
   if (named.isEmpty && namesElsewhere(said, packs)) {
@@ -38,9 +38,13 @@ Future<GuideFound?> askGuides(String said, ToolHost host, {GuideNotes? notes, in
           for (final x in p.places)
             if (x.name.toLowerCase() == place.name.toLowerCase()) x.id,
     },
+    // "Shimla to Kufri": the way from Delhi is not what they asked.
+    beside: towns.length < 2 ? null : (text) => _from.allMatches(text).isNotEmpty && _from.allMatches(text).every((m) => townsSaid(towns, m[1]!).isEmpty),
     most: most,
   );
 }
+
+final _from = RegExp(r'\bfrom ([A-Z][a-z]+(?: [A-Z][a-z]+)?)');
 
 final _digits = RegExp(r'\d+(?:[.,:]\d+)*');
 
