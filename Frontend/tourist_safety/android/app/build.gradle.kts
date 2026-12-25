@@ -13,6 +13,11 @@ val keyProps = Properties().apply {
 }
 fun secret(name: String): String = System.getenv(name) ?: localProps.getProperty(name) ?: ""
 
+// "Saarthi Test": a copy that is installed beside the real app and believes a made-up position, for trying whole
+// trips without going there: SAARTHI_TRIAL=1 flutter run (never a release). It needs its own app id in
+// google-services.json and in the Maps key's list of allowed apps.
+val trial = System.getenv("SAARTHI_TRIAL") == "1"
+
 plugins {
     id("com.android.application")
     // Kotlin is built in (AGP 9). The Flutter Gradle Plugin must come after the Android plugin.
@@ -64,6 +69,7 @@ configure<com.android.build.api.dsl.ApplicationExtension> {
         }
 
         manifestPlaceholders["MAPS_API_KEY"] = secret("MAPS_API_KEY")
+        manifestPlaceholders["appLabel"] = "Saarthi"
         resValue("string", "saarthi_app_id", applicationId!!)
     }
     
@@ -122,6 +128,13 @@ configure<com.android.build.api.dsl.ApplicationExtension> {
             isDebuggable = true
             manifestPlaceholders["usesCleartextTraffic"] = "true"
             isMinifyEnabled = false
+        }
+        if (trial) configureEach {
+            if (name != "release") {
+                applicationIdSuffix = ".trial"
+                manifestPlaceholders["appLabel"] = "Saarthi Test"
+                resValue("string", "saarthi_app_id", "com.example.untitled4.trial")
+            }
         }
     }
 }

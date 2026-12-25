@@ -80,8 +80,10 @@ object LocationAccess {
         false
     }
 
+    /** A made-up position. Only the test copy of the app ("Saarthi Test", see app/build.gradle.kts) takes it for a real one. */
     @Suppress("DEPRECATION")
-    fun isMock(l: Location): Boolean = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) l.isMock else l.isFromMockProvider
+    fun isMock(c: Context, l: Location): Boolean =
+        !c.packageName.endsWith(".trial") && (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) l.isMock else l.isFromMockProvider)
 }
 
 /**
@@ -189,7 +191,7 @@ class LocationEstimator(
             Log.i(TAG, "network fix: none (no network position)")
             return null
         }
-        if (LocationAccess.isMock(location)) {
+        if (LocationAccess.isMock(context, location)) {
             Log.i(TAG, "network fix: mock location ignored")
             return null
         }

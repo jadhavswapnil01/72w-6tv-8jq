@@ -197,7 +197,7 @@ class GuardianRuntime private constructor(context: Context) {
 
     /** A fix another app asked for (passive provider): teach the maps and, when useful, re-judge the score. */
     suspend fun handlePassiveFix(location: Location) {
-        if (LocationAccess.isMock(location) || !location.hasAccuracy()) return
+        if (LocationAccess.isMock(appContext, location) || !location.hasAccuracy()) return
         val now = System.currentTimeMillis()
         val coarseOnly = LocationAccess.approximateOnly(appContext)
         val accuracy = max(location.accuracy.toDouble(), if (coarseOnly) LocationBudget.COARSE_ONLY_ACCURACY_M else 0.0)

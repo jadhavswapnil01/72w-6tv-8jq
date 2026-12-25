@@ -44,6 +44,8 @@ echo "1/5 Backing up both databases ($stamp)"
 restart() {
   echo "5/5 Starting the services again"
   docker start "${SERVICES[@]}" >/dev/null 2>&1 || true
+  # nginx asked for the backend's address once, when it started; the restarted backend can have another one (see deploy.sh).
+  docker exec dtid_nginx nginx -s reload >/dev/null 2>&1 || true
 }
 trap restart EXIT
 
