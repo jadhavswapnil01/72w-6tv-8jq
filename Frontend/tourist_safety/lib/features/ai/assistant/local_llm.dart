@@ -65,6 +65,9 @@ const _promptRoom = 640;
 /// Whether tools can be offered to [entry]: it must say it can call functions.
 bool toolsUsable(ModelEntry entry) => entry.caps.contains(ModelCap.tools);
 
+/// A model that cannot look things up by itself: what the phone knows is said without it, and its instructions stay short.
+bool isSmall(ModelEntry entry) => !toolsUsable(entry);
+
 /// The answer room for [style]: brief answers stop early, detailed ones may use half as much again. A
 /// model that reasons keeps all of [room] (its reasoning shares it).
 int answerBudget(int room, AnswerStyle style, {bool thinking = false}) {
@@ -269,6 +272,12 @@ class LocalAssistant implements LocalBackend {
   /// Photos for the next answer (a model that can see reads them).
   List<Uint8List> images = const [];
 
+  /// The model in use is a small one ([isSmall]).
+  bool get small => switch (ActiveModel.instance.state.value.entry) {
+    final entry? => isSmall(entry),
+    null => false,
+  };
+
   /// A photo needs a model that sees: another one would answer without having looked at it.
   @override
   Future<bool> available() async => await _ready() && (images.isEmpty || localModelSees);
@@ -319,7 +328,9 @@ class LocalAssistant implements LocalBackend {
         images.isNotEmpty &&
         entry != null &&
         entry.caps.contains(ModelCap.vision);
-    final passages = withPhotos
+    // What the guide knows was already said without a small model ([answerAlone]); passages that hardly fit only cost it time.
+    final small = entry != null && isSmall(entry);
+    final passages = withPhotos || small
         ? const <KbChunk>[]
         : await CityGuidesService.instance.search(
             retrievalQuery(question, history),
@@ -357,7 +368,11 @@ class LocalAssistant implements LocalBackend {
       localPrompt(
         question,
         passages,
-        history: withPhotos ? const [] : history,
+        history: withPhotos
+            ? const []
+            : small && history.length > 2
+            ? history.sublist(history.length - 2)
+            : history,
         budget: budget,
       ),
       system: localSystemPrompt(
@@ -367,6 +382,7 @@ class LocalAssistant implements LocalBackend {
         tools: useTools,
         style: style,
         compact: entry != null && contextFor(entry) < 2048,
+        small: small,
         photos: withPhotos,
       ),
       tools: tools,

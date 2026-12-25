@@ -18,7 +18,7 @@ abstract final class StaticAnswers {
 - **1098**: child helpline
 - **1363**: Ministry of Tourism, 24x7 tourist helpline
 
-You can also hold the SOS button in this app: it alerts your contacts and, with no internet, nearby phones running Saarthi.''';
+You can also hold the SOS button in this app: it alerts your groups and, with no internet, nearby phones running Saarthi.''';
 
   /// A canned answer for [question], or null.
   static String? match(String question) {

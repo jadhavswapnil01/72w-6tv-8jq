@@ -136,7 +136,7 @@ class _AssistantScreenState extends State<AssistantScreen>
         if (done.card case final card?) _turn?.addCard(card);
         return done.text;
       }
-      final alone = await answerAlone(question, language: code, before: _before(), hasModel: await _local.available());
+      final alone = await answerAlone(question, language: code, before: _before(), hasModel: await _local.available(), small: _local.small);
       if (alone == null) return null;
       alone.actions.forEach(_turn?.addAction ?? (_) {});
       alone.cards.forEach(_turn?.addCard ?? (_) {});

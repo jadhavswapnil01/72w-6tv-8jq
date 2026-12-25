@@ -824,7 +824,7 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
         logger.info("chat: no model answered (%s)", exc)
         if emergency:
             answer = ("Call **112** now if you are in danger: it reaches police, ambulance and fire anywhere in "
-                      "India. The SOS button below alerts your contacts and nearby Saarthi users.")
+                      "India. The SOS button below alerts your groups and nearby Saarthi users.")
         else:
             if not quota_hit(exc):
                 busy_note["error"]["code"] = "unavailable"

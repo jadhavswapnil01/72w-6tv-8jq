@@ -70,7 +70,17 @@ String localSystemPrompt({
   AnswerStyle style = AnswerStyle.balanced,
   bool compact = false,
   bool photos = false,
-}) => [
+  bool small = false,
+}) => small && !photos
+    // Every line costs a slow phone seconds before the first word, and a small model follows few of them.
+    ? [
+        'You are Saarthi, a friendly travel companion in India. Answer in one or two short sentences.',
+        'Use what you know about India in general. Never make up hotel names, prices, opening hours, train times or phone numbers: those need internet.',
+        ?where,
+        if (notes != null && notes.isNotEmpty) notes,
+        ?languageInstruction,
+      ].join(' ')
+    : [
   'You are Saarthi, a friendly travel companion for people travelling in India: places to see, food, customs, plans, getting around, and staying safe.',
   'To a greeting or thanks, reply in one or two warm sentences, without lists or safety advice. Bring up safety only when asked or when something is wrong.',
   ?where,
