@@ -530,6 +530,7 @@ async def chat_stream(body: ChatIn, user: Tourist = Depends(get_current_user), a
                                 can_do=set(body.can_do) if "did" in (body.can_render or []) else set(),
                                 can_ask="ask" in (body.can_render or []), can_locate=body.can_locate,
                                 draws_plan="plan" in (body.can_render or []),
+                                draws=set(body.can_render) if body.can_render is not None else None,
                                 phone={"guides": [g.strip()[:60] for g in body.phone.guides if g.strip()],
                                        "offline_model": body.phone.offline_model, "contacts": body.phone.contacts,
                                        "screen": (body.phone.screen or "").strip()[:40] or None}

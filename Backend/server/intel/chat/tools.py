@@ -113,6 +113,7 @@ class Ctx:
     last_day: Optional[dict] = None                    # the newest day plan of this chat, as it stands on their screen (day_plan.py)
     shown: list[dict] = field(default_factory=list)    # the cards of the last answers, the newest first (thread.cards)
     draws_plan: bool = False                           # this app draws a plan with its own map and puts it into the trip
+    draws: Optional[set[str]] = None                   # the cards this app draws; None: all of them
     in_english: str = ""                               # what they asked for, in English, from the first look
     about_them: dict[str, str] = field(default_factory=dict)       # what Saarthi remembers, by kind (memory.KEYS)
     taste: Optional[Taste] = None          # what they like, from what they did (me/likes.py)
@@ -1207,7 +1208,9 @@ async def t_best_plans(ctx: Ctx, city: Optional[str] = None) -> dict:
             "sold_there": [{k: v for k, v in {"title": o["title"], "by": (o.get("contact") or {}).get("name") or o["site"], "how": o.get("how"),
                                               "price": costs(o["prices"][0]) if o.get("prices") else None, "price_seen_on": o.get("seen_on")}.items() if v}
                            for o in got["offers"][:5]],
-            "note": "They see the plans as cards under your text; each opens with a map, times and who sells it. Say which one fits them and why, and what "
+            "note": ("They see the plans as cards under your text; each opens with a map, times and who sells it. " if ctx.draws is None or "best_plans" in ctx.draws
+                     else "Their app shows no cards for this: name the places of the one you suggest. ") +
+                    "Say which one fits them and why, and what "
                     "it costs with the date the price was seen if you know one. Two or three sentences, no list. A price you were not given is not known."}
 
 
