@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
@@ -257,6 +257,25 @@ class RailIn(BaseModel):
     item: Optional[str] = Field(None, max_length=64)
     text: Optional[str] = Field(None, max_length=4000, description="the reply of 139 or a copied page; without it the ticket is looked up")
     pnr: Optional[str] = Field(None, pattern=r"^\d{10}$", description="kept with the ticket first")
+
+
+@router.get("/photo-ideas")
+async def photo_ideas(item: Optional[str] = Query(None, max_length=64), day: Optional[date] = None, user: Tourist = Depends(get_current_user)):
+    """What to photograph at a stop ([item]) or at all of a [day]: {"stops": [{"item", "name", "ideas", ...}], "alone"},
+    for the hour of the plan."""
+    from ..intel import photo_stops
+    await _limit(user.id, "photo", 120)
+    if (item is None) == (day is None):
+        raise HTTPException(422, "One stop or one day")
+    plan, *_ = await load(user)
+    items = [it for it in plan.items if (it.id == item if item else (it.start or "")[:10] == day.isoformat()) and it.state not in ("skipped", "missed")][:12]
+    if item and not items:
+        raise HTTPException(404, "This is no longer on your trip")
+    today = wall(datetime.now(timezone.utc)).date()
+    if not intel_db.FEATURES.get("postgis"):
+        return await photo_stops.of_items(None, items, user.id, today)
+    async with intel_db.session() as s:
+        return await photo_stops.of_items(s, items, user.id, today)
 
 
 @router.get("/rail/{item}")

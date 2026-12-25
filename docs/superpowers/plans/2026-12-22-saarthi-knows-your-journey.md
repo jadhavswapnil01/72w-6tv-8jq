@@ -1158,8 +1158,9 @@ length, people, words, music)`.
 **Interfaces:** `Idea(kind, how, where, light, helper_needed, fee, warning, frame)`; `def ideas(place, at, wx, taste) ->
 list[Idea]`; `def sun(lat, lng, at) -> Sun(altitude, azimuth)`.
 
-- [ ] Tests: `17:00 gives sunset, 12:00 does not`; `moving the stop changes the ideas`; `rain ideas on a wet day`; `camera
+- [x] Tests: `17:00 gives sunset, 12:00 does not`; `moving the stop changes the ideas`; `rain ideas on a wet day`; `camera
   not allowed is said first`; `"still needed for Route line: one wide, one of you" counts from the slots`. Commit.
+  *(Checked by hand on 15 invented and four real stops instead of kept tests: the owner's rule on tests.)*
 
 ### Task 10.12: Where to find it
 

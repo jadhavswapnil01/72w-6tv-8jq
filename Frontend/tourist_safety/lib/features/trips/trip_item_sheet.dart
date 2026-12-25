@@ -13,6 +13,7 @@ import '../../utils/app_colors.dart';
 import '../flex/maker_scope.dart';
 import '../flex/telling.dart';
 import '../map/way_on_map.dart';
+import '../photo_ideas/ideas_sheet.dart';
 import '../reminders/place_reminders.dart' show ReminderReach;
 import '../reminders/reminders_screen.dart' show ReminderPlace, showReminderSheet;
 import 'money.dart' show rupees;
@@ -164,6 +165,13 @@ class _TripItemSheetState extends State<TripItemSheet> {
               icon: const Icon(Iconsax.edit_2, size: 16),
               label: const Text('Change'),
             ),
+            // Before and while they are there: what to photograph, for the hour of the plan.
+            if (!widget.readOnly && item.mark == null && item.kind != ItemKind.stay && item.start != null && !isOver(item, DateTime.now()))
+              FilledButton.tonalIcon(
+                onPressed: () => unawaited(showPhotoIdeas(context, item)),
+                icon: const Icon(Iconsax.camera, size: 16),
+                label: const Text('Photo ideas'),
+              ),
             // Only once they have left it: a picture says where somebody is.
             if (item.kind == ItemKind.visit && item.mark != TripMark.skipped && item.mark != TripMark.missed && isOver(item, DateTime.now()))
               FilledButton.tonalIcon(

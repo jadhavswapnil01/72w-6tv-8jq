@@ -152,6 +152,8 @@ class SessionManager {
       'saved_places_v1',
       'map_show_v1',
       'now_card_v1',
+      'photo_ideas_v1',
+      'flex.seen',
       'profile_cache_v1',
       'ride.live',
       'travel_style.picks',

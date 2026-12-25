@@ -31,6 +31,7 @@ import '../me/how_sheet.dart';
 import '../me/me_question.dart';
 import '../me/me_state.dart';
 import '../me/me_store.dart';
+import '../photo_ideas/ideas_sheet.dart';
 import '../plans/day_plan.dart' show DayCard, daysOf;
 import '../plans/day_plan_editor.dart';
 import 'day_line.dart';
@@ -584,6 +585,8 @@ class _TripScreenState extends State<TripScreen> {
         tools: [
           if (arrange(day, its) case final go?) AddLine(icon: Iconsax.arrow_3, label: 'Arrange', onTap: go),
           if (plan(day, its) case final go?) AddLine(icon: Iconsax.magic_star, label: 'Let Saarthi plan it', onTap: go),
+          if (day != null && !day.isBefore(s.day) && its.any((i) => i.kind == ItemKind.visit && i.mark == null))
+            AddLine(icon: Iconsax.camera, label: 'Photo ideas', onTap: () => unawaited(showDayIdeas(context, day, its))),
         ],
         child: rows(its, day),
       ),

@@ -766,6 +766,25 @@ photos cluster, from the sun's position, and from patterns per kind of place.
 They feed Flex: "For your Route line story you still need one wide view and one of you." At the place the camera can
 show the framing as a faint outline.
 
+**As built (25 December 2026).** No model is asked: everything is worked out, so it costs nothing and is the same twice.
+
+- **Light.** `intel/photo_ideas.py` works out where the sun stands (`sun`) and names the light: first light, golden,
+  soft, clear, strong from above, blue, night; rain and grey skies from the forecast change it. A stop without an hour
+  gets the best hour of such a place.
+- **Ideas.** About 37 patterns, each with the kinds of place and the light it needs. Of every stop at most five, each built
+  differently: one wide, one of you, and what the place is known for; what they like (R8) moves the order a little. A
+  sentence of the guide that forbids cameras comes before everything, and then only pictures from outside are named.
+- **Where to stand.** `intel/photo_spots.py` asks Wikimedia Commons for the camera positions of free photos and takes
+  where most *different people* stood (at least three, at least 40 m away). Only the position of the sight is sent,
+  never the traveller's. Kept 60 days.
+- **With somebody or on my own.** The profile's "Individual" may also be two friends, so both ways come along and one
+  tap changes all ideas.
+- **In the app.** `lib/features/photo_ideas/`: a drawing for every framing (29, coloured by the light and by the kind of
+  place), the day's light as a band with the visit in it, and a camera that lays the same drawing over the picture as a
+  faint outline, with a timer. Its pictures go into the gallery and nowhere else. Opened from a stop, from a day and from
+  a place of the guide on the map; kept on the phone for places without internet.
+- **"Your story still needs one"** looks at the trip's photos only when access was given before, and never asks for it.
+
 ---
 
 ## 20. Chat screen details

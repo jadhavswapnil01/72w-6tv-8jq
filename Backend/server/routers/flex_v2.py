@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
@@ -20,6 +21,29 @@ async def theirs(user: Tourist = Depends(get_current_user)) -> Tourist:
     if await cache.incr_window(f"intel:flex:rl:{_uid(user)}:{datetime.now(timezone.utc):%Y%m%d%H%M}", 120) > 40:
         raise HTTPException(429, "Too many at once; try again in a minute.")
     return user
+
+
+@router.get("/ideas")
+async def ideas(name: str = Query(min_length=1, max_length=200), lat: float = Query(ge=-90, le=90), lng: float = Query(ge=-180, le=180),
+                place_id: Optional[int] = None, gid: Optional[str] = Query(None, max_length=255), category: Optional[str] = Query(None, max_length=40),
+                at: Optional[datetime] = None, user: Tourist = Depends(theirs)):
+    """What to photograph at a place that is on no plan, at that hour (the clock in India), else at its best one."""
+    from ..intel import db as intel_db
+    from ..intel import photo_stops
+    today = datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
+    start = f"{at:%Y-%m-%dT%H:%M}" if at else None
+
+    async def made(s) -> dict:
+        taste, alone = await photo_stops.somebody(s, user.id)
+        known = {"category": category, "place_id": place_id, "gid": gid, "taste": taste}
+        got = await photo_stops.of_place(s, name, lat, lng, start=start, day=at.date() if at else today, **known)
+        if at and not got["ideas"] and not got.get("first"):          # dark by now: then for its best hour
+            got = await photo_stops.of_place(s, name, lat, lng, start=None, day=today, **known)
+        return {"stops": [got], "alone": alone}
+    if not intel_db.FEATURES.get("postgis"):
+        return await made(None)
+    async with intel_db.session() as s:
+        return await made(s)
 
 
 @router.get("/map")
