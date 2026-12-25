@@ -137,7 +137,8 @@ def context(case: dict) -> tools.Ctx:
     where = case.get("at") or {}
     ctx = tools.Ctx(s=None, user_id="judge", language=case.get("lang", "en"), health=case.get("health", []),
                     now=datetime.fromisoformat(case["now"]).replace(tzinfo=agent.IST), can_do={"place_reminder", "reminder"},
-                    can_ask=True, plan=plan_of(case), draws_plan=True, last_day=case.get("last_day"))
+                    can_ask=True, plan=plan_of(case), draws_plan=True, last_day=case.get("last_day"),
+                    heard=[*(t for who, t in case.get("history", []) if who == "user"), case["q"]])
     if where:
         ctx.city = SimpleNamespace(id=1, name=where["town"], aliases=[], state=None, kb_version=1)
         if "lat" in where:

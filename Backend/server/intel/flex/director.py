@@ -87,7 +87,7 @@ The first is the one you would send yourself; when they named a look it has that
   Not a summary, and none of the words journey, moments, memories, highlights, experience, adventure, vibes, collection: they fit every trip.
   Only from what stands here: no names, numbers, feelings, weather or events that are not given. No hashtags, no emojis, no quotation marks. Leave line empty when nothing honest fits.
   idea: at most ten words, for them to choose by: what this version shows and how it ends.
-- What they asked for goes before all of this."""
+- What they asked for goes before all of this, in all three versions: "mostly food" means that most photos of each one show food or drink."""
 
 
 def _photo(p: Photo, names: dict[str, str]) -> str:

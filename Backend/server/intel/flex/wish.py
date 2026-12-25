@@ -6,11 +6,12 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from datetime import date, datetime
-from typing import Optional
+from datetime import date, datetime, timedelta
+from typing import Any, Optional
 
 from ..cities import norm
 from ..geo.names import same_place
+from ..plans.when import _TODAY, _TOMORROW, _WEEKDAYS, _words
 from ..trips.plan import Item, at, day_of, has_time
 from ..trips.split import Trip, called, ends
 
@@ -28,6 +29,63 @@ FOCUS = ("views", "people", "food", "details", "road")
 MOODS = ("bright", "dark", "warm", "old")
 PACES = ("now", "soon", "best")
 SHORTEST, LONGEST = 6, 30                                # seconds of a film
+
+
+# ---- what the words themselves say ------------------------------------------------------------------------
+# A quick model forgets half of a wish now and then, or adds to it. What is said plainly counts, whatever it made of it.
+
+_BEFORE = re.compile("(?:" + _words("yesterday yday last_night बीता_कल காலை_நேற்று நேற்று నిన్న ನಿನ್ನೆ ഇന്നലെ গতকাল গতকালের ગઈકાલ ਬੀਤੇ_ਕੱਲ੍ਹ ଗତକାଲି காலையில்_நேற்று") + "|"
+                     # In Hindi, Urdu, Punjabi and Gujarati one word is both days; what is to be shown lies behind them.
+                     + _words("kal कल काल ਕੱਲ੍ਹ ਕੱਲ کل") + ")", re.I)
+_THIS = re.compile(_TODAY, re.I)
+_AHEAD = re.compile(_TOMORROW, re.I)
+_POSTED = re.compile(r"\b(?:post|share|upload|send|put)(?:ing)? (?:it|this|them) (?:up )?(?:today|tonight|on \w+day)\b", re.I)
+_FACELESS = re.compile(r"\b(?:no|without|w/o|hide|minus|not any)(?: (?:any|the|our|my|showing|of|other))* (?:faces?|people|persons?|humans?|selfies?)\b|\bfaceless\b|"
+                       r"\b(?:chehr[ae]|face|faces|log)\w* (?:nahi+n?|mat|na)\b|\bbina (?:chehr|face|log)\w*|(?:बिना|विना) (?:चेहर|लोग|फेस)|(?:चेहर|फेस)\S* (?:नहीं|नको|मत|नाही)|முகம் (?:இல்லாமல்|வேண்டாம்)", re.I)
+_LONG = re.compile(r"\b(\d{1,3})\s*[- ]?(?:s|secs?|seconds?|सेकंड|सेकेंड|வினாடி|సెకన్ల?)(?![a-z])", re.I)
+_MOVES = re.compile(r"\b(?:reels?|videos?|films?|movies?|clips?|shorts?)\b|वीडियो|विडियो|व्हिडि|रील|வீடியோ|ரீல்|వీడియో|ವೀಡಿಯೊ|വീഡിയോ|ভিডিও", re.I)
+_PATIENT = re.compile(r"\bno (?:hurry|rush)\b|\btake your time\b|\b(?:really|very|super|extra) (?:nice|good|great|beautiful)\b|\bthe best\b|\bwhenever\b|\baa?ram se\b|आराम से", re.I)
+_QUICK = re.compile(r"\b(?:quick(?:ly)?|asap|right now|fast|jaldi|in a hurry)\b|जल्दी|लवकर", re.I)
+# What somebody says who has a look in mind.
+_LOOKS = {k: re.compile(v, re.I) for k, v in {
+    "clean": r"\b(?:one|single|1|big|large|simple|minimal|clean)\b", "four": r"\b(?:four|4|collage|grid)\b|कोलाज", "pile": r"\b(?:polaroids?|prints?|pile|instant|scattered|table)\b",
+    "strip": r"\b(?:strips?|booth)\b", "cover": r"\b(?:magazine|cover)\b", "postcard": r"\bpost ?cards?\b", "route": r"\b(?:maps?|route|way|path|naksha)\b|नक्श|नकाशा|வரைபட",
+    "numbers": r"\b(?:numbers?|stats?|statistics|km|kilomet\w+|how (?:far|many|much))\b", "film": r"\b(?:maps?|route|way|path|naksha)\b|नक्श|नकाशा|வரைபட",
+    "beat": r"\b(?:beat|cuts?|fast|trendy|music|many photos|all photos)\b", "pass": r"\b(?:boarding|pass)\b", "stamps": r"\b(?:stamps?|passport)\b",
+    "tickets": r"\btickets?\b", "scrap": r"\b(?:scrap ?(?:book)?|journal|diary|hand ?made)\b"}.items()}
+_SURE = ("four", "pile", "cover", "postcard", "pass", "stamps", "scrap")
+
+
+def heard(said: str, english: str, now: datetime, got: dict[str, Any], before: str = "") -> dict[str, Any]:
+    """What a model made of the wish, [got], put right by the words of it: [said] as they wrote it, [english] what the first look read,
+    [before] their messages before it, to which "and 20 seconds long" belongs."""
+    out, text = dict(got), f"{said} {english}"
+    wider = f"{before} {text}"
+    if not said.strip():
+        return out
+    days = _POSTED.sub(" ", said)
+    if not out.get("day") and not out.get("trip"):
+        if _THIS.search(days):
+            out["day"] = now.date().isoformat()
+        elif _BEFORE.search(days):
+            out["day"] = (now.date() - timedelta(days=1)).isoformat()
+        elif (i := next((i for i, rx in enumerate(_WEEKDAYS) if rx.search(days)), None)) is not None and not _AHEAD.search(days):
+            out["day"] = (now.date() - timedelta(days=(now.weekday() - i) % 7)).isoformat()
+    if _FACELESS.search(text):
+        out["people"] = "none"
+    if m := _LONG.search(text):
+        out["seconds"] = float(m[1])
+    elif not re.search(r"\d|minute|second", wider):
+        out["seconds"] = None
+    if _MOVES.search(text):
+        out["kind"] = "film"
+    if said.isascii() or english:                       # else the look may have been named in a word that stands on no list here
+        if out.get("style") in _LOOKS and not _LOOKS[out["style"]].search(wider):
+            out["style"] = None
+        if not out.get("style") and len(named := [k for k in _SURE if _LOOKS[k].search(text)]) == 1:
+            out["style"] = named[0]
+        out["pace"] = "best" if _PATIENT.search(text) else "now" if _QUICK.search(text) else None
+    return out
 
 
 class Nothing(Exception):

@@ -86,8 +86,9 @@ TASKS: dict[str, TaskSpec] = {
     "kb_serves": TaskSpec([LITE[1], LITE[0]] + SMALL, max_tokens=3500, temperature=0.0, cache_ttl=30 * 86400, timeout_s=90),
     # Offers for a day out on a page of the web, and on a poster somebody photographed (plans/read.py).
     "plan_offers": TaskSpec(LITE[:2] + SMALL[1:], max_tokens=6000, temperature=0.0, cache_ttl=20 * 86400, timeout_s=90),
-    # Which photos of a trip tell it, and in which order, from words about them (flex/director.py). Somebody waits, but gladly.
-    "flex_plan": TaskSpec(LITE[:2] + SMALL[1:], max_tokens=2500, temperature=0.6, priority="interactive", cache_ttl=0, timeout_s=30),
+    # Which photos of a trip tell it, and in which order, from words about them (flex/director.py). Somebody waits, but gladly: the
+    # better writer is asked first (12 to 17 s), and most of its day stays with the chat.
+    "flex_plan": TaskSpec(FLASH[:1] + LITE[:2] + SMALL[1:], max_tokens=2500, temperature=0.6, priority="interactive", cache_ttl=0, day_share=0.4, timeout_s=28),
     "plan_poster": TaskSpec(LITE[:2] + FLASH[:1], max_tokens=4000, temperature=0.0, priority="interactive", timeout_s=60),
     "kb_essentials": TaskSpec(SMALL + LITE[:1], max_tokens=2200, temperature=0.3, cache_ttl=7 * 86400,
                               timeout_s=90),

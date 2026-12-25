@@ -48,7 +48,7 @@ MAX_ROUNDS = 3
 # from what is there), and the first words (after that a quick model writes beside the one that is still thinking).
 LIMITS = {"quick": (40, 9, 6), "smart": (55, 16, 12), "best": (70, 28, 24)}
 WAIT_S = 8                      # for the first words of one call: whole answers of the better models took 3 s, the longest 7.8
-MOST = {"web_search": 2, "weather": 2, "search_guide": 3, "plan_day": 3, "nearby": 3}   # how often one tool may run in a turn
+MOST = {"make_media": 2, "web_search": 2, "weather": 2, "search_guide": 3, "plan_day": 3, "nearby": 3}   # how often one tool may run in a turn
 _ENOUGH = {"note": "Looked up often enough. Write the answer from what you have and say in a few words what was not found."}
 HISTORY_TURNS = 10              # the last messages, always kept word for word (older ones come back through recall and the gist)
 GIST_EVERY = 6                  # messages beyond them that are folded into the gist at once; until then they are kept too

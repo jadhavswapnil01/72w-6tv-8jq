@@ -1250,6 +1250,9 @@ async def t_make_media(ctx: Ctx, kind: str = "story", day: Optional[str] = None,
     if plan is None:
         return {"error": "The trip could not be read just now. The Trip page has it under Memories: Story or post."}
     now = wall(ctx.now)
+    w = wish.heard(ctx.heard[-1] if ctx.heard else "", ctx.in_english, now,
+                   {"kind": kind, "day": day, "trip": trip, "style": style, "people": people, "seconds": seconds, "pace": pace}, before=" ".join(ctx.heard[-3:-1]))
+    kind, day, style, people, seconds, pace = (w[k] for k in ("kind", "day", "style", "people", "seconds", "pace"))
     try:
         async with ctx.s.begin_nested():
             closed = await store.all_of(ctx.s, ctx.user_id)
@@ -1264,12 +1267,13 @@ async def t_make_media(ctx: Ctx, kind: str = "story", day: Optional[str] = None,
     try:
         a = wish.about(trips, now, trip=trip, day=str(day) if day else None, place=place)
     except wish.Nothing as none:
-        return {"error": str(none)}
+        return {"error": str(none), "note": "Tell them that in one or two sentences and stop there: nothing was made, nothing was changed, no other tool helps."}
     kind = kind if kind in wish.KINDS else "story"
     if style in wish.FILMS or seconds:
         kind = "film"
     look, other = wish.style(style, kind, a)
     length, cut = wish.seconds(seconds, kind)
+    ctx.blocks[:] = [b for b in ctx.blocks if b["type"] != "make_media" or b["kind"] != kind]          # asked for twice in one turn: the last one counts
     ctx.add_block(blocks.make_media(
         kind, a.label, a.when, a.places, trip=a.trip.id, closed=a.closed or None, items=[it.id for it in a.items], whole=a.whole or None, style=look,
         mood=mood if mood in wish.MOODS else None, people=people if people in wish.PEOPLE[1:] else None, focus=focus if focus in wish.FOCUS else None,
@@ -1281,8 +1285,9 @@ async def t_make_media(ctx: Ctx, kind: str = "story", day: Optional[str] = None,
         logger.warning("chat: the photo counts could not be read: %s", exc)
         known = None
     return {"made_of": a.label, "when": a.when, "places": a.places[:12], "photos_on_their_phone": known or "not read yet", "notes": [x for x in (other, cut) if x],
-            "note": "They see a card under your text with a button that makes it on their phone. It is not made yet: never say that it is. Say in one or two "
-                    "sentences what it will show, naming one or two of the places. " + ("" if pace else "The card asks how long they can wait. ") +
+            "note": "They see a card under your text with a button that makes it on their phone. Nothing is made before they tap it, so never \"here is\" or "
+                    "\"is ready\": say in one or two sentences what it will show, naming one or two of the places, like \"It will open with ... and end at ...\". "
+                    "Say nothing of a look, it is on the card. " + ("" if pace else "The card asks how long they can wait. ") +
                     "If they wanted a caption to post with it, write one from these facts only."}
 
 
