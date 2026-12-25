@@ -174,18 +174,42 @@ class _TripScreenState extends State<TripScreen> {
 
   Future<void> _reload() async {
     final kept = await _api.kept(asNow: _view?.keptAt == null); // what was tapped shows at once, the server's answer after it
-    if (mounted && kept != null && _view != null) setState(() => _view = kept);
+    if (mounted && kept != null && _view != null) _still(() => _view = kept);
     await _load();
   }
 
   Future<void> _onAhead() async {
-    if (_api.ahead.value case final p?) return setState(() => _ahead = p);
+    if (_api.ahead.value case final p?) return _still(() => _ahead = p);
     // Kept, or taken back: in one step to what this phone holds now, so nothing vanishes in between.
     final kept = await _api.kept(asNow: _view?.keptAt == null);
     if (!mounted || _api.ahead.value != null) return;
-    setState(() {
+    _still(() {
       _ahead = null;
       if (kept != null && _view != null) _view = kept;
+    });
+  }
+
+  /// What comes or goes above the lines they read does not push those away: the first day on the screen stays where it is.
+  void _still(VoidCallback change) {
+    double? y(GlobalKey? k) => switch (k?.currentContext?.findRenderObject()) {
+      final RenderBox b when b.attached && b.hasSize => b.localToGlobal(Offset.zero).dy,
+      _ => null,
+    };
+    GlobalKey? first;
+    var at = double.infinity;
+    if (_scroll.hasClients && _scroll.offset > 0 && !_scroll.position.isScrollingNotifier.value) {
+      final bottom = MediaQuery.sizeOf(context).height;
+      for (final k in _keys.values) {
+        final top = y(k);
+        if (top != null && top >= 0 && top < bottom && top < at) (first, at) = (k, top);
+      }
+    }
+    setState(change);
+    if (first == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final now = y(first);
+      if (now == null || !_scroll.hasClients || (now - at).abs() < 1 || _scroll.position.isScrollingNotifier.value) return;
+      _scroll.jumpTo((_scroll.offset + now - at).clamp(_scroll.position.minScrollExtent, _scroll.position.maxScrollExtent));
     });
   }
 
@@ -193,7 +217,7 @@ class _TripScreenState extends State<TripScreen> {
     try {
       final v = await _api.get();
       if (!mounted) return;
-      setState(() {
+      _still(() {
         _view = v;
         _error = null;
         _loading = false;

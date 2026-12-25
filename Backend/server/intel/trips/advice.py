@@ -403,18 +403,59 @@ def plan_hash(plan: Plan) -> str:
     return hashlib.sha1(raw.encode()).hexdigest()[:20]
 
 
+# What a traveller was told stays as they read it while that part of the trip is the same: a change on Tuesday words nothing anew that is about
+# Friday, and the page does not jump. Only what is new in the plan is asked for.
+
+KEPT_S = 4 * 86400
+
+
+def _marks(plan: Plan) -> dict[str, str]:
+    """What each part of the trip is about, so far as a tip may rest on it: the thing, its day, the way of travel; and the trip as a whole."""
+    out = {it.id: "|".join(str(x or "") for x in (it.kind, it.mode, it.spot() and it.spot().name, it.spot() and it.spot().city, day_of(it.start)))
+           for it in plan.items}
+    days = [d for it in plan.items for d in (day_of(it.start), day_of(it.end)) if d]
+    out["trip"] = "|".join([*sorted({it.spot().city for it in plan.items if it.spot() and it.spot().city}), *sorted({f"{d:%Y-%m}" for d in days})])
+    return out
+
+
+def _held(kept: Optional[dict], plan: Plan) -> tuple[list[dict], set[str]]:
+    """The tips that still hold, and the parts of the trip nothing has been looked up for yet."""
+    now, before = _marks(plan), (kept or {}).get("marks") or {}
+    same = {k for k, v in now.items() if before.get(k) == v}
+    return [t for t in (kept or {}).get("tips") or [] if t.get("item") in same], set(now) - same
+
+
+async def ready_tips(plan: Plan, uid: Optional[str]) -> tuple[list[dict], bool]:
+    """(the tips there are for [plan], whether that is all of them)."""
+    hit = await cache.get_json(cache.key("triptips", plan_hash(plan)))
+    if hit is not None:
+        return hit, True
+    kept = await cache.get_json(cache.key("triptips:kept", uid)) if uid else None
+    held, new = _held(kept, plan)
+    return held, bool(kept) and not new
+
+
+async def forget_tips(uid: str) -> None:
+    await cache.droppable().delete(cache.key("triptips:kept", uid))
+
+
+async def make_tips(s: AsyncSession, plan: Plan, found: list[dict], uid: Optional[str]) -> list[dict]:
+    """The tips for [plan]: what [uid] was told and still holds, and new ones for what is new."""
+    kept = await cache.get_json(cache.key("triptips:kept", uid)) if uid else None
+    held, new = _held(kept, plan)
+    fresh = [t for t in await tips(s, plan, found) if t["item"] in new] if new else []
+    out = (held + fresh)[:14]
+    if uid and fresh:
+        await cache.set_json(cache.key("triptips:kept", uid), {"marks": _marks(plan), "tips": out}, KEPT_S)
+    # Nothing for what is new: no guide speaks of it, or no model had time. It is asked again in a while.
+    await cache.set_json(cache.key("triptips", plan_hash(plan)), out, 86400 if fresh or out and not new else 1800)
+    return out
+
+
 async def advise(s: AsyncSession, plan: Plan, with_tips: bool = True) -> dict:
     """{suggestions: [...], tips_pending} for [plan]; tips are cached for a day by the plan's content."""
     found = await checks(s, plan)
     if not with_tips:
         return {"suggestions": found, "tips_pending": False}
-    key = cache.key("triptips", plan_hash(plan))
-    hit = await cache.get_json(key)
-    if hit is None:
-        hit = await tips(s, plan, found)
-        await cache.set_json(key, hit, 86400 if hit else 1800)
-    return {"suggestions": found + hit, "tips_pending": False}
-
-
-async def cached_tips(plan: Plan) -> Optional[list[dict]]:
-    return await cache.get_json(cache.key("triptips", plan_hash(plan)))
+    hit = await cache.get_json(cache.key("triptips", plan_hash(plan)))
+    return {"suggestions": found + (hit if hit is not None else await make_tips(s, plan, found, None)), "tips_pending": False}

@@ -319,7 +319,6 @@ async def _feature_rejected(model: str, message: str) -> bool:
 SECOND_WALK_S = 5               # how long someone who waits is made to wait for room
 _FULL = " (full)"
 AT_ONCE = 3                     # models asked beside each other, when the first one is silent
-SLOW_REST_S = 90                # how long a model that stayed silent and was overtaken is left alone
 
 # When set to a list: who was asked, when, for how long and what came of it (the measuring in chat/evaluate.py).
 TRAIL: contextvars.ContextVar[Optional[list]] = contextvars.ContextVar("llm_trail", default=None)
@@ -547,7 +546,7 @@ async def generate(task: str, contents: list[dict], *, system: Optional[str] = N
 
     async def rest_the_slow() -> None:
         while slow:                             # on every key: a model that hangs does so at Google, not on our side
-            await quota.tire(slow.pop(), SLOW_REST_S, "slow")
+            await quota.slow(slow.pop())
 
     def start(choice) -> None:
         nonlocal asked
@@ -609,7 +608,9 @@ async def generate(task: str, contents: list[dict], *, system: Optional[str] = N
                         choice = await pick(busy, tired_too=True)
                 elif silent:
                     # One that was overloaded a moment ago answers or refuses at once; one that hangs does neither.
-                    choice = (await pick(busy) or await pick(busy, spec.sure, tired_too=True)
+                    # Two that say nothing are enough: the third is one that is seldom full.
+                    third = len(running) > 1 and not busy & set(spec.sure)
+                    choice = (third and await pick(busy, spec.sure) or await pick(busy) or await pick(busy, spec.sure, tired_too=True)
                               or await pick(busy, tired_too=True))
                     if choice is None:
                         hedge = 0                       # nobody is left to be asked beside them

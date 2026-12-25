@@ -331,9 +331,24 @@ def _foreign(it: Item, x: Optional[Input], base: Plan) -> bool:
     return len(words) > 80 and re.sub(r"\s", "", it.number) not in words
 
 
+def _unsaid(x: XItem, said: str) -> None:
+    """A number, a booking code or a seat stands in what they wrote, or it was made up: "PNR" as the PNR, a class nobody named."""
+    solid = re.sub(r"[^a-z0-9]", "", said)
+    if x.ref and re.sub(r"[^a-z0-9]", "", x.ref.lower()) not in solid or x.ref and not re.search(r"\d", x.ref) and len(x.ref) < 5:
+        x.ref = None
+    if x.number and (digits := re.sub(r"\D", "", x.number)) and digits not in solid:
+        x.number = None
+    if x.seat and not set(re.findall(r"[a-z0-9]+", x.seat.lower())) & set(re.findall(r"[a-z0-9]+", said)):
+        x.seat = None
+
+
 def to_items(ex: Extracted, inputs: list[Input], here: Optional[dict] = None, base: Optional[Plan] = None) -> list[Item]:
     out = []
     _with_days(ex.items)
+    if inputs and all(i.kind == "text" for i in inputs):
+        said = " ".join([*((i.text or "") for i in inputs), brief(base) if base else ""]).lower()
+        for x in ex.items:
+            _unsaid(x, said)
     for x in ex.items:
         of = inputs[x.input - 1] if 0 < x.input <= len(inputs) else None
         if x.carrier and _NO_NAME.match(x.carrier.strip()):
@@ -560,7 +575,11 @@ async def read(inputs: list[Input], base: Plan, note=None, here: Optional[dict] 
         for _, x, piece in batch:
             if x.kind == "text" and len(piece or "") <= 3000:
                 lines += [s for s in _SENTENCE.split(piece or "") if s.strip()]
-        if lines and not refine and (lost := left_out(lines, part_items)):
+        lost = left_out(lines, part_items) if lines and not refine else []
+        if lines and not refine and any(it.start for it in part_items):
+            lost += [f"{it.label()}: found without its day and time. Give this journey again, complete, if the input tells them."
+                     for it in part_items if it.kind == "travel" and not it.start]
+        if lost:
             if note:
                 await note("Checking that nothing is missing")
             part_items = merge(Plan(), part_items + await _again(lost, system, part_items, inputs, here))[0].items

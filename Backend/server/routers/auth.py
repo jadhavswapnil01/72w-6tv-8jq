@@ -934,6 +934,8 @@ async def delete_account(
             for m in (ChatTurn, UserMemory, Trace, Feedback, Kept, Observation, Claim, MePause, MeQuestion, TasteRow, Trip, TripMoney, PlanReport):
                 await s.execute(sa_delete(m).where(m.user_id == _uid(current_user)))
             await s.commit()
+        from ..intel.trips import advice
+        await advice.forget_tips(_uid(current_user))
     except Exception as e:
         logger.warning(f"[delete_account] chat history cleanup skipped: {e}")
 

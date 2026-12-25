@@ -102,14 +102,13 @@ async def change_for(uid: str, change, *, same_rev: bool = False, chosen: bool =
         return await save(user, db, profile, dek, master, new, same_rev=same_rev, chosen=chosen)
 
 
-def _tips_soon(plan: Plan) -> None:
+def _tips_soon(plan: Plan, uid: Optional[str]) -> None:
     """Works out the guide tips after the answer, so the next read has them."""
     async def go() -> None:
         try:
             async with intel_db.session() as s:
                 found = await advice.checks(s, plan)
-                tips = await advice.tips(s, plan, found)
-            await cache.set_json(cache.key("triptips", advice.plan_hash(plan)), tips, 86400 if tips else 1800)
+                await advice.make_tips(s, plan, found, uid)
         except Exception as exc:  # noqa: BLE001
             logger.info("trip tips later: %s", exc)
     if intel_db.FEATURES.get("postgis"):
@@ -138,11 +137,13 @@ async def _view(plan: Plan, user: Optional[Tourist] = None) -> dict:
     try:
         async with intel_db.session() as s:
             found = await advice.checks(s, plan)
-        tips = await advice.cached_tips(plan)
-        if tips is None:
-            _tips_soon(plan)
-        out["suggestions"] = found + (tips or [])
-        out["tips_pending"] = tips is None
+        from .intel_v2 import _uid
+        uid = _uid(user) if user is not None else None
+        tips, all_there = await advice.ready_tips(plan, uid)
+        if not all_there:
+            _tips_soon(plan, uid)
+        out["suggestions"] = found + tips
+        out["tips_pending"] = not all_there
     except Exception as exc:  # noqa: BLE001 - the plan shows without its suggestions
         logger.info("trip advice: %s", exc)
     return out

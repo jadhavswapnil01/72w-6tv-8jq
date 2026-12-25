@@ -8,10 +8,12 @@ import '../../utils/app_colors.dart';
 import '../ai/assistant/chat_cards.dart' show cardIcon;
 import '../feedback/helpful_bar.dart';
 import '../feedback/thumbs.dart';
+import '../guide/city_pack.dart' show distanceKm;
 import 'money.dart' show rupees;
 import 'trip_api.dart';
 import 'trip_plan.dart';
 import 'trip_questions.dart';
+import 'trip_towns.dart';
 import 'trip_widgets.dart';
 
 /// [chosen] changes of [proposed] laid over [base], matched by item id. Works on a base that moved on
@@ -71,6 +73,29 @@ List<(IconData, String)> _factsOf(TripItem? it) => it == null
         if (it.kind != ItemKind.visit && it.notes != null && it.notes!.length <= 70) (Iconsax.note_1, it.notes!),
       ];
 
+/// New places without a day that lie together, as on the poster of a tour or in a video, and the days on which they are around there.
+({List<TripItem> places, List<DateTime> days})? oneDayOut(TripPreview p, DateTime now) {
+  final added = {for (final c in p.changes) if (c.op == 'add') c.id};
+  final loose = [for (final i in p.plan.items) if (added.contains(i.id) && i.isSight && i.start == null && (i.place?.placed ?? false)) i];
+  var places = const <TripItem>[];
+  for (final a in loose) {
+    final by = [for (final b in loose) if (distanceKm(a.place!.lat!, a.place!.lng!, b.place!.lat!, b.place!.lng!) <= 35) b];
+    if (by.length > places.length) places = by;
+  }
+  if (places.length < 3) return null;
+  final set = {for (final i in places) i.id}, others = p.plan.withItems([for (final i in p.plan.items) if (!set.contains(i.id)) i]);
+  final known = [for (final i in others.items) ...[?tripDay(i.start), ?tripDay(i.end)]]..sort();
+  if (known.isEmpty) return null;
+  final today = DateTime(now.year, now.month, now.day), first = known.first.isBefore(today) ? today : known.first;
+  final days = [
+    for (var n = 0; n <= daysBetween(first, known.last) && n < 60; n++)
+      if (DateTime(first.year, first.month, first.day + n) case final d
+          when townsOn(others, d).any((t) => t.placed) && places.where((i) => awayFrom(others, i.place!, d) == null).length * 2 > places.length)
+        d,
+  ];
+  return days.isEmpty ? null : (places: places, days: days.take(6).toList());
+}
+
 /// Shows what a proposal (an import, Saarthi in chat) would change, one row per item, each one can be
 /// left out; and the suggestions the new plan would get. Nothing changes until "Keep".
 class TripPreviewScreen extends StatefulWidget {
@@ -105,6 +130,16 @@ class _TripPreviewScreenState extends State<TripPreviewScreen> {
   TripAnswers _answers = const TripAnswers();
   bool _saving = false;
   bool _allTips = false;
+  late final _tour = oneDayOut(widget.preview, DateTime.now());
+
+  /// The day they chose for [_tour]; null: any day.
+  DateTime? _tourDay;
+
+  /// The proposal with the day they chose; the places keep the order they were told in.
+  TripPlan get _proposed {
+    final day = _tourDay, ids = {for (final i in _tour?.places ?? const <TripItem>[]) i.id}, plan = widget.preview.plan;
+    return day == null ? plan : plan.withItems([for (final i in plan.items) ids.contains(i.id) ? i.copyWith(start: wireDay(day)) : i]);
+  }
 
   String _key(TripChange c) => '${c.op}:${c.id}';
 
@@ -122,7 +157,7 @@ class _TripPreviewScreenState extends State<TripPreviewScreen> {
       // Always laid over the latest trip: another device or Saarthi may have changed it meanwhile.
       final current = await api.get();
       final moved = current.plan.rev != widget.preview.baseRev;
-      final plan = applyChanges(current.plan, widget.preview.plan, chosen);
+      final plan = applyChanges(current.plan, _proposed, chosen);
       final saved = await api.save(plan, rev: current.plan.rev);
       if (!mounted) return;
       final messenger = ScaffoldMessenger.maybeOf(context);
@@ -210,11 +245,14 @@ class _TripPreviewScreenState extends State<TripPreviewScreen> {
                   ),
               ],
             ),
+            if (_tour case final t?)
+              _OneDayOut(places: t.places, days: t.days, day: _tourDay, onDay: _saving ? null : (d) => setState(() => _tourDay = d)),
             for (final c in _rows)
               Padding(
                 padding: const EdgeInsets.only(bottom: AppSpacing.sm),
                 child: ChangeRow(
                   change: c,
+                  day: _tour != null && _tour.places.any((i) => i.id == c.id) ? _tourDay : null,
                   facts: c.op == 'add' ? _factsOf(p.plan.items.where((it) => it.id == c.id).firstOrNull) : const [],
                   on: _on.contains(_key(c)),
                   onToggle: (v) => setState(() => v ? _on.add(_key(c)) : _on.remove(_key(c))),
@@ -324,6 +362,63 @@ class _Heard extends StatelessWidget {
   );
 }
 
+/// The places of a tour, put on one day with a tap instead of nine times.
+class _OneDayOut extends StatelessWidget {
+  const _OneDayOut({required this.places, required this.days, required this.day, required this.onDay});
+
+  final List<TripItem> places;
+  final List<DateTime> days;
+  final DateTime? day;
+  final ValueChanged<DateTime?>? onDay;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: const EdgeInsets.only(bottom: AppSpacing.md),
+    padding: const EdgeInsets.all(AppSpacing.md),
+    decoration: BoxDecoration(
+      color: AppColors.primary.withValues(alpha: 0.07),
+      borderRadius: AppRadii.lgAll,
+      border: Border.all(color: AppColors.primary.withValues(alpha: 0.25)),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const IconDisc(Iconsax.calendar_tick, size: 38),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'All ${places.length} places on one day?',
+                    style: TextStyle(fontSize: 15, height: 1.3, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+                  ),
+                  Text('In the order they were given', style: TextStyle(fontSize: 12.5, height: 1.4, color: AppColors.textSecondary)),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Wrap(
+          spacing: AppSpacing.sm,
+          children: [
+            for (final d in [...days, null])
+              ChoiceChip(
+                showCheckmark: false,
+                label: Text(d == null ? 'Any day' : dayText(d)),
+                selected: d == day,
+                onSelected: onDay == null ? null : (_) => onDay!(d),
+              ),
+          ],
+        ),
+      ],
+    ),
+  );
+}
+
 class _Nothing extends StatelessWidget {
   const _Nothing();
 
@@ -343,9 +438,12 @@ class _Nothing extends StatelessWidget {
 /// One proposed change: what it is (icon, title, day), whether it is new, changed or removed, and for a
 /// change the fields that move (before struck through, after in bold). [onToggle] leaves it out.
 class ChangeRow extends StatelessWidget {
-  const ChangeRow({super.key, required this.change, this.facts = const [], this.on = true, this.onToggle, this.dense = false});
+  const ChangeRow({super.key, required this.change, this.day, this.facts = const [], this.on = true, this.onToggle, this.dense = false});
 
   final TripChange change;
+
+  /// The day they gave it here.
+  final DateTime? day;
 
   /// What stands on the ticket of a new item, to compare.
   final List<(IconData, String)> facts;
@@ -368,7 +466,7 @@ class ChangeRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final c = change;
+    final c = change, day = this.day, when = day == null ? c.when : dayText(day);
     final color = colorOf(c.op);
     final body = Padding(
       padding: EdgeInsets.all(dense ? AppSpacing.sm : AppSpacing.md),
@@ -384,11 +482,11 @@ class ChangeRow extends StatelessWidget {
                 Row(
                   children: [
                     TripChip(tagOf(c.op), color: color),
-                    if (c.when != null) ...[
+                    if (when != null) ...[
                       const SizedBox(width: AppSpacing.xs),
                       Flexible(
                         child: Text(
-                          c.when!,
+                          when,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(fontSize: 12, color: AppColors.textSecondary),

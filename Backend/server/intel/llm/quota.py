@@ -159,6 +159,17 @@ async def overloaded(model: str, slot: Optional[str] = None) -> None:
         await _incr(f"intel:llm:rpd:{_p(slot)}{model}:{pacific_day()}", -1, seconds_to_pacific_midnight() + 60)
 
 
+SLOW_REST_S = 90           # how long a model rests that stayed silent and was overtaken; three times as long when it does so again
+SLOW_MOST_S = 1800
+
+
+async def slow(model: str) -> None:
+    """It hung while somebody waited. One that hangs now mostly still does at the next question, minutes later, and each time that costs
+    them the seconds until the next model is asked."""
+    times = await _incr(f"intel:llm:slow:{model}", 1, 7200)
+    await tire(model, min(SLOW_MOST_S, SLOW_REST_S * 3 ** (int(times) - 1)), "slow")
+
+
 SCARCE = 50                # calls a day under which a model is kept for the questions that need it
 
 

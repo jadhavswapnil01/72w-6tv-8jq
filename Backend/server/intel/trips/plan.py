@@ -253,7 +253,8 @@ def _after_arrival(items: list[Item]) -> list[Item]:
     unless the day begins there."""
     from ..cities import km
     out = list(items)
-    for it in items:
+    # The last first, each straight behind the arrival: so they keep their order, the stay before the sights.
+    for it in sorted(reversed(items), key=lambda i: i.kind == "stay"):
         sp, d = it.place, day_of(it.start)
         if not (it.kind == "stay" or it.sight) or d is None or has_time(it.start) or sp is None or sp.lat is None:
             continue
@@ -448,17 +449,17 @@ def when_text(v: Optional[str]) -> Optional[str]:
 
 
 def same_item(a: Item, b: Item) -> bool:
-    """The same booking or the same plan: one ticket read twice, one hotel from two screenshots."""
+    """The same booking or the same plan: one ticket read twice, one hotel from two screenshots, a journey first told without its day."""
     if a.kind != b.kind or a.town != b.town:
         return False
     if a.kind == "travel":
-        if a.ref and b.ref and re.sub(r"\W", "", a.ref) == re.sub(r"\W", "", b.ref) and \
-                day_of(a.start) == day_of(b.start):
+        if a.start and b.start and day_of(a.start) != day_of(b.start):
+            return False
+        if a.ref and b.ref and re.sub(r"\W", "", a.ref) == re.sub(r"\W", "", b.ref) and bool(a.start) == bool(b.start):
             return True
         if a.number and b.number and re.sub(r"\W", "", a.number).lower() == re.sub(r"\W", "", b.number).lower():
-            return day_of(a.start) == day_of(b.start)
-        return bool(a.to and b.to and a.origin and b.origin and _close(a.to, b.to) and _close(a.origin, b.origin)
-                    and day_of(a.start) == day_of(b.start) and a.mode == b.mode)
+            return True
+        return bool(a.to and b.to and a.origin and b.origin and _close(a.to, b.to) and _close(a.origin, b.origin) and a.mode == b.mode)
     sa, sb = a.place, b.place
     if not (sa and sb and _close(sa, sb)) or _namesakes(sa, sb):
         return False
@@ -490,6 +491,14 @@ def _close(a: Spot, b: Spot) -> bool:
     return bool(n(a.name)) and (n(a.name) == n(b.name) or (a.code and b.code and a.code.upper() == b.code.upper()))
 
 
+def _spans(base: Plan) -> dict[str, tuple[date, date]]:
+    """The days of its trip, for everything that has none of its own."""
+    from .split import GAP_DAYS, split
+    slack = timedelta(days=GAP_DAYS)
+    return {it.id: (t.start - slack, t.end + slack) for t in split(base, datetime.now()) if t.start and t.end
+            for it in t.items if not (day_of(it.start) or day_of(it.end))}
+
+
 def merge(base: Plan, incoming: list[Item]) -> tuple[Plan, list[dict]]:
     """[incoming] laid over [base]: a match fills in and corrects what the base item had (a ticket beats a note),
     anything else is added. Returns the new plan and one change per incoming item."""
@@ -497,8 +506,15 @@ def merge(base: Plan, incoming: list[Item]) -> tuple[Plan, list[dict]]:
     changes = []
     for it in [*out.items, *incoming]:
         _heads(it)
+    spans = _spans(base) if base.items else {}
+
+    def elsewhen(it: Item, new: Item) -> bool:
+        """The lake they mean to see on this trip is not the one they saw on another, weeks away."""
+        day, span = day_of(new.start) or day_of(new.end), spans.get(it.id)
+        return bool(day and span and not span[0] <= day <= span[1])
+
     for new in incoming:
-        match = next((it for it in out.items if same_item(it, new)), None)
+        match = next((it for it in out.items if same_item(it, new) and not elsewhen(it, new)), None)
         if match is None:
             new.id = new.id if new.id and all(new.id != it.id for it in out.items) else new_id()
             out.items.append(new)

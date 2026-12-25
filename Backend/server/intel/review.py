@@ -4,6 +4,7 @@ A flow of somebody else is only shown when they sent it along with a thumb, and 
 metres. Numbers over all flows name nobody."""
 from __future__ import annotations
 
+import math
 import statistics
 from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable, Optional
@@ -138,7 +139,7 @@ def _parts(look: Optional[dict], tools: list[float], words: Optional[dict]) -> d
 def _spread(values: list[float]) -> dict:
     """The middle one, and what nine of ten stay under."""
     values = sorted(values)
-    return {"n": len(values), "middle_s": round(statistics.median(values), 2), "slow_s": round(values[int(0.9 * (len(values) - 1))], 2)}
+    return {"n": len(values), "middle_s": round(statistics.median(values), 2), "slow_s": round(values[math.ceil(0.9 * len(values)) - 1], 2)}
 
 
 def _groups(pairs: Iterable[tuple[str, float]]) -> list[dict]:
