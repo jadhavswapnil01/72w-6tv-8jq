@@ -694,7 +694,7 @@ the next morning.
 | Story video | 15 to 20 s | Instagram accepts at most 20 s from other apps |
 | Reel | 30 to 45 s | Saved and shared through the normal share sheet |
 | Map film | 15 to 40 s | The route draws itself, vehicle moves, photos pop up |
-| Trip book | Pages and PDF | One page a day, printable |
+| Trip book | Pages and PDF | Cover, map, one page a day, numbers; four looks; A4, one picture of about 200 dpi a page, no name or date inside; share, print, save |
 
 **Templates that people would really post**: large photo, few words, hand-written accents, small place name, true
 numbers. Fourteen families, each with several looks: Clean photo, Four frames ("Travel dump" stands at 1.9 million on
@@ -717,9 +717,12 @@ Which model does which job is measured on our own marked photos before one is ta
 
 **Now, or the best there is.** Who is in a hurry gets one good result in seconds from what is already known. Who can wait
 gets a planned story: every photo looked at, several versions made and compared, weak ones made again, with a note when it
-is ready. Small copies go to our server only after a plain yes for that wish and are deleted afterwards.
+is ready. No copy of a photo leaves the phone for it: the free model service we use forbids personal content, so only words
+about the photos go out.
 
-**If a picture is missing:** the drawn map, an illustration, or a free stock photo clearly marked in the editor.
+**If a picture is missing:** the drawn map, an illustration, or a free stock photo clearly marked in the editor. As built: a tap on the
+place offers the gallery, a map of that very stop in the shape of the place, or "Free photo": pictures from Wikimedia Commons whose
+owners gave them away without any condition (CC0), found by the stop's name, the town or their own word. Saarthi never puts one in.
 
 **How it is made.** One scene description drives preview, picture and video, so new templates are data, not new
 screens. Video is made on the phone by a very new package that turns app drawings into MP4 with music; behind our own
@@ -728,6 +731,44 @@ interface, with an older package as plan B.
 **Rules kept:** Google's terms do not allow taking its map content out for use elsewhere, so the map is drawn from
 OpenStreetMap data in our own style, with its credit readable in a corner of the map. Music only with a licence that lets users publish it, plus "no sound". No ticket
 numbers, no exact home or stay. While the trip is running the app suggests posting a place after leaving it.
+
+**As built (25 December 2026).**
+
+- **Scenes.** `lib/features/flex/scene.dart`: a scene is a list of layers with moments in it; the same painter draws the
+  preview, the picture and every frame of a film. The fourteen families stand in `templates/`, each in three to five looks,
+  as story and post, still or moving. A template that a trip cannot fill (one place has no route) is not offered.
+- **Maps.** The phone carries one small drawing of the country (Natural Earth, public domain, 126 KB); the streets of a town
+  come from OpenStreetMap through `GET /v2/flex/map` with its credit on the picture. No border of a country or state is
+  drawn. Lines of Google's routes never stand on it: ways are slightly bent lines from place to place.
+- **What a photo knows** is read once by the phone (`packages/saarthi_core`, media/) and kept in its own small database that
+  goes with the account. A place is "measured" only when the camera wrote it down; otherwise it is "worked out" from where
+  the trip was. A camera whose clock is hours off is noticed and corrected.
+- **What is on it** is seen on the phone: sharpness, light and colours by our own measures, faces with eyes and smile and
+  about 400 labels by the two small ML Kit models that Google Play services keep. Without them the plain facts choose.
+- **The choice** can be explained ("Sharp, eyes open, golden light") and changed with a tap. Papers, screens, blurred twins
+  and closed eyes are never taken by themselves.
+- **Out.** A file is painted anew from pixels; its name says nothing. A test holds that (`an exported file carries no
+  place`). Films are written by an encoder of our own on Android's MediaCodec, because the two packages looked at were
+  either two years or eight days old. Instagram's own story button wants a Facebook app id, which is left out on purpose:
+  pictures go through Android's normal share.
+- **A wish in plain words.** "A 15 second film of today, no faces": the chat's tool `make_media` works out which trip, day,
+  town or place is meant, and a card under the answer says what it understood. Three tiles ask how long they can wait: now
+  (36 photos, 6 seconds), look closer (240 photos, a minute or two), the best (every photo, then three ways to tell it). One
+  tap answers and starts. While it looks, the good photos land on a pile; "Show me now" ends it. It goes on when the page is
+  left, and says when it is ready. "No faces" means that a photo nobody looked at yet does not count either.
+- **Three ways to tell it.** The model gets a line about each good photo and answers with a look, an order, a name and one
+  line. What it writes is checked: unknown numbers or names, hashtags and emojis are thrown away, and without an answer the
+  phone's own ranking stands.
+- **Length.** The two templates that are always films keep to 10, 15, 20 or 30 seconds, or to what was asked for (6 to 30):
+  the beat cut by fewer photos and a slower beat, the map film by a slower way.
+- **Sound.** None, or a song from the phone. Kotlin decodes it into three loudness curves (low, middle, high tones, a hundred
+  values a second); Dart finds the pace and the beats in them (dynamic programming after Ellis, 2007) and the part to take: loud,
+  just where it opens up, on the first beat of a bar. Photos change on the beats themselves, not on an even count, so a band that
+  plays by hand is followed too; for a longer film each photo stays for two beats. On seven free songs our beats and those of
+  librosa agree in five; in the other two the song's own bar is divided evenly by ours. The song never leaves the phone, only the
+  piece goes into the film, and it fades out at the end. Whether a song may be shared is the person's to know; the card says so.
+- **Photo permission.** Optional: without it one picks photos by hand. "Selected photos only" works. If the app is ever
+  published in Google Play, its photo policy asks for a declaration why it needs to see the gallery.
 
 ---
 
@@ -743,6 +784,25 @@ photos cluster, from the sun's position, and from patterns per kind of place.
 
 They feed Flex: "For your Route line story you still need one wide view and one of you." At the place the camera can
 show the framing as a faint outline.
+
+**As built (25 December 2026).** No model is asked: everything is worked out, so it costs nothing and is the same twice.
+
+- **Light.** `intel/photo_ideas.py` works out where the sun stands (`sun`) and names the light: first light, golden,
+  soft, clear, strong from above, blue, night; rain and grey skies from the forecast change it. A stop without an hour
+  gets the best hour of such a place.
+- **Ideas.** About 37 patterns, each with the kinds of place and the light it needs. Of every stop at most five, each built
+  differently: one wide, one of you, and what the place is known for; what they like (R8) moves the order a little. A
+  sentence of the guide that forbids cameras comes before everything, and then only pictures from outside are named.
+- **Where to stand.** `intel/photo_spots.py` asks Wikimedia Commons for the camera positions of free photos and takes
+  where most *different people* stood (at least three, at least 40 m away). Only the position of the sight is sent,
+  never the traveller's. Kept 60 days.
+- **With somebody or on my own.** The profile's "Individual" may also be two friends, so both ways come along and one
+  tap changes all ideas.
+- **In the app.** `lib/features/photo_ideas/`: a drawing for every framing (29, coloured by the light and by the kind of
+  place), the day's light as a band with the visit in it, and a camera that lays the same drawing over the picture as a
+  faint outline, with a timer. Its pictures go into the gallery and nowhere else. Opened from a stop, from a day and from
+  a place of the guide on the map; kept on the phone for places without internet.
+- **"Your story still needs one"** looks at the trip's photos only when access was given before, and never asks for it.
 
 ---
 
@@ -937,11 +997,52 @@ Read from the model pages on Hugging Face; nothing here is taken on a maker's wo
 
 ---
 
-### 23.6 Models that look at pictures (to be measured in Task 10.5)
+### 23.6 Models that look at pictures (measured on 25 December 2026)
 
-Read from the model pages on 24 December: free to use are SigLIP 2 base (375 M), SmolVLM2 (256 and 500 M), VisionPsy2 (490 and
-850 M), Qwen3.5 0.8B, MiniCPM-V 4.7 1B, Gemma 4 E2B (all Apache-2.0) and Florence-2 base (232 M, MIT). MobileCLIP2, FastVLM
-and LFM2.5-VL have licences of their own and stay out. The table with rightness, seconds and memory goes here.
+Free to use are SigLIP 2 (Apache-2.0), PE-Core (Apache-2.0), TinyCLIP (MIT), SmolVLM2, VisionPsy2, Qwen3.5 0.8B (Apache-2.0).
+MobileCLIP2, FastVLM and LFM2.5-VL have licences of their own and stay out.
+
+Measured on 310 free photos from Wikimedia Commons, marked by eye with one or more of 23 kinds (view, water, waterfall, sunset,
+monument, temple, street, market, flower, food, drink, people, crowd, train, road, boat, animal, room, night, paper, sign, screen,
+craft). "Kind": the first answer is right. "Place": it would stand in a right place of a template. "Papers": of 32 papers and screens
+found, and photos wrongly taken for one.
+
+| Model | Kind | Place | Papers | A photo, on the laptop's graphics card |
+|---|---|---|---|---|
+| SigLIP 2 b16, 224 | 93 % | 95 % | 30, 0 wrongly | 11 ms |
+| SigLIP 2 b32, 256 | 92 % | 95 % | 30, 1 | 9 ms |
+| TinyCLIP 40M | 90 % | 94 % | 28, 2 | 5 ms |
+| PE-Core s16, 384 | 89 % | 93 % | 29, 1 | 13 ms |
+| TinyCLIP 8M | 86 % | 92 % | 28, 2 | 6 ms |
+| PE-Core t16, 384 | 86 % | 92 % | 28, 2 | 9 ms |
+| Qwen3.5 0.8B (asked in words) | 78 % | 79 % | 12, 1 | 623 ms |
+| VisionPsy2 490M (asked) | 33 % | 44 % | 2 | 672 ms |
+| SmolVLM2 500M (asked) | 32 % | 43 % | 3 | 332 ms |
+| SmolVLM2 256M (asked) | 26 % | 33 % | 1 | 1,119 ms |
+
+Models that talk are fifty times slower and see worse at this size. Packed for a phone: SigLIP 2 b32 in 58 MB keeps 91 % (81 ms on
+four processor threads, 73 % when packed to whole numbers); **TinyCLIP 8M in 24 MB keeps 85 % at 25 ms and is taken.**
+
+What it is asked with counts more than its size. Tried with 942 photos of Open Images (labels checked by people) to learn from, always
+measured on the 310 it never learned from:
+
+| TinyCLIP 8M, 24 MB, as the phone runs it | Kind | Place | Papers |
+|---|---|---|---|
+| One set of phrases | 83 % | 91 % | 29, 3 wrongly |
+| The same, with a start value for each kind | 88 % | 93 % | 29, 3 |
+| **273 phrases and a start value for each kind (taken)** | **92 %** | **95 %** | **30, 3** |
+| Only the phrases that did best on the learning photos | 89 % | 93 % | 31, 3 |
+| A taught layer of our own | 90 % | 93 % | 31, 10 |
+
+So the smallest one is as good as the large ones, and nothing of ours has to be taught or delivered: the app holds words and 24
+numbers, and the phone turns the words into vectors with the model's other half, once. The choice among these five rows was made on
+the same 310 photos, so the 92 % may flatter by a point or two.
+
+Two photos of the same scene lie at 0.94 to 0.97 (a burst) or 0.89 to 0.94 (a step aside); 99 of 100 pairs of different photos of the
+same kind stay below 0.90. From 0.93 on they count as twins, and from 0.78 on the second one has to be clearly better.
+
+Not measured: how good a picture is by a model (the plain sums for sharpness, light and faces stay), MiniCPM-V, Gemma 4 E2B and
+Florence-2, films, and what it takes on a real phone.
 
 | Moment | Budget | Who does it |
 |---|---|---|
@@ -1056,7 +1157,7 @@ files move there), Kotlin language server (small gain).
 | `YOUTUBE_API_KEY` | Videos in guides | Free | R7 |
 | 15 minutes: mark 50 zones and 60 answers right or wrong | Measuring instead of guessing | | R2, R7 |
 | Facebook App ID (from developers.facebook.com) | Opening Instagram stories directly; without it the normal share menu is used | Free | R10 |
-| `PEXELS_KEY`, `VIATOR_KEY` | Stock photos, bookable tours | Free | R9, R10, optional |
+| `VIATOR_KEY` | Bookable tours | Free | R9, optional |
 | A few of your own trip photos | Judging the templates | | R10, optional |
 | The phone checks after each release | Bluetooth, camera, notifications, speed cannot be tested in the cloud | | Each release |
 

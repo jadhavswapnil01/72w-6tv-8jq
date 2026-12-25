@@ -78,6 +78,7 @@ class Result:
     put_right: int = 0                              # sentences that were corrected before they were shown
     hard: bool = False                              # said something untrue: the case is lost
     next: list = field(default_factory=list)        # what it proposes to ask next
+    cards: list = field(default_factory=list)       # what it made to be shown under the answer
     refused: list = field(default_factory=list)     # why no model answered at first
     trail: list = field(default_factory=list)       # who was asked: (task, model, second it began, how long, what came of it)
 
@@ -136,7 +137,8 @@ def context(case: dict) -> tools.Ctx:
     where = case.get("at") or {}
     ctx = tools.Ctx(s=None, user_id="judge", language=case.get("lang", "en"), health=case.get("health", []),
                     now=datetime.fromisoformat(case["now"]).replace(tzinfo=agent.IST), can_do={"place_reminder", "reminder"},
-                    can_ask=True, plan=plan_of(case), draws_plan=True, last_day=case.get("last_day"))
+                    can_ask=True, plan=plan_of(case), draws_plan=True, last_day=case.get("last_day"),
+                    heard=[*(t for who, t in case.get("history", []) if who == "user"), case["q"]])
     if where:
         ctx.city = SimpleNamespace(id=1, name=where["town"], aliases=[], state=None, kb_version=1)
         if "lat" in where:
@@ -176,7 +178,7 @@ def canned(case: dict):
                 return {"done": True, "note": "The reminder is set. Say so in one short line."}
             ctx.offered.add("place_reminder")
             return {"button_shown": True, "note": "Nothing happens until the traveller taps it."}
-        if name in ("app_action", "checklist", "phrase_card", "ask_user") and name in tools.RUN:
+        if name in ("app_action", "checklist", "phrase_card", "ask_user", "make_media") and name in tools.RUN:
             try:
                 return await tools.RUN[name](ctx, **{k: v for k, v in args.items() if v is not None})
             except TypeError as exc:
@@ -204,6 +206,13 @@ def check(case: dict, r: Result, raw: str, did: set[str], known: str = "") -> No
         rule(not bad, "says " + ", ".join(f"/{b}/" for b in bad))
     for need in case.get("needs", []):
         rule(any(n in r.used for n in need.split("|")), f"did not use {need}")
+    for kind, fields in (case.get("card") or {}).items():                            # what must stand on it; None: no such card
+        got = next((c for c in r.cards if c["type"] == kind), None)
+        if fields is None:
+            rule(got is None, f"made a {kind} nobody asked for")
+        else:
+            rule(got is not None and all(got.get(k) == v for k, v in fields.items()),
+                 f"{kind}: " + (", ".join(f"{k} is {got.get(k)!r}, not {v!r}" for k, v in fields.items() if got.get(k) != v) if got else "missing"))
     if case.get("did"):
         rule(set(case["did"]) <= did, "not done: " + ", ".join(set(case["did"]) - did))
     n, (low, high) = len(r.text.split()), CARD_WORDS if "plan_day" in case.get("needs", []) else WORDS[case["depth"]]
@@ -272,7 +281,7 @@ async def one(case: dict, models: Optional[list[str]], judged: bool) -> Result:
                 return r
             await asyncio.sleep(35)
             started, first = time.monotonic(), None     # the wait belongs to the measuring, not to the answer
-    r.misses, r.seconds, r.used = [], time.monotonic() - started, list(ctx.used)
+    r.misses, r.seconds, r.used, r.cards = [], time.monotonic() - started, list(ctx.used), list(ctx.blocks)
     r.trail = [(task, model, at - begun, took, _public(what)) for task, model, at, took, what in trail]
     r.first = first - started if first else r.seconds
     if r.refused:                                       # asked again after a wait: without the look, which came before it
@@ -363,7 +372,12 @@ def main() -> None:
     a.add_argument("--stories", action="store_true", help="judge the news stories of test/worth_stories.json instead of answers")
     a.add_argument("--serves", action="store_true", help="say what people go to the sights of test/what_sights_are_for.json for, instead of answers")
     a.add_argument("--plans", action="store_true", help="read the invented tours of test/what_tours_say.json instead of answers")
+    a.add_argument("--director", action="store_true", help="tell an invented trip from words about its photos instead of answers")
     o = a.parse_args()
+    if o.director:
+        from ..flex import trial
+        print(asyncio.run(trial.compare([m for m in o.models.split(",") if m])))
+        return
     if o.plans:
         from ..plans import trial
         print(asyncio.run(trial.compare(Path("test/what_tours_say.json"), [m for m in o.models.split(",") if m])))

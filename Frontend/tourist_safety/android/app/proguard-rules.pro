@@ -5,6 +5,7 @@
 -dontwarn org.tensorflow.lite.**
 -keep class com.google.ai.edge.** { *; }
 -dontwarn com.google.ai.edge.**
+-keep class ai.onnxruntime.** { *; }
 -keep class com.google.protobuf.** { *; }
 -dontwarn com.google.protobuf.**
 

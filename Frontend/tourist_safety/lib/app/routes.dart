@@ -92,6 +92,16 @@ abstract final class Routes {
   ).toString();
   static String plan(int planId) => '/plans/$planId';
 
+  /// A trip, a day or a place as a story, a post or a film (opened with `extra: MakerArgs`; a link names the trip).
+  static const flex = '/flex';
+
+  /// What Saarthi is making, or just made, of a wish.
+  static const flexMaking = '/flex?making=1';
+
+  /// The trip as a book of pages (`extra: MakerArgs` or `Wish`; a link names the trip).
+  static const flexBook = '/flex/book';
+  static String flexOf(String trip) => Uri(path: flex, queryParameters: {'trip': trip}).toString();
+
   /// The trip: journeys, stays and places by day, with what needs a look.
   static const trip = '/trip';
 
@@ -154,7 +164,7 @@ abstract final class Routes {
 
   static final List<RegExp> _patterns = [
     RegExp(
-      r'^/(home|map|groups|chat|assistant|sos|models|settings|profile|medical|welcome|login|register|join|scan|share-location|update|trip|checkin|ride|help|reminders)$',
+      r'^/(home|map|groups|chat|assistant|sos|models|settings|profile|medical|welcome|login|register|join|scan|share-location|update|trip|checkin|ride|help|reminders|flex|flex/book)$',
     ),
     RegExp(
       r'^/settings/(storage|safety|permissions|privacy|emergency-profile|taste)$',

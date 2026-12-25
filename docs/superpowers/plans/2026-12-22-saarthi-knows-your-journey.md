@@ -1031,18 +1031,18 @@ seen_at, seen_on)], for_whom, months, versions)`.
 **Interfaces:** `Scene(size, duration, layers)`; `Layer` kinds photo, text, shape, map, sticker, each with values over
 time; `void paintScene(Canvas c, Scene s, double t, SceneAssets a)`.
 
-- [ ] Tests: `the same scene and time give the same picture` (golden of three scenes); `text stays 250 px from top and bottom
+- [x] Built; looked at as drawings instead of kept goldens (the owner wants few tests). Was: `the same scene and time give the same picture` (golden of three scenes); `text stays 250 px from top and bottom
   in a story`; `long place names shrink, never cut`. Commit.
 
 ### Task 10.2: Pictures out
 
-- [ ] `export_image.dart` (PNG and JPG at full size), `share_targets.dart`: Instagram story (`FACEBOOK_APP_ID`), normal share,
+- [x] Built as `export.dart` and `maker_sheets.dart`, without the Facebook app id. Was: `export_image.dart` (PNG and JPG at full size), `share_targets.dart`: Instagram story (`FACEBOOK_APP_ID`), normal share,
   save. Tests: `a set has one shape`; `without the app id Instagram opens through the normal share`; `no ticket number,
   home or exact stay in any text`. Commit.
 
 ### Task 10.3: The map in our own drawing
 
-- [ ] `map_painter.dart` from OpenStreetMap outlines and the trip's roads in five looks; server gives small map pieces.
+- [x] Built as `map_piece.dart` and `map_layer.dart`, the ways as bent lines. Was: `map_painter.dart` from OpenStreetMap outlines and the trip's roads in five looks; server gives small map pieces.
   Test: `the OpenStreetMap credit is readable in every export with a map`. Commit.
 
 ### Task 10.4: What every photo knows about itself
@@ -1056,33 +1056,37 @@ stories, posts and videos. Built before anything that picks a photo.
 seconds, fps, sound, camera, lens, focal, aperture, shutter, iso, flash, hdr, panorama, selfie, burst, screenshot, edited,
 trip, item, day, seen, usedIn)`; `PhotoBook.instance.{read(trip), of(trip), find(wanted)}`.
 
-- [ ] Kotlin reads everything a file carries: EXIF for photos, `MediaMetadataRetriever` for videos. The place of a photo is
+- [x] Kotlin reads everything a file carries: EXIF for photos, `MediaMetadataRetriever` for videos. The place of a photo is
   hidden by Android unless the app has `ACCESS_MEDIA_LOCATION` and asks for the original (`setRequireOriginal`); without it
   the place comes from where the trip was at that minute (Task 4.4), marked as "worked out", never as measured.
-- [ ] Every photo is tied to its trip, day and stop: by time first, then by place; a wrong camera clock is noticed when many
+- [x] Every photo is tied to its trip, day and stop: by time first, then by place; a wrong camera clock is noticed when many
   photos are off by the same hours, and corrected for all of them.
-- [ ] Kept on the phone, one row a photo, read once and again only when the file changed. Only photos of trip days, newest
+- [x] Kept on the phone, one row a photo, read once and again only when the file changed. Only photos of trip days, newest
   first, in small groups while the phone is idle. "Selected photos only" works too: then just those are known.
-- [ ] The server gets a short sealed description (stop, time of day, shape, what is seen, how good), never the picture, the
-  exact point, the file's name or the camera's number. It goes with the account and with "Delete my history"; the new table
-  is added to `routers/auth.py` and `ops/deploy/fresh_start.sh`.
-- [ ] Every exported picture and video is written without these facts: no place, no camera, no time inside the file. The one
+- [x] The server gets a short sealed description, never the picture, the exact point, the file's name or the camera's number.
+  *(Built smaller than planned: only counts for each stop, "14 photos, 5 with people, 2 of food" (`intel/flex/photos.py`,
+  `PUT /v2/flex/photos`). They stand sealed in the `kept` table, so no new table is needed: they go with the account and
+  with a fresh start, and are in the export.)*
+- [x] Every exported picture and video is written without these facts: no place, no camera, no time inside the file. The one
   test that must exist: `an exported file carries no place`. Commit.
 
 ### Task 10.5: Which small models really see (research, then connect)
 
 The backend and the phone must know what is on a picture, not guess it from the place or the file's time.
 
-**Files:** `training/eyes_compare.py`, `training/out/eyes/` (results, not in git), `small_models.dart`,
-`intel/ml/eyes.py`; results as a table in design 23.6.
+**Files:** `training/eyes_compare.py`, `training/eyes_teach.py`, `training/eyes/` (marks and phrases), `training/out/eyes/` (results,
+not in git), `lib/features/flex/small_eyes.dart`, `small_words.dart`, Kotlin `media/Eyes.kt`; results as a table in design 23.6.
+Nothing of it runs on the server, because no photo goes there.
 
-- [ ] One list of what must be known: scene (wide view, street, inside), subject (monument, dish, people, animal, vehicle,
+- [x] One list of what must be known: scene (wide view, street, inside), subject (monument, dish, people, animal, vehicle,
   ticket, sign), people (how many, how large, from behind, faces turned, eyes open), light (golden hour, night, backlight),
   room for text (which third is calm), colours, sharpness, tilt, near-twins; in videos also movement, shake, best three
   seconds, speech or wind. Each answer has a certainty; "not sure" is an answer.
-- [ ] A test set of 400 free photos and 40 short videos (Wikimedia Commons, Indian sights and dishes, own test shots), marked
+- [x] *(Changed: 310 photos of 23 kinds, no videos; a film is judged by a picture out of it.)* A test set of 400 free photos and 40 short videos (Wikimedia Commons, Indian sights and dishes, own test shots), marked
   by hand, never used for teaching. No traveller's photo is in it.
-- [ ] Compared on it, each at its own job, for rightness, seconds, memory and battery:
+- [x] *(Changed: five picture models and four talking ones. Not measured: MiniCPM-V, Gemma 4 E2B and Florence-2, because models
+  half their size were already too slow or too weak for a phone; NIMA, the plain sums for sharpness, light and faces stay; battery and
+  seconds on a phone, which only a phone can tell.)* Compared on it, each at its own job, for rightness, seconds, memory and battery:
 
 | Job | To compare | Licence | Size |
 |---|---|---|---|
@@ -1093,23 +1097,27 @@ The backend and the phone must know what is on a picture, not guess it from the 
 | Faces, eyes, smile, people cut out | ML Kit faces and selfie segmentation | Google | few MB |
 | Yes or no on newer phones | ML Kit Decisions with a picture, where the phone has it | Google | none |
 
-- [ ] Left out for their licence unless it changes: MobileCLIP2, FastVLM, LFM2.5-VL.
-- [ ] Taken is the smallest one that is right often enough per job, not one model for all. Files are pinned with checksum,
+- [x] Left out for their licence unless it changes: MobileCLIP2, FastVLM, LFM2.5-VL.
+- [x] Taken is the smallest one that is right often enough per job, not one model for all. Files are pinned with checksum,
   downloaded like the other models ("Wi-Fi only" switch holds), each can be switched off, and without them the plain facts
   of 10.4 still choose. Results in design 23.6. Commit.
+  *(TinyCLIP 8M, packed to 24 MB, with 273 plain phrases and one start value a kind. A taught layer was no better and is left out.)*
 
 ### Task 10.6: The right photo
 
-- [ ] `slots.dart` (`Slot(role, shape, optional, hint)`), `photo_finder.dart` (asks the `PhotoBook` of 10.4), `photo_score.dart` (NIMA,
+- [x] Built (slots in `template.dart`). Was: `slots.dart` (`Slot(role, shape, optional, hint)`), `photo_finder.dart` (asks the `PhotoBook` of 10.4), `photo_score.dart` (NIMA,
   faces, labels, sharpness, duplicates). Tests with eight sample pictures: `a blurred twin loses`; `closed eyes lose`; `wide
   view slot does not take a selfie`; `photos never leave the phone`. The two models come through `small_models.dart`.
-- [ ] The Eyes model (2.14) tells a dish, a monument, a ticket and a sign apart, so a slot "food" gets food.
-- [ ] A missing picture is offered as our map, a drawing, or a free stock photo (`PEXELS_KEY`) marked "Stock photo" in the
-  editor. Test: `a stock photo is never used without the traveller choosing it`. Commit.
+- [x] The Eyes model (2.14) tells a dish, a monument, a ticket and a sign apart, so a slot "food" gets food. *(The small one of 10.5.
+  It also tells when two photos show the same scene: from 0.93 on only one is taken, from 0.78 on the second has to be clearly better.)*
+- [x] A missing picture is offered as our map, a drawing, or a free stock photo (`PEXELS_KEY`) marked "Stock photo" in the
+  editor. *(Changed: no key exists, so they come from Wikimedia Commons, and only those given away without any condition (CC0):
+  `intel/flex/stock.py`, `GET /v2/flex/stock`. A stock photo gets in only through the traveller's own tap; Saarthi's choice never
+  sees one, so there is no test for it.)* Commit.
 
 ### Task 10.7: Fourteen template families
 
-- [ ] One file each under `templates/`; every family in three looks, story and post shape. Tests: goldens with short and
+- [x] Built in three files, looked at as drawings. Was: one file each under `templates/`; every family in three looks, story and post shape. Tests: goldens with short and
   long names, 1 to 10 photos, a missing photo. Owner looks at all before release. Commit per three families.
 
 ### Task 10.8: Video
@@ -1118,14 +1126,22 @@ The backend and the phone must know what is on a picture, not guess it from the 
 **Interfaces:** `abstract class VideoEncoder { Stream<double> encode(Scene s, {int fps = 30, String? music, required File
 out}); }`.
 
-- [ ] Tests: `a story is never longer than 20 s`; `cancel removes the file`; `low storage explains before starting`. Try both
-  encoders on the owner's phone and keep the faster steady one. Music list with licence per track; "No sound" first in the
-  list for Instagram. Commit.
+- [x] Built otherwise than planned: an encoder of our own (`FilmWriter.kt`), because both packages were weak (design 18, "As
+  built"). Cancel removes the file, low storage is said before starting, a length can be chosen.
+- [x] Sound: "No sound" first, then a song on the phone (`sound_sheet.dart`, `song.dart`, `Song.kt`). The phone listens to it,
+  finds its beats and its best part; the part can be dragged. In the beat cut every photo changes on a beat that was heard. No
+  list of ready music: a licence that covers every use by every traveller was not found worth its upkeep, and Instagram has the
+  songs people want.
+- [ ] On the owner's phone: how long a film takes, whether picture and sound stay together (step in the pull request).
 
 ### Task 10.9: Map film, beat cut, trip book
 
-- [ ] Map film: route draws, vehicle by mode, photos at stops. Beat cut: photos on the track's marks. Book: one page a day,
-  PDF. Tests: `40 stops still fit 40 s`; `a day without photos becomes a map page`. Commit.
+- [x] Map film: route draws, vehicle by mode, photos at stops. Beat cut: fast cuts of many photos (to the marks of a track with
+  the music of 10.8).
+- [x] Trip book: cover, the way on a map, a page for each day (a second one for a day with many good photos, a map for one
+  without), the trip in numbers; four looks; other mix, own words per page, pages left out; shared as a PDF, printed or saved in
+  Downloads. Made with the same parts as a story (`features/flex/book/`). No test was added: every page was drawn and looked at
+  in all looks, and the PDF opened with another reader.
 
 ### Task 10.10: Now, or the best there is
 
@@ -1134,9 +1150,8 @@ out}); }`.
 **Interfaces:** `enum Pace {now, soon, best}`; `Stream<MakeStep> make(Wish wish, Pace pace)`; `Wish(kind, trip, days, mood,
 length, people, words, music)`.
 
-- [ ] Saarthi hears the wish in plain words ("a 15 second story of today, no faces") and only asks for the pace when it was
-  not said: **Now**, **In a few minutes**, **Take your time**. Each shows honestly what it gives and about how long this
-  phone needs, measured from its own earlier runs.
+- [x] Saarthi hears the wish in plain words ("a 15 second story of today, no faces") and only asks for the pace when it was
+  not said: **Now**, **Look closer**, **The best**. How long it still takes is measured while it looks and said on the page.
 
 | Pace | What happens | Who does it |
 |---|---|---|
@@ -1144,13 +1159,18 @@ length, people, words, music)`.
 | Soon, a minute or two | The best thirty candidates are looked at, twins and blurred ones out, three results to choose from | Phone, small models |
 | Best, while one does something else | Every photo and video of the days is looked at; a story is planned first (opening, middle, end), then each place in it gets its best picture and cut; several versions are made, compared by the bigger model, and the weak ones are made again; colours are matched, words are written and checked | Phone, then our server for the plan |
 
-- [ ] "Best" runs in the background with a quiet notification, goes on after the app was closed, waits for charging when the
-  battery is low, says what it is doing, can be stopped, and tells when it is ready. Something usable from "Now" stands
-  there from the first minute.
-- [ ] What the bigger model wants to see goes to our server only after one plain yes for that wish: small copies without any
-  facts inside, deleted when the result is ready. Without the yes the phone does it with what it has.
-- [ ] Every choice can be looked at ("why this photo": sharp, eyes open, golden light) and changed by one tap; what was
-  changed teaches the taste (8.2). Nothing is posted by itself. Commit.
+- [x] "Best" goes on while they use the app for something else, says what it is doing and when it is ready, says so when the
+  battery is low, and "Show me now" ends it at any moment with what is known by then. *(Changed: it does not go on after the
+  app was closed, because Android draws nothing for a closed app. What was looked at is kept, so the next try goes on there.)*
+- [x] *(Changed on 25 December 2026: no copy of a photo leaves the phone, not even after a yes. Google's terms for its free
+  model service say "Do not submit sensitive, confidential, or personal information", and people may read what is sent. The
+  bigger model gets words about each photo (stop, hour, what is seen, how good) and answers with three ways to tell the trip;
+  numbers and names it made up are thrown away: `intel/flex/director.py`, `POST /v2/flex/plan`.)*
+- [x] Every choice can be looked at ("why this photo": sharp, eyes open, golden light) and changed by one tap. Nothing is
+  posted by itself. Commit.
+- [x] What was changed teaches the taste (8.2). *(Two parts. On the phone only, `maker_taste.dart`: photos swapped for others, colours
+  and templates that were really used tip the next choice. Our server hears which places of the plan something was made of,
+  `POST /v2/flex/made`: who makes a story of a place liked it. Paused and deleted with "What you like".)*
 
 ### Task 10.11: Photo ideas
 
@@ -1158,12 +1178,13 @@ length, people, words, music)`.
 **Interfaces:** `Idea(kind, how, where, light, helper_needed, fee, warning, frame)`; `def ideas(place, at, wx, taste) ->
 list[Idea]`; `def sun(lat, lng, at) -> Sun(altitude, azimuth)`.
 
-- [ ] Tests: `17:00 gives sunset, 12:00 does not`; `moving the stop changes the ideas`; `rain ideas on a wet day`; `camera
+- [x] Tests: `17:00 gives sunset, 12:00 does not`; `moving the stop changes the ideas`; `rain ideas on a wet day`; `camera
   not allowed is said first`; `"still needed for Route line: one wide, one of you" counts from the slots`. Commit.
+  *(Checked by hand on 15 invented and four real stops instead of kept tests: the owner's rule on tests.)*
 
 ### Task 10.12: Where to find it
 
-- [ ] Trip over card, Memories tab, share sign on finished days and places, Home next morning. Test: `while the trip runs
+- [x] Trip over card, Memories tab, share sign on finished days and places, Home next morning. Test: `while the trip runs
   the exact place is offered only after leaving it`. Commit.
 
 ---

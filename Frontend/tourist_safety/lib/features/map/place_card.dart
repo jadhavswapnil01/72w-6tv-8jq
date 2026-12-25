@@ -21,6 +21,7 @@ import '../guide/city_pack.dart' show cleanGuideText;
 import '../guide/guide_sheets.dart' show placeIcon;
 import '../near/near.dart';
 import '../near/near_row.dart';
+import '../photo_ideas/ideas_sheet.dart';
 import '../trips/trip_plan.dart';
 import '../trips/trip_widgets.dart';
 import 'google_maps.dart';
@@ -375,6 +376,17 @@ class _PlaceCardState extends State<PlaceCard> {
         Align(
           alignment: AlignmentDirectional.centerStart,
           child: DetailsLink(label: 'All about it in the guide', icon: Iconsax.book_1, onTap: w.onGuide!),
+        ),
+      if (guide != null && w.spot.name != null)
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: DetailsLink(
+            label: 'Photo ideas',
+            icon: Iconsax.camera,
+            onTap: () => unawaited(
+              showPhotoIdeasAt(context, w.spot.name!, w.spot.at.latitude, w.spot.at.longitude, placeId: w.spot.placeId, googleId: w.spot.googleId),
+            ),
+          ),
         ),
     ];
     if (tiles.isEmpty && w.fits == null && info?.likes == null && rest.isEmpty) return const [];

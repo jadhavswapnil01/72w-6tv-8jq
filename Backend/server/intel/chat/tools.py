@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..cities import in_use, km, norm
 from ..geo import names
 from ..geo.names import same_place as _same_place
+from ..flex import wish
 from ..kb import build as kb_build
 from ..kb import guide, serves
 from ..kb.guide import SERVICE
@@ -266,6 +267,25 @@ DECLARATIONS = [
      "viewpoint or other sight: stops in visiting order, what to look for, stories read aloud, and a guide to ask. "
      "Use it when the traveller wants a guide, is at such a place, or asks to be shown around.",
      "parameters": _s("", place_={**STR, "description": "the place's name"}, city=STR)},
+    {"name": "make_media", "description": "A story, a post, a short film or a trip book of their trip, one of its days, a town or a place, made on their "
+     "phone out of their own photos. For whoever wants to show or share where they have been: a status, reel, video, collage, picture with a "
+     "caption, a map of the trip. Give only what they said; the phone chooses the photos and the look. Nothing is posted by itself. Not for the legend or "
+     "history of a place.",
+     "parameters": _s("", kind_={**STR, "enum": list(wish.KINDS), "description": "story: upright picture (story, status); post: picture for "
+                                 "the feed; film: it moves (video, reel, or a length in seconds was named); book: pages of the whole trip as a PDF "
+                                 "to print or keep (photo book, album)"},
+                      day={**STR, "description": "YYYY-MM-DD, when it is about one day"},
+                      place={**STR, "description": "the sight or town it is about"},
+                      trip={**STR, "description": "name of an earlier trip; empty for the one that is on or the last one"},
+                      style={**STR, "enum": list(wish.STYLES), "description": "only when they describe the look: "
+                             + "; ".join(f"{k} = {v}" for k, v in wish.STYLES.items())},
+                      mood={**STR, "enum": list(wish.MOODS)},
+                      people={**STR, "enum": list(wish.PEOPLE), "description": "none: without faces; us: they want to be in it"},
+                      focus={**STR, "enum": list(wish.FOCUS), "description": "what the photos should show, when they said it"},
+                      seconds={**NUM, "description": "length of the film, when they said it"},
+                      title={**STR, "description": "the title they gave it"},
+                      words={**STR, "description": "a line written on it, at most 60 characters, only when they gave or asked for one"},
+                      pace={**STR, "enum": list(wish.PACES), "description": "now: they are in a hurry; best: they said they can wait"})},
     {"name": "profile_change", "description": "Propose changes to the traveller's emergency profile: add or remove "
      "an emergency contact (name, phone, relation) or a health note (a condition, allergy or medicine) that "
      "helpers and SOS responders see. The traveller sees a preview and keeps it with one tap; nothing changes "
@@ -292,11 +312,14 @@ _ASKS = {k: re.compile(rx, re.I) for k, rx in {
     "start_tour": r"guide|tour|show (?:me|us) around|story|history",
     "best_plans": r"\b(?:packages?|sight ?seeing|day (?:tours?|trips?)|(?:bus|city|local|half|full|one|1)[ -](?:day )?tours?|tour operators?|(?:ready|best) (?:day )?plans?"
                   r"|(?:cab|taxi|car|jeep|auto|driver) (?:for|hire)\b.{0,20}\bday|(?:kstdc|ttdc|mtdc|ktdc|hptdc|rtdc|gtdc|tourism (?:dept|department|corporation)))\b",
+    "make_media": r"\b(?:(?<!tell me a )(?<!tell me the )stor(?:y|ies)(?! (?:behind|of) (?:this|that|the) (?!trip|day|journey|tour|week))|status|reels?|videos?|films?|movie|clips?|collage|posts?|insta\w*|whatsapp|photos?|pics?|pictures?|memories|"
+                  r"albums?|captions?|postcard|(?:scrap|trip|travel|photo|memory) ?book|(?:book|pdf) (?:of|from) (?:my|our|the|this)|(?:into|as) an? (?:book|pdf)|magazine|share (?:my|our|the|this) (?:trip|day|journey)|show off|flex)\b"
+                  r"|फोटो|फ़ोटो|वीडियो|विडियो|स्टोरी|रील|புகைப்பட|வீடியோ|ఫోటో|వీడియో|ഫോട്ടോ|ফটো|ভিডিও",
 }.items()}
 _FOR = {
     "price_check": ("trouble",), "profile_change": ("do", "app"), "checklist": ("plan", "do", "trip"),
     "phrase_card": ("way", "trouble", "do"), "forget": (), "fare_check": ("way", "plan", "trouble"), "start_tour": ("idea", "do"),
-    "best_plans": (),
+    "best_plans": (), "make_media": (),
     "safe_route": ("way", "near", "safety", "plan", "trouble", "idea"), "plan_day": ("plan", "idea", "trip", "trouble"),
 }
 
@@ -315,6 +338,8 @@ def declared(ctx: Ctx, look, message: str, *, image: bool = False) -> list[dict]
             return False
         if n == "ask_user":
             return ctx.can_ask
+        if n == "make_media" and ctx.draws is not None and n not in ctx.draws:         # an app before 4.0 cannot make one
+            return False
         return not look.known or image or n not in _FOR or look.intent in _FOR[n] or bool(n in _ASKS and _ASKS[n].search(message))
     return [d for d in DECLARATIONS if needed(d["name"])]
 
@@ -1214,6 +1239,65 @@ async def t_best_plans(ctx: Ctx, city: Optional[str] = None) -> dict:
                     "it costs with the date the price was seen if you know one. Two or three sentences, no list. A price you were not given is not known."}
 
 
+async def t_make_media(ctx: Ctx, kind: str = "story", day: Optional[str] = None, place: Optional[str] = None, trip: Optional[str] = None,
+                       style: Optional[str] = None, mood: Optional[str] = None, people: Optional[str] = None, focus: Optional[str] = None,
+                       seconds: Optional[float] = None, title: Optional[str] = None, words: Optional[str] = None, pace: Optional[str] = None) -> dict:
+    from ..flex import photos
+    from ..me.keep import wall
+    from ..trips import split, store
+    if not ctx.use_trip:
+        return {"error": NOT_SHARED}
+    plan = await my_plan(ctx)
+    if plan is None:
+        return {"error": "The trip could not be read just now. The Trip page has it under Memories: Story or post."}
+    now = wall(ctx.now)
+    w = wish.heard(ctx.heard[-1] if ctx.heard else "", ctx.in_english, now,
+                   {"kind": kind, "day": day, "trip": trip, "style": style, "people": people, "seconds": seconds, "pace": pace}, before=" ".join(ctx.heard[-3:-1]))
+    kind, day, style, people, seconds, pace = (w[k] for k in ("kind", "day", "style", "people", "seconds", "pace"))
+    try:
+        async with ctx.s.begin_nested():
+            closed = await store.all_of(ctx.s, ctx.user_id)
+    except Exception as exc:  # noqa: BLE001 - the trip that is on is enough
+        logger.warning("chat: closed trips could not be read: %s", exc)
+        closed = []
+    ids = {t.id for t in closed}
+    order = {"now": 0, "over": 1, "open": 2, "coming": 3}
+    trips = sorted(((t, False) for t in split.split(plan, now) if t.id not in ids), key=lambda x: order[x[0].state(now)])
+    trips += sorted(((t, True) for t in closed), key=lambda x: str(x[0].end), reverse=True)
+    if not place and not trip and ctx.heard:
+        place = wish.named(ctx.heard[-1], trips)
+    day = {"today": now.date(), "yesterday": now.date() - timedelta(days=1)}.get((day or "").strip().lower(), day)
+    try:
+        a = wish.about(trips, now, trip=trip, day=str(day) if day else None, place=place)
+    except wish.Nothing as none:
+        return {"error": str(none), "note": "Tell them that in one or two sentences and stop there: nothing was made, nothing was changed, no other tool helps."}
+    kind = kind if kind in wish.KINDS else "story"
+    if kind == "book":
+        style = seconds = None                           # it has its own looks, and they turn the pages themselves
+    elif style in wish.FILMS or seconds:
+        kind = "film"
+    look, other = wish.style(style, kind, a)
+    length, cut = wish.seconds(seconds, kind)
+    ctx.offered.add("made")
+    ctx.blocks[:] = [b for b in ctx.blocks if b["type"] != "make_media" or b["kind"] != kind]          # asked for twice in one turn: the last one counts
+    ctx.add_block(blocks.make_media(
+        kind, a.label, a.when, a.places, trip=a.trip.id, closed=a.closed or None, items=[it.id for it in a.items], whole=a.whole or None, style=look,
+        mood=mood if mood in wish.MOODS else None, people=people if people in wish.PEOPLE[1:] else None, focus=focus if focus in wish.FOCUS else None,
+        seconds=length, title=" ".join((title or "").split())[:48] or None, words=" ".join((words or "").split())[:60] or None,
+        pace=pace if pace in wish.PACES else None))
+    try:
+        known = photos.said(await photos.of(ctx.account_id, a.trip.id), a.items)
+    except Exception as exc:  # noqa: BLE001 - the phone counts them itself; here they only help to say something
+        logger.warning("chat: the photo counts could not be read: %s", exc)
+        known = None
+    return {"made_of": a.label, "when": a.when, "places": a.places[:12], "photos_on_their_phone": known or "not read yet", "notes": [x for x in (other, cut) if x],
+            "note": "They see a card under your text with a button that makes it on their phone. Nothing is made before they tap it, so never \"here is\" or "
+                    "\"is ready\": say in one or two sentences what it will show, naming one or two of the places, like \"It will open with ... and end at ...\". "
+                    "Say nothing of a look, it is on the card. " + ("It is a book: a cover, the way on a map and a page for each day, to share as a PDF, print or save. "
+                                                                   if kind == "book" else "" if pace else "The card asks how long they can wait. ") +
+                    "If they wanted a caption to post with it, write one from these facts only."}
+
+
 RUN = {
     "search_guide": t_search_guide, "place_info": t_place_info, "nearby": t_nearby, "safety_check": t_safety_check,
     "weather": t_weather, "web_search": t_web_search, "plan_day": plans_of_a_day.make, "checklist": t_checklist,
@@ -1221,6 +1305,7 @@ RUN = {
     "trip_read": t_trip_read, "trip_change": t_trip_change, "profile_change": t_profile_change,
     "start_tour": t_start_tour, "fare_check": t_fare_check, "safe_route": t_safe_route,
     "price_check": t_price_check, "ask_user": t_ask_user, "best_plans": t_best_plans,
+    "make_media": t_make_media,
 }
 
 LABELS = {
@@ -1232,6 +1317,7 @@ LABELS = {
     "profile_change": "Preparing the change",
     "start_tour": "Preparing your tour", "fare_check": "Checking the fare", "safe_route": "Finding the safest way",
     "price_check": "Checking the prices", "ask_user": "Asking you", "best_plans": "Looking at ready plans",
+    "make_media": "Looking at your trip",
 }
 
 

@@ -31,6 +31,7 @@ import '../me/how_sheet.dart';
 import '../me/me_question.dart';
 import '../me/me_state.dart';
 import '../me/me_store.dart';
+import '../photo_ideas/ideas_sheet.dart';
 import '../plans/day_plan.dart' show DayCard, daysOf;
 import '../plans/day_plan_editor.dart';
 import 'day_line.dart';
@@ -424,6 +425,8 @@ class _TripScreenState extends State<TripScreen> {
         if (f.item case final it?) unawaited(_open(it));
       case FaceDo.wake:
         if (f.item case final it?) unawaited(wakeBefore(context, it));
+      case FaceDo.show:
+        unawaited(context.push(Routes.flex));
       case FaceDo.ask:
         if (f.ask case final q?) AssistantScreen.ask(context, q);
       case FaceDo.bed:
@@ -582,6 +585,8 @@ class _TripScreenState extends State<TripScreen> {
         tools: [
           if (arrange(day, its) case final go?) AddLine(icon: Iconsax.arrow_3, label: 'Arrange', onTap: go),
           if (plan(day, its) case final go?) AddLine(icon: Iconsax.magic_star, label: 'Let Saarthi plan it', onTap: go),
+          if (day != null && !day.isBefore(s.day) && its.any((i) => i.kind == ItemKind.visit && i.mark == null))
+            AddLine(icon: Iconsax.camera, label: 'Photo ideas', onTap: () => unawaited(showDayIdeas(context, day, its))),
         ],
         child: rows(its, day),
       ),
@@ -718,6 +723,8 @@ class _TripScreenState extends State<TripScreen> {
       now: now,
       onOpen: _open,
       onTrips: () => unawaited(_trips()),
+      trip: trip.id,
+      name: trip.named ? trip.title : null,
     ),
   };
 

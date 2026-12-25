@@ -22,6 +22,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..common import cache
+from ..flex import wish
 from ..llm import LLMError
 from ..kb import prefetch
 from ..llm.run import generate, image_part, quota_hit, run_text
@@ -48,7 +49,7 @@ MAX_ROUNDS = 3
 # from what is there), and the first words (after that a quick model writes beside the one that is still thinking).
 LIMITS = {"quick": (40, 9, 6), "smart": (55, 16, 12), "best": (70, 28, 24)}
 WAIT_S = 8                      # for the first words of one call: whole answers of the better models took 3 s, the longest 7.8
-MOST = {"web_search": 2, "weather": 2, "search_guide": 3, "plan_day": 3, "nearby": 3}   # how often one tool may run in a turn
+MOST = {"make_media": 2, "web_search": 2, "weather": 2, "search_guide": 3, "plan_day": 3, "nearby": 3}   # how often one tool may run in a turn
 _ENOUGH = {"note": "Looked up often enough. Write the answer from what you have and say in a few words what was not found."}
 HISTORY_TURNS = 10              # the last messages, always kept word for word (older ones come back through recall and the gist)
 GIST_EVERY = 6                  # messages beyond them that are folded into the gist at once; until then they are kept too
@@ -269,7 +270,7 @@ def _chunks(text: str, size: int = 28) -> list[str]:
 
 
 _TAPPABLE = ("ask", "trip_change", "profile_change", "did", "place_card", "place_list", "tour_card", "checklist", "day_timeline",
-             "route_compare", "fare_check", "price_check", "map_preview")
+             "route_compare", "fare_check", "price_check", "map_preview", "best_plans", "make_media")
 
 
 def _tappable(ctx: tools.Ctx) -> bool:
@@ -318,7 +319,11 @@ async def _keep_word(ctx: tools.Ctx, text: str, contents: list[dict], system: st
 
 def lookups(ctx: tools.Ctx, look: route.Look, message: str) -> list[tuple[str, dict]]:
     """What to look up before writing: named by the first look, at most three."""
-    if look.talk or look.emergency:
+    if look.emergency:
+        return []
+    if ctx.use_trip and (ctx.draws is None or "make_media" in ctx.draws) and wish.plain(message):
+        return [("make_media", {})]                      # the words of it say the rest
+    if look.talk:
         return []
     if day_plan.wants_kept(message, ctx.last_day) and ctx.use_trip and not day_plan.in_trip(ctx.last_day, ctx.plan):
         return [("trip_change", {"summary": f"{ctx.last_day.get('title') or 'Day plan'} into your trip", "day_plan": True})]

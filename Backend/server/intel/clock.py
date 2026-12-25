@@ -156,6 +156,7 @@ async def due(now: Optional[datetime] = None, fresh: bool = False) -> list[tuple
             if row is None:                     # new in the code
                 row = rows[spec.name] = Job(name=spec.name, enabled=True, next_at=next_run(spec.every, spec.at, now))
                 s.add(row)
+            row.next_at = min(row.next_at, next_run(*_times(spec, row), now + EARLY))       # the code may have given it a shorter rhythm
             on_time = row.enabled and row.next_at <= now + EARLY
             if on_time or run is not None and run.state == "asked":
                 row.next_at = next_run(*_times(spec, row), max(now, row.next_at) if on_time else now)

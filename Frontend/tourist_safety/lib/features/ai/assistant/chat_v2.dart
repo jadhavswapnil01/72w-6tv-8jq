@@ -20,6 +20,8 @@ const chatCardTypes = {
   'weather_strip',
   'day_timeline',
   'best_plans',
+  // A story, post or film out of their own photos, made on the phone.
+  'make_media',
   // ... with its map and a tap that puts it into the trip: no map beside it, no words that say it all again.
   'plan',
   'checklist',

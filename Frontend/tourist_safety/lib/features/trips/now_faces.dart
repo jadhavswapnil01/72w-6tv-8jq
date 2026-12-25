@@ -18,8 +18,8 @@ import 'trip_sections.dart';
 import 'trip_widgets.dart';
 
 /// What a button of the card does: the way to [NowFace.way], tick [NowFace.item], choose a bed, open the item, wake them before they
-/// arrive, ask Saarthi [NowFace.ask], add something.
-enum FaceDo { way, done, bed, open, wake, ask, add }
+/// arrive, ask Saarthi [NowFace.ask], add something, make a story of the trip.
+enum FaceDo { way, done, bed, open, wake, ask, add, show }
 
 typedef FaceAction = ({FaceDo act, String label, IconData icon});
 
@@ -73,6 +73,7 @@ class NowFace {
 const FaceAction _way = (act: FaceDo.way, label: 'Directions', icon: Iconsax.routing_2);
 const FaceAction _done = (act: FaceDo.done, label: 'Done', icon: Iconsax.tick_circle);
 const FaceAction _bed = (act: FaceDo.bed, label: 'Pick a stay', icon: Iconsax.building);
+const FaceAction _show = (act: FaceDo.show, label: 'Show it', icon: Iconsax.gallery);
 const FaceAction _add = (act: FaceDo.add, label: 'Add something', icon: Iconsax.add);
 FaceAction _ask(String label) => (act: FaceDo.ask, label: label, icon: Iconsax.magic_star);
 
@@ -92,7 +93,7 @@ NowFace faceOf(TripSections s, DateTime now, {MeState? me}) {
       [if (s.days > 0) '${s.days} ${s.days == 1 ? 'day' : 'days'}', if (places > 0) '$places ${places == 1 ? 'place' : 'places'}'].join(', '),
       line: 'Welcome back',
       ask: 'Help me plan my next trip',
-      actions: [_ask('Plan the next one')],
+      actions: [if (places > 0) _show, _ask('Plan the next one')],
     );
   }
   if (s.stage == TripStage.open) {

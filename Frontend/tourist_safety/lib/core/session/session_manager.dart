@@ -126,11 +126,15 @@ class SessionManager {
     final dbDir = Directory(await getDatabasesPath());
     if (await dbDir.exists()) {
       await for (final entity in dbDir.list()) {
-        if (entity is File && p.basename(entity.path).startsWith('chat_')) await entity.delete();
+        final name = p.basename(entity.path);
+        if (entity is File && (name.startsWith('chat_') || name.startsWith('photo_book'))) await entity.delete();
       }
     }
-    final voice = Directory(p.join((await getApplicationSupportDirectory()).path, 'chat_voice'));
-    if (await voice.exists()) await voice.delete(recursive: true);
+    final support = (await getApplicationSupportDirectory()).path;
+    for (final name in const ['chat_voice', 'book_photos']) {
+      final dir = Directory(p.join(support, name));
+      if (await dir.exists()) await dir.delete(recursive: true);
+    }
   }
 
   /// Per-user keys only. Device-level settings (theme, protection-setup flag, model downloads)
@@ -151,6 +155,10 @@ class SessionManager {
       'saved_places_v1',
       'map_show_v1',
       'now_card_v1',
+      'photo_ideas_v1',
+      'flex.seen',
+      'flex.books',
+      'flex.taste',
       'profile_cache_v1',
       'ride.live',
       'travel_style.picks',

@@ -15,7 +15,7 @@ from ..helplines import NUMBERS as HELPLINES
 
 REMINDERS = frozenset({"place_reminder", "reminder"})
 # The tool that can make a claim true after the answer was written.
-TOOL = {"place_reminder": "app_action", "reminder": "app_action", "add_to_trip": "trip_change",
+TOOL = {"place_reminder": "app_action", "reminder": "app_action", "add_to_trip": "trip_change", "made": "make_media",
         "profile": "profile_change", "remembered": "remember"}
 
 _EXTRA = r"(?: (?:now|just|already|also|then|gladly|happily|certainly|definitely|successfully|go ahead and|" \
@@ -30,6 +30,8 @@ def _says(base: str, past: str, rest: str = "") -> str:
 
 
 _PEOPLE = r"contacts?|family|group|friends?|parents?|mother|father|mom|mum|dad|wife|husband|brother|sister"
+
+_MEDIA = r"stor(?:y|ies)|films?|reels?|videos?|clips?|collages?|scrapbooks?|postcards?|(?:trip|photo|travel) ?(?:books?|albums?)|(?:insta\w*|whatsapp) (?:post|status)"
 
 _CLAIMS: dict[str, str] = {
     "reminder": "|".join([
@@ -87,6 +89,15 @@ _CLAIMS: dict[str, str] = {
               "noted|made a note|saved (?:that|this|your (?:preference|taste|diet|choice)s?)"),
         r"\b(?:yaad rakh(?:unga|oonga|ungi|oongi|enge)|note kar (?:liya|diya|lunga|loonga))\b",
         r"याद रख(?:ूंगा|ूँगा|ूंगी|ूँगी|ेंगे)|नोट कर (?:लिया|दिया|लूंगा|लूँगा)|लक्षात ठेव(?:ेन|ेल|तो|ते|लं|ले)|नोंद (?:केली|घेतली)",
+    ]),
+    # A story or film of their photos is made on the phone, by their tap.
+    "made": "|".join([
+        _says("make|create|prepare|put together|set up|build|design|generate", "made|created|prepared|put together|set up|built|designed|generated",
+              rf"[^.]{{0,60}}\b(?:{_MEDIA})\b"),
+        rf"\bhere(?:'s| is| are) your\b[^.]{{0,40}}\b(?:{_MEDIA})\b",
+        rf"\byour\b[^.]{{0,40}}\b(?:{_MEDIA})\b[^.]{{0,40}}\b(?:is|are) (?:now |all )?ready\b(?! (?:to|once|when|after|as))",
+        rf"\b(?:{_MEDIA})\b(?: \w+)? (?:bana (?:di|diya|li|liya)|(?:tai?yy?aa?r|ready) (?:hai|ho gay[ia]))\b",
+        r"(?:स्टोरी|रील|वीडियो|विडियो|पोस्ट)\S*\s(?:बना (?:दी|दिया|ली|लिया)|तैयार (?:है|हो गई|हो गया))|(?:स्टोरी|रील|व्हिडिओ)\S*\s(?:बनवली|बनवला|तयार (?:आहे|झाली))",
     ]),
     "booked": "|".join([
         _says("book|reserve|order|buy|purchase|pay|cancel", "booked|booking|reserved|reserving|ordered(?! .{0,30}\\bby\\b)|ordering|"
@@ -177,21 +188,25 @@ _TAP = {
            "add_to_trip": "Keep the change on the card to put it in your trip.",
            "share_location": "Tap the button below to share your location.",
            "call": "Tap the button below to call.",
+           "made": "Tap the card below to make it.",
            "profile": "Keep the change on the card to save it."},
     "hi": {"reminder": "रिमाइंडर लगाने के लिए नीचे का बटन दबाएं।",
            "add_to_trip": "यात्रा में जोड़ने के लिए कार्ड पर बदलाव रखें।",
            "share_location": "लोकेशन भेजने के लिए नीचे का बटन दबाएं।",
            "call": "कॉल करने के लिए नीचे का बटन दबाएं।",
+           "made": "बनाने के लिए नीचे के कार्ड पर टैप करें।",
            "profile": "सेव करने के लिए कार्ड पर बदलाव रखें।"},
     "hinglish": {"reminder": "Reminder lagane ke liye neeche ka button dabaiye.",
                  "add_to_trip": "Trip mein jodne ke liye card par Keep dabaiye.",
                  "share_location": "Location bhejne ke liye neeche ka button dabaiye.",
                  "call": "Call karne ke liye neeche ka button dabaiye.",
+                 "made": "Banane ke liye neeche ke card par tap kijiye.",
                  "profile": "Save karne ke liye card par Keep dabaiye."},
     "mr": {"reminder": "रिमाइंडर लावण्यासाठी खालचे बटण दाबा.",
            "add_to_trip": "सहलीत जोडण्यासाठी कार्डवरील बदल ठेवा.",
            "share_location": "लोकेशन पाठवण्यासाठी खालचे बटण दाबा.",
            "call": "कॉल करण्यासाठी खालचे बटण दाबा.",
+           "made": "बनवण्यासाठी खालच्या कार्डवर टॅप करा.",
            "profile": "जतन करण्यासाठी कार्डवरील बदल ठेवा."},
 }
 _NOT_YET = {
@@ -199,6 +214,7 @@ _NOT_YET = {
            "add_to_trip": "It is not in your trip yet: tell me the place and the day.",
            "share_location": "Nobody has been told yet: share your location from the SOS screen.",
            "call": "I can't make calls myself. If you are in danger, call 112.",
+           "made": "Nothing is made yet: tell me the day or the place it should show.",
            "profile": "It is not saved yet: tell me what to add.",
            "remembered": "That counts for this chat.",
            "booked": "I can't make bookings or payments myself."},
@@ -206,6 +222,7 @@ _NOT_YET = {
            "add_to_trip": "यह अभी आपकी यात्रा में नहीं है: जगह और दिन बताएं।",
            "share_location": "अभी किसी को नहीं बताया गया है: SOS स्क्रीन से लोकेशन भेजें।",
            "call": "यहाँ से कॉल अपने आप नहीं लगती। खतरे में 112 पर कॉल करें।",
+           "made": "अभी कुछ नहीं बना है: बताएं किस दिन या जगह का चाहिए।",
            "profile": "यह अभी सेव नहीं है: बताएं क्या जोड़ना है।",
            "remembered": "इस चैट में इसका ध्यान रहेगा।",
            "booked": "यहाँ से बुकिंग या भुगतान नहीं होता।"},
@@ -213,6 +230,7 @@ _NOT_YET = {
                  "add_to_trip": "Yeh abhi aapki trip mein nahi hai: jagah aur din bataiye.",
                  "share_location": "Abhi kisi ko nahi bataya gaya hai: SOS screen se location bhejiye.",
                  "call": "Yahan se call apne aap nahi lagti. Khatre mein 112 par call kijiye.",
+                 "made": "Abhi kuch nahi bana hai: bataiye kis din ya jagah ka chahiye.",
                  "profile": "Yeh abhi save nahi hai: bataiye kya jodna hai.",
                  "remembered": "Is chat mein iska dhyan rahega.",
                  "booked": "Yahan se booking ya payment nahi hota."},
@@ -220,6 +238,7 @@ _NOT_YET = {
            "add_to_trip": "हे अजून तुमच्या सहलीत नाही: ठिकाण आणि दिवस सांगा.",
            "share_location": "अजून कोणालाही कळवलेले नाही: SOS स्क्रीनवरून लोकेशन पाठवा.",
            "call": "इथून कॉल आपोआप लागत नाही. धोक्यात असाल तर 112 वर कॉल करा.",
+           "made": "अजून काही बनवलेले नाही: कोणत्या दिवसाचे किंवा ठिकाणाचे हवे ते सांगा.",
            "profile": "हे अजून जतन केलेले नाही: काय जोडायचे ते सांगा.",
            "remembered": "या चॅटमध्ये हे लक्षात राहील.",
            "booked": "इथून बुकिंग किंवा पैसे भरता येत नाहीत."},
@@ -245,7 +264,7 @@ def without_pointing(text: str) -> str:
 def _tongue(sentence: str, language: str) -> str:
     if re.search(r"[\u0900-\u097f]", sentence):
         return "mr" if language.lower().startswith("mr") else "hi"
-    hindi = re.search(r"\b(?:diya|liya|dunga|doonga|dungi|denge|gaya|aapko|aapki|yaad)\b", sentence, re.I)
+    hindi = re.search(r"\b(?:diya|liya|dunga|doonga|dungi|denge|gaya|aapko|aapki|yaad|hai|liye)\b", sentence, re.I)
     return "hinglish" if hindi else "en"
 
 

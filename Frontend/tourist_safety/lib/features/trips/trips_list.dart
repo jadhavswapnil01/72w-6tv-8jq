@@ -425,7 +425,7 @@ class _PastTripPageState extends State<PastTripPage> {
             child: switch (_part) {
               TripPart.tickets => TicketsPart(items: items, rail: v.rail, now: now, onOpen: open),
               TripPart.money => MoneyPart(trip: widget.trip.id, title: t.title, items: items, today: s!.day),
-              _ => MemoriesPart(days: [...s!.earlier.reversed, if (s.today.isNotEmpty) (s.day, s.today)], today: s.day, now: now, onOpen: open),
+              _ => MemoriesPart(days: [...s!.earlier.reversed, if (s.today.isNotEmpty) (s.day, s.today)], today: s.day, now: now, onOpen: open, trip: t.id, name: t.named ? t.title : null),
             },
           ),
           const SizedBox(height: AppSpacing.lg),

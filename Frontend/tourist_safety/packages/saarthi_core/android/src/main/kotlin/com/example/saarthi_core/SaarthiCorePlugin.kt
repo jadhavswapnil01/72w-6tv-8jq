@@ -29,6 +29,7 @@ import com.example.saarthi_core.mesh.MeshPeer
 import com.example.saarthi_core.mesh.MeshRuntime
 import com.example.saarthi_core.mesh.SosChannel
 import com.example.saarthi_core.me.Outbox
+import com.example.saarthi_core.media.MediaChannel
 import com.example.saarthi_core.quick.QuickSosPrefs
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.MethodChannel
@@ -51,6 +52,7 @@ class SaarthiCorePlugin : FlutterPlugin, ActivityAware, SaarthiCoreHostApi {
     private var remindersChannel: MethodChannel? = null
     private var meChannel: MethodChannel? = null
     private var payChannel: MethodChannel? = null
+    private var mediaChannel: MediaChannel? = null
 
     /** Location switched on or off changes what blocks live scores: tell the app at once. */
     private val locationModeReceiver = object : BroadcastReceiver() {
@@ -77,16 +79,22 @@ class SaarthiCorePlugin : FlutterPlugin, ActivityAware, SaarthiCoreHostApi {
     // The app's screen came up: the headless chat engine (if running) hands chat back to it.
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {
         hadActivity = true
+        mediaChannel?.activity = binding.activity
         ChatHeadless.stop()
     }
 
-    override fun onDetachedFromActivityForConfigChanges() = Unit
+    override fun onDetachedFromActivityForConfigChanges() {
+        mediaChannel?.activity = null
+    }
 
     override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) {
         hadActivity = true
+        mediaChannel?.activity = binding.activity
     }
 
-    override fun onDetachedFromActivity() = Unit
+    override fun onDetachedFromActivity() {
+        mediaChannel?.activity = null
+    }
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         context = binding.applicationContext
@@ -156,6 +164,7 @@ class SaarthiCorePlugin : FlutterPlugin, ActivityAware, SaarthiCoreHostApi {
                 }
             }
         }
+        mediaChannel = MediaChannel(context, binding.binaryMessenger)
         payChannel = MethodChannel(binding.binaryMessenger, "saarthi_core/pay").also { channel ->
             channel.setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -215,6 +224,8 @@ class SaarthiCorePlugin : FlutterPlugin, ActivityAware, SaarthiCoreHostApi {
         locationChannel = null
         meChannel?.setMethodCallHandler(null)
         meChannel = null
+        mediaChannel?.close()
+        mediaChannel = null
         payChannel?.setMethodCallHandler(null)
         payChannel = null
         context.unregisterReceiver(locationModeReceiver)

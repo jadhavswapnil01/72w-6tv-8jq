@@ -984,6 +984,7 @@ async def _saarthi_data(user: Tourist) -> Dict[str, Any]:
         from .intel_v2 import _uid
         asked = [q.data for q in await kept.of(user.id, "decision", limit=500)]
         read = [i.data for i in await kept.of(user.id, "import", limit=500)]
+        albums = [a.data for a in await kept.of(user.id, "photos", limit=500)]
         async with intel_db.session() as s:
             async def mine(model, order):
                 return (await s.execute(select(model).where(model.user_id == _uid(user)).order_by(order))).scalars().all()
@@ -996,6 +997,7 @@ async def _saarthi_data(user: Tourist) -> Dict[str, Any]:
                                "result": q.get("result"), "at": datetime.fromtimestamp(q["created"], timezone.utc)} for q in asked],
                 "trips_read": [{"from": i.get("inputs"), "status": i["status"], "plan": (i.get("result") or {}).get("plan"),
                                 "at": datetime.fromtimestamp(i["started"], timezone.utc)} for i in read],
+                "photo_counts": [{"trip": a["trip"], "places": a["stops"]} for a in albums],
                 "days": await keep.history(s, _uid(user), limit=5000),
                 "likes": await likes.export(s, _uid(user)),
                 "trips_over": [{"name": t.title, "items": [i.model_dump(mode="json", by_alias=True, exclude_none=True) for i in t.items]}

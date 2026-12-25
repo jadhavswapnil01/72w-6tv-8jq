@@ -19,6 +19,7 @@ import '../../../utils/app_colors.dart';
 import '../../best_plans/plan_parts.dart' show BestPlansCard;
 import '../../trips/trip_chat_card.dart';
 import '../../emergency/profile_change_card.dart';
+import '../../flex/make_card.dart' show MakeMediaCard;
 import '../../guide/guide_sheets.dart' show CategoryBand;
 import '../../map/shown_route.dart';
 import '../../map/trip_roads.dart';
@@ -298,6 +299,7 @@ class ChatCards extends StatelessWidget {
         'did' => DidCard(card: c, onChanged: onChanged),
         'ask' => AskCard(card: c, onChanged: onChanged, onReply: onReply),
         'best_plans' => BestPlansCard(card: c),
+        'make_media' => MakeMediaCard(card: c),
         _ => _Shell(
           child: Text(
             _s(c['fallback']) ?? '',

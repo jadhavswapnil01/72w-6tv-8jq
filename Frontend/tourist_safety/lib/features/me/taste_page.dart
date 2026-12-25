@@ -19,6 +19,7 @@ import '../../widgets/app_page.dart';
 import '../../widgets/loading_skeleton.dart';
 import '../ai/assistant/chat_cards.dart' show cardIcon;
 import '../ai/assistant/chat_v2_api.dart' show ChatV2Exception;
+import '../flex/maker_taste.dart';
 import '../settings/settings_page.dart';
 import 'tastes.dart';
 
@@ -128,7 +129,7 @@ class _TastePageState extends State<TastePage> {
       icon: Iconsax.trash,
     );
     if (!yes || !mounted) return;
-    if (await _change(null, _store.forget) && mounted)
+    if (await _change(null, () => Future.wait([_store.forget(), MakerTaste.instance.forget()])) && mounted)
       AppFeedback.show(context, 'Deleted. Saarthi starts from the beginning.', kind: FeedbackKind.success);
   }
 

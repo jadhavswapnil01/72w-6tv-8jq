@@ -1,7 +1,10 @@
 # Notes shown in the app's "Update available" for the release that changes this file.
 # One per line: title :: detail :: icon (icons: chat sos map bluetooth shield speed battery location
 # notification assistant group health offline update). At most eight lines are used.
-Found without GPS :: Phone towers around your towns load again, and one your phone does not know is looked up at once :: location
-Trip plans :: Whole days for a town, with times, the way, half a day or two, for parents or children. From Home, Trip, the guide or the chat :: map
-The right day :: Seven days side by side: rain, closing days, holidays, areas to avoid :: assistant
-A poster of a tour :: Photograph it, and Saarthi makes a day of it. The photo is not kept :: assistant
+Show your trip :: Fourteen templates put your photos, map and numbers together, as a story, a post or a film with your own song. Trip > Memories :: assistant
+Just ask :: "A 15 second film of today, no faces": Saarthi understands, and asks how long you can wait :: chat
+Trip book :: A page for each day with your photos, a map and your own words. Share it as a PDF, print it or save it :: offline
+Photo ideas :: For every stop: what to photograph, from where and in which light, with a camera that shows the outline :: map
+The right photo :: Saarthi sees what is on your photos and takes sharp ones with open eyes and good light. Tap one to change it :: group
+No photo of a place? :: Tap the empty spot: put a map there, or choose a free photo :: map
+Only yours :: Photos stay on your phone, and no place, time or camera is inside the file you share :: shield

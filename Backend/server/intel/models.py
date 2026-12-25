@@ -498,8 +498,8 @@ class Kept(IntelBase):
 
     id = Column(String(24), primary_key=True)
     user_id = Column(String(64), nullable=False)                     # the same hash as in chat rows
-    kind = Column(String(12), nullable=False)                        # decision | import | mark
-    state = Column(String(12), nullable=False)                       # asked | kept | done | undone | failed; running
+    kind = Column(String(12), nullable=False)                        # decision | import | mark | photos
+    state = Column(String(12), nullable=False)                       # asked | kept | done | undone | failed; running; known
     once = Column(String(120))                                       # the same thing is asked only once
     at = Column(DateTime(timezone=True), nullable=False)
     due_at = Column(DateTime(timezone=True))                         # when somebody has to look at it again
