@@ -238,9 +238,16 @@ class NearPlace {
       return v.day == t.day && v.month == t.month ? c : '${DateFormat('E').format(v)} $c';
     }
 
+    // Tonight still: "midnight", "1:00 am", without tomorrow's name.
+    String till(DateTime v) => !v.isAfter(t) || v.difference(t).inHours >= 12
+        ? clock(v)
+        : v.hour == 0 && v.minute == 0
+        ? 'midnight'
+        : DateFormat(use24h ? 'HH:mm' : 'h:mm a').format(v).toLowerCase();
+
     if (hours == '24/7') return 'Open 24 hours';
     return switch (openNow) {
-      true => closes == null ? 'Open now' : 'Open until ${clock(closes!)}',
+      true => closes == null ? 'Open now' : 'Open until ${till(closes!)}',
       false => opens == null ? 'Closed now' : 'Opens ${clock(opens!)}',
       null => hours,
     };

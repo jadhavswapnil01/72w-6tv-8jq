@@ -336,8 +336,11 @@ def lookups(ctx: tools.Ctx, look: route.Look, message: str) -> list[tuple[str, d
     out: list[tuple[str, dict]] = [("plan_day", plan)] if plan is not None else []
     if plan is None and _DAY_RIDE.search(message):
         out.append(("best_plans", {"city": town} if town else {}))       # what a car for the day costs is known from what is sold there
+    packs = plan is None and ctx.use_trip and re.search(tools.PACKING, message, re.I)
+    if packs:
+        out.append(("weather", {"trip": True}))          # cold nights in the hills are what a list for the bag forgets
     for need in want:
-        if plan is not None and need in ("guide", "weather", "safety"):
+        if plan is not None and need in ("guide", "weather", "safety") or packs and need == "weather":
             continue                                     # the plan is made of these
         if need == "near" and (look.kind or look.query):
             spot = look.around.strip()

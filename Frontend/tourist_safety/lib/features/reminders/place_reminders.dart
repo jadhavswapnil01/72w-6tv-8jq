@@ -3,6 +3,7 @@
 // "Remind me when I reach ...": a note tied to a place or a city. The native core keeps and watches them
 // (Android geofencing, and the guardian's position while it runs), so they fire with Saarthi closed. Kept on the
 // phone only; signing out removes them.
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -106,9 +107,12 @@ class PlaceReminder {
   };
 }
 
+/// An alarm that rings right now, in the words of its notification.
+typedef Ringing = ({String id, String title, String text});
+
 @immutable
 class RemindersState {
-  const RemindersState({this.reminders = const [], this.permitted = true, this.watching = 0, this.problem});
+  const RemindersState({this.reminders = const [], this.permitted = true, this.watching = 0, this.problem, this.ringing = const []});
 
   final List<PlaceReminder> reminders;
 
@@ -116,10 +120,14 @@ class RemindersState {
   final bool permitted;
   final int watching;
   final String? problem;
+  final List<Ringing> ringing;
 }
 
 class PlaceReminders {
-  PlaceReminders._();
+  PlaceReminders._() {
+    // One fired, or its alarm was answered in the notification.
+    _channel.setMethodCallHandler((call) async => call.method == 'changed' ? unawaited(load()) : null);
+  }
   static final instance = PlaceReminders._();
 
   static const max = 20;
@@ -140,6 +148,10 @@ class PlaceReminders {
         permitted: j['permitted'] == true,
         watching: (j['watching'] as num?)?.toInt() ?? 0,
         problem: j['problem'] as String?,
+        ringing: [
+          for (final r in (j['ringing'] as List? ?? const []))
+            if (r is Map) (id: '${r['id']}', title: '${r['title']}', text: '${r['text']}'),
+        ],
       );
     } on MissingPluginException {
       // Tests and platforms without the native core: nothing is watched.
@@ -158,6 +170,12 @@ class PlaceReminders {
   Future<void> remove(String id) async {
     await _channel.invokeMethod<void>('remove', id);
     await _settle();
+  }
+
+  /// The traveller saw it: the ringing stops.
+  Future<void> done(String id) async {
+    await _channel.invokeMethod<void>('done', id);
+    await load();
   }
 
   /// After the permission changed: watch them again.

@@ -77,13 +77,17 @@ const FaceAction _show = (act: FaceDo.show, label: 'Show it', icon: Iconsax.gall
 const FaceAction _add = (act: FaceDo.add, label: 'Add something', icon: Iconsax.add);
 FaceAction _ask(String label) => (act: FaceDo.ask, label: label, icon: Iconsax.magic_star);
 
+/// A time of [MeState] (India's clock, marked as UTC) as the plan has its own, so that it can be compared with now.
+DateTime? planClock(DateTime? t) => t == null ? null : DateTime(t.year, t.month, t.day, t.hour, t.minute, t.second);
+
 /// The face for [now]. [me]: what Saarthi knows of them, when the sections were made with it.
-NowFace faceOf(TripSections s, DateTime now, {MeState? me}) {
+/// [woken]: an alarm for where a journey ends is set.
+NowFace faceOf(TripSections s, DateTime now, {MeState? me, bool Function(TripItem leg)? woken}) {
   final m = s.seen ? me : null;
   final next = s.next, town = m?.town?.name ?? s.now?.spot?.city ?? s.tonight?.place?.city ?? s.town ?? next?.spot?.city;
   String clock(DateTime t) => clockWords(t);
   bool placed(TripSpot? x) => x?.placed ?? false;
-  final leaveBy = m?.next != null && m!.next!.item == next?.id ? m.next!.leaveBy : null;
+  final leaveBy = m?.next != null && m!.next!.item == next?.id ? planClock(m.next!.leaveBy) : null;
 
   if (s.stage == TripStage.over) {
     final places = [for (final (_, its) in s.earlier) ...its, ...s.today].where((i) => i.isSight && i.mark != TripMark.skipped).length;
@@ -160,7 +164,13 @@ NowFace faceOf(TripSections s, DateTime now, {MeState? me}) {
       to: to,
       item: on,
       ask: 'I am on ${on.label}. What should I know before I arrive?',
-      actions: [if (wake) (act: FaceDo.wake, label: 'Wake me', icon: Icons.alarm_rounded), _ask('Ask Saarthi')],
+      actions: [
+        if (wake && (woken?.call(on) ?? false))
+          (act: FaceDo.wake, label: 'Alarm is on', icon: Icons.alarm_on_rounded)
+        else if (wake)
+          (act: FaceDo.wake, label: 'Wake me', icon: Icons.alarm_rounded),
+        _ask('Ask Saarthi'),
+      ],
     );
   }
 
@@ -235,7 +245,7 @@ NowFace faceOf(TripSections s, DateTime now, {MeState? me}) {
       : (time: tripTime(next.start)!, clock: hasClock(next.start), today: s.today.any((i) => i.id == next.id));
   // At a place.
   if (on != null && on.kind == ItemKind.visit) {
-    final since = m?.place?.item == on.id ? m?.place?.since : null;
+    final since = m?.place?.item == on.id ? planClock(m?.place?.since) : null;
     final after = next != null && n != null && n.today && next.kind != ItemKind.stay ? next : null;
     return NowFace(
       on.icon,

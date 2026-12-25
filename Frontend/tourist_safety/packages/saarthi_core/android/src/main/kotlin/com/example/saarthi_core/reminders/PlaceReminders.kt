@@ -2,6 +2,7 @@ package com.example.saarthi_core.reminders
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -95,6 +96,34 @@ object PlaceReminders {
     internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
 
+    /** Told when a reminder fired or an alarm was answered (the open app looks again). */
+    val onChange = java.util.concurrent.CopyOnWriteArraySet<() -> Unit>()
+
+    internal fun changed() = onChange.forEach { runCatching { it() } }
+
+    /** The alarms ringing right now, as Android shows them. */
+    private fun ringing(ctx: Context): JSONArray {
+        val a = JSONArray()
+        val manager = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        runCatching { manager.activeNotifications }.getOrNull().orEmpty().forEach { s ->
+            val tag = s.tag ?: return@forEach
+            if (!tag.startsWith("reminder-") || (s.notification.flags and android.app.Notification.FLAG_INSISTENT) == 0) return@forEach
+            val x = s.notification.extras
+            a.put(
+                JSONObject().put("id", tag.removePrefix("reminder-"))
+                    .put("title", x.getCharSequence(NotificationCompat.EXTRA_TITLE)?.toString() ?: "")
+                    .put("text", x.getCharSequence(NotificationCompat.EXTRA_TEXT)?.toString() ?: ""),
+            )
+        }
+        return a
+    }
+
+    /** Seen: the ringing stops. */
+    fun done(ctx: Context, id: String) {
+        NotificationManagerCompat.from(ctx).cancel("reminder-$id", 0)
+        changed()
+    }
+
     private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun all(ctx: Context): List<PlaceReminder> {
@@ -128,6 +157,7 @@ object PlaceReminders {
         all(ctx).forEach { a.put(it.toJson()) }
         return JSONObject()
             .put("reminders", a)
+            .put("ringing", ringing(ctx))
             .put("permitted", permitted(ctx))
             .put("watching", prefs(ctx).getInt("watching", 0))
             .put("problem", prefs(ctx).getString("problem", null) ?: JSONObject.NULL)
@@ -261,6 +291,7 @@ object PlaceReminders {
         val removed = out.size != list.size
         write(ctx, out)
         if (removed) registerSoon(ctx)
+        changed()
     }
 
     private fun ensureChannels(ctx: Context) {
@@ -302,8 +333,14 @@ object PlaceReminders {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val title = if (r.place.isBlank()) "You are here" else "You reached ${r.place}"
-        val body = r.note.ifBlank { "Your reminder for this place" }
+        // A wide circle rings well before: "reached" would send somebody off the train a station early.
+        val km = Math.round(r.radiusM / 1000.0)
+        val title = when {
+            r.radiusM < 600 -> if (r.place.isBlank()) "You are here" else "You reached ${r.place}"
+            r.place.isBlank() -> "Almost there"
+            else -> "$km km to ${r.place}"
+        }
+        val body = r.note.ifBlank { if (r.radiusM < 600) "Your reminder for this place" else "You are getting close" }
         val n = NotificationCompat.Builder(ctx, if (r.alarm) ALARM_CHANNEL_ID else CHANNEL_ID)
             .setSmallIcon(R.drawable.saarthi_core_ic_stat)
             .setColor(0xFF0D9488.toInt())
@@ -339,8 +376,7 @@ object PlaceReminders {
 class PlaceReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == PlaceReminders.ACTION_DONE) {
-            val id = intent.getStringExtra("id") ?: return
-            NotificationManagerCompat.from(context).cancel("reminder-$id", 0)
+            PlaceReminders.done(context, intent.getStringExtra("id") ?: return)
             return
         }
         val event = GeofencingEvent.fromIntent(intent) ?: return

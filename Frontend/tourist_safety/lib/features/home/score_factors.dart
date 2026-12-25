@@ -92,7 +92,8 @@ _Read _readHealth(String l) {
   if (s.contains('optimal') || s.startsWith('good')) {
     return (level: FactorLevel.good, status: 'Good');
   }
-  return (level: FactorLevel.watch, status: 'Watch');
+  final air = RegExp(r'\baqi\D{0,4}(\d{2,3})').firstMatch(s)?.group(1);
+  return (level: FactorLevel.watch, status: air == null ? 'Watch' : 'Air $air');
 }
 
 String _key(String s) => s.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');

@@ -4,6 +4,7 @@
 // clock and, where it is known, what Saarthi saw decide; the page draws it.
 import 'package:flutter/foundation.dart';
 
+import '../guide/city_pack.dart' show distanceKm;
 import '../me/me_state.dart';
 import 'day_groups.dart';
 import 'trip_next_up.dart';
@@ -129,6 +130,13 @@ TripSections sectionsOf(List<TripItem> items, DateTime now, {MeState? me}) {
     for (final i in today)
       if (isOver(i, now)) i.id,
   };
+  // A ride they have got off is behind them, whatever its ticket says about the hour.
+  if (me != null && me.sure >= 0.6) {
+    behind.addAll([
+      for (final i in today)
+        if (i.kind == ItemKind.travel && hasClock(i.start) && tripTime(i.start)!.isBefore(now) && _gotOff(i, me)) i.id,
+    ]);
+  }
   final left = today.where((i) => !behind.contains(i.id));
 
   final dated = [
@@ -190,6 +198,12 @@ TripSections sectionsOf(List<TripItem> items, DateTime now, {MeState? me}) {
       _ => null,
     },
   );
+}
+
+bool _gotOff(TripItem ride, MeState me) {
+  if (me.leg?.item == ride.id) return me.leg!.state == 'arrived';
+  final to = ride.to, at = me.position;
+  return me.phase != MePhase.journey && to != null && to.placed && at != null && at.sure >= 0.5 && distanceKm(at.lat, at.lng, to.lat!, to.lng!) < 25;
 }
 
 /// The place they have yet to get to, and by how many minutes it is late: the first one after what they ticked last, when that tick came

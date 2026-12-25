@@ -17,6 +17,9 @@ import '../guide/city_pack.dart';
 import '../guide/guide_sheets.dart' show CategoryBand, showPlaceSheet;
 import '../me/tastes.dart';
 import '../onboarding/travel_style.dart';
+import '../me/me_state.dart';
+import '../me/me_store.dart';
+import '../trips/trip_api.dart';
 
 /// The part of the day, which decides what is worth suggesting.
 enum DayPart { morning, midday, evening, night }
@@ -103,8 +106,16 @@ double _fit(String category, DayPart part) => switch ((part, category)) {
   _ => 0,
 };
 
-/// True when the category is a natural pick for this part of the day ("Good now").
-bool goodNow(String category, DayPart part) => _fit(category, part) < 0;
+/// Shut at this hour as a rule: a market at half past ten, a kitchen at two in the night.
+bool _shut(String category, int hour) => switch (category) {
+  'market' || 'shopping' || 'religious' => hour >= 21 || hour < 5,
+  'food' => hour >= 23 || hour < 5,
+  'nightlife' => hour >= 1 && hour < 17,
+  _ => false,
+};
+
+/// True when the category is a natural pick for this part of the day ("Good now"), and open at [at].
+bool goodNow(String category, DayPart part, {DateTime? at}) => _fit(category, part) < 0 && (at == null || !_shut(category, at.hour));
 
 /// The places worth a look from ([lat], [lng]) now: near ones first, the ones that suit the hour
 /// pulled forward, at most [limit], none farther than [maxKm].
@@ -117,6 +128,7 @@ List<(PackPlace, double)> pickExplorePlaces(
   double maxKm = 30,
   Set<String> interests = const {},
   Tastes? tastes,
+  DateTime? at,
 }) {
   final liked = {for (final i in interests) ...?_interestCategories[i]};
   final scored = <(PackPlace, double, double)>[];
@@ -127,7 +139,7 @@ List<(PackPlace, double)> pickExplorePlaces(
     if (km > maxKm) continue;
     // What they like comes a little closer: as learned, else as they said it ("Make Saarthi yours").
     final suits = tastes != null && tastes.on ? 3 * suitsThem(tastes, p.serves, p.category).score : (liked.contains(p.category) ? 1.5 : 0);
-    scored.add((p, km, km + _fit(p.category, part) - suits));
+    scored.add((p, km, km + (at != null && _shut(p.category, at.hour) ? 6 : _fit(p.category, part)) - suits));
   }
   scored.sort((x, y) => x.$3.compareTo(y.$3));
   return [for (final s in scored.take(limit)) (s.$1, s.$2)];
@@ -162,7 +174,19 @@ class ExploreCard extends StatefulWidget {
   /// For tests: the guide and the point to explore from, in place of the phone's.
   final Future<(CityPack, double, double)?> Function()? locate;
 
-  static Future<(CityPack, double, double)?> _locate() async {
+  static Future<(CityPack, double, double)?> _locate() async => await _ahead() ?? await _here();
+
+  /// On a train or a bus to another town: what waits there, not what they are leaving.
+  static Future<(CityPack, double, double)?> _ahead() async {
+    final me = MeStore.instance.state.value, leg = me?.leg;
+    if (me?.phase != MePhase.journey || leg?.state != 'on') return null;
+    final to = (await TripApi.instance.kept())?.plan.items.where((i) => i.id == leg!.item).firstOrNull?.to;
+    if (to == null || !to.placed) return null;
+    final pack = await CityPacks.instance.near(to.lat!, to.lng!, withinKm: 25);
+    return pack == null ? null : (pack, to.lat!, to.lng!);
+  }
+
+  static Future<(CityPack, double, double)?> _here() async {
     final at = await SaarthiCore.getLastEstimate();
     if (at == null) return null;
     final pack = await CityPacks.instance.near(at.lat, at.lon, withinKm: 25);
@@ -176,6 +200,7 @@ class ExploreCard extends StatefulWidget {
 class _ExploreCardState extends State<ExploreCard> {
   CityPack? _pack;
   int _turns = 0;
+  String? _riding;
   List<(PackPlace, double)> _places = const [];
   late DayPart _part = dayPartOf(_now());
   late int _seed = exploreSeed(_now());
@@ -190,6 +215,7 @@ class _ExploreCardState extends State<ExploreCard> {
     ExploreCard.reload.addListener(_turn);
     _packs.addListener(_load);
     TasteStore.instance.now.addListener(_load);
+    MeStore.instance.state.addListener(_onMe);
     _life = AppLifecycleListener(onResume: _load);
     _load();
   }
@@ -199,8 +225,17 @@ class _ExploreCardState extends State<ExploreCard> {
     ExploreCard.reload.removeListener(_turn);
     _packs.removeListener(_load);
     TasteStore.instance.now.removeListener(_load);
+    MeStore.instance.state.removeListener(_onMe);
     _life.dispose();
     super.dispose();
+  }
+
+  /// They got on or off: another town. Its own answer every few minutes changes nothing.
+  void _onMe() {
+    final me = MeStore.instance.state.value, on = me?.phase == MePhase.journey && me?.leg?.state == 'on' ? me!.leg!.item : null;
+    if (on == _riding) return;
+    _riding = on;
+    _load();
   }
 
   /// Pull to refresh turns the page: fresh ideas, not the same ones again.
@@ -226,6 +261,7 @@ class _ExploreCardState extends State<ExploreCard> {
               part,
               interests: TravelStyle.interests,
               tastes: TasteStore.instance.now.value,
+              at: _now(),
             );
     });
   }
@@ -261,7 +297,7 @@ class _ExploreCardState extends State<ExploreCard> {
                   style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
                 ),
               ),
-              Text(_partLabel(_part), style: theme.textTheme.labelMedium?.copyWith(color: scheme.onSurfaceVariant)),
+              Text(_riding == null ? _partLabel(_part) : 'When you arrive', style: theme.textTheme.labelMedium?.copyWith(color: scheme.onSurfaceVariant)),
             ],
           ),
         ),
@@ -298,7 +334,7 @@ class _ExploreCardState extends State<ExploreCard> {
                           child: _PlaceTile(
                             place: place,
                             km: km,
-                            now: goodNow(place.category, _part),
+                            now: goodNow(place.category, _part, at: _now()),
                             why: suitsThem(TasteStore.instance.now.value, place.serves, place.category).why,
                             // The best fit leads, larger than the rest: a rail of equals reads flat.
                             featured: i == 0 && _places.length > 2,

@@ -11,7 +11,7 @@ import logging
 import re
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional, Union
 
 from sqlalchemy import func, select, text
@@ -30,7 +30,7 @@ from ..me.taste import Taste
 from ..models import City, Event, Fact, Place
 from ..signals import zones as zone_mod
 from ..signals.taxonomy import CATEGORIES
-from ..trips.plan import Plan
+from ..trips.plan import Plan, day_of
 from ..web.search import web_search
 from .. import near, trace
 from . import blocks, live, memory, thread, whereabouts
@@ -159,8 +159,10 @@ DECLARATIONS = [
      "avoid, danger) with reasons and when they matter, and recent incidents in the city.",
      "parameters": _s("", place={**STR, "description": "a place or area; empty means where the traveller is"},
                       city=STR)},
-    {"name": "weather", "description": "Weather now and for the next 12 hours, with air quality.",
-     "parameters": _s("", place={**STR, "description": "a place or city; empty means where the traveller is"})},
+    {"name": "weather", "description": "Weather now and for the next 12 hours, with air quality; with trip, the coldest, warmest and wettest it "
+     "gets in each town of their trip on their own days (up to ten days ahead).",
+     "parameters": _s("", place={**STR, "description": "a place or city; empty means where the traveller is"},
+                      trip={"type": "boolean", "description": "true: the towns of their trip, for what to pack or wear"})},
     {"name": "web_search", "description": "Search the web for what the guide does not cover: news, events, "
      "current closures, opening of new places. Prefer search_guide for city knowledge.",
      "parameters": _s("", query_=STR, recent={"type": "boolean", "description": "only the last week"})},
@@ -181,7 +183,8 @@ DECLARATIONS = [
      "tours and day cars sold there cost. For questions about sightseeing tours, packages, a cab for the day, or which plan is best; "
      "plan_day works out a day of their own.",
      "parameters": _s("", city={**STR, "description": "empty means the town they are in"})},
-    {"name": "checklist", "description": "Show an editable checklist (packing, documents, things to do).",
+    {"name": "checklist", "description": "Show an editable checklist (packing, documents, things to do). Before a packing list for their trip "
+     "call weather with trip, and pack for its coldest night and its rain.",
      "parameters": _s("", title_=STR, items_={"type": "array", "items": STR})},
     {"name": "phrase_card", "description": "Show big text in the local language for the traveller to show someone "
      "(a driver, a shopkeeper). You write the translation in the local script.",
@@ -307,10 +310,13 @@ DECLARATIONS = [
 ]
 
 
+# What to take along: "kya leke jau", "kaunse kapde", "पैकिंग".
+PACKING = (r"\b(?:pack(?:ing|ed)?|carry|bring|luggage|clothes|jackets?|sweaters?|umbrella|sa+ma+n|kapd[ae]|lek[ae]r? (?:ja+\w*|cha\w*)|le ja+\w*)\b"
+           r"|पैक|सामान|कपड़े|ले(?:कर|के) जा")
 _ASKS = {k: re.compile(rx, re.I) for k, rx in {
     "price_check": r"price|cost|₹|\brs\b|rupee|expensive|overcharg|menu|bill|cheat|worth",
     "profile_change": r"contact|allerg|medic|condition|health|blood|asthma|diabet",
-    "checklist": r"\b(?:lists?|pack\w*|carry|check ?list|bring)\b",
+    "checklist": rf"\b(?:lists?|check ?list)\b|{PACKING}",
     "phrase_card": r"\b(?:say|tell (?:him|her|them|the)|translat\w*|language|phrase|speak|word for|write|show (?:him|her|them|the))\b",
     "forget": r"\b(?:forget|delete|remove|clear)\b|भूल",
     "fare_check": r"fare|\bautos?\b|\bcabs?\b|taxi|rickshaw|uber|\bola\b|rapido|₹|\brs\b|rupee",
@@ -674,7 +680,43 @@ async def t_safety_check(ctx: Ctx, place: Optional[str] = None, city: Optional[s
                     "anywhere: it says nothing about this place."}
 
 
-async def t_weather(ctx: Ctx, place: Optional[str] = None) -> dict:
+def trip_towns(plan: Plan, today: date) -> list[tuple[str, float, float, date, date]]:
+    """(name, lat, lng, first day, last day) of the towns of the trip in the next ten days, in their order."""
+    out: dict[str, tuple[str, float, float, date, date]] = {}
+    for it in sorted((i for i in plan.items if i.start and i.status != "cancelled" and (i.town or i.kind == "stay")), key=lambda i: (i.start, not i.town)):
+        sp, a = it.place, day_of(it.start)
+        if sp is None or sp.lat is None or a is None:
+            continue
+        b, name = day_of(it.end) or a, sp.name if it.town else sp.city or sp.name
+        if b < today or a > today + timedelta(days=9):
+            continue
+        near_by = next((k for k, t in out.items() if km(t[1], t[2], sp.lat, sp.lng) <= 12), None)
+        if near_by is None:
+            out[name] = (name, sp.lat, sp.lng, max(a, today), b)
+        else:
+            t = out[near_by]
+            out[near_by] = (*t[:3], min(t[3], max(a, today)), max(t[4], b))
+    return list(out.values())[:8]
+
+
+async def _trip_weather(ctx: Ctx) -> dict:
+    plan = await my_plan(ctx)
+    towns = trip_towns(plan, ctx.now.date()) if plan else []
+    if not towns:
+        return {"error": "No towns with dates in the next ten days are in their trip." if ctx.use_trip else NOT_SHARED}
+    out = []
+    for (name, _, _, a, b), days in zip(towns, await asyncio.gather(*(live.days(t[1], t[2]) for t in towns))):
+        theirs = [w for d, w in days.items() if a.isoformat() <= d <= b.isoformat()]
+        cold, warm, wet = ([w[k] for w in theirs if w.get(k) is not None] for k in ("min_c", "max_c", "rain_pct"))
+        if cold and warm:
+            out.append({"town": name, "from": a.isoformat(), "to": b.isoformat(), "coldest_night_c": round(min(cold)), "warmest_day_c": round(max(warm)),
+                        "rain_pct": max(wet or [0])})
+    return {"towns": out} if out else {"error": "Weather is not available right now."}
+
+
+async def t_weather(ctx: Ctx, place: Optional[str] = None, trip: bool = False) -> dict:
+    if trip and not place:
+        return await _trip_weather(ctx)
     c = await find_city(ctx, place) if place else None
     p = await find_place(ctx, place, c or ctx.city) if place and not c else None
     pt = _point(ctx, p, c)

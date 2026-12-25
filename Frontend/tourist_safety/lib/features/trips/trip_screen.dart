@@ -61,6 +61,7 @@ import 'trip_sections.dart';
 import 'trip_towns.dart';
 import 'trip_widgets.dart';
 import 'trips_list.dart';
+import '../reminders/place_reminders.dart' show PlaceReminders;
 
 class TripScreen extends StatefulWidget {
   const TripScreen({super.key, this.clock});
@@ -111,6 +112,8 @@ class _TripScreenState extends State<TripScreen> {
     _tab.addListener(_onTab);
     Tour.showing.addListener(_onTour);
     askedTripPart.addListener(_onAsked);
+    PlaceReminders.instance.state.addListener(_onAlarms);
+    unawaited(PlaceReminders.instance.load());
     if (askedTripPart.value case final p?) {
       _part = p;
       askedTripPart.value = null;
@@ -127,9 +130,15 @@ class _TripScreenState extends State<TripScreen> {
     _tab.dispose();
     Tour.showing.removeListener(_onTour);
     askedTripPart.removeListener(_onAsked);
+    PlaceReminders.instance.state.removeListener(_onAlarms);
     _minute?.cancel();
     _scroll.dispose();
     super.dispose();
+  }
+
+  /// "Wake me" says when its alarm is on.
+  void _onAlarms() {
+    if (_tab.value && mounted && _view != null) setState(() {});
   }
 
   void _onAsked() {
@@ -563,7 +572,7 @@ class _TripScreenState extends State<TripScreen> {
       for (final x in v.suggestions)
         if (x.warn && !past.contains(x.item) && (ids.contains(x.item) || !v.plan.items.any((i) => i.id == x.item))) x,
     ];
-    final face = faceOf(s, now, me: me), known = s.seen ? me : null;
+    final face = faceOf(s, now, me: me, woken: (leg) => wakes(leg) != null), known = s.seen ? me : null;
     final around = switch (s.stage) {
       TripStage.on => s.now?.spot ?? s.today.where((i) => !s.behind.contains(i.id)).firstOrNull?.spot ?? s.tonight?.place ?? s.today.lastOrNull?.spot,
       TripStage.over => null,
@@ -633,7 +642,7 @@ class _TripScreenState extends State<TripScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (v.keptAt != null) PointLine(icon: Iconsax.cloud_cross, text: 'Offline: as it was ${whenText(wireTime(v.keptAt!))}'),
+            if (v.keptAt != null && _error != null) PointLine(icon: Iconsax.cloud_cross, text: 'Offline: as it was ${whenText(wireTime(v.keptAt!))}'),
             if (trip?.id != own?.id)
               Align(
                 alignment: Alignment.centerLeft,

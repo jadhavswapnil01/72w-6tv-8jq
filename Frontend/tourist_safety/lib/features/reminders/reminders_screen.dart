@@ -19,6 +19,7 @@ import '../../core/places/places_client.dart';
 import '../../core/ui/glance.dart';
 import '../../services/database_service.dart';
 import '../../widgets/app_page.dart';
+import '../trips/leave_reminders.dart';
 import 'place_reminders.dart';
 import 'time_reminders.dart';
 
@@ -116,6 +117,8 @@ class _RemindersScreenState extends State<RemindersScreen> {
       onRefresh: _load,
       children: [
         const _Hero(),
+        const SizedBox(height: AppSpacing.lg),
+        const _LeaveSwitch(),
         const SizedBox(height: AppSpacing.lg),
         if (times.isNotEmpty) ...[
           const _Heading('At a time'),
@@ -254,6 +257,31 @@ class _Hero extends StatelessWidget {
       ],
     );
   }
+}
+
+/// "Time to leave" for the journeys of the trip: set by itself, turned off here.
+class _LeaveSwitch extends StatelessWidget {
+  const _LeaveSwitch();
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: LeaveReminders.instance.on,
+    builder: (context, on, _) => Material(
+      color: Theme.of(context).colorScheme.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
+        borderRadius: AppRadii.lgAll,
+        side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant.withValues(alpha: 0.6)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: SwitchListTile(
+        value: on,
+        onChanged: (yes) => unawaited(LeaveReminders.instance.turn(yes)),
+        secondary: const IconDisc(Icons.departure_board_outlined, color: _teal),
+        title: const Text('Time to leave', style: TextStyle(fontWeight: FontWeight.w700)),
+        subtitle: const Text('For the trains, buses and flights of your trip'),
+      ),
+    ),
+  );
 }
 
 class _Empty extends StatelessWidget {
