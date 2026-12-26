@@ -3,17 +3,29 @@ import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart';
 
 import '../ui/model_hub_logic.dart' show sizeLabel;
+import 'measured_models.dart';
 import 'model_entry.dart';
 
-/// Every model Saarthi offers for download: the LiteRT-LM catalog (Android 11+)
-/// and, below Android 11, a short list of MediaPipe `.task` files. Every file is
-/// pinned to a Hugging Face commit and checked against its SHA-256.
+/// Every model Saarthi offers for download: those that passed its own exam (measured_models.dart) and Gemma 4 from the engine's catalog on
+/// Android 11 and later, below that a short list of MediaPipe `.task` files. Every file is pinned to a Hugging Face commit and checked against
+/// its SHA-256.
 class ModelCatalogService {
   const ModelCatalogService();
 
   /// The full list for a phone on [sdkInt] ("All models").
   List<ModelEntry> all(int sdkInt) =>
-      sdkInt >= 30 ? entriesFrom(LiteRtLmModels.all) : mediaPipeEntries;
+      sdkInt >= 30 ? [...measuredModels, ..._gemma4] : mediaPipeEntries;
+
+  /// The big ones that also see photos and use the app's tools, as the engine's makers pinned them. E2B passed the same exam as the others
+  /// (its newest build); E4B is too large for the computer it was held on and stands a little above its sister.
+  static final List<ModelEntry> _gemma4 = [
+    for (final e in entriesFrom([
+      LiteRtLmModels.gemma4E2bIt,
+      LiteRtLmModels.gemma4E4bIt,
+    ], runsHere: (_) => true))
+      if (gemma4Measured[e.variantId] case final measured?)
+        e.copyWith(meta: {...e.meta, ...measured}),
+  ];
 
   /// Debug only: prints every build this runtime offers. Call once from ModelHubScreen.initState
   /// under `assert(() { ModelCatalogService.debugDump(sdk); return true; }());`
@@ -47,9 +59,9 @@ class ModelCatalogService {
   static bool _hasBackendHere(CatalogVariant variant) =>
       variant.backendsHere.isNotEmpty;
 
-  /// The embedder that indexes city guides: EmbeddingGemma 2 text 270M (open,
-  /// carries its own tokenizer). LiteRT-LM only, so none below Android 11, where
-  /// guides are searched by keyword.
+  /// What turns a question into numbers so the guides on the phone are found by meaning (../rag/guide_vectors.dart):
+  /// EmbeddingGemma 2 text 270M (open, carries its own tokenizer), the model the server filed them with. LiteRT-LM only, so none below
+  /// Android 11, where guides are searched by keyword.
   static ModelEntry? embedderEntry(int sdkInt) {
     if (sdkInt < 30) return null;
     const model = LiteRtEmbedders.embeddinggemma2Text270m;
@@ -57,7 +69,7 @@ class ModelCatalogService {
     final file = variant.model;
     return ModelEntry(
       id: model.id,
-      displayName: model.displayName,
+      displayName: 'Guide search',
       family: 'embeddinggemma',
       variantId: variant.id,
       sizeBytes: file.sizeBytes,
@@ -138,18 +150,6 @@ class ModelCatalogService {
       gated: true,
     ),
     _task(
-      id: 'tinyllama-1.1b-chat',
-      name: 'TinyLlama 1.1B',
-      family: 'llama',
-      repo: 'litert-community/TinyLlama-1.1B-Chat-v1.0',
-      revision: '7ad278008521e0c4c78192550a698d87a22f395c',
-      file: 'TinyLlama-1.1B-Chat-v1.0_multi-prefill-seq_q8_ekv1280.task',
-      size: 1148331545,
-      sha256:
-          '0f09dc7f792bb8d49b6629effaee3ed1a99e4506b082cd353471bdf391dee053',
-      type: ModelType.llama,
-    ),
-    _task(
       id: 'qwen2.5-1.5b-instruct',
       name: 'Qwen2.5 1.5B',
       family: 'qwen2.5',
@@ -160,19 +160,6 @@ class ModelCatalogService {
       sha256:
           '8d867a7c93a6acf2892f08e0174e2f6f351ad256b7e3cfb6d6cd9c89794b42e0',
       type: ModelType.qwen,
-    ),
-    _task(
-      id: 'deepseek-r1-distill-qwen-1.5b',
-      name: 'DeepSeek R1 Distill 1.5B',
-      family: 'deepseek',
-      repo: 'litert-community/DeepSeek-R1-Distill-Qwen-1.5B',
-      revision: '1e4af2ff557cbb7b7ff12ff4b0a7a1fac1f126a5',
-      file: 'DeepSeek-R1-Distill-Qwen-1.5B_multi-prefill-seq_q8_ekv1280.task',
-      size: 1861094737,
-      sha256:
-          '31e6e3fdcb846e20e34f9f51b584f272b0869bf50bfd74dd2da03740854531f7',
-      type: ModelType.deepSeek,
-      caps: const {ModelCap.thinking},
     ),
   ];
 

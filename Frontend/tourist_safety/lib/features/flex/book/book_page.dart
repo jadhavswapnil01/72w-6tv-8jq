@@ -123,7 +123,8 @@ class _BookPageState extends State<BookPage> {
 
   /// How many pages of the file are done; null when none is made.
   int? _made;
-  bool _stop = false, _touched = false;
+  bool _stop = false, _touched = false, _hinted = false;
+  Timer? _hint;
 
   /// Once without photos, and again when they have come.
   MakerStage? _restored;
@@ -151,6 +152,7 @@ class _BookPageState extends State<BookPage> {
 
   @override
   void dispose() {
+    _hint?.cancel();
     _stop = true;
     if (_touched) unawaited(_keep());
     _m
@@ -267,7 +269,7 @@ class _BookPageState extends State<BookPage> {
     if (f == null || !mounted) return;
     try {
       if (await Media.keep(f.$1, p.basename(f.$1), FlexExport.pdfMime)) {
-        if (mounted) AppFeedback.show(context, 'Saved in Downloads, folder Saarthi', kind: FeedbackKind.success);
+        if (mounted) AppFeedback.show(context, 'Saved in Downloads, folder Saarthi', kind: FeedbackKind.success, duration: const Duration(seconds: 4));
         return;
       }
       await SharePlus.instance.share(ShareParams(files: [XFile(f.$1, mimeType: FlexExport.pdfMime)]));
@@ -339,7 +341,7 @@ class _BookPageState extends State<BookPage> {
                     left: 0,
                     right: 0,
                     bottom: AppSpacing.sm,
-                    child: Center(child: StatePill(_state(t))),
+                    child: Center(child: StatePill(_said(t))),
                   ),
                   if (making) Positioned.fill(child: _progress()),
                 ],
@@ -434,6 +436,13 @@ class _BookPageState extends State<BookPage> {
     );
   }
 
+  /// The hint has done its work after a moment; it covers the foot of the page.
+  (IconData, String)? _said(Template t) {
+    final say = _state(t);
+    if (say?.$1 == Iconsax.finger_cricle) _hint ??= Timer(const Duration(seconds: 4), () => mounted ? setState(() => _hinted = true) : null);
+    return say;
+  }
+
   (IconData, String)? _state(Template t) => switch (_m.stage) {
     _ when _made != null => null,
     _ when _out.contains(t.id) => (Iconsax.minus_square, 'Not in the book'),
@@ -442,7 +451,7 @@ class _BookPageState extends State<BookPage> {
     _ when _m.mapComing && t.view?.call(_m.tellingOf(t), _m.shape) != null => (Iconsax.map_1, 'Drawing the streets'),
     MakerStage.ready when _m.photos.isEmpty => (Iconsax.gallery_slash, 'No photos of these days on this phone'),
     MakerStage.ready when _m.refining => (Iconsax.magicpen, 'Looking at the rest of your photos'),
-    MakerStage.ready when !_touched && _m.picksOf(t).nonNulls.isNotEmpty => (Iconsax.finger_cricle, 'Tap a photo to change it'),
+    MakerStage.ready when !_touched && !_hinted && _m.picksOf(t).nonNulls.isNotEmpty => (Iconsax.finger_cricle, 'Tap a photo to change it'),
     _ => null,
   };
 

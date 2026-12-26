@@ -74,7 +74,7 @@ List<ExploreIdea> _pool(DayPart part, String inCity) => switch (part) {
     const ExploreIdea(Iconsax.calendar_1, 'Plan tomorrow', 'Plan tomorrow for me'),
     ExploreIdea(Iconsax.cake, 'Late dessert', 'Where can I get dessert or a late snack $inCity?'),
     ExploreIdea(Iconsax.moon, 'Night views', 'Is there a safe place with a night view $inCity?'),
-    const ExploreIdea(Iconsax.shield_tick, 'Stay safe tonight', 'What should I watch out for tonight here?'),
+    const ExploreIdea(Iconsax.shield_tick, 'Stay safe', 'What should I watch out for tonight here?'),
   ],
 };
 
@@ -82,9 +82,13 @@ List<ExploreIdea> _pool(DayPart part, String inCity) => switch (part) {
 int exploreSeed(DateTime t) => t.difference(DateTime(2024)).inDays * 3 + t.hour ~/ 8;
 
 /// Three ideas that fit the hour, with the city's name when Saarthi knows it. Two of the three
-/// differ from the previous [seed].
-List<ExploreIdea> exploreIdeas(DayPart part, {String? city, int seed = 0}) {
-  final pool = _pool(part, city == null ? 'near me' : 'in $city');
+/// differ from the previous [seed]. [late]: nobody serves dinner any more.
+List<ExploreIdea> exploreIdeas(DayPart part, {String? city, int seed = 0, bool late = false}) {
+  final inCity = city == null ? 'near me' : 'in $city';
+  final pool = [
+    for (final i in _pool(part, inCity))
+      if (late && i.label == 'Dinner') ExploreIdea(i.icon, 'Food now', 'Where can I still get something to eat $inCity at this hour?') else i,
+  ];
   final start = (seed * 2) % pool.length;
   return [for (var i = 0; i < 3; i++) pool[(start + i) % pool.length]];
 }
@@ -271,7 +275,7 @@ class _ExploreCardState extends State<ExploreCard> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final pack = _pack;
-    final ideas = exploreIdeas(_part, city: pack?.name, seed: _seed);
+    final ideas = exploreIdeas(_part, city: pack?.name, seed: _seed, late: _now().hour >= 23 || _now().hour < 5);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -316,34 +320,46 @@ class _ExploreCardState extends State<ExploreCard> {
           alignment: Alignment.topCenter,
           child: pack == null || _places.isEmpty
               ? const SizedBox(width: double.infinity)
-              : Padding(
-                  padding: const EdgeInsets.only(top: AppSpacing.md),
-                  child: SizedBox(
-                    height: 178,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      clipBehavior: Clip.none,
-                      itemCount: _places.length,
-                      separatorBuilder: (_, _) => const SizedBox(width: AppSpacing.sm),
-                      itemBuilder: (context, i) {
-                        final (place, km) = _places[i];
-                        return TourSpot(
-                          Spots.explore,
-                          key: ValueKey(place.id),
-                          ready: i == 0,
-                          child: _PlaceTile(
-                            place: place,
-                            km: km,
-                            now: goodNow(place.category, _part, at: _now()),
-                            why: suitsThem(TasteStore.instance.now.value, place.serves, place.category).why,
-                            // The best fit leads, larger than the rest: a rail of equals reads flat.
-                            featured: i == 0 && _places.length > 2,
-                            onOpen: () => showPlaceSheet(context, pack: pack, place: place, km: km),
-                          ),
-                        );
-                      },
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // At night most of them are shut: said once, before somebody sets out for a temple at three.
+                    if (_part == DayPart.night && _riding == null && !goodNow(_places.first.$1.category, _part, at: _now()))
+                      Padding(
+                        padding: const EdgeInsets.only(top: AppSpacing.md, left: AppSpacing.xs),
+                        child: Text(
+                          _now().hour < 5 ? 'For the morning' : 'For tomorrow',
+                          style: theme.textTheme.labelLarge?.copyWith(color: scheme.onSurfaceVariant, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                    const SizedBox(height: AppSpacing.md),
+                    SizedBox(
+                      height: 178,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        clipBehavior: Clip.none,
+                        itemCount: _places.length,
+                        separatorBuilder: (_, _) => const SizedBox(width: AppSpacing.sm),
+                        itemBuilder: (context, i) {
+                          final (place, km) = _places[i];
+                          return TourSpot(
+                            Spots.explore,
+                            key: ValueKey(place.id),
+                            ready: i == 0,
+                            child: _PlaceTile(
+                              place: place,
+                              km: km,
+                              now: goodNow(place.category, _part, at: _now()),
+                              why: suitsThem(TasteStore.instance.now.value, place.serves, place.category).why,
+                              // The best fit leads, larger than the rest: a rail of equals reads flat.
+                              featured: i == 0 && _places.length > 2,
+                              onOpen: () => showPlaceSheet(context, pack: pack, place: place, km: km),
+                            ),
+                          );
+                        },
+                      ),
                     ),
-                  ),
+                  ],
                 ),
         ),
         PlansDoor(cityId: pack?.id, city: pack?.name),

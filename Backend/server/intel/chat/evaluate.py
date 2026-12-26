@@ -23,6 +23,7 @@ from typing import Any, Optional
 from pydantic import BaseModel, Field
 
 from ... import switches
+from ..kb import everywhere
 from ..llm import LLMError
 from ..llm.run import TRAIL, run_json
 from ..trips import plan as plan_mod
@@ -260,7 +261,8 @@ async def one(case: dict, models: Optional[list[str]], judged: bool) -> Result:
     asks = agent.take_up(ctx, case["q"], look, reply, before)
     contents.append({"role": "user", "parts": agent.said_now(case["q"], look, reply)})
     look = route.adjust(look, moving=bool(plan_mod.moment(ctx.plan, ctx.now).travelling))
-    facts = prompt.facts(ctx, look, mem=mem, plan=ctx.plan)
+    basics = [] if look.talk else await everywhere.told(case["q"]) or await everywhere.told(look.query)
+    facts = prompt.facts(ctx, look, mem=mem, plan=ctx.plan, everywhere=basics)
     situation = facts + "\n" + plan_mod.brief(ctx.plan)
     ctx.in_english, drawn = look.query, day_plan.is_drawn(ctx, look, asks)
     if drawn and look.lane == "best" and not look.hard:

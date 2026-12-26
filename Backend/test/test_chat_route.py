@@ -2,6 +2,8 @@
 
     docker exec -w /app dtid_backend python -m pytest test/test_chat_route.py -q
 """
+import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -19,6 +21,12 @@ URGENT = ["help me", "please help me!!", "HELP", "someone is following me", "a m
 CALM = ["can you help me plan a day", "help me find a hotel", "how do I change my emergency contacts", "who attacked Hampi?",
         "tell me about the attack on Hampi in 1565", "the rain won't stop", "he won't stop talking about Goa",
         "is this road accident-prone?", "what is the emergency number in India", "meri madad karo hotel dhundhne me"]
+
+
+def test_danger_is_heard_in_the_words_the_app_knows_too():
+    said = json.loads((Path(__file__).parent / "danger.json").read_text(encoding="utf-8"))
+    assert [m for m in said["yes"] if not (route.rules(m) or Look()).emergency] == []
+    assert [m for m in said["no"] if (route.rules(m) or Look()).emergency] == []
 
 
 def test_an_emergency_is_seen_without_a_model_and_a_request_for_help_is_not_one():

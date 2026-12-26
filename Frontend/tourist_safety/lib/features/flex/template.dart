@@ -33,9 +33,12 @@ enum Role {
 
 @immutable
 class Slot {
-  const Slot(this.role, this.shape, {this.optional = false, this.item, this.least = 0});
+  const Slot(this.role, this.shape, {this.or, this.optional = false, this.item, this.least = 0, this.sight = false});
 
   final Role role;
+
+  /// Nearly as good here.
+  final Role? or;
 
   /// Width by height of its place.
   final double shape;
@@ -48,17 +51,23 @@ class Slot {
 
   /// Rather empty than with a photo that is worth less than this.
   final double least;
+
+  /// A temple, a fort or a waterfall before a field: it stands for the whole trip.
+  final bool sight;
 }
 
 /// A photo in its place: its name among the scene's pictures, what must stay in sight, what is written under it.
 @immutable
 class Placed {
-  const Placed(this.image, {this.focus = Alignment.center, this.caption = '', this.item, this.shape = 1});
+  const Placed(this.image, {this.focus = Alignment.center, this.caption = '', this.item, this.town, this.shape = 1});
 
   final String image;
   final Alignment focus;
   final String caption;
   final String? item;
+
+  /// Where it was taken.
+  final String? town;
 
   /// Width by height of the whole photo.
   final double shape;

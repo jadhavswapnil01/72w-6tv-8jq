@@ -48,14 +48,14 @@ def test_several_places_become_one_list_and_never_more_than_three_cards():
     assert types(some) == ["place_list"] and [i["name"] for i in some[0]["items"]] == ["Badi Lake", "Jagdish Temple", "Bagore ki Haveli"]
 
 
-def test_of_two_searches_the_list_the_answer_speaks_of_is_shown_with_its_place_on_top():
+def test_of_two_searches_the_list_the_answer_speaks_of_is_shown_with_its_places_on_top():
     """Seen on a phone: the text recommended one place, the card below it another from a second search."""
     near = Look(intent="near", needs=["near"])
     lists = [{"type": "place_list", "id": i, "title": i, "items": [{"name": n} for n in names]} for i, names in
              {"a": ["Green Leaf", "Lotus Corner", "Moti Dining Hall"], "b": ["Kesar Veg", "Surya Pure Veg"]}.items()]
     picked = cards.pick(lists, near, "**Lotus Corner** is 300 m away. For a full meal, Moti Dining Hall is 600 m away.")
     assert [c["id"] for c in picked] == ["a"]
-    assert [i["name"] for i in picked[0]["items"]] == ["Lotus Corner", "Green Leaf", "Moti Dining Hall"]
+    assert [i["name"] for i in picked[0]["items"]] == ["Lotus Corner", "Moti Dining Hall", "Green Leaf"]
     assert picked[0]["closest"] is False and lists[0]["items"][0]["name"] == "Green Leaf", "the first is not the nearest any more"
     assert [c["id"] for c in cards.pick(lists, near, "यहाँ पास में खाना मिल जाएगा।")] == ["b"], "not to be told: the last search"
 

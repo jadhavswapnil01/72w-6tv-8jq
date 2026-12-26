@@ -120,6 +120,21 @@ LinkAction linkAction(
   return LinkAction.push;
 }
 
+/// Closes the sheets and the pages opened by hand (Navigator.push) that lie on [router]'s own page. They belong to the page that is
+/// left and would hide where it goes now, also those below a page the router pushed: these come to light when it has gone.
+void closeOnTop(GoRouter router) {
+  void close() => router.routerDelegate.navigatorKey.currentState?.popUntil((r) => r.settings is Page);
+  close();
+  final delegate = router.routerDelegate;
+  if (!delegate.currentConfiguration.matches.any((m) => m is ImperativeRouteMatch)) return;
+  late final VoidCallback once;
+  once = () {
+    delegate.removeListener(once);
+    WidgetsBinding.instance.addPostFrameCallback((_) => close());
+  };
+  delegate.addListener(once);
+}
+
 /// Opens [location] following [linkAction]. A link tapped while signed out is remembered, so
 /// signing in lands there.
 void openLocation(String location) {
@@ -134,6 +149,7 @@ void openLocation(String location) {
   if (action == LinkAction.push) {
     appRouter.push(location);
   } else {
+    closeOnTop(appRouter);
     appRouter.go(location);
   }
 }

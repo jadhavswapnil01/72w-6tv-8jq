@@ -1155,7 +1155,9 @@ out}); }`.
   finds its beats and its best part; the part can be dragged. In the beat cut every photo changes on a beat that was heard. No
   list of ready music: a licence that covers every use by every traveller was not found worth its upkeep, and Instagram has the
   songs people want.
-- [ ] On the owner's phone: how long a film takes, whether picture and sound stay together (step in the pull request).
+- [x] On the owner's phone (26 December): no film was ever finished before, because the native side read the call wrongly; put right.
+  A film of 14 seconds with a song took about a minute in the slow test build; picture and sound end within 0.06 seconds of each
+  other, the cuts stand on the beat.
 
 ### Task 10.9: Map film, beat cut, trip book
 

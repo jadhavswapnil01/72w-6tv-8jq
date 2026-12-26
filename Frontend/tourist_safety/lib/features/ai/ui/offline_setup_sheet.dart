@@ -79,8 +79,12 @@ class _OfflineSetupSheet extends StatefulWidget {
 }
 
 class _OfflineSetupSheetState extends State<_OfflineSetupSheet> {
+  /// The part that finds what the guides say, while it is not here: it comes along with them.
+  int _searchBytes = 0;
+
   late final Future<({TierPlan plan, DeviceStats stats, bool wifiOnly})> _load = () async {
     final o = await OfflineSetup.instance.options();
+    _searchBytes = (await OfflineSetup.instance.guideSearch())?.sizeBytes ?? 0;
     return (plan: o.plan, stats: o.stats, wifiOnly: await OfflineSetup.instance.wifiOnly());
   }();
 
@@ -189,8 +193,8 @@ class _OfflineSetupSheetState extends State<_OfflineSetupSheet> {
     }
     final tier = _tier != null && usable.contains(_tier)
         ? _tier!
-        : usable.contains(ModelTier.moderate)
-            ? ModelTier.moderate
+        : usable.contains(plan.suggested)
+            ? plan.suggested!
             : usable.first;
     final choices = [
       for (final p in plan.listOf(tier))
@@ -205,17 +209,15 @@ class _OfflineSetupSheetState extends State<_OfflineSetupSheet> {
       TierGrid(
         children: [
           for (final t in ModelTier.values)
+            if (plan.pick(t) case final p?)
             TierCard(
               tier: t,
               selected: t == tier,
-              recommended: t == ModelTier.moderate,
+              recommended: t == plan.suggested,
               enabled: usable.contains(t),
-              caption: switch (plan.pick(t)) {
-                null => 'None fits here',
-                final p when ready.contains(p.entry.variantId) => 'Installed',
-                final p when !usable.contains(t) => '${sizeLabel(p.entry.sizeBytes)}, no room',
-                final p => sizeLabel(p.entry.sizeBytes),
-              },
+              caption: ready.contains(p.entry.variantId)
+                  ? 'Installed'
+                  : '${sizeLabel(p.entry.sizeBytes)}${usable.contains(t) ? '' : ', no room'}',
               onTap: () => setState(() {
                 _tier = t;
                 _variant = null;
@@ -291,7 +293,12 @@ class _OfflineSetupSheetState extends State<_OfflineSetupSheet> {
                 Navigator.pop(context, _Choice(model, wifiOnly, installed, _guides));
               },
               icon: Icon(installed ? Iconsax.tick_circle : Iconsax.document_download, size: 18),
-              label: Text(installed ? 'Use this model' : 'Download ${sizeLabel(model.sizeBytes)}'),
+              label: Text(
+                switch ((installed ? 0 : model.sizeBytes) + (_guides ? _searchBytes : 0)) {
+                  0 => 'Use this model',
+                  final bytes => 'Download ${sizeLabel(bytes)}',
+                },
+              ),
             ),
           ),
         ],
@@ -499,7 +506,7 @@ class _Advanced extends StatelessWidget {
                         },
                         secondary: Icon(Iconsax.map_1, color: scheme.onSurfaceVariant),
                         title: const Text('City guides for your trip'),
-                        subtitle: const Text('Lets it answer about places with no internet'),
+                        subtitle: const Text('And the search that finds the right part of them'),
                       ),
                     ],
                   ),

@@ -11,7 +11,7 @@ import 'model_entry.dart';
 import 'model_profile.dart';
 
 export 'model_profile.dart'
-    show ModelTier, ModelTierX, DeviceClass, TierOverrides;
+    show ModelTier, ModelTierX, DeviceClass, TierOverrides, TierSpec;
 
 const _mib = 1024 * 1024;
 
@@ -58,14 +58,16 @@ class TierPick {
 
 @immutable
 class TierPlan {
-  const TierPlan(this.picks, this.deviceClass, [this.lists = const {}]);
+  const TierPlan(this.picks, this.deviceClass, [this.lists = const {}, this.suggested]);
 
-  /// The one model each tier stands for (what Saarthi sets up and benchmarks).
+  /// The one model each tier stands for.
   final Map<ModelTier, TierPick> picks;
+
+  /// The tier Saarthi sets up when they do not choose.
+  final ModelTier? suggested;
   final DeviceClass deviceClass;
 
-  /// Every model shown under a tier, best first: Fastest up to 3 (each under 700 MB), Moderate up to 4, Good accuracy
-  /// up to 10, Best available 1. A model is under one tier only.
+  /// Every model shown under a tier, its pick first. A model is under one tier only.
   final Map<ModelTier, List<TierPick>> lists;
 
   TierPick? pick(ModelTier t) => picks[t];
@@ -82,13 +84,17 @@ const tierListSizes = {
 };
 const fastestMaxBytes = 700 * _mib;
 
+/// A third of the memory, and about four and a half words a second.
+const comfortable = TierSpec(0.33, 6);
+
 /// Chooses the four tier models for [device] from [all].
 ///
 /// 1. Fastest: the same small model for everyone ([TierOverrides.fastestIds]); only if it
 ///    cannot run here, the smallest model that can.
-/// 2-4. Moderate / Good accuracy / Best available: the highest-quality model that fits the
-///    tier's RAM share and speed floor on this phone, strictly better than the tier below.
+/// 2. Best available, then Good accuracy, then Moderate: the strongest model that fits the tier's share of the memory and
+///    writes fast enough for it, weaker than the tier above and stronger than the fastest.
 ///    Server `pins` win when they match the phone.
+/// 3. What is suggested: the strongest of them that is [comfortable] here.
 /// NPU builds are skipped: the app runs models on the CPU (or GPU by opt-in) only.
 TierPlan planTiers(
   List<ModelEntry> all,
@@ -145,142 +151,88 @@ TierPlan planTiers(
   fastest ??=
       (usable.toList()..sort((a, b) => a.sizeBytes.compareTo(b.sizeBytes)))
           .firstOrNull;
-  var floor = -1;
-  if (fastest != null) {
-    picks[ModelTier.fastest] = pickOf(ModelTier.fastest, fastest);
-    floor = scoreOf(fastest);
+  if (fastest != null) picks[ModelTier.fastest] = pickOf(ModelTier.fastest, fastest);
+
+  // From the strongest the phone can run down, each one weaker than the one above it and stronger than the fastest. So a card never promises
+  // more than the one before it and gives less; a tier nothing is left for is not shown.
+  final least = fastest == null ? -1 : scoreOf(fastest);
+  final used = {?fastest?.variantId};
+  int? scoreAt(Iterable<ModelTier> tiers) => tiers
+      .map((t) => picks[t])
+      .nonNulls
+      .map((p) => scoreOf(p.entry))
+      .firstOrNull;
+  int below(ModelTier t) =>
+      scoreAt(ModelTier.values.take(t.index).toList().reversed) ?? -1;
+  int above(ModelTier t) =>
+      scoreAt(ModelTier.values.skip(t.index + 1)) ?? 1 << 30;
+  int strongest(ModelEntry a, ModelEntry b) {
+    final q = scoreOf(b).compareTo(scoreOf(a));
+    return q != 0 ? q : a.sizeBytes.compareTo(b.sizeBytes);
   }
+
+  bool fits(ModelEntry e, TierSpec spec) =>
+      ramBytesFor(e, profileOf(e, rules)) <=
+          device.totalRamBytes * spec.ramFraction &&
+      tpsOf(e) >= spec.minTps;
 
   for (final tier in const [
-    ModelTier.moderate,
-    ModelTier.accurate,
     ModelTier.best,
+    ModelTier.accurate,
+    ModelTier.moderate,
   ]) {
-    final spec = rules.spec(tier);
-    var choice = pinned(tier);
-    if (choice == null) {
-      final pool =
-          [
-            for (final e in usable)
-              if (ramBytesFor(e, profileOf(e, rules)) <=
-                      device.totalRamBytes * spec.ramFraction &&
-                  tpsOf(e) >= spec.minTps &&
-                  scoreOf(e) > floor)
-                e,
-          ]..sort((a, b) {
-            final q = scoreOf(b).compareTo(scoreOf(a));
-            return q != 0 ? q : a.sizeBytes.compareTo(b.sizeBytes);
-          });
-      choice = pool.firstOrNull;
-    }
-    if (choice != null) {
-      picks[tier] = pickOf(tier, choice);
-      if (scoreOf(choice) > floor) floor = scoreOf(choice);
-    }
+    final choice =
+        pinned(tier) ??
+        ([
+          for (final e in usable)
+            if (!used.contains(e.variantId) &&
+                fits(e, rules.spec(tier)) &&
+                scoreOf(e) > least &&
+                scoreOf(e) < above(tier))
+              e,
+        ]..sort(strongest)).firstOrNull;
+    if (choice == null) continue;
+    picks[tier] = pickOf(tier, choice);
+    used.add(choice.variantId);
   }
 
-  // A tier is empty only when the phone can run next to nothing. When the strict rules (speed floor,
-  // RAM share, strictly better than the tier below) left one empty, fill it from what is left, then
-  // from what any tier holds, so a phone that runs at least one model shows one in every tier.
-  if (usable.isNotEmpty) {
-    final taken = {for (final p in picks.values) p.entry.variantId};
-    int strongest(ModelEntry a, ModelEntry b) {
-      final q = scoreOf(b).compareTo(scoreOf(a));
-      return q != 0 ? q : b.sizeBytes.compareTo(a.sizeBytes);
-    }
-
-    int quickest(ModelEntry a, ModelEntry b) {
-      final t = tpsOf(b).compareTo(tpsOf(a));
-      return t != 0 ? t : a.sizeBytes.compareTo(b.sizeBytes);
-    }
-
-    for (final tier in const [
-      ModelTier.best,
-      ModelTier.accurate,
-      ModelTier.moderate,
-    ]) {
-      if (picks.containsKey(tier)) continue;
-      final unused = usable.where((e) => !taken.contains(e.variantId)).toList();
-      final pool = unused.isNotEmpty ? unused : usable.toList();
-      final choice =
-          (pool..sort(tier == ModelTier.moderate ? quickest : strongest)).first;
-      picks[tier] = pickOf(tier, choice);
-      taken.add(choice.variantId);
-    }
-  }
-
-  // The rest of each tier's list, from what is left: the strongest first where the phone allows it.
-  final used = {for (final p in picks.values) p.entry.variantId};
+  // The others of each tier: they fit its rules too, and are no better than its pick and no worse than the tier below.
   final lists = {
     for (final e in picks.entries) e.key: [e.value],
   };
-  List<ModelEntry> pool(ModelTier t, bool Function(ModelEntry) extra) {
-    final spec = rules.spec(t);
-    return [
+  for (final tier in const [
+    ModelTier.best,
+    ModelTier.accurate,
+    ModelTier.moderate,
+    ModelTier.fastest,
+  ]) {
+    final list = lists[tier];
+    if (list == null) continue;
+    final top = scoreOf(list.first.entry);
+    final others = [
       for (final e in usable)
         if (!used.contains(e.variantId) &&
-            ramBytesFor(e, profileOf(e, rules)) <=
-                device.totalRamBytes * spec.ramFraction &&
-            tpsOf(e) >= spec.minTps &&
-            extra(e))
+            (tier == ModelTier.fastest
+                ? e.sizeBytes <= fastestMaxBytes
+                : fits(e, rules.spec(tier)) &&
+                      scoreOf(e) <= top &&
+                      scoreOf(e) > below(tier)))
           e,
-    ]..sort((a, b) {
-      final q = scoreOf(b).compareTo(scoreOf(a));
-      return q != 0 ? q : a.sizeBytes.compareTo(b.sizeBytes);
-    });
-  }
-
-  void fill(ModelTier t, bool Function(ModelEntry) extra) {
-    final list = lists.putIfAbsent(t, () => []);
-    for (final e in pool(t, extra)) {
-      if (list.length >= tierListSizes[t]!) break;
-      // One model per build family and size class would be repetitive: skip a second variant of the same model id.
+    ]..sort(strongest);
+    for (final e in others) {
+      if (list.length >= tierListSizes[tier]!) break;
+      // A second build of the same model would be repetitive.
       if (list.any((p) => p.entry.id == e.id)) continue;
-      list.add(pickOf(t, e));
+      list.add(pickOf(tier, e));
       used.add(e.variantId);
     }
   }
 
-  // Short of the target (a phone that fits few models, or strict bands), top up from what is left.
-  void topUp(ModelTier t, int Function(ModelEntry, ModelEntry) order) {
-    final list = lists.putIfAbsent(t, () => []);
-    final rest = [
-      for (final e in usable)
-        if (!used.contains(e.variantId)) e,
-    ]..sort(order);
-    for (final e in rest) {
-      if (list.length >= tierListSizes[t]!) break;
-      if (list.any((p) => p.entry.id == e.id)) continue;
-      list.add(pickOf(t, e));
-      used.add(e.variantId);
-    }
-  }
-
-  int strongestFirst(ModelEntry a, ModelEntry b) {
-    final q = scoreOf(b).compareTo(scoreOf(a));
-    return q != 0 ? q : b.sizeBytes.compareTo(a.sizeBytes);
-  }
-
-  // Best available leads with the strongest models the phone can run (Gemma 4 where it fits).
-  topUp(ModelTier.best, strongestFirst);
-  final bestScore = picks[ModelTier.best] == null
-      ? 1 << 30
-      : scoreOf(picks[ModelTier.best]!.entry);
-  final accurateTop = picks[ModelTier.accurate] == null
-      ? 1 << 30
-      : scoreOf(picks[ModelTier.accurate]!.entry);
-  int scoreAt(ModelTier t) => picks[t] == null ? -1 : scoreOf(picks[t]!.entry);
-  fill(
-    ModelTier.accurate,
-    (e) => scoreOf(e) <= bestScore && scoreOf(e) > scoreAt(ModelTier.moderate),
-  );
-  fill(
-    ModelTier.moderate,
-    (e) => scoreOf(e) <= accurateTop && scoreOf(e) > scoreAt(ModelTier.fastest),
-  );
-  fill(ModelTier.fastest, (e) => e.sizeBytes <= fastestMaxBytes);
-  topUp(ModelTier.accurate, strongestFirst);
-  topUp(ModelTier.moderate, (a, b) => tpsOf(b).compareTo(tpsOf(a)));
-  lists.removeWhere((_, v) => v.isEmpty);
-  return TierPlan(picks, cls, lists);
+  // What Saarthi suggests is the strongest of them that is comfortable here: it writes as fast as one reads and leaves the memory to the others.
+  final suggested =
+      ModelTier.values.reversed
+          .where((t) => picks[t] != null && fits(picks[t]!.entry, comfortable))
+          .firstOrNull ??
+      ModelTier.values.where(picks.containsKey).firstOrNull;
+  return TierPlan(picks, cls, lists, suggested);
 }

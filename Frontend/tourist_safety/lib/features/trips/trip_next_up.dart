@@ -36,26 +36,33 @@ TripItem? itemOnNow(List<TripItem> items, DateTime now) {
   return on ?? stay;
 }
 
+/// Nobody sets out at night for what can be seen "any time today": it is shut.
+bool shutNow(TripItem it, DateTime now) => it.isSight && !hasClock(it.start) && (now.hour >= 21 || now.hour < 4);
+
+/// The day [it] can next be on. A train at two in the night belongs to the evening before, and a sight that is shut now to tomorrow; null when
+/// this was its last day.
+DateTime? dayAhead(TripItem it, DateTime now) {
+  DateTime meant(DateTime t) => DateTime(t.year, t.month, t.day - (t.hour < 4 ? 1 : 0));
+  final s = tripTime(it.start), today = meant(now);
+  if (s == null) return null;
+  final day = hasClock(it.start) ? meant(s) : DateTime(s.year, s.month, s.day);
+  if (day.isAfter(today)) return day;
+  if (!shutNow(it, now)) return today;
+  final tomorrow = DateTime(today.year, today.month, today.day + 1);
+  return (tripDay(it.end) ?? day).isBefore(tomorrow) ? null : tomorrow;
+}
+
 /// What comes next in a sorted plan, or null when everything is past. The hotel somebody already stays at is "next"
 /// only when nothing else is left: it began first, and would hide every visit until they check out.
 /// [after] is left out: it is on already.
-/// Within a day what has a time comes before what can be done at any time, and a train at two in the night still belongs to the evening before
-/// (the server's state._next).
+/// Within a day what has a time comes before what can be done at any time (the server's state._next).
 TripItem? nextItem(List<TripItem> items, DateTime now, {TripItem? after}) {
   TripItem? next, stay;
-  DateTime meant(DateTime t) => DateTime(t.year, t.month, t.day - (t.hour < 4 ? 1 : 0));
-  final today = meant(now);
   int order(TripItem a, TripItem b) {
-    final s = tripTime(a.start)!, t = tripTime(b.start)!;
-    DateTime day(TripItem it, DateTime x) {
-      final d = hasClock(it.start) ? meant(x) : x;
-      return d.isBefore(today) ? today : d;
-    }
-
-    final byDay = day(a, s).compareTo(day(b, t));
+    final byDay = dayAhead(a, now)!.compareTo(dayAhead(b, now)!);
     if (byDay != 0) return byDay;
     final timed = (hasClock(a.start) ? 0 : 1) - (hasClock(b.start) ? 0 : 1);
-    return timed != 0 ? timed : s.compareTo(t);
+    return timed != 0 ? timed : tripTime(a.start)!.compareTo(tripTime(b.start)!);
   }
 
   for (final it in items) {
@@ -63,7 +70,7 @@ TripItem? nextItem(List<TripItem> items, DateTime now, {TripItem? after}) {
     if (it.isTown || it.mark != null || s == null || end == null || end.isBefore(now) || it.id == after?.id) continue;
     if (it.kind == ItemKind.stay && s.isBefore(now)) {
       stay ??= it;
-    } else if (next == null || order(it, next) < 0) {
+    } else if (dayAhead(it, now) != null && (next == null || order(it, next) < 0)) {
       next = it;
     }
   }

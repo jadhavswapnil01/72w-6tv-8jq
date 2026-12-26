@@ -234,9 +234,16 @@ class SightThumb extends StatelessWidget {
   }
 }
 
+/// The name out of what somebody wrote as author: "This photo was taken by Ann B. Lee. Feel free to use it, but" is Ann B. Lee.
+String photographer(String by) {
+  if (by.length < 40) return by;
+  final m = RegExp(r"\b(?:taken|made|shot|created|photographed|uploaded)\s+by\s+((?:\p{Lu}\.\s?|\p{Lu}[\p{L}'’-]+\s?){1,5})", unicode: true).firstMatch(by);
+  return m == null ? by : m[1]!.trim();
+}
+
 /// Who took a photo, small over its lower edge.
 class PhotoCredit extends StatelessWidget {
-  const PhotoCredit(this.by, {super.key});
+  PhotoCredit(String by, {super.key}) : by = photographer(by);
 
   final String by;
 

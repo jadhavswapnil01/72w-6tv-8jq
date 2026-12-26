@@ -253,7 +253,8 @@ def _after_arrival(items: list[Item]) -> list[Item]:
     unless the day begins there."""
     from ..cities import km
     out = list(items)
-    for it in items:
+    # The last first, each straight behind the arrival: so they keep their order, the stay before the sights.
+    for it in sorted(reversed(items), key=lambda i: i.kind == "stay"):
         sp, d = it.place, day_of(it.start)
         if not (it.kind == "stay" or it.sight) or d is None or has_time(it.start) or sp is None or sp.lat is None:
             continue
@@ -405,6 +406,43 @@ def absorb(plan: Optional[Plan], stops: list[dict]) -> Plan:
     return tidy(plan)
 
 
+def shift(plan: Plan, days: int, first: date, last: Optional[date] = None, booked: bool = False,
+          now: Optional[datetime] = None) -> tuple[int, list[Item]]:
+    """Moves what begins from [first] on (up to [last]) by whole days, times stay; what was before [now] is over. The town or the stay they
+    are in then gets longer or shorter by as much. What is booked keeps its date, because its ticket does, unless [booked] says those were
+    changed as well. Returns how many moved and the booked ones that stayed."""
+    def moved(v: Optional[str]) -> Optional[str]:
+        t = at(v)
+        return v if t is None else (t + timedelta(days=days)).isoformat(timespec="minutes")[:16 if has_time(v) else 10]
+
+    today, open_ = now.date() if now else first, [it for it in plan.items if not it.state and it.status != "cancelled"]
+    # On the way already, and no ride today that still takes them on: what begins today is where they are.
+    there = any((day_of(it.start) or today) < today for it in plan.items) and not any(
+        it.kind == "travel" and day_of(it.start) == today and not it.actual_start and (now is None or at(it.start, 23) > now) for it in open_)
+    n, stayed, around = 0, [], []
+    for it in plan.items:
+        day = day_of(it.start)
+        if day is None or (last and day > last) or it.state or it.status == "cancelled":
+            continue
+        if day < first or (there and first <= day == today and (it.kind == "stay" or it.town)):
+            if last is None and (it.kind == "stay" or it.town) and (day_of(it.end) or day) >= first:
+                around.append(it)
+            continue
+        if it.actual_start or (now and has_time(it.start) and at(it.start) < now):
+            continue
+        if (it.locked or it.ref) and not booked:
+            stayed.append(it)
+            continue
+        it.start, it.end = moved(it.start), moved(it.end)
+        n += 1
+    for it in around if n else ():
+        end = moved(it.end)
+        if (booked or not (it.locked or it.ref)) and day_of(end) >= day_of(it.start):
+            it.end = end
+            n += 1
+    return n, stayed
+
+
 def shareable(plan: Plan) -> Plan:
     """The plan as group members may copy it: no booking references, seats, prices or notes, and not when they were where."""
     p = plan.model_copy(deep=True)
@@ -448,17 +486,17 @@ def when_text(v: Optional[str]) -> Optional[str]:
 
 
 def same_item(a: Item, b: Item) -> bool:
-    """The same booking or the same plan: one ticket read twice, one hotel from two screenshots."""
+    """The same booking or the same plan: one ticket read twice, one hotel from two screenshots, a journey first told without its day."""
     if a.kind != b.kind or a.town != b.town:
         return False
     if a.kind == "travel":
-        if a.ref and b.ref and re.sub(r"\W", "", a.ref) == re.sub(r"\W", "", b.ref) and \
-                day_of(a.start) == day_of(b.start):
+        if a.start and b.start and day_of(a.start) != day_of(b.start):
+            return False
+        if a.ref and b.ref and re.sub(r"\W", "", a.ref) == re.sub(r"\W", "", b.ref) and bool(a.start) == bool(b.start):
             return True
         if a.number and b.number and re.sub(r"\W", "", a.number).lower() == re.sub(r"\W", "", b.number).lower():
-            return day_of(a.start) == day_of(b.start)
-        return bool(a.to and b.to and a.origin and b.origin and _close(a.to, b.to) and _close(a.origin, b.origin)
-                    and day_of(a.start) == day_of(b.start) and a.mode == b.mode)
+            return True
+        return bool(a.to and b.to and a.origin and b.origin and _close(a.to, b.to) and _close(a.origin, b.origin) and a.mode == b.mode)
     sa, sb = a.place, b.place
     if not (sa and sb and _close(sa, sb)) or _namesakes(sa, sb):
         return False
@@ -490,6 +528,14 @@ def _close(a: Spot, b: Spot) -> bool:
     return bool(n(a.name)) and (n(a.name) == n(b.name) or (a.code and b.code and a.code.upper() == b.code.upper()))
 
 
+def _spans(base: Plan) -> dict[str, tuple[date, date]]:
+    """The days of its trip, for everything that has none of its own."""
+    from .split import GAP_DAYS, split
+    slack = timedelta(days=GAP_DAYS)
+    return {it.id: (t.start - slack, t.end + slack) for t in split(base, datetime.now()) if t.start and t.end
+            for it in t.items if not (day_of(it.start) or day_of(it.end))}
+
+
 def merge(base: Plan, incoming: list[Item]) -> tuple[Plan, list[dict]]:
     """[incoming] laid over [base]: a match fills in and corrects what the base item had (a ticket beats a note),
     anything else is added. Returns the new plan and one change per incoming item."""
@@ -497,8 +543,15 @@ def merge(base: Plan, incoming: list[Item]) -> tuple[Plan, list[dict]]:
     changes = []
     for it in [*out.items, *incoming]:
         _heads(it)
+    spans = _spans(base) if base.items else {}
+
+    def elsewhen(it: Item, new: Item) -> bool:
+        """The lake they mean to see on this trip is not the one they saw on another, weeks away."""
+        day, span = day_of(new.start) or day_of(new.end), spans.get(it.id)
+        return bool(day and span and not span[0] <= day <= span[1])
+
     for new in incoming:
-        match = next((it for it in out.items if same_item(it, new)), None)
+        match = next((it for it in out.items if same_item(it, new) and not elsewhen(it, new)), None)
         if match is None:
             new.id = new.id if new.id and all(new.id != it.id for it in out.items) else new_id()
             out.items.append(new)

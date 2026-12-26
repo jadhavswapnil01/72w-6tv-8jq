@@ -270,6 +270,7 @@ class GuidePage extends StatelessWidget {
                 if ((g.number('version') ?? 0) > 0) ...[
                   Glance(Iconsax.tag, 'Version', '${g['version']}${g.time('refreshed_at') == null ? '' : ', from ${day(g.time('refreshed_at'))}'}'),
                   Glance(Iconsax.mobile, 'On a phone', g.number('bytes') == null ? 'unknown' : size(g.number('bytes'))),
+                  Glance(Iconsax.search_normal_1, 'Search without internet', _searched(g['vectors']), wide: true),
                 ],
                 if ((g.number('trips') ?? 0) > 0)
                   Glance(
@@ -597,4 +598,13 @@ class GuideSectionPage extends StatelessWidget {
       ];
     },
   );
+}
+
+/// The file that lets a phone search the guide by meaning, and how many of its own prices and hours it found again when it was tried.
+String _searched(Object? file) {
+  if (file is! Map) return 'not made yet';
+  final n = file['units'], found = file['found'], asked = file['asked'], bytes = file['bytes'];
+  if (file['failed'] case final String why) return 'failed: $why';
+  if (file['kept_back'] == true) return 'kept back: found only $found of $asked';
+  return ['$n statements', if (bytes is num) size(bytes), if (asked is num && asked > 0) '$found of $asked questions found'].join(', ');
 }

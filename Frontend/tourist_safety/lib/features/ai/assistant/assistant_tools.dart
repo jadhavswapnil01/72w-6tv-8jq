@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../app/router.dart' show rootNavigatorKey;
 import '../../../app/routes.dart';
 import '../../../core/location/app_location.dart';
+import '../../../core/location/location_service.dart' show LocationService;
 import '../../guide/city_pack.dart';
 import '../../guide/tour/tour.dart';
 import '../../location/share_location.dart';
@@ -23,6 +24,7 @@ import '../rag/city_guides_service.dart';
 import 'assistant_tool_data.dart';
 import 'chat_actions.dart' show scheduleReminder, screenRoute;
 import 'city_context.dart';
+import 'guide_answer.dart' show askGuides;
 import 'user_context.dart';
 
 export '../../reminders/time_reminders.dart' show reminderWords;
@@ -110,6 +112,7 @@ class ToolHost {
     this.tripNotes = _tripNotes,
     this.trip = _trip,
     this.position = _position,
+    this.exact = _exact,
     this.packs = _packs,
     this.tour = _tour,
     this.contacts = _contacts,
@@ -135,6 +138,9 @@ class ToolHost {
   final Future<TripView?> Function() trip;
   final Future<LatLng?> Function() position;
 
+  /// Where they stand, only when it is exact and new enough to be read out to somebody who has to find them.
+  final Future<LatLng?> Function() exact;
+
   /// The city guides on the phone.
   final Future<List<CityPack>> Function() packs;
 
@@ -158,6 +164,7 @@ class ToolHost {
   final Future<bool> Function(DateTime? when, String note) remind;
 
   static Future<List<String>> _searchGuide(String query) async {
+    if (await askGuides(query, const ToolHost(), most: 6) case final found?) return found.notes.isEmpty ? const [] : [found.forModel(1400)];
     final city = (await CityContext.instance.current()).city;
     final hits = await CityGuidesService.instance.search(
       query,
@@ -199,6 +206,12 @@ class ToolHost {
     // Where they were hours ago is not near them.
     if (at == null || DateTime.now().millisecondsSinceEpoch - at.atMs > const Duration(hours: 1).inMilliseconds) return null;
     return (lat: at.lat, lng: at.lon);
+  }
+
+  static Future<LatLng?> _exact() async {
+    final fix = LocationService.instance.lastFix.value;
+    if (fix == null || fix.accuracyM > 150 || DateTime.now().difference(fix.at) > const Duration(minutes: 10)) return null;
+    return (lat: fix.lat, lng: fix.lon);
   }
 
   static Future<List<CityPack>> _packs() => CityPacks.instance.onPhone();

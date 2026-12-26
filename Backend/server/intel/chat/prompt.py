@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from datetime import datetime, timedelta
-from typing import Optional
+from typing import Iterable, Optional
 
 from ..me import taste
 from ..me import words as me_words
@@ -89,7 +89,8 @@ ABOUT = {
           "do (book, pay, read their contacts): say so in half a sentence and name what they can do instead.",
     "safety": "A plain verdict first, then the one real reason and what to do instead. Calm, never alarming.",
     "trouble": "Calm and in order: what to do in the next minutes, then what can still be saved (money, booking, the next train), "
-               "then who to call or tell. app_action open_screen help has the steps for a lost passport, phone or wallet, a scam, "
+               "then who to call or tell. When a journey is lost or late, name what of their plan hangs on it (the next booked bus or "
+               "train, a check in) with its time, and whether it can still be reached. app_action open_screen help has the steps for a lost passport, phone or wallet, a scam, "
                "an injury or an accident.",
     "chat": "A warm, short reply as a friend would give. Thanks or a goodbye get one line and no proposal; an 'ok' that answers no "
             "offer gets a few words. Never say that something happens next which you do not do in this answer (\"let's find dinner\"): if one "
@@ -210,8 +211,9 @@ def _moment(ctx, plan: Optional[Plan], now: datetime) -> Optional[Moment]:
 
 
 def facts(ctx, look: Look, *, mem: Optional[list[dict]] = None, city_hint: Optional[str] = None,
-          plan: Optional[Plan] = None, earlier: str = "") -> str:
-    """Everything known that bears on the answer, one line each, never a town or a position without its age."""
+          plan: Optional[Plan] = None, earlier: str = "", everywhere: Iterable[str] = ()) -> str:
+    """Everything known that bears on the answer, one line each, never a town or a position without its age. [everywhere]: what holds
+    all over India and is close to what they ask (kb/everywhere.py)."""
     now = ctx.now.replace(tzinfo=None)
     m = _moment(ctx, plan, now)
     out = [f"It is {now:%A %d %B %Y, %H:%M} in India.", whereabouts.where_text(ctx, city_hint)]
@@ -243,6 +245,9 @@ def facts(ctx, look: Look, *, mem: Optional[list[dict]] = None, city_hint: Optio
     if ctx.shown and not look.talk and (seen := thread.on_screen(ctx.shown, ctx.now)):
         out.append(seen)
     out += _guide_lines(ctx) + _phone_lines(ctx, look)
+    if everywhere:
+        out.append("Checked for all of India (use what answers them, never say the opposite, leave out what does not fit): "
+                   + "; ".join(everywhere) + ".")
     if earlier:
         out.append(earlier)
     return "\n".join(out)

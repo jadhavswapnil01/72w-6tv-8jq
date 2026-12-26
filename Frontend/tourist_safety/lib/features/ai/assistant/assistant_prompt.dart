@@ -70,7 +70,28 @@ String localSystemPrompt({
   AnswerStyle style = AnswerStyle.balanced,
   bool compact = false,
   bool photos = false,
-}) => [
+  bool small = false,
+  bool noted = false,
+}) => small && !photos && noted
+    // What to do with the notes stands behind them, in [localPrompt]. Where they are stays out: it took that for the town the notes are about.
+    ? ['You are Saarthi, a friendly travel companion in India.', ?languageInstruction].join(' ')
+    : small && photos
+    // Tried with 18 questions about signs, menus, boards and views: told more than this, a small model adds lists nobody asked for.
+    ? [
+        'You are Saarthi, a friendly travel companion in India. The traveller sent a photo. Answer their question from what the photo shows, in one or two short sentences. '
+            'Read text and numbers exactly as they stand on it.',
+        ?languageInstruction,
+      ].join(' ')
+    : small
+    // Every line costs a slow phone seconds before the first word, and a small model follows few of them.
+    ? [
+        'You are Saarthi, a friendly travel companion in India. Answer in one or two short sentences.',
+        'Use what you know about India in general. Never make up hotel names, prices, opening hours, train times or phone numbers: those need internet.',
+        ?where,
+        if (notes != null && notes.isNotEmpty) notes,
+        ?languageInstruction,
+      ].join(' ')
+    : [
   'You are Saarthi, a friendly travel companion for people travelling in India: places to see, food, customs, plans, getting around, and staying safe.',
   'To a greeting or thanks, reply in one or two warm sentences, without lists or safety advice. Bring up safety only when asked or when something is wrong.',
   ?where,
@@ -84,7 +105,9 @@ String localSystemPrompt({
   },
   if (photos)
     'The traveller attached photos. Look at them and answer about what they show: what it is, any text on it, and anything unsafe. Say so if the photo is unclear.',
-  if (!compact)
+  if (noted)
+    'The notes of the city guide were picked for this question. Take facts, names and numbers from them exactly as they stand there, and leave out notes that do not answer it. Never add a price, an hour, a distance or a ticket rule that is not in them. Where they do not answer the question, say that in a few words first.'
+  else if (!compact)
     'Use the city guide notes when they help. If you are not sure, say so instead of guessing.',
   if (!compact)
     'Take earlier messages of the conversation into account when the question refers to them.',
@@ -135,13 +158,16 @@ String localPrompt(
   List<KbChunk> passages, {
   List<HistoryTurn> history = const [],
   PromptBudget budget = PromptBudget.standard,
+  bool small = false,
+  bool sure = true,
 }) {
   var q = question.trim();
   if (q.length > budget.questionChars) q = q.substring(0, budget.questionChars);
   final notes = StringBuffer();
   var n = 0;
   for (final p in passages) {
-    final line = '[${n + 1}] ${p.text}\n';
+    // Statements found by meaning come as one list ([GuideFound.forModel]), already cut to size.
+    final line = p.id == 'found' ? '${p.text}\n' : '[${n + 1}] ${p.text}\n';
     if (notes.length + line.length > budget.guideChars) break;
     notes.write(line);
     n++;
@@ -149,5 +175,12 @@ String localPrompt(
   final past = historyBlock(history, budget.historyChars);
   final guide = n == 0 ? '' : 'Notes from the city guide:\n$notes\n';
   if (past.isEmpty && guide.isEmpty) return q;
+  // Six small models with 36 questions each: told so at the end, after few notes, every one of them kept to the notes best.
+  // Where the notes may not answer it, the way out has to be offered: it takes two more right answers of 26 along, and nearly all wrong ones.
+  if (small && guide.isNotEmpty) {
+    return sure
+        ? '$past${guide}Answer this question in one or two short sentences, only with facts from these notes: $q'
+        : '$past${guide}Question: $q\nAnswer in one or two short sentences, only with facts from these notes. If they say nothing about it, answer: The guide does not say this.';
+  }
   return '$past${guide}Question: $q';
 }

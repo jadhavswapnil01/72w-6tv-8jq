@@ -15,7 +15,7 @@ import '../../../core/net/connectivity_service.dart';
 
 @immutable
 class Whereabouts {
-  const Whereabouts({this.at, this.city, this.candidates = const [], this.citySeenAt});
+  const Whereabouts({this.at, this.city, this.candidates = const [], this.citySeenAt, this.left = false});
 
   static const unknown = Whereabouts();
 
@@ -30,13 +30,16 @@ class Whereabouts {
   /// When the phone was last in [city]; null when that was before app version 3.1 kept it.
   final DateTime? citySeenAt;
 
+  /// The phone is far from [city] now, and could not ask for the name of where it is (no internet on the way).
+  final bool left;
+
   /// Up to this old, the town still says where they are.
   static const townStays = Duration(hours: 3);
 
   /// [city] while it is still where they are, else null.
   String? townNow([DateTime? now]) {
     final seen = citySeenAt;
-    return city != null && seen != null && (now ?? DateTime.now()).difference(seen) <= townStays ? city : null;
+    return !left && city != null && seen != null && (now ?? DateTime.now()).difference(seen) <= townStays ? city : null;
   }
 
   /// "The traveller is in or near Ooty." or "They were last seen in Ooty 9 hours ago; ..."; null when nothing is known.
@@ -104,7 +107,7 @@ class CityContext {
     final prefs = await SharedPreferences.getInstance();
     var city = prefs.getString(_cityKey);
     var names = prefs.getStringList(_namesKey) ?? [?city];
-    var seen = prefs.getInt(_seenKey);
+    var seen = prefs.getInt(_seenKey), left = false;
     if (at != null) {
       final cell = '${(at.lat * 50).round()},${(at.lon * 50).round()}';
       if (city != null && cell == prefs.getString(_cellKey)) {
@@ -122,11 +125,13 @@ class CityContext {
           await prefs.setInt(_seenKey, seen);
         }
       }
+      left = _far(at, prefs.getString(_cellKey));
     }
     return Whereabouts(
       at: at,
       city: city,
-      candidates: names,
+      left: left,
+      candidates: left ? const [] : names,
       citySeenAt: seen == null ? null : DateTime.fromMillisecondsSinceEpoch(seen),
     );
   }
@@ -139,9 +144,17 @@ class CityContext {
     return Whereabouts(
       at: _estimate(p.lat, p.lon, p.accuracyM, p.at),
       city: known.city,
+      left: known.left,
       candidates: known.candidates,
       citySeenAt: known.citySeenAt,
     );
+  }
+
+  /// More than 20 km from where the town was looked up: outside even of a large one.
+  static bool _far(LocationEstimate at, String? cell) {
+    final c = [for (final n in (cell ?? '').split(',')) int.tryParse(n)];
+    if (c.length != 2 || c.contains(null)) return false;
+    return Geolocator.distanceBetween(at.lat, at.lon, c[0]! / 50, c[1]! / 50) > 20000 + at.accuracyM;
   }
 
   /// The names of the place, the town first.

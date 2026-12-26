@@ -234,11 +234,13 @@ class ModelDownloadManager {
     _emit(ModelDownloadState(variantId, DownloadPhase.none));
   }
 
-  /// Starts a failed (or unresumable) download again.
+  /// Tries a failed download again: from where it broke off, else from the beginning.
   Future<void> retry(String variantId) async {
     final entry = _entries[variantId];
     if (entry == null) return;
-    await _downloader.transfers.forId(variantId)?.cancel();
+    final broken = _downloader.transfers.forId(variantId);
+    if (broken != null && await broken.resume()) return;
+    await broken?.cancel();
     _unbind(variantId);
     _states.remove(variantId);
     await start(entry);
@@ -402,8 +404,11 @@ class ModelDownloadManager {
     _downloader.transfers.remove(variantId);
   }
 
-  static double _progress(Transfer transfer) =>
-      (transfer.progressNotifier.value ?? 0).clamp(0.0, 1.0);
+  /// How much is there. While it waits or has failed the library tells a code below 0: what was there last still is.
+  double _progress(Transfer transfer) {
+    final now = transfer.progressNotifier.value ?? 0;
+    return now < 0 ? _states[transfer.task.taskId]?.progress ?? 0 : now.clamp(0.0, 1.0);
+  }
 
   /// Checks the finished file and installs it into flutter_edge_ai.
   Future<void> _finish(Transfer transfer) async {

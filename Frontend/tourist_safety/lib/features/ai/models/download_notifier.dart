@@ -41,23 +41,23 @@ class DownloadNotifier {
       case DownloadPhase.verifying when before.phase != DownloadPhase.verifying:
         _show(
           tag,
-          embedder ? 'Checking smart search' : 'Checking $name',
+          'Checking $name',
           'Making sure the file is not damaged.',
         );
       case DownloadPhase.installing
           when before.phase != DownloadPhase.installing:
         _show(
           tag,
-          embedder ? 'Setting up smart search' : 'Setting up $name',
+          'Setting up $name',
           'Almost done.',
         );
       case DownloadPhase.ready:
         _show(
           tag,
-          embedder ? 'Smart search is ready' : '$name is ready',
+          '$name is ready',
           embedder
-              ? 'Saarthi can now find the right part of a city guide by meaning.'
-              : 'Open On-device AI and tap Use to answer offline with it.',
+              ? 'Without internet, Saarthi now finds the right part of your city guides.'
+              : 'Saarthi can use it to answer without internet.',
         );
       case DownloadPhase.failed:
         _show(tag, '$name did not download', now.error ?? failureText(null));

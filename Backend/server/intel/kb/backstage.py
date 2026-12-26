@@ -19,7 +19,7 @@ from .. import db
 from ..cities import in_use, note, using
 from ..common import cache
 from ..models import City, Fact, GuideSection, KbChunk, KbSource, KbStep, KbVideo, Place
-from . import build, export, guide, pictures
+from . import build, export, guide, pictures, vectors
 from .topics import GUIDE_SECTIONS
 
 PAGE = 40
@@ -61,7 +61,7 @@ async def clean() -> int:
 def _row(c: City, n: dict, state: str, **more) -> dict:
     m = c.meta or {}
     return {"city_id": c.id, "name": c.name, "region": c.state, "state": state, "sections": n["sections"], "of": len(GUIDE_SECTIONS),
-            "places": n["places"], "cards": n["cards"], "facts": n["facts"], "videos": n["videos"], "bytes": m.get("kb_pack_bytes"),
+            "places": n["places"], "cards": n["cards"], "facts": n["facts"], "videos": n["videos"], "bytes": m.get("kb_pack_bytes"), "vectors": m.get("kb_vec"),
             "version": build.written(c), "refreshed_at": _iso(c.kb_refreshed_at), "in_use": in_use(c), "trips": c.trip_count or 0,
             "next_trip": c.next_trip_start.isoformat() if c.next_trip_start else None, **more}
 
@@ -253,6 +253,7 @@ async def wipe(s: AsyncSession, c: City) -> None:
         for v in range(max(1, last - 2), last + 1):
             if os.path.exists(path := export.pack_path(c.id, v)):
                 os.remove(path)
+        vectors.remove(c.id)
     finally:
         await cache.redis().delete(lock)
 

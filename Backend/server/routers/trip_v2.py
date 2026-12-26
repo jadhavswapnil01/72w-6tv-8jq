@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from datetime import date, datetime, timezone
 from typing import Literal, Optional
 
@@ -101,14 +102,13 @@ async def change_for(uid: str, change, *, same_rev: bool = False, chosen: bool =
         return await save(user, db, profile, dek, master, new, same_rev=same_rev, chosen=chosen)
 
 
-def _tips_soon(plan: Plan) -> None:
+def _tips_soon(plan: Plan, uid: Optional[str]) -> None:
     """Works out the guide tips after the answer, so the next read has them."""
     async def go() -> None:
         try:
             async with intel_db.session() as s:
                 found = await advice.checks(s, plan)
-                tips = await advice.tips(s, plan, found)
-            await cache.set_json(cache.key("triptips", advice.plan_hash(plan)), tips, 86400 if tips else 1800)
+                await advice.make_tips(s, plan, found, uid)
         except Exception as exc:  # noqa: BLE001
             logger.info("trip tips later: %s", exc)
     if intel_db.FEATURES.get("postgis"):
@@ -137,11 +137,13 @@ async def _view(plan: Plan, user: Optional[Tourist] = None) -> dict:
     try:
         async with intel_db.session() as s:
             found = await advice.checks(s, plan)
-        tips = await advice.cached_tips(plan)
-        if tips is None:
-            _tips_soon(plan)
-        out["suggestions"] = found + (tips or [])
-        out["tips_pending"] = tips is None
+        from .intel_v2 import _uid
+        uid = _uid(user) if user is not None else None
+        tips, all_there = await advice.ready_tips(plan, uid)
+        if not all_there:
+            _tips_soon(plan, uid)
+        out["suggestions"] = found + tips
+        out["tips_pending"] = not all_there
     except Exception as exc:  # noqa: BLE001 - the plan shows without its suggestions
         logger.info("trip advice: %s", exc)
     return out
@@ -208,11 +210,17 @@ async def put_trip(body: SaveIn, user: Tourist = Depends(get_current_user), db: 
     current, profile, dek, master = await load(user)
     if body.rev != current.rev and not body.force:
         raise HTTPException(409, "The trip changed on another device or in chat. Look at it again.")
+    took = [time.monotonic()]
     new = marks.carry(current, plan_mod.tidy(body.plan))
     missing = await _place_missing(new)
+    took.append(time.monotonic())
     towns.settle(current, new)
     saved = await save(user, db, profile, dek, master, new)
-    return {**await _view(saved, user), "missing": missing}
+    took.append(time.monotonic())
+    out = {**await _view(saved, user), "missing": missing}
+    took.append(time.monotonic())
+    logger.info("trip kept: %d things, places %d ms, saving %d ms, checks %d ms", len(new.items), *(round((b - a) * 1000) for a, b in zip(took, took[1:])))
+    return out
 
 
 class PreviewIn(BaseModel):

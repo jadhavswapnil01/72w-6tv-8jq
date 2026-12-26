@@ -25,6 +25,7 @@ import 'trip_api.dart';
 import 'share_inbox.dart';
 import 'trip_preview_screen.dart';
 import 'trip_questions.dart' show TripAnswers;
+import 'day_line.dart' show TripCard;
 import 'package:tourist_safety/core/photos/photo_editor.dart';
 
 const _maxInputs = 10;
@@ -32,6 +33,9 @@ const _maxFile = 8 * 1024 * 1024;
 const _maxTotal = 18 * 1024 * 1024;
 const _maxVoice = Duration(minutes: 3);
 const _jobKind = 'trip_import';
+
+/// A proposal they left without keeping it. Reading takes a minute, a slip of the thumb no second: it can be looked at again.
+({TripPreview preview, int unread, String? flow, String? job, DateTime at})? _aside;
 
 /// Everything about the trip in one go: ticket PDFs, screenshots, photos of a printed itinerary,
 /// messages pasted from a travel agent, a voice note. Saarthi reads them together, places them on the
@@ -42,6 +46,9 @@ const _jobKind = 'trip_import';
 /// names the [job]) picks it up at the step it reached.
 class TripImportScreen extends StatefulWidget {
   const TripImportScreen({super.key, this.job});
+
+  /// Nobody else's trip is offered to whoever signs in next.
+  static void forget() => _aside = null;
 
   /// An import to show (from its notification); otherwise the one saved on the phone, if any.
   final String? job;
@@ -489,7 +496,7 @@ class _TripImportScreenState extends State<TripImportScreen> {
     final job = _job;
     final n = _inputs.length + (_text.text.trim().isEmpty ? 0 : 1);
     final from = [
-      n == 1 ? 'Read from what you shared' : 'Read from the $n things you shared',
+      n <= 1 ? 'Read from what you shared' : 'Read from the $n things you shared',
       if (unread > 0) unread == 1 ? '1 had nothing about a trip' : '$unread had nothing about a trip',
     ].join(' · ');
     final out = await Navigator.of(context).push<PreviewOutcome>(
@@ -497,6 +504,7 @@ class _TripImportScreenState extends State<TripImportScreen> {
         builder: (_) => TripPreviewScreen(preview: preview, title: 'Your trip, read', from: from, canAsk: true, flow: flow),
       ),
     );
+    _aside = out == null ? (preview: preview, unread: unread, flow: flow, job: job, at: DateTime.now()) : null;
     if (!mounted) return;
     await _forget();
     if (!mounted) return;
@@ -553,7 +561,8 @@ class _TripImportScreenState extends State<TripImportScreen> {
             ? null
             : SafeArea(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.sm, AppSpacing.lg, AppSpacing.md),
+                  // Over the keyboard: whoever has typed a plan looks for this button.
+                  padding: EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.sm, AppSpacing.lg, AppSpacing.md + MediaQuery.viewInsetsOf(context).bottom),
                   child: FilledButton.icon(
                     style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
                     onPressed: _ready && !_recording ? _read : null,
@@ -572,6 +581,18 @@ class _TripImportScreenState extends State<TripImportScreen> {
       children: [
         const _Intro(),
         const SizedBox(height: AppSpacing.lg),
+        if (_aside case final a? when DateTime.now().difference(a.at) < const Duration(hours: 12)) ...[
+          _ReadBefore(
+            changes: a.preview.changes.length,
+            onOpen: () {
+              // Its questions are answered to the same reading.
+              _job = a.job;
+              unawaited(_show(a.preview, unread: a.unread, flow: a.flow));
+            },
+            onDrop: () => setState(() => _aside = null),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+        ],
         if (_recording)
           _RecordingBar(
             elapsed: _recClock!.elapsed,
@@ -634,6 +655,44 @@ class _Intro extends StatelessWidget {
         ],
       ),
     ],
+  );
+}
+
+/// What was read and not kept yet.
+class _ReadBefore extends StatelessWidget {
+  const _ReadBefore({required this.changes, required this.onOpen, required this.onDrop});
+
+  final int changes;
+  final VoidCallback onOpen, onDrop;
+
+  @override
+  Widget build(BuildContext context) => TripCard(
+    child: InkWell(
+      onTap: onOpen,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.sm, AppSpacing.xs, AppSpacing.sm),
+        child: Row(
+          children: [
+            const IconDisc(Iconsax.document_text, size: 40),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Read, not kept yet', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 2),
+                  Text(
+                    changes == 1 ? '1 change to look at' : '$changes changes to look at',
+                    style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                  ),
+                ],
+              ),
+            ),
+            IconButton(onPressed: onDrop, tooltip: 'Let it go', icon: const Icon(Icons.close_rounded, size: 20)),
+          ],
+        ),
+      ),
+    ),
   );
 }
 

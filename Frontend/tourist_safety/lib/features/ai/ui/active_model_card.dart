@@ -69,7 +69,7 @@ class _NoModel extends StatelessWidget {
             ),
             const SizedBox(height: AppSpacing.xxs),
             Text(
-              'Download one below and tap Use. Saarthi answers with it when there is no internet.',
+              'Download one below. Saarthi answers with it when there is no internet.',
               style: TextStyle(
                 fontSize: 13,
                 height: 1.35,

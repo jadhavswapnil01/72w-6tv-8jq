@@ -152,6 +152,13 @@ internal class CoreStore(context: Context) {
             if (value == null) remove(K_SCORE) else putString(K_SCORE, CoreJson.scoreToJson(value))
         }
 
+    /** The last score the server gave; [lastScore] holds the phone's own once the signal is gone. */
+    var serverScore: SafetyScoreSnapshot?
+        get() = CoreJson.scoreFromJson(prefs.getString(K_SERVER_SCORE, null))
+        set(value) = prefs.edit {
+            if (value == null) remove(K_SERVER_SCORE) else putString(K_SERVER_SCORE, CoreJson.scoreToJson(value))
+        }
+
     var lastEstimate: LocationEstimate?
         get() = CoreJson.estimateFromJson(prefs.getString(K_ESTIMATE, null))
         set(value) = prefs.edit {
@@ -212,6 +219,7 @@ internal class CoreStore(context: Context) {
         const val K_STALE_MULT = "stalenessMultiplier"
         const val K_ZONES = "dangerZones"
         const val K_SCORE = "lastScore"
+        const val K_SERVER_SCORE = "serverScore"
         const val K_ESTIMATE = "lastEstimate"
         const val K_AUTH_EXPIRED = "authExpired"
         const val K_BLOCKED = "blockedReason"

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Iterable, Optional
 
 from ..cities import km, norm
@@ -86,13 +86,29 @@ def times(items: list[Item]) -> list[Time]:
 
 
 def follow(plan: Plan) -> list[dict]:
-    """The towns' dates as the journeys and stays have them. Returns what changed, as rows of a preview."""
-    towns = [it for it in plan.items if it.town and it.start]
-    if not towns or not any(it.kind != "visit" for it in plan.items):
+    """The towns' dates as the journeys and stays have them, each town by those of its own trip: last week's train to the same town says nothing
+    about this one. Returns what changed, as rows of a preview."""
+    if not any(it.town and it.start for it in plan.items) or not any(it.kind != "visit" for it in plan.items):
         return []
+    from .split import split
+    now = datetime.now(timezone(timedelta(hours=5, minutes=30))).replace(tzinfo=None)
+    trips, out = split(plan, now), []
+    for t in trips:
+        towns = [it for it in t.items if it.town and it.start]
+        items = t.items
+        if towns and not any(it.kind != "visit" for it in items):
+            # Only guessed days so far: they go with the tickets that name no town of their own, unless those are of a trip that is over.
+            free = [o for o in trips if o is not t and not any(it.town for it in o.items) and (o.state(now) != "over" or t.state(now) == "over")]
+            items = [*items, *(it for o in free for it in o.items)]
+        if towns:
+            out += _follow(plan, towns, items)
+    return out
+
+
+def _follow(plan: Plan, towns: list[Item], items: list[Item]) -> list[dict]:
     best: dict[str, tuple[timedelta, date, date]] = {}
     ends: dict[str, tuple[date, date]] = {}             # where only the coming or only the going is known
-    for t in times(plan.items):
+    for t in times(items):
         town = town_of(t.spot, towns)
         if town is None:
             continue

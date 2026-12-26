@@ -304,6 +304,28 @@ async def kb_pack(city_id: int, request: Request, have: int = Query(0, ge=0),
                     headers={**headers, "Content-Encoding": "gzip"})
 
 
+@router.get("/cities/{city_id}/kb/vectors")
+async def kb_vectors(city_id: int, have: str = Query("", max_length=24), _: Tourist = Depends(get_current_user),
+                     s: AsyncSession = Depends(intel_db.get_session)):
+    """The guide cut into single statements, each filed by meaning (gzip JSON, kb/vectors.py), so the phone finds the right words of it
+    without internet. 304 when the phone has this one ([have] is the file's stamp). Number 0 is what holds all over India (kb/basics.py)."""
+    _ready()
+    from ..intel.kb import vectors
+    if city_id != vectors.INDIA:
+        city = await s.get(City, city_id)
+        if city is None or not city.kb_version:
+            raise HTTPException(404, "there is no vector file for this guide yet")
+    path = vectors.newest(city_id)
+    if path is None:
+        raise HTTPException(404, "there is no vector file for this guide yet")
+    stamp = vectors.stamp_of(path)
+    headers = {"ETag": f'"vec-{city_id}-{stamp}"', "X-KB-Stamp": stamp, "Cache-Control": "private, no-cache"}
+    if have == stamp:
+        return Response(status_code=304, headers=headers)
+    with open(path, "rb") as fh:
+        return Response(content=fh.read(), media_type="application/json", headers={**headers, "Content-Encoding": "gzip"})
+
+
 @router.get("/kb/search")
 async def kb_search(q: str = Query(..., min_length=2, max_length=300), city_id: Optional[int] = None,
                     k: int = Query(6, ge=1, le=20), _: Tourist = Depends(get_current_user),

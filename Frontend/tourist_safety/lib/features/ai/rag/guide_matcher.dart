@@ -130,6 +130,14 @@ abstract final class GuideMatcher {
     return _aliases[key] ?? key;
   }
 
+  /// True when [said] names [place], also by its other name ("mysore" for "Mysuru").
+  static bool says(String said, String place) {
+    if (place.length < 3) return false;
+    final low = said.toLowerCase(), own = canon(place);
+    return low.contains(place.toLowerCase()) ||
+        _aliases.entries.any((e) => e.value == own && RegExp('\\b${e.key}\\b').hasMatch(low));
+  }
+
   /// The guide in [guides] for [candidate]: same canonical name, else a guide whose whole
   /// name appears as words in the candidate ("Pune Cantonment Board" -> Pune).
   static GuideInfo? match(String candidate, List<GuideInfo> guides) {

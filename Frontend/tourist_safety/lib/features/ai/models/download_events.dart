@@ -1,11 +1,15 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show debugPrint;
+
 import '../../../app/routes.dart';
 import '../../../core/notifications/app_event.dart';
 import '../../../core/notifications/app_events.dart';
 import '../../../core/push/push_channels.dart';
+import '../engine/active_model.dart';
 import 'download_policy.dart';
 import 'model_download_manager.dart';
+import 'model_entry.dart';
 
 /// Tells the user when a model/embedder download is ready or has failed, wherever they are in
 /// the app (in-app banner) or outside it (system notification on `saarthi_downloads`).
@@ -38,6 +42,16 @@ class DownloadEvents {
     _last.clear();
   }
 
+  /// The first model on the phone is the one to answer with: nobody downloads one to then look for "Use".
+  Future<void> _chooseFirst(ModelEntry entry) async {
+    try {
+      await ActiveModel.instance.restore();
+      if (ActiveModel.instance.state.value.entry == null) await ActiveModel.instance.select(entry);
+    } catch (e) {
+      debugPrint('[models] ${entry.variantId} could not be chosen: $e');
+    }
+  }
+
   static const _localFailures = {checksumFailureText, setupFailureText};
 
   void _onChange(ModelDownloadState s) {
@@ -51,6 +65,7 @@ class DownloadEvents {
       case DownloadPhase.ready:
         if (_muted.remove(s.variantId)) return;
         final embedder = entry?.embedder ?? false;
+        if (entry != null && !embedder) unawaited(_chooseFirst(entry));
         unawaited(
           AppEvents.instance.emit(
             AppEvent(
@@ -59,7 +74,7 @@ class DownloadEvents {
               severity: AppEventSeverity.success,
               title: '$name is ready',
               body: embedder
-                  ? 'City guides can now be searched without internet.'
+                  ? 'Without internet, Saarthi now finds the right part of your city guides.'
                   : 'Saarthi can use it to answer without internet.',
               channelId: PushChannels.downloads,
               route: Routes.models,

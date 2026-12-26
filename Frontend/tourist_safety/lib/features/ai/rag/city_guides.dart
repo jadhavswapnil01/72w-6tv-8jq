@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'guide_vectors.dart' show GuideVectors;
 import 'kb_chunker.dart';
 import 'keyword_search.dart';
 
@@ -193,12 +194,23 @@ class CityGuides {
   final _stopRequested = <String>{};
   final _paused = <String>{};
 
-  Future<void> restore() async {
+  Future<void>? _restored;
+
+  /// Reads once which guides are on the phone. Everything that uses or changes the list waits for it: a list that was not read yet found no
+  /// passages, and saving it forgot every guide that came before.
+  Future<void> restore() => _restored ??= _read().onError((Object e, _) {
+    _restored = null;
+    debugPrint('[guides] the list on the phone was not read: $e');
+  });
+
+  Future<void> _read() async {
     final raw = (await SharedPreferences.getInstance()).getString(_prefsKey);
-    if (raw == null) return;
-    final saved = (jsonDecode(raw) as Map<String, Object?>)
-        .cast<String, Map<String, Object?>>();
+    final saved = raw == null
+        ? const <String, Map<String, Object?>>{}
+        : (jsonDecode(raw) as Map<String, Object?>).cast<String, Map<String, Object?>>();
+    final forgotten = await _forgotten({for (final city in saved.keys) '${citySlug(city)}.json'});
     states.value = {
+      for (final s in forgotten) s.city: s,
       for (final MapEntry(key: city, value: s) in saved.entries)
         city: GuideState(
           city,
@@ -210,7 +222,29 @@ class CityGuides {
               ? (s['passages']! as num).toInt()
               : (s['done'] as num?)?.toInt() ?? 0,
         ),
+      ...states.value,
     };
+    if (forgotten.isNotEmpty) await _save();
+  }
+
+  /// Guides whose passages are here although the list does not name them ([known]: the files it names).
+  Future<List<GuideState>> _forgotten(Set<String> known) async {
+    final dir = await _directory();
+    if (!await dir.exists()) return const [];
+    final out = <GuideState>[];
+    for (final f in dir.listSync().whereType<File>()) {
+      final name = f.uri.pathSegments.last;
+      if (!name.endsWith('.json') || known.contains(name)) continue;
+      try {
+        final j = jsonDecode(await f.readAsString());
+        if (j case {'city': final String city, 'version': final num version, 'chunks': final List chunks} when '${citySlug(city)}.json' == name) {
+          out.add(GuideState(city, GuideStatus.keywordOnly, version: version.toInt(), passages: chunks.length));
+        }
+      } catch (e) {
+        debugPrint('[guides] $name unreadable: $e');
+      }
+    }
+    return out;
   }
 
   Future<List<GuideInfo>> available() async {
@@ -229,6 +263,7 @@ class CityGuides {
 
   /// Fetches [guide], keeps its passages, and indexes them when an embedder is installed.
   Future<void> download(GuideInfo guide) async {
+    await restore();
     final city = guide.city;
     _paused.remove(city);
     await cancelIndexing(city);
@@ -306,6 +341,7 @@ class CityGuides {
   /// file is removed once read. Returns the cities taken in.
   Future<List<String>> importFrom(Directory inbox) async {
     if (!await inbox.exists()) return const [];
+    await restore();
     final taken = <String>[];
     for (final f in inbox.listSync().whereType<File>()) {
       if (!f.path.endsWith('.json')) continue;
@@ -375,10 +411,51 @@ class CityGuides {
     return ((body['guides'] as List?) ?? const []).cast<Map<String, Object?>>();
   }
 
+  static const _vectorsKey = 'ai_guide_vectors';
+
+  /// The vector files on the phone (guide_vectors.dart): city id to the stamp of the file.
+  Future<Map<int, String>> vectorStamps() async {
+    final raw = (await SharedPreferences.getInstance()).getString(_vectorsKey);
+    if (raw == null) return {};
+    return {
+      for (final MapEntry(:key, :value) in (jsonDecode(raw) as Map<String, Object?>).entries)
+        if (int.tryParse(key) case final id?) id: '$value',
+    };
+  }
+
+  Future<void> _stampVectors(int cityId, String? stamp) async {
+    final stamps = await vectorStamps();
+    if (stamp == null && stamps.remove(cityId) == null) return;
+    if (stamp != null) stamps[cityId] = stamp;
+    await (await SharedPreferences.getInstance()).setString(_vectorsKey, jsonEncode({for (final e in stamps.entries) '${e.key}': e.value}));
+  }
+
+  Future<File> vectorFile(int cityId) async => File('${(await packFile(cityId)).path.replaceFirst(RegExp(r'\.json$'), '')}.vec.json');
+
+  /// Downloads the vector file of a guide when the server has another one than the phone. True when there is one now.
+  Future<bool> downloadVectors(int cityId) async {
+    final have = (await vectorStamps())[cityId];
+    final res = await _client
+        .get(Uri.parse('${_baseUrl()}/v2/cities/$cityId/kb/vectors?have=${have ?? ''}'), headers: await _headers())
+        .timeout(const Duration(seconds: 45));
+    if (res.statusCode == 304) return true;
+    if (res.statusCode == 404) return have != null; // none yet, or a server from before
+    if (res.statusCode != 200) throw http.ClientException('guide vectors $cityId: ${res.statusCode}');
+    final read = await compute(GuideVectors.read, res.bodyBytes);
+    final file = await vectorFile(cityId), tmp = File('${file.path}.tmp');
+    await tmp.writeAsBytes(res.bodyBytes);
+    await tmp.rename(file.path);
+    await _stampVectors(cityId, res.headers['x-kb-stamp'] ?? '${DateTime.now().millisecondsSinceEpoch}');
+    debugPrint('[guides] vectors for city $cityId: ${read.notes.length} statements (${res.bodyBytes.length} bytes)');
+    return true;
+  }
+
   /// Takes a city's offline pack off the phone.
   Future<void> removePack(int cityId) async {
-    final file = await packFile(cityId);
+    final file = await packFile(cityId), vectors = await vectorFile(cityId);
     if (await file.exists()) await file.delete();
+    await _stampVectors(cityId, null);
+    if (await vectors.exists()) await vectors.delete();
     final versions = await packVersions()
       ..remove(cityId);
     await (await SharedPreferences.getInstance()).setString(
@@ -675,6 +752,7 @@ class CityGuides {
     int topK = 4,
     String? preferCity,
   }) async {
+    await restore();
     final cities =
         states.value.values.where((s) => s.usable).map((s) => s.city).toList()
           ..sort(
@@ -690,6 +768,7 @@ class CityGuides {
   }
 
   Future<void> remove(String city) async {
+    await restore();
     _paused.remove(city);
     await cancelIndexing(city);
     await _indexes.remove(city)?.dispose();

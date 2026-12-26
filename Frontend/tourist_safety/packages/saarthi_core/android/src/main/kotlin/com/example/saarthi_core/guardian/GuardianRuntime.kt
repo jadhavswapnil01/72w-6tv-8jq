@@ -117,6 +117,12 @@ class GuardianRuntime private constructor(context: Context) {
                 value?.let { CoreEvents.score(it) }
             }
 
+        override var said: SafetyScoreSnapshot?
+            get() = store.serverScore
+            set(value) {
+                store.serverScore = value
+            }
+
         override var estimate: LocationEstimate?
             get() = store.lastEstimate
             set(value) {

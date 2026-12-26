@@ -15,6 +15,9 @@ interface EngineIo {
     fun online(): Boolean
     fun batteryPercent(): Int
     var score: SafetyScoreSnapshot?
+
+    /** The last score of the server, kept: Android may start the guardian anew where there is no signal. */
+    var said: SafetyScoreSnapshot?
     var estimate: LocationEstimate?
     val zones: List<DangerZone>
     val prefs: TrackingPrefs
@@ -125,7 +128,10 @@ class GuardianEngine(private val io: EngineIo) {
     private suspend fun fetch(at: LocationEstimate?): SafetyScoreSnapshot? {
         if (at == null) return io.score
         return when (val result = io.fetchScore(at)) {
-            is FetchResult.Ok -> result.score.also { io.score = it }
+            is FetchResult.Ok -> result.score.also {
+                io.score = it
+                io.said = it
+            }
             FetchResult.Unauthorized -> {
                 io.log("ScoreClient: unauthorized, estimating offline")
                 io.onAuthExpired()
@@ -141,7 +147,10 @@ class GuardianEngine(private val io: EngineIo) {
     private fun offline(at: LocationEstimate?): SafetyScoreSnapshot? {
         if (at == null) return io.score
         val now = io.now()
-        val estimate = ScorePolicy.offlineEstimate(at.lat, at.lon, io.zones, now, io.batteryPercent())
+        val estimate = ScorePolicy.offlineEstimate(
+            at.lat, at.lon, io.zones, now, io.batteryPercent(),
+            last = io.said ?: io.score?.takeIf { it.source != ScoreSource.OFFLINE },
+        )
         val snapshot = SafetyScoreSnapshot(
             score = estimate.score.toLong(),
             risk = estimate.risk,

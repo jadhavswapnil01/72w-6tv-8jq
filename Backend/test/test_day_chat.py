@@ -9,6 +9,7 @@ from server.intel.chat import cards, day_plan, prompt, route, tools
 from server.intel.trips.plan import Item, Plan, Spot
 
 IST = timezone(timedelta(hours=5, minutes=30))
+THEN = datetime(2026, 12, 24, 10, 0)                 # the day before the plan on the card: never the real date
 CARD = {"type": "day_timeline", "id": "day_timeline:1", "title": "Day in Pune", "city": "Pune", "city_id": 7, "date": "2026-12-25",
         "asked": {"pace": "normal", "wishes": "history"},
         "stops": [{"key": "p1", "place_id": 1, "name": "Old Fort", "start": "09:00", "end": "10:30"},
@@ -70,15 +71,15 @@ def test_another_town_or_a_new_plan_is_no_change():
 
 
 def test_what_a_change_means():
-    asked = day_plan.reading("Make it slower and skip the museum", CARD)
+    asked = day_plan.reading("Make it slower and skip the museum", CARD, THEN)
     assert asked.pace == "easy" and asked.without == ["museum"] and asked.days == (date(2026, 12, 25),)
     assert asked.before == {"p1", "p3"} and "history" in asked.wishes
-    other = day_plan.reading("Show me different places", CARD)
+    other = day_plan.reading("Show me different places", CARD, THEN)
     assert other.without == ["Old Fort", "City Museum"] and not other.before
-    more = day_plan.reading("Add a place for sunset", CARD)
+    more = day_plan.reading("Add a place for sunset", CARD, THEN)
     assert more.more == 1 and "sunset" in more.wishes and more.before == {"p1", "p3"}
-    assert day_plan.reading("Plan another day", CARD).days == (date(2026, 12, 26),)
-    assert day_plan.reading("Plan another day", CARD).seen == ["Old Fort", "City Museum"]
+    assert day_plan.reading("Plan another day", CARD, THEN).days == (date(2026, 12, 26),)
+    assert day_plan.reading("Plan another day", CARD, THEN).seen == ["Old Fort", "City Museum"]
 
 
 @pytest.mark.parametrize("message, order", [
@@ -86,7 +87,7 @@ def test_what_a_change_means():
     ("Can we see the fort after lunch?", ["lunch", "p1", "p3"]), ("Start with the museum", ["p3", "p1", "lunch"]), ("Museum first please", ["p3", "p1", "lunch"]),
     ("Start at 11", None), ("Do the palace last", None)])
 def test_the_same_places_in_another_order(message, order):
-    r = day_plan.reading(message, CARD)
+    r = day_plan.reading(message, CARD, THEN)
     assert r.orders == ([order] if order else None) and (r.wishes == "history" or not order)
 
 
@@ -114,8 +115,8 @@ def test_a_change_to_one_day_shows_nothing_of_the_others():
 
 
 def test_a_new_time_for_one_of_them():
-    assert day_plan.reading("Move lunch to 2 pm", CARD).at == {"lunch": 14 * 60} and day_plan.reading("Move lunch to 2 pm", CARD).wishes == "history"
-    assert day_plan.reading("Visit the museum at 11", CARD).at == {"p3": 11 * 60}
+    assert day_plan.reading("Move lunch to 2 pm", CARD, THEN).at == {"lunch": 14 * 60} and day_plan.reading("Move lunch to 2 pm", CARD, THEN).wishes == "history"
+    assert day_plan.reading("Visit the museum at 11", CARD, THEN).at == {"p3": 11 * 60}
 
 
 @pytest.mark.parametrize("message, stays", [
@@ -125,7 +126,7 @@ def test_a_new_time_for_one_of_them():
     ("Another hour at the museum", {"p3": 150}), ("30 more minutes at the fort", {"p1": 120}), ("Tell me the opening hours in the museum", {}),
     ("Is 2 hours at the museum enough?", {}), ("More time at the palace", {}), ("We have 5 hours in Pune", {})])
 def test_how_long_they_want_to_be_somewhere(message, stays):
-    r = day_plan.reading(message, CARD)
+    r = day_plan.reading(message, CARD, THEN)
     assert r.stays == stays and (r.start, r.end) == (None, None) if stays else r.stays == {}
     assert (day_plan.asked(ctx(CARD), look("chat"), message) is not None) is bool(stays)
 
@@ -154,7 +155,7 @@ def test_a_change_in_the_middle_of_the_day_leaves_alone_what_has_begun():
 
 
 def test_one_place_for_another():
-    other = day_plan.reading("Swap the fort for the Rail Museum", CARD)
+    other = day_plan.reading("Swap the fort for the Rail Museum", CARD, THEN)
     assert other.orders is None and other.without == ["Old Fort"] and "Rail Museum" in other.rest and other.wishes == "history"
 
 

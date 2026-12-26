@@ -23,6 +23,7 @@ from ..llm import quota
 from ..llm.run import run_json
 from ..llm.tasks import FLASH, TASKS
 from ..small import heads, reader
+from .danger import in_danger
 from .thread import Reply
 
 logger = logging.getLogger(__name__)
@@ -31,16 +32,6 @@ DEPTHS = ("line", "short", "normal", "detailed", "plan")
 Depth = Literal["line", "short", "normal", "detailed", "plan"]
 Lane = Literal["quick", "smart", "best"]
 Need = Literal["guide", "near", "trip", "weather", "news", "safety"]
-
-# Someone in danger or hurt now. "Help me plan a day", "emergency contacts" and "the attack on Hampi" are not that.
-EMERGENCY = re.compile(
-    r"\b(?:help me|please help|madad(?: karo| kijiye| chahiye)?)\b(?=\s*(?:$|[!.,]|now\b|quick|fast\b|someone|somebody|i'?m\b|i am\b|he\b|they\b))|"
-    r"^\W*(?:help|sos)\W*$|\b(?:save me|bachao|kidnapp?(?:ed|ing)|mugged|molest\w*|can'?t breathe|heart attack|unconscious|bleeding|"
-    r"being followed|stalking me|(?:is|are|'s) following (?:me|us)|got robbed|(?:was|were|been|just) robbed|robbed (?:me|us)|"
-    r"harass(?:ed|ing)|assault(?:ed)?|(?:being|been|was|were|got|under) attack(?:ed)?|attack(?:ed|ing) (?:me|us|him|her|my))\b|"
-    r"\bemergency\b(?!\s+(?:contacts?|numbers?|profile|exits?|fund|kit|card|list|info))|\baccident\b(?![- ]prone)|"
-    r"\b(?:driver|cab|auto|taxi|man|men|guys?|he|she|they)\b.{0,70}\b(?:won'?t|will not|not|doesn'?t|refus\w+ to) "
-    r"(?:stop(?! \w+ing)|let (?:me|us) (?:out|go|leave))\b|बचाओ|मदद करो", re.I)
 
 # A message that is only a greeting, thanks or small talk: answered without tools or cards.
 SMALL_TALK = re.compile(
@@ -129,7 +120,7 @@ def lane_of(look: Look) -> Lane:
 
 def rules(message: str, image: bool = False) -> Optional[Look]:
     """What needs no model to know."""
-    if EMERGENCY.search(message or ""):
+    if in_danger(message):
         return Look(**URGENT)
     if image:
         return Look(intent="fact", depth="normal", lane="smart")
@@ -338,7 +329,7 @@ async def look(message: str, *, moment: str = "", before: Optional[list[tuple[st
         if reply is not None:                            # what was offered, read as if they had asked for it
             own, clear = await _own(reply.offer, before)
         out = Look(known=False) if own is None else own.model_copy(update={"known": clear and reply is not None, "own": False})
-    if reply is not None and EMERGENCY.search(out.means):
+    if reply is not None and in_danger(out.means):
         return Look(**URGENT)
     out = said_length(message, out)
     out.lane = lane_of(out)

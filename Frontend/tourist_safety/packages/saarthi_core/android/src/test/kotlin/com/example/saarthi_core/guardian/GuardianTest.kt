@@ -185,6 +185,7 @@ private class FakeIo(
     var forcedFixes = 0
     var fetches = 0
     var authExpired = false
+    override var said: SafetyScoreSnapshot? = null
 
     override fun now() = nowMs
     override fun online() = isOnline

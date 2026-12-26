@@ -10,6 +10,7 @@ import '../../app/routes.dart';
 import '../../app/theme/app_theme.dart' show kAppFontFamily;
 import '../../app/theme/tokens.dart';
 import '../../core/emergency/emergency_numbers.dart';
+import '../../core/net/connectivity_service.dart';
 import '../../utils/app_colors.dart';
 import '../mesh/mesh_radio_actions.dart';
 import '../safety/checkin_ui.dart';
@@ -161,15 +162,22 @@ class _SosScreenState extends State<SosScreen> {
     ),
     children: [
       // What happens when it is sent: three tiles, not a paragraph.
-      const Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(child: _Reach(icon: Iconsax.building_4, label: 'Authorities alerted')),
-          SizedBox(width: AppSpacing.sm),
-          Expanded(child: _Reach(icon: Iconsax.people, label: 'Your groups told')),
-          SizedBox(width: AppSpacing.sm),
-          Expanded(child: _Reach(icon: Iconsax.bluetooth_2, label: 'Phones nearby relay it')),
-        ],
+      StreamBuilder<NetState>(
+        stream: ConnectivityService.instance.states,
+        initialData: ConnectivityService.instance.current,
+        builder: (context, net) {
+          final off = net.data?.offline ?? false;
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: _Reach(icon: Iconsax.building_4, label: off ? 'Authorities, once online' : 'Authorities alerted', waits: off)),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(child: _Reach(icon: Iconsax.people, label: off ? 'Your groups, once online' : 'Your groups told', waits: off)),
+              const SizedBox(width: AppSpacing.sm),
+              const Expanded(child: _Reach(icon: Iconsax.bluetooth_2, label: 'Phones nearby relay it')),
+            ],
+          );
+        },
       ),
       const SizedBox(height: AppSpacing.lg),
       SosPreflight(),
@@ -235,6 +243,15 @@ class _SosScreenState extends State<SosScreen> {
     };
   }
 
+  /// The big words never promise more than is so: somebody may wait for help because of them.
+  String _headline(SosState s) => s.phase == SosPhase.sending
+      ? 'Sending SOS'
+      : s.online
+      ? 'SOS sent'
+      : s.relaying
+      ? 'Sending over Bluetooth'
+      : 'Not sent yet';
+
   Widget _active(SosState s) {
     final sent = s.sentAt;
     final at = s.at;
@@ -260,12 +277,14 @@ class _SosScreenState extends State<SosScreen> {
               ),
             ),
             const SizedBox(width: AppSpacing.sm),
-            Text(
-              s.phase == SosPhase.sending ? 'Sending SOS' : 'SOS sent',
-              style: TextStyle(
-                fontSize: 26,
-                fontWeight: FontWeight.w800,
-                color: AppColors.textPrimary,
+            Expanded(
+              child: Text(
+                _headline(s),
+                style: TextStyle(
+                  fontSize: 26,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.textPrimary,
+                ),
               ),
             ),
           ],
@@ -274,7 +293,7 @@ class _SosScreenState extends State<SosScreen> {
           Padding(
             padding: const EdgeInsets.only(top: AppSpacing.xs),
             child: Text(
-              '${s.kind.label} · sent at ${TimeOfDay.fromDateTime(sent).format(context)}',
+              '${s.kind.label} · ${s.online ? 'sent at' : 'trying since'} ${TimeOfDay.fromDateTime(sent).format(context)}',
               style: TextStyle(fontSize: 14, color: AppColors.textSecondary),
             ),
           ),
@@ -417,28 +436,31 @@ IconData _kindIcon(SosKind k) => switch (k) {
 
 /// Who an SOS reaches: an icon and a few words.
 class _Reach extends StatelessWidget {
-  const _Reach({required this.icon, required this.label});
+  const _Reach({required this.icon, required this.label, this.waits = false});
 
   final IconData icon;
   final String label;
+
+  /// Not now: only when there is internet again.
+  final bool waits;
 
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(vertical: AppSpacing.md, horizontal: AppSpacing.sm),
     decoration: BoxDecoration(
-      color: AppColors.error.withValues(alpha: 0.06),
+      color: (waits ? AppColors.textSecondary : AppColors.error).withValues(alpha: 0.06),
       borderRadius: AppRadii.mdAll,
-      border: Border.all(color: AppColors.error.withValues(alpha: 0.14)),
+      border: Border.all(color: (waits ? AppColors.textSecondary : AppColors.error).withValues(alpha: 0.14)),
     ),
     child: Column(
       children: [
-        Icon(icon, size: 22, color: AppColors.errorText),
+        Icon(icon, size: 22, color: waits ? AppColors.textSecondary : AppColors.errorText),
         const SizedBox(height: 6),
         Text(
           label,
           textAlign: TextAlign.center,
           maxLines: 2,
-          style: TextStyle(fontSize: 12, height: 1.25, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+          style: TextStyle(fontSize: 12, height: 1.25, fontWeight: FontWeight.w600, color: waits ? AppColors.textSecondary : AppColors.textPrimary),
         ),
       ],
     ),

@@ -225,7 +225,8 @@ DECLARATIONS = [
      "about or changing their trip.", "parameters": _s("")},
     {"name": "trip_change", "description": "Propose changes to the trip plan: add, change or remove legs, stays and "
      "visits. The traveller sees a preview of every change and keeps it with one tap; nothing changes before. Use "
-     "ids from trip_read to change or remove. Dates YYYY-MM-DD, times YYYY-MM-DDTHH:MM local.",
+     "ids from trip_read to change or remove. Dates YYYY-MM-DD, times YYYY-MM-DDTHH:MM local. The whole trip or the rest of it moves "
+     "by some days (postponed, a day early, leaving later): move, not one change for each.",
      "parameters": _s("", summary_={**STR, "description": "what the change does, as something to do: 'Add the morning train to Agra', never 'Added'"},
                       changes={"type": "array", "items": {"type": "object", "properties": {
                           "op": {**STR, "enum": ["add", "update", "remove"]},
@@ -242,6 +243,12 @@ DECLARATIONS = [
                           "seat": {**STR, "description": "class, coach and berths, or who has what: '2 confirmed, 1 WL 4'"},
                           "price": {**NUM, "description": "rupees they pay in all: per head times the travellers"}},
                           "required": ["op"]}},
+                      move={"type": "object", "properties": {
+                          "days": {"type": "integer", "description": "whole days: 2 later, -1 earlier"},
+                          "from_day": {**STR, "description": "the first day that moves, as it stands in the plan now; leave out for everything ahead"},
+                          "to_day": {**STR, "description": "the last day that moves, when the days after it stay"},
+                          "booked_too": {"type": "boolean", "description": "true only when they say that tickets and bookings were changed as well"}},
+                          "required": ["days"]},
                       day_plan={"type": "boolean", "description": "true: put the whole day plan on their screen into the trip"})},
     {"name": "app_action", "description": "Offer a button the traveller can tap: call a number, open the map, add a "
      "place to their trip, set a reminder at a time (reminder: date, time or minutes, note) or on reaching a place "
@@ -711,7 +718,11 @@ async def _trip_weather(ctx: Ctx) -> dict:
         if cold and warm:
             out.append({"town": name, "from": a.isoformat(), "to": b.isoformat(), "coldest_night_c": round(min(cold)), "warmest_day_c": round(max(warm)),
                         "rain_pct": max(wet or [0])})
-    return {"towns": out} if out else {"error": "Weather is not available right now."}
+    if not out:
+        return {"error": "Weather is not available right now."}
+    cold = min(out, key=lambda t: t["coldest_night_c"])
+    return {"coldest": f"{cold['town']}, {cold['coldest_night_c']} °C at night", "towns": out,
+            "note": "Name the coldest town with its night. What to pack is for the whole trip, not for one state or town."}
 
 
 async def t_weather(ctx: Ctx, place: Optional[str] = None, trip: bool = False) -> dict:
@@ -1140,7 +1151,7 @@ _DO = {"added": "Add", "moved": "Move", "changed": "Change", "updated": "Update"
 _DONE = re.compile(rf"^({'|'.join(_DO)})\s+", re.I)
 
 
-async def t_trip_change(ctx: Ctx, summary: str, changes: Optional[list] = None, day_plan: bool = False) -> dict:
+async def t_trip_change(ctx: Ctx, summary: str, changes: Optional[list] = None, day_plan: bool = False, move: Optional[dict] = None) -> dict:
     from ..trips import advice, places, towns
     from ..trips import plan as plan_mod
     from ..trips.plan import Item
@@ -1155,7 +1166,15 @@ async def t_trip_change(ctx: Ctx, summary: str, changes: Optional[list] = None, 
     errors = []
     if day_plan and ctx.last_day:                      # all of the plan they see, in place of an earlier one for that day
         new.items = plans_of_a_day.into_trip(new.items, ctx.last_day, ctx.now.replace(tzinfo=None))
-    for c in (changes or [])[:20]:
+    stayed = []
+    if isinstance(move, dict) and isinstance(move.get("days"), (int, float)) and 0 < abs(move["days"]) <= 400:
+        clock = ctx.now.replace(tzinfo=None)
+        first = plan_mod.day_of(plan_mod.norm_when(move.get("from_day"))) or clock.date()
+        n, stayed = plan_mod.shift(new, int(move["days"]), first, plan_mod.day_of(plan_mod.norm_when(move.get("to_day"))),
+                                   bool(move.get("booked_too")), clock)
+        if not n:
+            errors.append("nothing in the plan from that day on can move")
+    for c in (changes or [])[:60]:
         if not isinstance(c, dict):
             continue
         op, cid = c.get("op"), str(c.get("id") or "")
@@ -1223,7 +1242,9 @@ async def t_trip_change(ctx: Ctx, summary: str, changes: Optional[list] = None, 
             d = (p.details or {}) if p else {}
             if hours := (d.get("card") or {}).get("hours") or d.get("opening_hours"):
                 opening[p.name] = str(hours)[:200]
-    out = {"preview_shown": True, "changes": [f"{c['op']} {c['title']}" for c in diff],
+    out = {"preview_shown": True, "changes": [f"{c['op']} {c['title']}" for c in diff[:20]], "how_many": len(diff),
+           "booked_and_not_moved": [f"{it.label()}, {plan_mod.when_text(it.start)}: its ticket is for that day; to be changed or cancelled first"
+                                    for it in stayed],
            "not_found_on_map": missing, "problems": errors, "clashes": [f"{x['title']}. {x['line']}" for x in found if x["item"] in changed][:4],
            "opening_times": opening, "note": "Nothing is changed until the traveller taps Keep on the preview: say that it waits for "
                                              "their Keep, not that it is added. If a clash or the opening times do not fit the hour, "
@@ -1231,8 +1252,21 @@ async def t_trip_change(ctx: Ctx, summary: str, changes: Optional[list] = None, 
     return {k: v for k, v in out.items() if v}
 
 
+_KINDS = {"temple": r"temple|mandir|devalaya|kovil|gudi", "mosque": r"mosque|masjid|dargah", "church": r"church|cathedral|basilica",
+          "fort": r"fort|kil[ae]|qila", "palace": r"palace|mahal", "museum": r"museum", "garden": r"garden|park|bagh", "lake": r"lake|jheel|talav",
+          "gurdwara": r"gurudwara|gurdwara", "monastery": r"monastery|stupa|vihara"}
+
+
+def _of_kind(p: Place, said: str) -> bool:
+    """Whether [p] is the "temple" or the "fort" they speak of."""
+    kinds = [w for w in _KINDS.values() if re.search(rf"\b(?:{w})\b", said, re.I)]
+    told = f"{p.name} {(p.summary or '')[:160]}"
+    return any(re.search(rf"\b(?:{w})s?\b", told, re.I) for w in kinds)
+
+
 async def _sight_here(ctx: Ctx, said: str) -> Optional[Place]:
-    """The sight they stand at: of several the one they name, else the nearest."""
+    """The sight they stand at: the one they name; "this temple" is the temple here about which most is known; else what a visitor
+    comes here for, not the nearest statue in its garden."""
     from ..kb import tour
     from .cards import named
     if ctx.lat is None:
@@ -1241,7 +1275,10 @@ async def _sight_here(ctx: Ctx, said: str) -> Optional[Place]:
         Place.status == "active", Place.category.in_(tour.TOUR_KINDS), Place.lat.between(ctx.lat - 0.008, ctx.lat + 0.008),
         Place.lng.between(ctx.lng - 0.008, ctx.lng + 0.008)).limit(60))).scalars().all()
     near = sorted((p for p in near if km(ctx.lat, ctx.lng, p.lat, p.lng) <= 0.7), key=lambda p: km(ctx.lat, ctx.lng, p.lat, p.lng))
-    return next((p for p in near if named(p.name, said)), near[0] if near and km(ctx.lat, ctx.lng, near[0].lat, near[0].lng) <= 0.25 else None)
+    known = lambda p: (tour.current(p) is not None, len(p.summary or ""))         # noqa: E731
+    return next((p for p in near if named(p.name, said)), None) \
+        or max((p for p in near if _of_kind(p, said)), key=known, default=None) \
+        or max((p for p in near if km(ctx.lat, ctx.lng, p.lat, p.lng) <= 0.25), key=known, default=None)
 
 
 async def t_start_tour(ctx: Ctx, place: str = "", city: Optional[str] = None, here: bool = False) -> dict:
@@ -1256,11 +1293,14 @@ async def t_start_tour(ctx: Ctx, place: str = "", city: Optional[str] = None, he
     p = await tour.fuller(ctx.s, p)
     t = tour.current(p)
     ctx.add_block(blocks.tour_card(p, t))
+    hours = ((p.details or {}).get("card") or {}).get("hours") or (p.details or {}).get("opening_hours")
+    seen = {"card_shown": True, "place": p.name, **({"open": str(hours)[:120], "now": f"{ctx.now.astimezone(IST):%H:%M}"} if hours else {})}
     if t is None:
-        return {"card_shown": True, "ready": False,
-                "note": "The tour is written when they open it (under a minute). Say so briefly."}
-    return {"card_shown": True, "ready": True, "hook": t.get("hook"), "stops": [x["title"] for x in t["stops"]],
-            "note": "Say in one line what the tour covers; the card opens it."}
+        return {**seen, "ready": False, "note": "The tour is written when they tap the card (under a minute). Say so briefly, with the "
+                                                "name of the place; if it is shut now, say that first."}
+    return {**seen, "ready": True, "hook": t.get("hook"), "stops": [x["title"] for x in t["stops"]],
+            "note": "Name the place and say in one line what the tour covers. The card opens it with their tap: it is not open yet. If "
+                    "the place is shut now, say that first."}
 
 
 async def t_profile_change(ctx: Ctx, summary: str, changes: list) -> dict:

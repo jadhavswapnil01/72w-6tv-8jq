@@ -41,7 +41,10 @@ class ProfilePhotoService {
     return _inflight[key] ??= _fetch(touristId, force: forceRefresh).then((path) {
       if (path != null) DatabaseService.profileChanges.value++; // Home shows the photo as soon as it lands
       return path;
-    }).whenComplete(() => _inflight.remove(key));
+    }).whenComplete(() {
+      // In braces: remove() gives back this very future, and returned from here it would wait for itself for ever.
+      _inflight.remove(key);
+    });
   }
 
   /// Makes [file] (just uploaded by the user) the photo on this phone for [touristId] at once, without

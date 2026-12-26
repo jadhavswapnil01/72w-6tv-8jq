@@ -87,7 +87,7 @@ class MemoriesPart extends StatelessWidget {
           Entrance(
             child: GlanceGrid([
               Glance(Iconsax.calendar_1, 'Days', '${behind.where((d) => d.$1 != null).length}'),
-              Glance(Iconsax.location, 'Places', '${of(ItemKind.visit)}'),
+              if (of(ItemKind.visit) case final n when n > 0) Glance(Iconsax.location, 'Places', '$n'),
               if (of(ItemKind.travel) case final n when n > 0) Glance(Iconsax.routing_2, 'Journeys', '$n'),
               if (of(ItemKind.stay) case final n when n > 0) Glance(Icons.hotel_outlined, 'Stays', '$n'),
             ]),
@@ -182,7 +182,8 @@ class _Day extends StatelessWidget {
                     InkWell(
                       onTap: () => onOpen(i),
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
+                        // The line brings the same space below itself.
+                        padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.sm + 2, AppSpacing.md, 0),
                         child: PointLine(icon: i.icon, text: [i.label, _when(i)].where((x) => x.isNotEmpty).join(', '), maxLines: 2),
                       ),
                     ),

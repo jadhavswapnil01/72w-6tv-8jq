@@ -158,26 +158,38 @@ object ScorePolicy {
         return Decision(Action.NONE, "fresh")
     }
 
+    /** What the server said last still holds for so long and so near: losing the signal makes no place more dangerous. */
+    private const val SERVER_HOLDS_MS = 3 * 60 * 60_000L
+    private const val SERVER_HOLDS_M = 10_000.0
+
     /**
      * Score without the server: 80, minus each zone (inside: severity x 40; within 500 m of its
      * edge: severity x 15), minus 10 at night, minus 5 below 15 % battery; clamped to 0..100.
+     * With a server score from near here and a short while ago ([last]) it starts from that one, and only the zones that are
+     * different here count.
      */
-    fun offlineEstimate(lat: Double, lon: Double, zones: List<DangerZone>, nowMs: Long, batteryPercent: Int): OfflineScore {
+    fun offlineEstimate(
+        lat: Double,
+        lon: Double,
+        zones: List<DangerZone>,
+        nowMs: Long,
+        batteryPercent: Int,
+        last: SafetyScoreSnapshot? = null,
+    ): OfflineScore {
+        val known = last?.takeIf {
+            it.source != ScoreSource.OFFLINE && nowMs - it.updatedAtMs in 0..SERVER_HOLDS_MS &&
+                Geo.distanceM(lat, lon, it.lat, it.lon) <= SERVER_HOLDS_M
+        }
+        if (known != null) {
+            val here = penalties(lat, lon, zones)
+            val score = (known.score + penalties(known.lat, known.lon, zones).first - here.first).roundToInt().coerceIn(0, 100)
+            return OfflineScore(score, riskFor(score), here.second.ifEmpty { known.reasons }.distinct().take(5))
+        }
         var score = 80.0
         val reasons = mutableListOf<String>()
-        for (zone in zones) {
-            val edge = Geo.distanceM(lat, lon, zone.lat, zone.lon) - zone.radiusM
-            when {
-                edge <= 0 -> {
-                    score -= zone.severity * 40
-                    reasons += "Inside a reported danger zone"
-                }
-                edge <= 500 -> {
-                    score -= zone.severity * 15
-                    reasons += "Near a reported danger zone (${edge.roundToInt()} m)"
-                }
-            }
-        }
+        val (minus, why) = penalties(lat, lon, zones)
+        score -= minus
+        reasons += why
         if (!Sun.isDaylight(lat, lon, nowMs)) {
             score -= 10
             reasons += "Night time"
@@ -188,6 +200,26 @@ object ScorePolicy {
         }
         val clamped = score.roundToInt().coerceIn(0, 100)
         return OfflineScore(clamped, riskFor(clamped), reasons.distinct().take(5))
+    }
+
+    /** What the zones of the offline map take off the score at a point, and why. */
+    private fun penalties(lat: Double, lon: Double, zones: List<DangerZone>): Pair<Double, List<String>> {
+        var minus = 0.0
+        val reasons = mutableListOf<String>()
+        for (zone in zones) {
+            val edge = Geo.distanceM(lat, lon, zone.lat, zone.lon) - zone.radiusM
+            when {
+                edge <= 0 -> {
+                    minus += zone.severity * 40
+                    reasons += "Inside a reported danger zone"
+                }
+                edge <= 500 -> {
+                    minus += zone.severity * 15
+                    reasons += "Near a reported danger zone (${edge.roundToInt()} m)"
+                }
+            }
+        }
+        return minus to reasons
     }
 }
 

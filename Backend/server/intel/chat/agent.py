@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..common import cache
 from ..flex import wish
 from ..llm import LLMError
-from ..kb import prefetch
+from ..kb import everywhere, prefetch
 from ..llm.run import generate, image_part, quota_hit, run_text
 from ..me import keep as me_keep
 from ..me import likes
@@ -336,7 +336,7 @@ def lookups(ctx: tools.Ctx, look: route.Look, message: str) -> list[tuple[str, d
     out: list[tuple[str, dict]] = [("plan_day", plan)] if plan is not None else []
     if plan is None and _DAY_RIDE.search(message):
         out.append(("best_plans", {"city": town} if town else {}))       # what a car for the day costs is known from what is sold there
-    if plan is None and _GUIDE_ME.search(message):
+    if plan is None and cards.GUIDE_ME.search(message):
         out.append(("start_tour", {"place": look.around.strip() or q, "here": True}))
     packs = plan is None and ctx.use_trip and re.search(tools.PACKING, message, re.I)
     if packs:
@@ -363,9 +363,6 @@ def lookups(ctx: tools.Ctx, look: route.Look, message: str) -> list[tuple[str, d
 
 _DAY_RIDE = re.compile(r"\b(?:cabs?|taxis?|cars?|jeeps?|autos?|drivers?)\b[^.?!]{0,40}\b(?:(?:whole|full|entire|one|1) day|for (?:the|a) day|per day|day hire)\b"
                        r"|\b(?:whole|full)[ -]day (?:cab|taxi|car|jeep|auto)\b", re.I)
-# "Guide me", "guide karo", "show me around": the tour with its voice, not only an answer.
-_GUIDE_ME = re.compile(r"\b(?:guide|tour) (?:me|us|kar\w*|kijiye|do|dijiye|chahiye|pahije|kara)\b|\bshow (?:me|us) around\b|\bstart (?:the |a |my )?tour\b"
-                       r"|\b(?:audio|guided) (?:guide|tour)\b", re.I)
 _THIS_WEEK = re.compile(r"\b(?:today|now|tonight|tomorrow|this week|strike|bandh|closed|open|news|latest|delay\w*|cancel\w*)\b", re.I)
 
 
@@ -764,6 +761,7 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
         if window or not begun else ""
     said = [("assistant" if c["role"] == "model" else "user", p["text"]) for c in contents for p in c["parts"] if "text" in p]
     moment = prompt.moment_text(ctx, plan, city_hint)
+    checked = asyncio.create_task(everywhere.told("" if talk else message))        # beside the first look, so it costs no time
     kept = None if sure or ctx.can_locate else await _kept_look(user_id, conv, message)
     look = sure or kept or await route.look(message, moment=moment, before=said, reply=reply)
     asks = take_up(ctx, message, look, reply, said)
@@ -787,7 +785,9 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
         look.depth = route.step(depth or look.depth, "more")
         look.lane = route.lane_of(look)
     trace.step("look", look.model_dump())
-    facts = prompt.facts(ctx, look, mem=mem, city_hint=city_hint, plan=plan, earlier=earlier)
+    basics = [] if look.talk else await checked or await everywhere.told(ctx.in_english)
+    trace.step("basics", basics)
+    facts = prompt.facts(ctx, look, mem=mem, city_hint=city_hint, plan=plan, earlier=earlier, everywhere=basics)
     drawn = day_plan.is_drawn(ctx, look, asks)
     if drawn and look.lane == "best" and not look.hard:
         look.lane = "smart"                          # the plan is worked out already: what is left are a few sentences
@@ -824,7 +824,7 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
         logger.info("chat: no model answered (%s)", exc)
         if emergency:
             answer = ("Call **112** now if you are in danger: it reaches police, ambulance and fire anywhere in "
-                      "India. The SOS button below alerts your contacts and nearby Saarthi users.")
+                      "India. The SOS button below alerts your groups and nearby Saarthi users.")
         else:
             if not quota_hit(exc):
                 busy_note["error"]["code"] = "unavailable"

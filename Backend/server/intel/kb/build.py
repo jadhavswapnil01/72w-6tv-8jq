@@ -38,7 +38,7 @@ from ..cities import active_cities, in_use, note
 from ..common import cache
 from ..llm.run import quota_hit
 from ..models import City, Fact, GuideSection, KbStep, KbVideo, Place
-from . import arrival, essentials, export, facts, first, guide, pictures, serves, skeleton, tour, youtube
+from . import arrival, essentials, export, facts, first, guide, pictures, serves, skeleton, tour, vectors, youtube
 from .export import written
 from .steps import Step
 from .topics import GUIDE_SECTIONS
@@ -447,7 +447,10 @@ async def _publish(s, city: City) -> dict:
     """The passages Saarthi answers from, and the guide phones download."""
     await s.refresh(city, ["meta", "kb_version"])            # hidden or shown while this step was running?
     n = 0 if "kb_hidden" in (city.meta or {}) else await guide.index(s, city)
-    return {"passages": n, **(await export.publish(s, city))}
+    out = {"passages": n, **(await export.publish(s, city))}
+    if "kb_hidden" not in (city.meta or {}) and (vec := await vectors.publish(s, city)):
+        out["vectors"] = vec
+    return out
 
 
 async def rewrite(city_id: int, slug: str, asked: Optional[int] = None) -> dict:
@@ -491,8 +494,9 @@ async def tick() -> dict:
     try:
         async with db.session() as s:                     # passages written before the small model was here
             filled = await guide.fill_meanings(s, most=200)
-        if filled:
-            logger.info("kb: %d passages can now be found by meaning", filled)
+            made = 0 if filled else await vectors.catch_up(s)
+        if filled or made:
+            logger.info("kb: %d passages can now be found by meaning, %d vector files made", filled, made)
         rows = await queue()
         if not rows:
             return {"idle": True}

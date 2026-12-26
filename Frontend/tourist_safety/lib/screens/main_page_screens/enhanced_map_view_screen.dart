@@ -503,10 +503,26 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
     final svc = LocationService.instance;
     final fix = svc.finding.value?.best ?? svc.lastFix.value;
     if (!mounted || fix == null || !_activity.value) return;
+    final was = _currentPosition;
     setState(() {
       _fix = fix;
       _currentPosition = LatLng(fix.lat, fix.lon);
     });
+    if (was != null) unawaited(_goWithMe(was, _currentPosition!));
+  }
+
+  /// When they last moved the map themselves.
+  DateTime? _handled;
+
+  /// On a train the dot would leave the picture: the map goes along, unless they look at something else on it.
+  Future<void> _goWithMe(LatLng was, LatLng now) async {
+    final c = _mapController, hand = _handled;
+    if (c == null || _viewMode != ViewMode.overview || _day != null || _searchOpen || was == now) return;
+    if (hand != null && DateTime.now().difference(hand) < const Duration(seconds: 30)) return;
+    try {
+      final seen = await c.getVisibleRegion();
+      if (mounted && _viewMode == ViewMode.overview && seen.contains(was) && !seen.contains(now)) _fit([now], zoom: _camZoom);
+    } catch (_) {} // the map is just being put away
   }
 
   void _onGrant() {
@@ -662,7 +678,7 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
     final me = _currentPosition;
     final close =
         me != null &&
-        day == DateUtils.dateOnly(DateTime.now()) &&
+        day == dayMeant(DateTime.now()) &&
         points.any((p) => distanceM(p.latitude, p.longitude, me.latitude, me.longitude) < 30000);
     _fit([...points, if (close) me], zoom: 15);
   }
@@ -2360,6 +2376,7 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
   Widget _map() => Listener(
     onPointerDown: (e) => _down = e.position,
     onPointerMove: (e) {
+      _handled = DateTime.now();
       final from = _down;
       if (from == null || (e.position - from).distance < 24) return;
       _down = null;
@@ -2512,7 +2529,7 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
     final plan = _trip?.plan;
     final now = DateTime.now();
     final next = plan == null ? null : nextItem(plan.items, now, after: itemOnNow(plan.items, now));
-    final day = tripDay(next?.start);
+    final day = next == null ? null : dayAhead(next, now);
     if (next != null && day != null) {
       if (!hasClock(next.start)) return '${_dayWord(day)}: ${next.label}';
       final at = tripTime(next.start)!, clock = clockText(next.start);
@@ -2622,7 +2639,7 @@ class _EnhancedMapViewScreenState extends ConsumerState<EnhancedMapViewScreen>
     return '${_dayWord(day)}, ${clockText(start)}$until';
   }
 
-  static String _dayWord(DateTime d) => switch (daysBetween(DateUtils.dateOnly(DateTime.now()), d)) {
+  static String _dayWord(DateTime d) => switch (daysBetween(dayMeant(DateTime.now()), d)) {
     0 => 'Today',
     1 => 'Tomorrow',
     _ => dayText(d),

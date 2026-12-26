@@ -264,12 +264,17 @@ def join(theirs: list[Near], ours: list[Near]) -> list[Near]:
 
 
 def _worth(p: Near, whole: bool = False) -> float:
-    """How good a choice it is for someone on foot: its rating (few ratings count little), less for every metre."""
+    """How good a choice it is for someone on foot: its rating (few ratings count little), less for every metre. One that nobody ever
+    rated is less sure than one that hundreds call decent."""
     n = p.ratings or 0
-    rating = ((p.rating or 4.0) * n + 4.0 * 40) / (n + 40)
+    rating = ((p.rating or 4.0) * n + 4.0 * 40) / (n + 40) if n else 3.5
     return rating if whole else rating - 0.6 * p.distance_m / 1000
 
 
+# Snack stalls and shops that somebody put on the map as a hotel, unless the name says that people sleep there.
+_NO_STAY = re.compile(r"\b(?:bh?ajj?i|angadi|stores?|provisions?|tiffins?|canteen|darshini|bakery|chaats?|juice|tea stall|hardware|medicals?|wines?|"
+                      r"saloon|tailors?|mobiles?|chicken|mutton)\b", re.I)
+_A_STAY = re.compile(r"stay|lodg|resid|resort|\binns?\b|rooms?|guest|hostel|cottage|boarding|dormitor|villa|retreat|suites?|\bpg\b", re.I)
 _HOME = re.compile(r"home ?stay|farm ?stay|guest ?house|cottage", re.I)
 _TASTE = {"hotel": "accommodation", "food": "food", "veg": "food", "tea": "cafe", "bakery": "cafe", "sight": "sight", "view": "viewpoint", "market": "market"}
 _ALL_VEG = re.compile(r"\b(?:(?:pure|shuddha?|sudh) veg|veg(?:etarian)? (?:restaurant|food|treat)|udupi|udipi|satvik|jain|bhojanalay)\b", re.I)
@@ -336,6 +341,8 @@ async def find(s: AsyncSession, lat: float, lng: float, what: str, *, limit: int
     rows = join([p for p in rows if p.distance_m <= reach * 1.5], await _own(s, kind, key, words, lat, lng, reach))
     if key in ("hospital", "clinic") and not words:       # no scan centre for somebody who is hurt, no eye clinic for a hospital
         rows = [p for p in rows if medical.kind(p.name, said=key) in ((key,) if key == "hospital" else ("hospital", "clinic"))]
+    if key in ("hotel", "hostel"):
+        rows = [p for p in rows if not _NO_STAY.search(p.name) or _A_STAY.search(p.name)]
 
     adds = {id(p): _nudge(p, key, taste) for p in rows}
 

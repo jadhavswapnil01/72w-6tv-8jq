@@ -38,6 +38,11 @@ class BestFixTest {
     fun aPlaceTooFarAwayMeansThePersonMoved() {
         // Nobody noticed the ride (no activity permission): the tower 5 km on says it.
         assertTrue(BestFix.replaces(fix(800.0, northM = 5000.0), exact(3), now, Motion.UNKNOWN))
+        // A tower 80 km away a moment after an exact fix is wrong; ten minutes later it may be right.
+        val far = fix(800.0, northM = 80_000.0)
+        assertEquals(exact(0), BestFix.best(far, exact(0), now, Motion.UNKNOWN))
+        assertEquals(exact(1), BestFix.best(far, exact(1), now, Motion.IN_VEHICLE), "and does not make the old fix fresher")
+        assertTrue(BestFix.replaces(far, exact(10), now, Motion.UNKNOWN))
         // Lying still, one far tower alone does not move the person.
         assertFalse(BestFix.replaces(fix(800.0, northM = 2000.0), exact(3), now, Motion.STILL))
         // An older report never proves a move.

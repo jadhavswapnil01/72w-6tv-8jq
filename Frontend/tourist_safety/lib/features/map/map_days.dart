@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme/tokens.dart';
 import '../../utils/app_colors.dart';
+import '../trips/trip_sections.dart' show dayMeant;
 
 class MapDays extends StatefulWidget {
   const MapDays({super.key, required this.days, required this.picked, required this.onPick, this.now});
@@ -28,7 +29,8 @@ class MapDays extends StatefulWidget {
 class _MapDaysState extends State<MapDays> {
   final _keys = <DateTime?, GlobalKey>{};
 
-  DateTime get _today => DateUtils.dateOnly(widget.now ?? DateTime.now());
+  /// As the trip page counts: at two in the night it is still the day before.
+  DateTime get _today => dayMeant(widget.now ?? DateTime.now());
 
   @override
   void initState() {

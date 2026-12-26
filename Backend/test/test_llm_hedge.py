@@ -58,6 +58,12 @@ def world(monkeypatch):
 
     async def payload(*a, **k):
         return {}
+
+    async def count(key, by, ttl):
+        counted[key] = counted.get(key, 0) + by
+        return counted[key]
+    counted = {}
+    monkeypatch.setattr(quota, "_incr", count)
     monkeypatch.setattr(run, "api_keys", lambda: [("", "k")])
     monkeypatch.setattr(run, "_call", call)
     monkeypatch.setattr(run, "_stream", stream)
@@ -81,7 +87,15 @@ def test_the_second_model_answers_when_the_first_hangs(world):
     assert _ask().model == "second"
     assert asked == ["first", "second"]
     assert stopped == ["first"]
-    assert rests == [("first", run.SLOW_REST_S, "slow", "")]    # not asked again for a while, on any key
+    assert rests == [("first", quota.SLOW_REST_S, "slow", "")]    # not asked again for a while, on any key
+
+
+def test_a_model_that_hangs_again_and_again_rests_longer_each_time(world):
+    plan, asked, stopped, rests = world
+    plan |= {"first": (20, [], _good("late")), "second": (0.01, [], _good("Hello"))}
+    for _ in range(4):
+        assert _ask().model == "second"
+    assert [r[1] for r in rests] == [90, 270, 810, 1800]
 
 
 def test_a_quick_model_is_asked_alone_and_a_later_loser_is_not_punished(world):

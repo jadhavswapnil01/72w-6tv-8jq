@@ -6,8 +6,10 @@ import 'package:saarthi_core/saarthi_core.dart';
 
 import '../../core/session/session_manager.dart';
 
+import '../me/me_store.dart';
 import 'trip_api.dart';
 import 'trip_plan.dart';
+import 'trip_sections.dart' show gotOff;
 import 'trip_towns.dart' show arrivalOf;
 
 /// One line of the always-on notification about the trip, shown from [from] until [until].
@@ -41,11 +43,11 @@ const _ahead = Duration(hours: 36);
 
 /// The notification's lines for the coming day and a half, in time order: each step is "next" from the end of
 /// the one before it until a little after its own start, and a timed journey is "under way" until it arrives.
-/// Only timed steps count: a day with no times says nothing rather than guess.
-List<TripNote> tripNotes(TripPlan plan, DateTime now) {
+/// Only timed steps count: a day with no times says nothing rather than guess. [behind]: rides they have got off already.
+List<TripNote> tripNotes(TripPlan plan, DateTime now, {Set<String> behind = const {}}) {
   final timed = [
     for (final it in plan.items)
-      if (hasClock(it.start) && tripTime(it.start) != null) it,
+      if (hasClock(it.start) && tripTime(it.start) != null && it.mark == null && it.status != 'cancelled' && !behind.contains(it.id)) it,
   ]..sort((a, b) => tripTime(a.start)!.compareTo(tripTime(b.start)!));
   final out = <TripNote>[];
   var free = now.subtract(const Duration(minutes: 1));
@@ -107,6 +109,7 @@ class TripLineSync {
     if (!_listening) {
       _listening = true;
       TripApi.instance.changed.addListener(() => unawaited(refresh()));
+      MeStore.instance.state.addListener(() => unawaited(refresh()));
       // Sign-out wipes the native copy; forget what was sent so the next user's lines go out.
       SessionManager.instance.onWipe('trip lines', () {
         _guide = null;
@@ -141,7 +144,13 @@ class TripLineSync {
       final now = DateTime.now();
       final view = await TripApi.instance.kept();
       final guide = _guide?.until.isAfter(now) == true ? _guide : null;
-      final notes = [?guide, ...?(view == null ? null : tripNotes(view.plan, now).take(12))];
+      final me = MeStore.instance.state.value;
+      final behind = {
+        if (view != null && me != null)
+          for (final i in view.plan.items)
+            if (i.kind == ItemKind.travel && hasClock(i.start) && tripTime(i.start)!.isBefore(now) && gotOff(i, me)) i.id,
+      };
+      final notes = [?guide, ...?(view == null ? null : tripNotes(view.plan, now, behind: behind).take(12))];
       final key = notes.join('|');
       if (key == _sent) return;
       await SaarthiCore.setTripLines([for (final n in notes) n.wire]);

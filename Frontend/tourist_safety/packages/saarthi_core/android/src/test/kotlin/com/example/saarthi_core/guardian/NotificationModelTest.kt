@@ -152,5 +152,9 @@ class NotificationModelTest {
         assertNotNull(RiskAlerts.detect(score(55), score(49), emptySet(), emptyMap(), emptyMap(), now))
         assertNotNull(RiskAlerts.detect(score(80), score(80), emptySet(), mapOf("z1" to 0.6), mapOf("z1" to "Pickpocketing"), now))
         assertNull(RiskAlerts.detect(score(80), score(70), emptySet(), mapOf("z1" to 0.3), mapOf("z1" to "Low"), now))
+        // The internet went away and the phone estimates: no alarm, unless a danger zone is the reason.
+        val guess = score(75).copy(source = ScoreSource.OFFLINE)
+        assertNull(RiskAlerts.detect(score(98), guess, emptySet(), emptyMap(), emptyMap(), now))
+        assertNotNull(RiskAlerts.detect(score(98), guess.copy(reasons = listOf("Inside a reported danger zone")), emptySet(), emptyMap(), emptyMap(), now))
     }
 }

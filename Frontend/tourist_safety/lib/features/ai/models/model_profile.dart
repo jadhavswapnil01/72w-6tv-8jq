@@ -30,8 +30,7 @@ extension ModelTierX on ModelTier {
 
   String get tagline => switch (this) {
     ModelTier.fastest => 'Same small model on every phone. Answers in seconds.',
-    ModelTier.moderate =>
-      'Balanced for this phone. Saarthi sets this up for offline use.',
+    ModelTier.moderate => 'Still quick, and better answers than the smallest.',
     ModelTier.accurate =>
       'Better answers, slower. Still comfortable on this phone.',
     ModelTier.best => 'The strongest model this phone can run without hanging.',
@@ -212,7 +211,7 @@ class TierPin {
 class TierOverrides {
   const TierOverrides({
     this.version = 0,
-    this.fastestIds = const ['qwen3-0.6b', 'lfm2.5-230m', 'gemma-3-270m-it'],
+    this.fastestIds = const ['qwen3.5-0.8b', 'lfm2.5-350m', 'gemma-3-270m-it'],
     this.bandwidth = const {},
     this.specs = const {},
     this.profiles = const {},
@@ -402,6 +401,8 @@ ModelProfile profileOf(ModelEntry e, [TierOverrides? rules]) {
       break;
     }
   }
+  // None that small wrote Hindi or Marathi one could use.
+  if (params < 2) hindi = math.min(hindi, 1);
   final v = e.variantId.toLowerCase();
   final quant = v.contains('int8') || v.contains('q8')
       ? 3
@@ -410,7 +411,19 @@ ModelProfile profileOf(ModelEntry e, [TierOverrides? rules]) {
   for (final (re, mb) in _peaks) {
     if (re.hasMatch(text)) peak = mb;
   }
+  int? peakMeta(Object? v) => v is num ? v.toInt() : null;
   final ctxMeta = e.meta['ctx'];
+  // One of ours, tried before it was offered (measured_models.dart): what was measured, not what its name lets one guess.
+  if (e.meta case {'quality': final num quality, 'reads': final num reads, 'hindi': final num hindi}) {
+    return ModelProfile(
+      paramsB: params,
+      quality: quality.toInt(),
+      activeFactor: reads.toDouble(),
+      hindi: hindi.toInt(),
+      peakRamMb: peakMeta(e.meta['peakRamMb']),
+      contextMax: peakMeta(ctxMeta),
+    ).patched(rules?.profiles[e.id]);
+  }
   final base = ModelProfile(
     paramsB: params,
     quality:

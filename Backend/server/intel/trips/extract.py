@@ -331,9 +331,24 @@ def _foreign(it: Item, x: Optional[Input], base: Plan) -> bool:
     return len(words) > 80 and re.sub(r"\s", "", it.number) not in words
 
 
+def _unsaid(x: XItem, said: str) -> None:
+    """A number, a booking code or a seat stands in what they wrote, or it was made up: "PNR" as the PNR, a class nobody named."""
+    solid = re.sub(r"[^a-z0-9]", "", said)
+    if x.ref and re.sub(r"[^a-z0-9]", "", x.ref.lower()) not in solid or x.ref and not re.search(r"\d", x.ref) and len(x.ref) < 5:
+        x.ref = None
+    if x.number and (digits := re.sub(r"\D", "", x.number)) and digits not in solid:
+        x.number = None
+    if x.seat and not set(re.findall(r"[a-z0-9]+", x.seat.lower())) & set(re.findall(r"[a-z0-9]+", said)):
+        x.seat = None
+
+
 def to_items(ex: Extracted, inputs: list[Input], here: Optional[dict] = None, base: Optional[Plan] = None) -> list[Item]:
     out = []
     _with_days(ex.items)
+    if inputs and all(i.kind == "text" for i in inputs):
+        said = " ".join([*((i.text or "") for i in inputs), brief(base) if base else ""]).lower()
+        for x in ex.items:
+            _unsaid(x, said)
     for x in ex.items:
         of = inputs[x.input - 1] if 0 < x.input <= len(inputs) else None
         if x.carrier and _NO_NAME.match(x.carrier.strip()):
@@ -560,7 +575,11 @@ async def read(inputs: list[Input], base: Plan, note=None, here: Optional[dict] 
         for _, x, piece in batch:
             if x.kind == "text" and len(piece or "") <= 3000:
                 lines += [s for s in _SENTENCE.split(piece or "") if s.strip()]
-        if lines and not refine and (lost := left_out(lines, part_items)):
+        lost = left_out(lines, part_items) if lines and not refine else []
+        if lines and not refine and any(it.start for it in part_items):
+            lost += [f"{it.label()}: found without its day and time. Give this journey again, complete, if the input tells them."
+                     for it in part_items if it.kind == "travel" and not it.start]
+        if lost:
             if note:
                 await note("Checking that nothing is missing")
             part_items = merge(Plan(), part_items + await _again(lost, system, part_items, inputs, here))[0].items
@@ -742,7 +761,7 @@ async def _read_trip(job: str, uid: str, inputs: list[Input], base: Plan, here: 
             if ex.title and not plan.title:
                 plan.title = ex.title
             await _put(job, {**state, "step": "checking", "found": len(everything)})
-            adv = await advice.advise(s, plan)
+            hints = await advice.advise(s, plan, {c["id"] for c in changes})
         from .gaps import questions_for
         told = {c["id"] for c in changes}
         days = {d for it in plan.items if it.id in told and not it.town for d in (day_of(it.start), day_of(it.end)) if d}
@@ -753,7 +772,7 @@ async def _read_trip(job: str, uid: str, inputs: list[Input], base: Plan, here: 
                     len(changes), len(questions), len(questions) - len(gaps), len(gaps))
         return {**state, "status": "done", "items": [i.model_dump() for i in everything], "asked": asked,
                 "result": {"plan": dump(plan), "base_rev": base.rev, "changes": changes, "questions": questions,
-                           "suggestions": adv["suggestions"], "missing": missing, "unread": ex.no_trip, "heard": ex.heard,
+                           "suggestions": hints, "missing": missing, "unread": ex.no_trip, "heard": ex.heard,
                            "here": here and {"name": here["label"]}}}
     except Exception as exc:  # noqa: BLE001 - the phone hears that it failed instead of waiting
         logger.exception("trip import failed: %s", exc)

@@ -1199,3 +1199,149 @@ Wishes added the same day, all part of 3.2: the itinerary on the map by day with
 "Clear trip" with Undo; Home buttons that do what they say; one tidy list of city guides that are really filled; a new
 tour that points at the right thing and lets people try the swipe; free models of every kind (section 23), trained and
 tested on large data on the owner's laptop (23.3).
+
+---
+
+### 30.1 When a trip slips (26 December 2026)
+
+A missed train, a closed road, a day more somewhere: the whole plan moves by days, in one step.
+
+| Where | How |
+|---|---|
+| Trip page, menu, "Move the dates" | How many days later or earlier, everything ahead or from a day on, with Undo |
+| Chat | "Postpone the trip by two days", "we stay one day more here": one proposal with every change, kept with one tap |
+
+The same rules on both sides (`trips/plan.py shift`, `shift_sheet.dart shifted`): times stay; what is over stays; the stay and the town
+they are in get longer or shorter instead of moving; tickets and other bookings keep their date until they say it was changed, and the
+chat names them; nothing moves into the past.
+
+## 31. Asking the guide without internet: found by meaning (26 December 2026)
+
+Word search over long passages gave wrong answers ("is it cold there in December" brought a passage about another town). The guide
+on the phone, its pages and its map stay as they are; a second small file comes along with it.
+
+**How it works**
+
+| Step | Where | What |
+|---|---|---|
+| Cut | Server, `kb/vectors.py`, whenever a guide is published | Every guide becomes single statements that stand by themselves: key points, sentences, tickets, hours, tour facts, manners, arrival, fares. Lists and distances no sentence says are written from the data |
+| File | Server | Each statement, under "town, place or part", becomes 256 whole numbers with EmbeddingGemma 2 (270M, Apache 2.0). What did not change is taken over from the last file |
+| Try | Server | The file is asked for its own prices, hours and ways; below 60 % found it is kept back and the last one stays |
+| Fetch | Phone, `guide_sync.dart` | `GET /v2/cities/{id}/kb/vectors`, 3 to 280 KB a town |
+| Ask | Phone, `guide_vectors.dart` | The same model (165 MB, "Guide search") turns only the question into numbers; all statements are compared, some milliseconds |
+| Choose | Phone, `guide_answer.dart` | Towns named in the question only; else where they are and where the trip goes come first |
+| Say | Phone, `alone.dart`, `local_llm.dart` | See below |
+
+**What is shown.** A phone whose model writes at least 8 pieces a second with the first word within 4 seconds lets it write from
+the statements found. A slower one shows the guide's own statements at once. Under every answer from the guide stand "Write an
+answer" (the model, from the statements found) and "More from the guide" (what else came close). Where the match is not sure, the
+closest statements stand there at once and the model then writes below them without being asked: it reads the question better than
+the search does. What stands there never changes. An answer of the model says that it is one.
+
+**What a small model may say.** Only sentences that hold no number the statements do not have, and that do not claim something about
+a word of the question the statements never mention. "The guide does not say this" ends the answer. The same sentence twice ends it too.
+
+**What holds everywhere.** About a hundred statements for travelling in India (health, first aid, water, money, manners, trains,
+rules, helplines), each checked by hand against its source, come as a guide of their own (`kb/basics.py`, city number 0). They are
+filed under the questions people ask, may answer beside any town, and only when they fit well. What changes by the hour (scores,
+running trains) says that it needs internet. First aid also stands under the answer that shows 112. With internet the chat gets the same
+statements (`kb/everywhere.py`): found beside the first look at a message, at most three, only sure ones. Before, the phone knew that
+nothing comes back for a missed train and the server's model guessed.
+
+**Help in a town ahead.** "ATM near the railway station of Jaipur" is answered from the guide of that town: its services, counted from
+the place they name (a sight, the station, the bus stand) or from its middle. The guides hold no places to stay: then the phone says
+so in one line, with what is booked there.
+
+**When it is sure.** Asked through the phone's own code, standing in one of the towns and with no trip: 119 questions in English,
+Hinglish, Hindi and Marathi the rules were made with, then 40 new ones read by hand. A statement can be about the right place and
+still not say what was asked ("are dogs allowed in the park"). How close it is tells that better than its lead over other
+statements or over the bare name of the place.
+
+| Closeness of the first | Rule |
+|---|---|
+| 0.83 and more | Shown as the answer: 80 questions, all right |
+| 0.74 to 0.83 | "The closest the guide comes to this": 55 questions, 43 right. A town they neither named nor are in nor go to needs 0.76 |
+| below | "I found nothing about this in the guides on your phone", or the model from what it knows: all 14 questions of the first set no guide can answer end here |
+
+**What was compared** (105 questions a guide can answer, about twelve guides)
+
+| Way | Right first | Among three |
+|---|---|---|
+| EmbeddingGemma 2 on single statements, 256 numbers (3,700 statements) | 90 | 101 |
+| Words (BM25) | 62 | 70 |
+| Words and meaning mixed by rank | 82 | 92 |
+| BGE-M3, 2.2 GB | 77 | 89 |
+| The best twenty read again by a reranker, 2.3 GB | 86 | 98 |
+| Lists filed only under what people ask | 82 | 93 |
+| **The same with manners, what to look for, time needed and the rest of the tours and arrivals (4,200 statements)** | **92** | **103** |
+| That, with questions written ahead and filed as well | 92 to 95 | 102 to 103 |
+
+A sentence of a section that speaks of exactly one sight is filed under that sight as well ("Adult admission: 100" said under
+"Tickets" of the town is the price of its palace, about 120 sentences in twelve guides). The 105 questions stay where they were (90 / 102);
+questions that name a sight now find its price, its hours or that it is closed first, and as sure ones (16 tried).
+
+So there is no word search, no reranker and no second model: what was missing was not a better search but the rest of the guide. Read for it: headings added to each piece help most
+(arXiv 2504.19754); questions written ahead help long dry passages and not short ones (2607.29402); told to say "I do not know",
+a model of 1B does it 2 % of the time (2606.00683) and answers from wrong notes in most cases (2608.22228), which is why the
+search decides what is unknown and weak matches never reach the model.
+
+**"This temple" and "the toy train".** What they stand at gets its name put into the question ("yeh mandir kisne banaya" is asked as
+"<the temple> kisne banaya"); only "tell me about it" shows its card. When a train, bus or flight goes is answered from the plan when it
+holds such a ride: a named town means the ride there, "from" the one from there, the toy train is the one between two towns of a mountain
+railway. "Where do we go tomorrow", "Sunday ka plan" or "29 Dec" tell that day: by the clock, what can be done at any time, the bed.
+
+**Names a small model adds.** A name that stands neither in the statements nor in the question ends the sentence before it, at the last
+part that is whole ("sacked by the Portuguese"). In about 900 kept answers of fifteen models this touched three.
+
+**Danger comes before all of it.** "A snake bit my friend what to do" once brought a day plan: the emergency words knew neither
+bites nor fainting, breath, drowning, fire or a missing child, and every "what to do" was a wish for ideas. The words now stand in
+one list on both sides (`intel/chat/danger.py`, `danger.dart`) and are tried with the same sentences (`Backend/test/danger.json`:
+English, Hinglish, Hindi, Marathi; words about avoiding, history or other people are no emergency). Without internet the answer
+shows 112, where they are to say it on the phone (place, town and coordinates when they are exact), and first aid from the travel
+basics. "What to do" is a wish for ideas by itself or for a place or time; behind something that has happened it asks for advice.
+
+**The safety score without internet** goes on from what the server said last (three hours, ten kilometres) and counts only the
+zones that are different where they are now. Losing the signal makes no place more dangerous, and neither does the night alone. The
+server's last score is kept on the phone, so this also holds after Android has started the guardian anew.
+
+### 31.1 The models the phone may choose from (26 December 2026)
+
+The engine's catalogue offered some thirty builds, many of them a year old. Sixteen models were tried on a laptop with the engine's own
+runtime, thirteen of them with 53 questions of travellers: 26 the guide's statements answer (asked once as a sure match and once as an unsure one), 10 the
+statements do not answer, 17 about India without any statements. An answer counts when it names what the statement says and nothing else.
+
+| Model | Size | Guide, sure | Guide, unsure | Says it does not know (of 20) | General (of 17) | First word, pieces a second |
+|---|---|---|---|---|---|---|
+| LFM2.5 350M | 248 MB | 19 | 9 | 13 | 6 | 0.5 s, 43 |
+| Qwen3 0.6B, no thinking | 347 MB | 23 | 21 | 17 | 7 | 1.1 s, 23 |
+| **Qwen3.5 0.8B, mixed 4 and 8 bit** | 487 MB | 23 | 19 | 15 | 7 | 0.7 s, 64 |
+| **LFM2.5 1.2B** | 736 MB | 23 | 16 | 16 | 8 | 1.0 s, 38 |
+| Qwen3 1.7B | 977 MB | 23 | 21 | 17 | 9 | 2.3 s, 13 |
+| **MiniCPM 1B** | 1.2 GB | 25 | 25 | 15 | 10 | 2.3 s, 21 |
+| **LFM3 1.7B** | 1.4 GB | 25 | 23 | 18 | 10 | 1.7 s, 17 |
+| **Gemma 4 E2B** | 2.5 GB | 25 | 26 | 20 | 11 | 0.9 s, 20 |
+| *Left out:* Bonsai 1.7B | 766 MB | 22 | 16 | 13 | 8 | 2.6 s, 8 |
+| *Left out:* Qwen2.5 1.5B | 1.6 GB | 24 | 18 | 14 | 8 | 1.9 s, 14 |
+| *Left out:* LFM2.5 2.6B | 1.7 GB | 4 | 1 | 20 | 7 | 11.4 s |
+| *Left out:* SmolLM3 3B | 2.0 GB | 22 | 17 | 18 | 13 | 4.3 s, 7 |
+| *Left out:* Qwen3.5 2B | 2.1 GB | 24 | 20 | 17 | 11 | 2.8 s, 14 |
+
+Out before the last round: Gemma 3 1B (invents most of all), LFM2 700M, LFM2.5 230M. Gemma 4 E4B is too large for that laptop; it is
+offered to phones with 12 GB and more and rated a little above its sister. The numbers stand with each model (`measured_models.dart`), so
+the app chooses by what was measured and not by what a name promises.
+
+- **Levels.** From the strongest a phone can run downwards, each level weaker than the one above and better than the fastest; a level
+  nothing is left for is not shown. Suggested is the strongest that takes at most a third of the memory and writes six pieces a second.
+- **What a small model is not asked.** Without statements the small ones are right in 6 to 10 of 17 questions. So where no guide on the
+  phone speaks of it, the phone says so and "Let the model try" stands below. Jokes and small talk it may do by itself.
+- **Languages.** Asked in Hindi, Hinglish or Marathi with the right statements before them, the models below two billion wrote wrong
+  prices and hours when they answered in that language, and right ones in English (9 to 11 of 12). So they answer in English there. The
+  smallest does not understand such questions and is not asked. The phone's own words, dangers and phrases stay in the language asked.
+  Gemma 4 E2B got 12 of 12 in either way, so it answers in the language of the question.
+- **Photos.** Eighteen questions about free pictures and drawn signs: nine to read (a sign, a ticket board, a menu, a timetable, temple
+  rules, a milestone), nine to see. SmolVLM2 500M (363 MB) read 6 and saw 7, and said "Yes, you can take photos inside" to a board that
+  forbids it: left out. **Qwen3.5 0.8B with eyes** (1.3 GB) got 9 and 9, **MiniCPM 1B with eyes** (1.7 GB) 8 and 9, Gemma 4 E2B 9 and 8.
+  So there is a model that looks at photos for phones on which Gemma 4 does not fit. A small one is told less: with the long instructions
+  it added lists nobody asked for.
+- **Licences.** Apache 2.0, and the LFM Open License (free below ten million dollars of yearly revenue). The app points to the makers'
+  files and hands out none itself.

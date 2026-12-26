@@ -367,9 +367,7 @@ class _PastTripPageState extends State<PastTripPage> {
   }
 
   void _again() {
-    final pages = Navigator.of(context);
     AssistantScreen.ask(context, 'Plan a trip like my last one to ${_trip.title}, with new places');
-    pages.popUntil((r) => r.settings is Page); // the chat is behind the pages opened by hand
   }
 
   Future<void> _delete() async {

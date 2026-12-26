@@ -30,6 +30,20 @@ class ConsoleScreen extends StatelessWidget {
   Widget build(BuildContext context) => DevPage(
     title: 'Developer',
     load: () => DevApi.instance.get('/overview'),
+    // "Act offline" is switched off here, so it must be in reach when nothing else is.
+    always: [
+      SettingsGroup(
+        title: 'This phone',
+        children: [
+          DevRow(
+            icon: Iconsax.mobile,
+            title: 'Switches and radio',
+            subtitle: 'Act offline, who carries chat, diagnostic logs, cells',
+            onTap: () => context.push(Routes.settingsDeveloper),
+          ),
+        ],
+      ),
+    ],
     builder: (context, d, again) {
       final checks = d.rows('checks'), jobs = d.part('jobs'), answers = d.part('answers'), models = d.part('models');
       final today = answers.part('today'), first = answers.part('first');
@@ -153,17 +167,6 @@ class ConsoleScreen extends StatelessWidget {
               title: 'What went wrong',
               subtitle: errors > 0 ? '$errors ${errors == 1 ? 'kind' : 'kinds'} of error in the last day' : 'Nothing in the last day',
               onTap: () => context.push(Routes.devErrors),
-            ),
-          ],
-        ),
-        SettingsGroup(
-          title: 'This phone',
-          children: [
-            DevRow(
-              icon: Iconsax.mobile,
-              title: 'Switches and radio',
-              subtitle: 'Act offline, who carries chat, diagnostic logs, cells',
-              onTap: () => context.push(Routes.settingsDeveloper),
             ),
           ],
         ),

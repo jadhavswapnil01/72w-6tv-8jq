@@ -319,7 +319,7 @@ class Maker extends ChangeNotifier {
   }
 
   void _glimpse(PhotoFacts p) {
-    if (wish!.may(p) && !paper(p) && quality(p) > 0.5) glimpse = p;
+    if (wish!.may(p) && !paper(p) && !goods(p) && quality(p) > 0.5) glimpse = p;
   }
 
   Future<void> _plan() async {
@@ -707,6 +707,7 @@ class Maker extends ChangeNotifier {
                 focus: p.photo.focus,
                 caption: captionOf(p.photo, _telling),
                 item: p.photo.item ?? slots[k].item,
+                town: p.photo.town,
                 shape: p.photo.shape,
               ),
         ],

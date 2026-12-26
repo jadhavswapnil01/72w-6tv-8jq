@@ -134,7 +134,7 @@ TripSections sectionsOf(List<TripItem> items, DateTime now, {MeState? me}) {
   if (me != null && me.sure >= 0.6) {
     behind.addAll([
       for (final i in today)
-        if (i.kind == ItemKind.travel && hasClock(i.start) && tripTime(i.start)!.isBefore(now) && _gotOff(i, me)) i.id,
+        if (i.kind == ItemKind.travel && hasClock(i.start) && tripTime(i.start)!.isBefore(now) && gotOff(i, me)) i.id,
     ]);
   }
   final left = today.where((i) => !behind.contains(i.id));
@@ -200,7 +200,8 @@ TripSections sectionsOf(List<TripItem> items, DateTime now, {MeState? me}) {
   );
 }
 
-bool _gotOff(TripItem ride, MeState me) {
+/// They are off this ride: seen at or near where it goes, or it was noted.
+bool gotOff(TripItem ride, MeState me) {
   if (me.leg?.item == ride.id) return me.leg!.state == 'arrived';
   if (me.today.any((d) => d.item == ride.id && d.state == 'done')) return true;
   final to = ride.to, at = me.position;

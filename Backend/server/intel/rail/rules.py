@@ -100,6 +100,8 @@ def said() -> str:
 - Free seats are sold until {r.sold_until_min} minutes before departure. Tatkal opens the day before: AC {r.tatkal_ac}, sleeper {r.tatkal}.
 - Cancelling a confirmed ticket: a flat charge more than {r.full_h:g} hours before, 25 % until {r.quarter_h:g} hours, 50 % until {r.half_h:g} hours, then
   nothing comes back. A train cancelled by Railways: full refund by itself.
+- A missed train: nothing comes back for a confirmed ticket (never send them to file a TDR for it) and it is not valid on another
+  reserved train. What helps: an unreserved ticket for the next one from the counter, or the bus.
 - PNR status: a train ticket on their Trip page has "Check for me". Platform, coach position and live running: nobody can look them up
   here. Say what the plan knows, then where to check: the RailOne app, 139 (call, or SMS "PNR" and the number), the station's boards.
 - A late train: first where to see its running, then what the delay does to what comes next in their plan (a late check in:

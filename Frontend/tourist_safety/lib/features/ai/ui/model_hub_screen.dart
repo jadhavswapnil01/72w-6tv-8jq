@@ -62,8 +62,8 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                 pinned: true,
                 delegate: _TabsHeader(
                   TabBar(
-                    isScrollable: true,
-                    tabAlignment: TabAlignment.start,
+                    // All three in sight: a tab beyond the edge is not found.
+                    labelPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
                     labelColor: AppColors.primary,
                     unselectedLabelColor: AppColors.textSecondary,
                     indicatorColor: AppColors.primary,
@@ -71,7 +71,7 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                     labelStyle: const TextStyle(fontWeight: FontWeight.w600),
                     tabs: const [
                       Tab(text: 'For this phone'),
-                      Tab(text: 'Search Hugging Face'),
+                      Tab(text: 'Hugging Face'),
                       Tab(text: 'City guides'),
                     ],
                   ),
@@ -151,7 +151,8 @@ class _ForThisPhone extends StatefulWidget {
 class _ForThisPhoneState extends State<_ForThisPhone>
     with AutomaticKeepAliveClientMixin {
   bool _showAll = false;
-  ModelTier _tier = ModelTier.moderate;
+  /// The tier they tapped; until then the suggested one.
+  ModelTier? _picked;
   String _query = '';
   final Set<ModelCap> _caps = {};
 
@@ -199,6 +200,9 @@ class _ForThisPhoneState extends State<_ForThisPhone>
             measuredTps: ModelBench.instance.tpsMap,
             hasToken: _hasToken,
           );
+          final tier = _picked != null && plan.pick(_picked!) != null
+              ? _picked!
+              : plan.suggested ?? ModelTier.fastest;
           final all = [...catalog]
             ..sort((a, b) => a.sizeBytes.compareTo(b.sizeBytes));
           final shown = filterModels(all, query: _query, caps: _caps);
@@ -252,8 +256,8 @@ class _ForThisPhoneState extends State<_ForThisPhone>
               ),
               _TierChooser(
                 plan: plan,
-                selected: _tier,
-                onSelect: (t) => setState(() => _tier = t),
+                selected: tier,
+                onSelect: (t) => setState(() => _picked = t),
               ),
               const SizedBox(height: AppSpacing.sm),
               AnimatedSwitcher(
@@ -275,10 +279,10 @@ class _ForThisPhoneState extends State<_ForThisPhone>
                   ),
                 ),
                 child: KeyedSubtree(
-                  key: ValueKey(_tier),
-                  child: plan.listOf(_tier).isEmpty
-                      ? _TierEmpty(_tier)
-                      : _TierModels(tier: _tier, picks: plan.listOf(_tier)),
+                  key: ValueKey(tier),
+                  child: plan.listOf(tier).isEmpty
+                      ? _TierEmpty(tier)
+                      : _TierModels(tier: tier, picks: plan.listOf(tier)),
                 ),
               ),
               const SizedBox(height: AppSpacing.xs),
@@ -336,7 +340,7 @@ class _ForThisPhoneState extends State<_ForThisPhone>
   }
 }
 
-/// The four tiers side by side. Moderate carries the "Pick" badge: it is what Saarthi sets up.
+/// The tiers side by side. The one Saarthi would set up carries the "Pick" badge.
 class _TierChooser extends StatelessWidget {
   const _TierChooser({
     required this.plan,
@@ -356,17 +360,16 @@ class _TierChooser extends StatelessWidget {
       return TierGrid(
         children: [
           for (final tier in ModelTier.values)
-            TierCard(
-              tier: tier,
-              selected: tier == selected,
-              recommended: tier == ModelTier.moderate,
-              caption: switch (plan.pick(tier)) {
-                null => 'None fits here',
-                final p when ready.contains(p.entry.variantId) => 'Installed',
-                final p => sizeLabel(p.entry.sizeBytes),
-              },
-              onTap: () => onSelect(tier),
-            ),
+            if (plan.pick(tier) case final p?)
+              TierCard(
+                tier: tier,
+                selected: tier == selected,
+                recommended: tier == plan.suggested,
+                caption: ready.contains(p.entry.variantId)
+                    ? 'Installed'
+                    : sizeLabel(p.entry.sizeBytes),
+                onTap: () => onSelect(tier),
+              ),
         ],
       );
     },
