@@ -6,7 +6,7 @@
 import 'package:flutter_edge_ai/flutter_edge_ai.dart' show FunctionCallResponse;
 import 'package:intl/intl.dart' show DateFormat;
 
-import '../../guide/city_pack.dart' show CityPack, PackPlace, distanceKm;
+import '../../guide/city_pack.dart' show CityPack, PackService, PackPlace, distanceKm;
 import '../../near/near.dart';
 import '../../reminders/remind_on_phone.dart' show madeHere, remindHint;
 import '../../trips/trip_next_up.dart' show isOver;
@@ -29,6 +29,14 @@ typedef Alone = ({String text, List<Map<String, Object?>> cards, List<ChatAction
 final _around = RegExp(
   r'\b(?:near(?:est|by)?|closest|close by|around (?:here|me)|where (?:can|do) (?:i|we)|where is (?:a|an|the|any)|find (?:me )?an?|paas|nazdeek|kahan|kaha|'
   r'chahiye)\b|पास|नज़दीक|नजदीक|कहाँ|कहां',
+  caseSensitive: false,
+);
+
+/// "ATM in Jaipur", "Shimla mein hospital": short, and nothing else is asked.
+final _inSomeTown = RegExp(
+  r'^\W*(?:\w+\W+){0,3}(?:atms?|hospitals?|clinics?|doctors?|pharmacy|pharmacies|medicals?|police|toilets?|petrol|hotels?|hostels?|lodges?)\W+'
+  r'(?:(?:shops?|stores?|stations?|pumps?|rooms?)\W+)?(?:in|at)\W+\w+(?:\W+\w+){0,2}\W*$|'
+  r'^\W*\w+(?:\W+\w+)?\W+(?:mein|me|main)\W+(?:\w+\W+)?(?:atm|hospital|clinic|doctor|medical|police|toilet|petrol|hotel|hostel|lodge)\w*(?:\W+\w+){0,2}\W*$',
   caseSensitive: false,
 );
 final tripWords = RegExp(
@@ -102,7 +110,7 @@ const _fieldNames = {
 };
 final _thisPlace = RegExp(
   r'\b(?:about|special|history|story|famous|built|old|open|close[sd]?|tickets?)\b.*\b(?:this|here)\b|\b(?:this|yeh|ye|is) (?:place|temple|fort|museum|palace|monument|church|mosque|'
-  r'mandir|jagah|kila)\b|(?:यह|इस) (?:जगह|मंदिर|किल|महल)',
+  r'mandir|jagah|[kq]il[ae]|mahal|masjid|bagh|udyan|jheel|talab)\b|(?:यह|इस) (?:जगह|मंदिर|किल|महल|मस्जिद|बाग|झील)',
   caseSensitive: false,
 );
 
@@ -186,11 +194,14 @@ Future<Alone?> answerAlone(
   if (phraseSaid(said, packs: await tools.host.packs(), at: await tools.host.position()) case final phrase?) return _only(phrase);
   // Where the Reader is not sure, or not here, the words decide.
   final what = r?.what;
-  if (what == 'near' || what == null && _around.hasMatch(said)) {
+  if (what == 'near' || what == null && (_around.hasMatch(said) || _inSomeTown.hasMatch(said))) {
     // It knows the kind in every language, but was taught before these two were added.
     final told = kindSaid(said), kind = told == NearKind.view || told == NearKind.market ? told : NearKind.of(r?.kind) ?? told;
     // Around a town they are not in, its guide knows; what is near them says nothing about it.
-    if (kind != null && !await _elsewhere(said, tools)) return _near(kind, language, hasModel && !small, tools);
+    if (kind != null) {
+      if (!await _elsewhere(said, tools)) return _near(kind, language, hasModel && !small, tools);
+      if (await _inTown(kind, said, language, tools) case final there?) return there;
+    }
   }
   // Their own trip and how safe it is here are told as they are kept, also when a model could write them: a small one makes up a seat.
   if (what == 'trip' || what == null && tripWords.hasMatch(said)) return _tripNow(said, language, tools);
@@ -269,9 +280,17 @@ Future<Alone> _urgent(String said, String language, AssistantTools tools) async 
 Future<String?> _spot(AssistantTools tools) async {
   final at = await tools.host.exact();
   if (at == null) return null;
-  final sight = guidePlacesNear(await tools.host.packs(), at, withinKm: 0.5, n: 1).firstOrNull;
-  final town = await tools.host.currentCity();
-  return '${[?sight?.place.name, ?town].join(', ')} (${at.lat.toStringAsFixed(5)}, ${at.lng.toStringAsFixed(5)})'.trim();
+  // The one everybody knows, not the nearest dot; and its own town: the last one looked up may lie hours behind them.
+  final near = guidePlacesNear(await tools.host.packs(), at, withinKm: 15, n: 60);
+  final beside = near.where((g) => g.km! <= 0.5).toList()..sort((a, b) => tells(b.place).compareTo(tells(a.place)));
+  final sight = beside.firstOrNull ?? near.firstOrNull;
+  final town = sight?.pack.name ?? await tools.host.currentCity();
+  final name = switch (sight) {
+    null => null,
+    final s when s.km! <= 0.5 => s.place.name,
+    final s => '${s.km! < 10 ? s.km!.toStringAsFixed(1) : s.km!.round()} km from ${s.place.name}',
+  };
+  return '${[?name, ?town].join(', ')} (${at.lat.toStringAsFixed(5)}, ${at.lng.toStringAsFixed(5)})'.trim();
 }
 
 /// What to do for a snake bite or a faint until the ambulance comes, when the phone knows exactly this. The number to call never waits for it.
@@ -309,7 +328,93 @@ Future<bool> _elsewhere(String said, AssistantTools tools) async {
   final packs = await tools.host.packs(), named = townsSaid(packs, said);
   if (named.isEmpty) return namesElsewhere(said, packs);
   final at = await tools.host.position();
-  return at != null && !named.any((p) => p.covers(at.lat, at.lng, marginKm: 5));
+  if (at == null) return false;
+  // A town's guide may reach far into the country around it: they are in the one whose middle is nearest.
+  double off(CityPack p) => p.lat == null || p.lng == null ? 9 : distanceKm(at.lat, at.lng, p.lat!, p.lng!);
+  final here = packs.where((p) => p.covers(at.lat, at.lng, marginKm: 5)).toList()..sort((a, b) => off(a).compareTo(off(b)));
+  return !named.any((p) => identical(p, here.firstOrNull) || p.covers(at.lat, at.lng, marginKm: 5) && off(p) < 8);
+}
+
+final _train = RegExp(r'\b(?:railway|train|rly)\b|\bjunction\b|रेलवे', caseSensitive: false);
+final _bus = RegExp(r'\bbus\b|बस ', caseSensitive: false);
+final _otherStop = RegExp(r'\b(?:bus|airport|metro|depot|terminal)\b', caseSensitive: false);
+
+/// Help, money and beds in a town they are not in yet. Its guide holds where they are, so an ATM at the station is known before they get
+/// there. Null: the guide's own words may know more.
+Future<Alone?> _inTown(NearKind kind, String said, String language, AssistantTools tools) async {
+  final pack = townsSaid(await tools.host.packs(), said).firstOrNull;
+  if (pack == null) return null;
+  if (kind == NearKind.hotel || kind == NearKind.hostel) {
+    if ((await askGuides(said, tools.host))?.sure ?? false) return null;
+    final view = await tools.host.trip(), now = tools.host.now();
+    final booked = [
+      if (view != null)
+        for (final i in tripAsked('hotel', view.plan, now))
+          if (i.kind == ItemKind.stay)
+            if (i.place case TripSpot(:final lat?, :final lng?) when pack.covers(lat, lng, marginKm: 5)) i,
+    ].firstOrNull;
+    return _only(
+      [
+        if (booked != null)
+          _by(
+            language,
+            'Your trip has a place to sleep in ${pack.name}: **${booked.label}**, ${whenText(booked.start)}.',
+            '${pack.name} में आपके ठहरने की जगह तय है: **${booked.label}**, ${whenText(booked.start)}।',
+            '${pack.name} mein aapka stay tay hai: **${booked.label}**, ${whenText(booked.start)}.',
+          ),
+        _by(
+          language,
+          'The guides on your phone list no places to stay. With internet I can find some in ${pack.name}.',
+          'आपके फ़ोन की गाइड में ठहरने की जगहें नहीं हैं। इंटरनेट मिलने पर मैं ${pack.name} में ढूँढ सकता हूँ।',
+          'Aapke phone ki guides mein rukne ki jagah nahi hai. Internet milne par main ${pack.name} mein dhoondh sakta hoon.',
+        ),
+      ].join('\n\n'),
+    );
+  }
+  if (kind.guide == null) return null;
+  final from = _stopSaid(pack, said);
+  final at = from?.$2 ?? switch ((pack.lat, pack.lng)) { (final a?, final o?) => (lat: a, lng: o), _ => null };
+  final found = at == null ? null : await _found(kind, at);
+  if (found == null || found.places.isEmpty) return null;
+  final first = found.places.first, far = first.metres == null ? null : metresText(first.metres!);
+  final near = from?.$1 ?? _by(language, 'the middle of ${pack.name}', '${pack.name} के बीच', '${pack.name} ke beech');
+  return _only(
+    [
+      _by(
+        language,
+        '**${first.name}** is the nearest to $near${far == null ? '' : ', $far from there'}.',
+        '$near से सबसे पास **${first.name}** है${far == null ? '' : ', वहाँ से $far'}।',
+        '$near se sabse paas **${first.name}** hai${far == null ? '' : ', wahan se $far'}.',
+      ),
+      _by(
+        language,
+        'This is from the guide on your phone, so opening hours may have changed.',
+        'यह आपके फ़ोन की गाइड से है, खुलने का समय बदला हो सकता है।',
+        'Yeh aapke phone ki guide se hai, khulne ka samay badla ho sakta hai.',
+      ),
+    ].join(' '),
+    // The distances are from there, not from them: the card says so.
+    cards: [
+      {...nearCard(kind, found.places), 'title': '${kind.label}, ${pack.name}'},
+    ],
+  );
+}
+
+/// The place of the town they mean: a sight by its name, its railway station or its bus stand.
+(String, LatLng)? _stopSaid(CityPack pack, String said) {
+  if (placeSaid([pack], said)?.place case final p? when p.lat != null && p.lng != null) return (p.name, (lat: p.lat!, lng: p.lng!));
+  final bus = _bus.hasMatch(said);
+  if (!bus && !_train.hasMatch(said)) return null;
+  final stops = [
+    for (final s in pack.services)
+      if (s.category == 'transport' && (bus ? _bus.hasMatch(s.name) : !_otherStop.hasMatch(s.name)))
+        // Of all the small stations the one called after the town.
+        if (bus || RegExp(r'\bjunction\b', caseSensitive: false).hasMatch(s.name) || townsSaid([pack], s.name).isNotEmpty) s,
+  ];
+  if (stops.isEmpty) return null;
+  double off(PackService s) => (townsSaid([pack], s.name).isEmpty ? 30 : 0) + (pack.lat == null || pack.lng == null ? 0 : distanceKm(pack.lat!, pack.lng!, s.lat, s.lng));
+  final s = stops.reduce((a, b) => off(b) < off(a) ? b : a);
+  return (s.name, (lat: s.lat, lng: s.lng));
 }
 
 Future<Alone?> _near(NearKind kind, String language, bool hasModel, AssistantTools tools) async {
@@ -704,10 +809,18 @@ String _ended(String s) => s.length > 40 && RegExp(r'[\p{L}\d)]$', unicode: true
 String _whole(GuideNote n, String language) => n.vary ? '${_ended(n.text)} ${_by(language, '(others say something else)', '(कहीं और अलग लिखा है)', '(kahin aur alag likha hai)')}' : _ended(n.text);
 
 final _nouns = RegExp(r'\b(?:temple|fort|museum|palace|church|mosque|statue|garden|lake|beach|park|market)\b', caseSensitive: false);
+final _nounsHindi = {
+  'temple': RegExp(r'\b(?:mandir|devala?ya?)\b|मंदिर|मन्दिर|देऊळ', caseSensitive: false),
+  'fort': RegExp(r'\b(?:[kq]il[ae]|gad)\b|किल', caseSensitive: false),
+  'palace': RegExp(r'\b(?:mahal|rajwada)\b|महल|राजवाड', caseSensitive: false),
+  'mosque': RegExp(r'\bmasjid\b|मस्जिद', caseSensitive: false),
+  'garden': RegExp(r'\b(?:bagh?|udyan|bagicha)\b|बाग|उद्यान', caseSensitive: false),
+  'lake': RegExp(r'\b(?:jheel|talab|talao)\b|झील|तालाब|तलाव', caseSensitive: false),
+};
 
 /// The sight they stand at: the kind they name, then the one the guide tells most about. The nearest dot is often only a statue in its yard.
 PackPlace? _standingAt(List<CityPack> packs, LatLng at, String said) {
-  final noun = _nouns.firstMatch(said)?[0]?.toLowerCase();
+  final noun = _nouns.firstMatch(said)?[0]?.toLowerCase() ?? _nounsHindi.entries.where((e) => e.value.hasMatch(said)).firstOrNull?.key;
   final near = [
     for (final g in guidePlacesNear(packs, at, withinKm: 0.6, n: 20))
       if (g.place.about != null) g.place,

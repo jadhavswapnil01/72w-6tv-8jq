@@ -75,7 +75,14 @@ String localSystemPrompt({
 }) => small && !photos && noted
     // What to do with the notes stands behind them, in [localPrompt]. Where they are stays out: it took that for the town the notes are about.
     ? ['You are Saarthi, a friendly travel companion in India.', ?languageInstruction].join(' ')
-    : small && !photos
+    : small && photos
+    // Tried with 18 questions about signs, menus, boards and views: told more than this, a small model adds lists nobody asked for.
+    ? [
+        'You are Saarthi, a friendly travel companion in India. The traveller sent a photo. Answer their question from what the photo shows, in one or two short sentences. '
+            'Read text and numbers exactly as they stand on it.',
+        ?languageInstruction,
+      ].join(' ')
+    : small
     // Every line costs a slow phone seconds before the first word, and a small model follows few of them.
     ? [
         'You are Saarthi, a friendly travel companion in India. Answer in one or two short sentences.',

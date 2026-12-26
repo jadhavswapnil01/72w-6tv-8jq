@@ -761,7 +761,7 @@ async def _read_trip(job: str, uid: str, inputs: list[Input], base: Plan, here: 
             if ex.title and not plan.title:
                 plan.title = ex.title
             await _put(job, {**state, "step": "checking", "found": len(everything)})
-            adv = await advice.advise(s, plan)
+            hints = await advice.advise(s, plan, {c["id"] for c in changes})
         from .gaps import questions_for
         told = {c["id"] for c in changes}
         days = {d for it in plan.items if it.id in told and not it.town for d in (day_of(it.start), day_of(it.end)) if d}
@@ -772,7 +772,7 @@ async def _read_trip(job: str, uid: str, inputs: list[Input], base: Plan, here: 
                     len(changes), len(questions), len(questions) - len(gaps), len(gaps))
         return {**state, "status": "done", "items": [i.model_dump() for i in everything], "asked": asked,
                 "result": {"plan": dump(plan), "base_rev": base.rev, "changes": changes, "questions": questions,
-                           "suggestions": adv["suggestions"], "missing": missing, "unread": ex.no_trip, "heard": ex.heard,
+                           "suggestions": hints, "missing": missing, "unread": ex.no_trip, "heard": ex.heard,
                            "here": here and {"name": here["label"]}}}
     except Exception as exc:  # noqa: BLE001 - the phone hears that it failed instead of waiting
         logger.exception("trip import failed: %s", exc)

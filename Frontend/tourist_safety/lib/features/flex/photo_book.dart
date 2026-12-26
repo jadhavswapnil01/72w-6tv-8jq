@@ -178,9 +178,9 @@ class PhotoBook {
 /// Ties each photo to the place it was taken at: by what the camera wrote down, else by where the trip was at that minute.
 List<PhotoFacts> placed(List<PhotoFacts> photos, Telling t) {
   final halts = [
-    for (final h in t.halts)
+    for (final h in [...t.halts, ...t.passing])
       if (h.at != null) h,
-  ];
+  ]..sort((a, b) => a.at!.compareTo(b.at!));
   if (halts.isEmpty) return photos;
   final off = clocksOff(photos, halts);
   final out = <PhotoFacts>[];

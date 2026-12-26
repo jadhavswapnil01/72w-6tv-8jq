@@ -711,7 +711,11 @@ async def _trip_weather(ctx: Ctx) -> dict:
         if cold and warm:
             out.append({"town": name, "from": a.isoformat(), "to": b.isoformat(), "coldest_night_c": round(min(cold)), "warmest_day_c": round(max(warm)),
                         "rain_pct": max(wet or [0])})
-    return {"towns": out} if out else {"error": "Weather is not available right now."}
+    if not out:
+        return {"error": "Weather is not available right now."}
+    cold = min(out, key=lambda t: t["coldest_night_c"])
+    return {"coldest": f"{cold['town']}, {cold['coldest_night_c']} °C at night", "towns": out,
+            "note": "Name the coldest town with its night. What to pack is for the whole trip, not for one state or town."}
 
 
 async def t_weather(ctx: Ctx, place: Optional[str] = None, trip: bool = False) -> dict:

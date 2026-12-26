@@ -13,8 +13,10 @@ import 'money.dart' show rupees;
 import 'trip_api.dart';
 import 'trip_plan.dart';
 import 'trip_questions.dart';
+import 'trip_sections.dart' show dayMeant;
 import 'trip_towns.dart';
 import 'trip_widgets.dart';
+import 'trips_list.dart' show PastTripPage;
 
 /// [chosen] changes of [proposed] laid over [base], matched by item id. Works on a base that moved on
 /// since the proposal (another device saved): an update of an item that is gone is skipped.
@@ -160,18 +162,22 @@ class _TripPreviewScreenState extends State<TripPreviewScreen> {
       final plan = applyChanges(current.plan, _proposed, chosen);
       final saved = await api.save(plan, rev: current.plan.rev);
       if (!mounted) return;
-      final messenger = ScaffoldMessenger.maybeOf(context);
+      final messenger = ScaffoldMessenger.maybeOf(context), pages = Navigator.of(context, rootNavigator: true);
       Navigator.pop(context, PreviewKept(saved));
-      final n = chosen.length;
+      final n = chosen.length, over = _overOf(saved, chosen);
       messenger?.showSnackBar(
         SnackBar(
+          persist: false,
+          duration: over == null ? const Duration(seconds: 4) : const Duration(seconds: 8),
           content: Text(
             [
-              n == 1 ? '1 change kept' : '$n changes kept',
+              // What is long over is not on the page they come back to.
+              over != null ? 'Kept under your earlier trips' : (n == 1 ? '1 change kept' : '$n changes kept'),
               if (moved) 'added to the latest version of your trip',
               if (saved.missing.isNotEmpty) 'not on the map yet: ${saved.missing.join(', ')}',
             ].join(' · '),
           ),
+          action: over == null ? null : SnackBarAction(label: 'Open', onPressed: () => pages.push(MaterialPageRoute<bool>(builder: (_) => PastTripPage(trip: over)))),
         ),
       );
     } on TripConflict {
@@ -181,6 +187,13 @@ class _TripPreviewScreenState extends State<TripPreviewScreen> {
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+  }
+
+  /// The earlier trip all of it went to, if it did.
+  TripBrief? _overOf(TripView saved, List<TripChange> chosen) {
+    final ids = {for (final c in chosen) if (c.op != 'remove') c.id}, today = dayMeant(DateTime.now());
+    final t = saved.trips.where((t) => t.items.containsAll(ids)).firstOrNull;
+    return ids.isNotEmpty && (t?.to?.isBefore(today) ?? false) ? t : null;
   }
 
   void _snack(String t) => ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(t)));

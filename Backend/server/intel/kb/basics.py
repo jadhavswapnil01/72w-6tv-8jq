@@ -7,7 +7,7 @@ the file is made again and phones fetch it.
 """
 from __future__ import annotations
 
-EDITION = 1
+EDITION = 2
 
 NCDC = ("Health Ministry, snake bite guidelines", "https://ncdc.mohfw.gov.in/uploads/pdf/Standard-Treatment-Guidelines-for-Management-of-Snake-Bite.pdf")
 WHO = ("WHO, rabies", "https://www.who.int/news-room/fact-sheets/detail/rabies")
@@ -40,6 +40,7 @@ STATEMENTS: list[tuple[str, str, str, tuple[str, str]]] = [
     ("safety", "Lost passport", "If your passport is lost or stolen, go to the police first: you need their report for a new passport and for the exit visa; then call your embassy", UK),
     ("safety", "Lost phone", "A lost or stolen phone can be blocked at sancharsaathi.gov.in with the police report; block the SIM and UPI with your operator and bank as well",
      ("Sanchar Saathi", "https://www.sancharsaathi.gov.in")),
+    ("safety", "Lost wallet", "Wallet or purse lost or stolen: block the cards at once in your bank's app or by its helpline, then report it at any police station; UPI on your phone goes on working", OWN),
     ("safety", "Theft", "Something was stolen: any police station in India has to take your complaint, wherever it happened (Zero FIR); ask for a copy, insurers want it", OWN),
     ("safety", "Accident", "After a road accident call 112, do not move somebody badly hurt unless they are in danger, and stay until the police say you may go", UK),
     ("safety", "Being followed", "Somebody follows or bothers you: go where people are, into a shop, a hotel or a police station, call somebody and stay on the phone; in danger "
@@ -106,7 +107,7 @@ STATEMENTS: list[tuple[str, str, str, tuple[str, str]]] = [
     ("getting_around", "Cancelling a train ticket", "Cancelling a confirmed train ticket costs a small fee until 72 hours before, 25% until 24 hours, 50% until 8 hours, and after that all of it", REFUNDS),
     ("getting_around", "Late train", "If a train is more than three hours late and you do not travel, the full fare is refunded", RAIL),
     ("getting_around", "Changing the boarding station", "The boarding station of a reserved train ticket can be changed online until shortly before departure", REFUNDS),
-    ("getting_around", "Missed train", "Missed a train: the ticket is not valid on another reserved one; ask at the counter for the next train, or take a bus", RAIL),
+    ("getting_around", "Missed train", "Missed a train: nothing comes back for a confirmed ticket, and it is not valid on another reserved train; buy an unreserved ticket for the next one at the counter, or take a bus", REFUNDS),
     ("getting_around", "Railway helpline", "On a train or station call 139 for help, safety, a complaint, or something left behind", RAIL),
     ("getting_around", "ID on the train", "On a train one of the travellers on the ticket must show an original photo ID, or one in DigiLocker", RAIL),
     ("getting_around", "Sleeping on the train", "On trains the middle berth may be opened from 10 pm to 6 am; in those hours others must let you sleep", RAIL),
@@ -164,7 +165,8 @@ ASKED: dict[str, tuple[str, ...]] = {
     "Online fraud": ("I was cheated online", "money deducted by a scam call", "UPI fraud kaha complaint kare", "ऑनलाइन धोखा हो गया"),
     "Lost passport": ("I lost my passport", "passport kho gaya", "my passport was stolen"),
     "Lost phone": ("my phone was stolen", "I lost my phone", "phone kho gaya kya karu", "फ़ोन चोरी हो गया"),
-    "Theft": ("my bag was stolen", "how do I file a police complaint", "FIR kaise kare", "I was robbed"),
+    "Lost wallet": ("my wallet was stolen", "I lost my purse", "wallet chori ho gaya kya karu", "my cards were stolen", "पर्स चोरी हो गया"),
+    "Theft": ("my bag was stolen", "saman chori ho gaya", "how do I file a police complaint", "FIR kaise kare", "I was robbed"),
     "Being followed": ("a man is following me", "somebody is harassing me", "I feel unsafe here", "koi mera peecha kar raha hai", "ladka pareshan kar raha hai", "कोई मेरा पीछा कर रहा है"),
     "Accident": ("we had a road accident", "accident ho gaya kya kare", "a car hit us", "we fell off the scooter"),
     "Snake bite": ("snake bite first aid", "a snake has bitten me", "saanp ne kaata", "साँप ने काट लिया"),

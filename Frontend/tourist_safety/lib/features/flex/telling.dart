@@ -50,6 +50,7 @@ class Telling {
     this.from,
     this.until,
     this.halts = const [],
+    this.passing = const [],
     this.rides = const [],
     this.nights = 0,
     this.words = '',
@@ -63,10 +64,15 @@ class Telling {
           // A town stands for itself only where nothing in it is told.
           if (!i.isTown || !items.any((o) => o.isSight && plainName(o.place?.city) == plainName(i.place?.city ?? i.place?.name))) i,
     ]..sort((a, b) => (_at(a) ?? DateTime(2100)).compareTo(_at(b) ?? DateTime(2100)));
-    final halts = <Halt>[], rides = <Ride>[];
+    final halts = <Halt>[], passing = <Halt>[], rides = <Ride>[];
+    // Nobody shows the bus stand of a town in which there was something to see.
+    bool passed(TripItem i) => _stand.hasMatch(i.place?.name ?? i.label) || (i.place?.category?.contains(_stand) ?? false);
+    final shown = {for (final i in been) if (i.isSight && !passed(i)) plainName(i.place?.city)};
     TravelMode? by;
     for (final i in been) {
       switch (i.kind) {
+        case ItemKind.visit when passed(i) && i.place?.city != null && shown.contains(plainName(i.place?.city)):
+          passing.add(Halt(i.place!.name, town: i.place!.city, lat: i.place!.lat, lng: i.place!.lng, at: _at(i), until: tripTime(i.actualEnd ?? i.end)));
         case ItemKind.visit:
           final p = i.place;
           halts.add(
@@ -118,6 +124,7 @@ class Telling {
       from: days.firstOrNull,
       until: days.lastOrNull,
       halts: halts,
+      passing: passing,
       rides: rides,
       nights: nights,
     );
@@ -150,11 +157,17 @@ class Telling {
   final String? trip;
   final DateTime? from, until;
   final List<Halt> halts;
+
+  /// Where they only came through. Never told; a photo knows its town by them.
+  final List<Halt> passing;
   final List<Ride> rides;
   final int nights;
 
   /// A line in their own words.
   final String words;
+
+  /// It is called after its towns, not as they named it.
+  bool get plain => title == _joined(towns);
 
   Telling copyWith({String? title, String? words}) => Telling(
     title: title ?? this.title,
@@ -162,10 +175,13 @@ class Telling {
     from: from,
     until: until,
     halts: halts,
+    passing: passing,
     rides: rides,
     nights: nights,
     words: words ?? this.words,
   );
+
+  static final _stand = RegExp(r'\b(bus ?(stand|station|stop|depot|terminus|terminal)|airport|metro station|taxi stand|auto stand)\b', caseSensitive: false);
 
   static DateTime? _at(TripItem i) => tripTime(i.actualStart ?? i.start);
 

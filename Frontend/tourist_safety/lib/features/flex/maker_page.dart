@@ -60,10 +60,16 @@ class _MakerPageState extends State<MakerPage> with TickerProviderStateMixin {
   /// How far a file is, from 0 to 1; null when none is made.
   double? _making;
   bool _stop = false, _changedOne = false;
+
+  /// Takes the hint away again: it lies on their picture.
+  Timer? _hint;
   Duration? _takes;
 
   /// What was made last and of which scene, so that "Save" after "Share" is there at once.
   (Scene, String)? _made;
+
+  /// What is in the gallery already: a second tap makes no second copy.
+  final _kept = <String>{};
 
   Template get _t => _m.offered[_at.clamp(0, _m.offered.length - 1)];
 
@@ -113,7 +119,8 @@ class _MakerPageState extends State<MakerPage> with TickerProviderStateMixin {
   void _onClock(AnimationStatus s) {
     if (s != AnimationStatus.completed || !mounted) return;
     _hush();
-    setState(() {});
+    // Back to the picture that shows what it is about, not its closing words behind a play button.
+    setState(_clock.reset);
   }
 
   @override
@@ -125,6 +132,7 @@ class _MakerPageState extends State<MakerPage> with TickerProviderStateMixin {
   @override
   void dispose() {
     _stop = true;
+    _hint?.cancel();
     _letGo(_m);
     _pages.dispose();
     _clock.dispose();
@@ -174,7 +182,10 @@ class _MakerPageState extends State<MakerPage> with TickerProviderStateMixin {
     unawaited(HapticFeedback.selectionClick());
     _hush();
     _clock.reset();
-    setState(() => _at = i);
+    setState(() {
+      _at = i;
+      if (_hint != null) _changedOne = true;
+    });
     _showOnce();
   }
 
@@ -298,10 +309,13 @@ class _MakerPageState extends State<MakerPage> with TickerProviderStateMixin {
   Future<void> _save() async {
     final t = _t, path = await _make();
     if (path == null || !mounted) return;
+    void there(String say) => AppFeedback.show(context, say, kind: FeedbackKind.success, duration: const Duration(seconds: 4));
+    if (_kept.contains(path)) return there('It is in your gallery already, folder Saarthi');
     try {
       if (await Media.keep(path, p.basename(path), _mime(path))) {
+        _kept.add(path);
         unawaited(_m.went([t]));
-        if (mounted) AppFeedback.show(context, 'Saved in your gallery, folder Saarthi', kind: FeedbackKind.success);
+        if (mounted) there('Saved in your gallery, folder Saarthi');
         return;
       }
       await SharePlus.instance.share(ShareParams(files: [XFile(path, mimeType: _mime(path))]));
@@ -611,6 +625,7 @@ class _MakerPageState extends State<MakerPage> with TickerProviderStateMixin {
       ),
       _ => null,
     };
+    if (say?.$1 == Iconsax.finger_cricle) _hint ??= Timer(const Duration(seconds: 4), () => mounted ? setState(() => _changedOne = true) : null);
     return StatePill(say);
   }
 

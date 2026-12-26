@@ -8,6 +8,7 @@ and each one must cite the facts it rests on, so a tip never comes from the mode
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -24,7 +25,7 @@ from ..common import cache
 from ..models import City, Fact, Place
 from ..rail.rules import chart_times
 from .plan import (MODES, OWN, SPEED, Item, Plan, arrives, at, day_of, gap_hours, has_time, when_text)
-from .split import split
+from .split import ends, split
 from .towns import open_nights, sleeps
 
 logger = logging.getLogger(__name__)
@@ -132,11 +133,11 @@ def _clock_at(t: datetime) -> str:
     return t.strftime("%I:%M %p").lstrip("0").lower()
 
 
-def _nights(items: list[Item]) -> list[dict]:
-    """Nights in the middle of the trip with no stay and not spent on the way."""
+def _nights(items: list[Item], since: Optional[date] = None) -> list[dict]:
+    """Nights in the middle of the trip with no stay and not spent on the way. [since]: from this night on; nobody books last week's bed."""
     if not any(it.kind != "travel" for it in items):
         return []
-    gaps = [(night, *where) for night in open_nights(items) if (where := sleeps(items, night))]
+    gaps = [(night, *where) for night in open_nights(items) if (since is None or night >= since) and (where := sleeps(items, night))]
     out, i = [], 0
     while i < len(gaps):
         j = i
@@ -251,12 +252,29 @@ async def _zones(s: AsyncSession, items: list[Item], now: datetime) -> list[dict
     return out
 
 
+def _wall(now: Optional[datetime] = None) -> datetime:
+    return (now or datetime.now(timezone.utc)).astimezone(IST).replace(tzinfo=None)
+
+
+def _behind(plan: Plan, now: datetime) -> set[str]:
+    """What is over: no hint helps there any more."""
+    return {it.id for it in plan.items if (t := ends(it)) and t <= now}
+
+
+def _living(plan: Plan, now: datetime) -> Plan:
+    """Without the trips that are over. Of the one they are on all stays, so what was said about it stays too."""
+    return Plan(items=[it for t in split(plan, now) if t.state(now) != "over" for it in t.items])
+
+
 async def checks(s: AsyncSession, plan: Plan, now: Optional[datetime] = None) -> list[dict]:
     now = now or datetime.now(timezone.utc)
-    items = plan.items
-    out = _backwards(items) + _clashes(items) + _night_arrivals(items) + _tickets(items) + _unplaced(items)
-    for t in split(plan, now.astimezone(IST).replace(tzinfo=None)):               # between two trips they are at home
-        out += _connections(t.items) + _nights(t.items)
+    wall = _wall(now)
+    behind = _behind(plan, wall)
+    items = [it for it in plan.items if it.id not in behind]
+    out = _backwards(plan.items) + _clashes(items) + _night_arrivals(items) + _tickets(items) + _unplaced(items)
+    for t in split(plan, wall):                                                   # between two trips they are at home
+        out += [x for x in _connections(t.items) if x["item"] not in behind]
+        out += _nights(t.items, (wall - timedelta(hours=4)).date())
     try:
         out += await _closures(s, items, now.astimezone(IST).date())
         out += await _zones(s, items, now)
@@ -419,14 +437,17 @@ def _marks(plan: Plan) -> dict[str, str]:
 
 
 def _held(kept: Optional[dict], plan: Plan) -> tuple[list[dict], set[str]]:
-    """The tips that still hold, and the parts of the trip nothing has been looked up for yet."""
-    now, before = _marks(plan), (kept or {}).get("marks") or {}
+    """The tips that still hold, and the parts of the trip ahead nothing has been looked up for yet."""
+    now, before, behind = _marks(plan), (kept or {}).get("marks") or {}, _behind(plan, _wall())
     same = {k for k, v in now.items() if before.get(k) == v}
-    return [t for t in (kept or {}).get("tips") or [] if t.get("item") in same], set(now) - same
+    return [t for t in (kept or {}).get("tips") or [] if t.get("item") in same - behind], set(now) - same - behind
 
 
 async def ready_tips(plan: Plan, uid: Optional[str]) -> tuple[list[dict], bool]:
     """(the tips there are for [plan], whether that is all of them)."""
+    plan = _living(plan, _wall())
+    if not plan.items:
+        return [], True
     hit = await cache.get_json(cache.key("triptips", plan_hash(plan)))
     if hit is not None:
         return hit, True
@@ -441,6 +462,9 @@ async def forget_tips(uid: str) -> None:
 
 async def make_tips(s: AsyncSession, plan: Plan, found: list[dict], uid: Optional[str]) -> list[dict]:
     """The tips for [plan]: what [uid] was told and still holds, and new ones for what is new."""
+    plan = _living(plan, _wall())
+    if not plan.items:
+        return []
     kept = await cache.get_json(cache.key("triptips:kept", uid)) if uid else None
     held, new = _held(kept, plan)
     fresh = [t for t in await tips(s, plan, found) if t["item"] in new] if new else []
@@ -452,10 +476,32 @@ async def make_tips(s: AsyncSession, plan: Plan, found: list[dict], uid: Optiona
     return out
 
 
-async def advise(s: AsyncSession, plan: Plan, with_tips: bool = True) -> dict:
-    """{suggestions: [...], tips_pending} for [plan]; tips are cached for a day by the plan's content."""
-    found = await checks(s, plan)
-    if not with_tips:
-        return {"suggestions": found, "tips_pending": False}
-    hit = await cache.get_json(cache.key("triptips", plan_hash(plan)))
-    return {"suggestions": found + (hit if hit is not None else await make_tips(s, plan, found, None)), "tips_pending": False}
+async def advise(s: AsyncSession, plan: Plan, about: set[str], wait_s: float = 6.0) -> list[dict]:
+    """The hints for a proposal: only what has to do with the things [about] and the days they are on; the rest of the trip was there before.
+    Somebody looks at a bar meanwhile, so tips that take longer than [wait_s] are left for the Trip page."""
+    days = {d for it in plan.items if it.id in about and not it.town for d in (day_of(it.start), day_of(it.end)) if d}
+    near = [it for it in plan.items if it.id in about or not it.town and days & {day_of(it.start), day_of(it.end)}]
+    ids = {it.id for it in near}
+
+    def meant(x: dict) -> bool:
+        do = x.get("action") or {}
+        night = do.get("kind") == "add_stay" and any(do["start"] <= d.isoformat() < do["end"] for d in days)
+        return night if do.get("kind") == "add_stay" else x["item"] in ids
+
+    found = [x for x in await checks(s, plan) if meant(x)]
+
+    async def look() -> list[dict]:
+        from .. import db
+        async with db.session() as own:
+            return await make_tips(own, Plan(items=near), found, None)
+
+    task = asyncio.create_task(look())
+    done, _ = await asyncio.wait({task}, timeout=wait_s)
+    if not done:
+        task.cancel()
+        return found
+    try:
+        return found + task.result()
+    except Exception as exc:  # noqa: BLE001 - a proposal stands without them
+        logger.info("trip tips: %s", type(exc).__name__)
+        return found

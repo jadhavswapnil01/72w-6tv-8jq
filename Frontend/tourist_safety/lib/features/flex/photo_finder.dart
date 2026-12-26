@@ -1,6 +1,8 @@
 // lib/features/flex/photo_finder.dart
 //
 // The right photo for every place of a template, out of what the photo book knows.
+import 'dart:math' as math;
+
 import 'photo_facts.dart';
 import 'photo_score.dart';
 import 'telling.dart';
@@ -94,15 +96,18 @@ List<Pick?> choose(
         return rank(slots[a]).compareTo(rank(slots[b]));
       });
   final seenAt = <String?, int>{};
+  // One plate tells that they ate well; the third is a menu.
+  var tables = [for (final p in keep.values) if (atTable(p) > 0.5) p].length;
   for (final i in order) {
     final slot = slots[i], found = <(double, PhotoFacts)>[];
     for (final p in from) {
       if (gone.contains(p.id) || (slot.least > 0 && quality(p) < slot.least)) continue;
-      final show = shows(p, slot.role);
+      final show = answers(p, slot);
       if (show < (slot.optional ? 0.3 : 0.12) && slot.role != Role.any) continue;
       // The same motif again has to be clearly better than something new.
       final again = (((shown[p.id] ?? 0) - 0.78) / 0.15).clamp(0.0, 1.0) * 0.25;
-      found.add((fits(p, slot) - (seenAt[p.item] ?? 0) * 0.06 - again + (lean?.call(p) ?? 0), p));
+      final plates = slot.role == Role.food ? 0.0 : math.min(tables, 3) * 0.12 * atTable(p);
+      found.add((fits(p, slot) - (seenAt[p.item] ?? 0) * 0.06 - again - plates + (lean?.call(p) ?? 0), p));
     }
     if (found.isEmpty) continue;
     found.sort((a, b) => b.$1.compareTo(a.$1));
@@ -113,6 +118,7 @@ List<Pick?> choose(
     out[i] = Pick(p, {...why}.toList());
     take(p);
     seenAt[p.item] = (seenAt[p.item] ?? 0) + 1;
+    if (atTable(p) > 0.5) tables++;
   }
   if (inOrder && keep.isEmpty && out.length > 1) {
     // A film goes through the trip as it was; the first picture stays, because it carries the name.
@@ -130,4 +136,8 @@ List<Role> missing(List<Slot> slots, List<Pick?> picks) => [
     if (picks[i] == null && !s.optional) s.role,
 ];
 
-String captionOf(PhotoFacts p, Telling t) => t.halts.where((h) => h.item == p.item).firstOrNull?.name ?? p.town ?? '';
+/// What stands below a photo. A meal is not the sight they were at by the clock: it gets the town, unless the camera wrote down the place.
+String captionOf(PhotoFacts p, Telling t) {
+  final sight = t.halts.where((h) => h.item == p.item).firstOrNull?.name;
+  return (p.placeBy != PlaceBy.measured && atTable(p) > 0.5 ? p.town ?? sight : sight ?? p.town) ?? '';
+}

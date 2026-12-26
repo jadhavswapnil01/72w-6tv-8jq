@@ -118,6 +118,12 @@ double quality(PhotoFacts p, [List<String>? why]) {
   return q.clamp(0.0, 1.0);
 }
 
+/// How much it is a picture of a meal, from 0 to 1.
+double atTable(PhotoFacts p) {
+  final k = p.seen?.kinds;
+  return k != null ? math.max(k[Kind.food] ?? 0, k[Kind.drink] ?? 0) : _most(p.seen?.labels, _dishes);
+}
+
 /// How much it shows what the place asks for, from 0 (something else) over 0.5 (cannot tell) to 1.
 double shows(PhotoFacts p, Role role) {
   final s = p.seen, l = s?.labels, faces = s?.faces, k = s?.kinds;
@@ -140,8 +146,9 @@ double shows(PhotoFacts p, Role role) {
     case Role.person:
       // From behind or far away.
       if (big == 0) return k != null ? _of(k, role) * 0.5 : math.max(l['Person'] ?? 0, l['Crowd'] ?? 0) * 0.45;
-      // Someone in a place, not only a face.
-      return (0.72 + 0.28 * (1 - _ramp((face - 0.24).abs(), 0.05, 0.45))).clamp(0.0, 1.0);
+      // Someone in a place, not only a face; best where there is something to see, least at a table.
+      final sight = k != null ? _of(k, Role.wide).clamp(0.0, 1.0) : math.max(_most(l, _views), _most(l, _built)), table = atTable(p);
+      return (0.62 + 0.24 * (1 - _ramp((face - 0.24).abs(), 0.05, 0.45)) + 0.14 * sight - 0.4 * _ramp(table, 0.25, 0.7)).clamp(0.0, 1.0);
     case Role.food:
       return ((k != null ? _of(k, role) : _most(l, _dishes) * 1.05) - _ramp(face, 0.1, 0.3) * 0.6).clamp(0.0, 1.0);
     case Role.road:
@@ -156,17 +163,27 @@ double shows(PhotoFacts p, Role role) {
   }
 }
 
+double _landmark(PhotoFacts p) {
+  final k = p.seen?.kinds;
+  return k == null ? 0 : ((k[Kind.monument] ?? 0) + (k[Kind.temple] ?? 0) + (k[Kind.waterfall] ?? 0)).clamp(0.0, 1.0);
+}
+
+/// The same for a place that also takes something else.
+double answers(PhotoFacts p, Slot slot) =>
+    slot.or == null ? shows(p, slot.role) : math.max(shows(p, slot.role), shows(p, slot.or!) * 0.9);
+
 /// How much of it is left in a place of [shape] when its edges are cut.
 double kept(PhotoFacts p, double shape) => math.min(p.shape, shape) / math.max(p.shape, shape);
 
 /// Everything together.
 double fits(PhotoFacts p, Slot slot, [List<String>? why]) {
-  final show = shows(p, slot.role), room = kept(p, slot.shape);
-  if (slot.role != Role.any && show > 0.7) why?.add(slot.role.label);
+  final show = answers(p, slot), room = kept(p, slot.shape);
+  if (slot.role != Role.any && show > 0.7) why?.add(shows(p, slot.role) >= show ? slot.role.label : slot.or!.label);
   if (slot.item != null && slot.item == p.item) why?.add('Taken there');
   return quality(p, why) * 0.45 +
       show * 0.34 +
       _ramp(room, 0.3, 0.85) * 0.13 +
-      (slot.item != null && slot.item == p.item ? 0.3 : 0) -
+      (slot.item != null && slot.item == p.item ? 0.3 : 0) +
+      (slot.sight ? 0.14 * _landmark(p) : 0) -
       math.min(p.used, 4) * 0.03;
 }

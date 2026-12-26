@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 /// A piece of an answer that starts with this takes the place of everything written so far. The server shows an answer
 /// while it is being written; when its last check changes something, it sends the whole text again (`replace`). It travels
 /// inside the stream of words, so it can never overtake them.
@@ -18,7 +20,7 @@ int sameStart(String was, String now) {
 
 /// Drops `<think>...</think>` blocks from a token stream (Qwen3 and DeepSeek R1
 /// GGUF builds write their reasoning inline), even when a tag is split across
-/// tokens, and trims the blank lines that follow one.
+/// tokens, and trims the blank lines that follow one. A closing tag that was never opened becomes a new paragraph.
 Stream<String> withoutThinking(Stream<String> tokens) async* {
   const open = '<think>', close = '</think>';
   var pending = '';
@@ -48,14 +50,20 @@ Stream<String> withoutThinking(Stream<String> tokens) async* {
         atStart = true;
         continue;
       }
-      final start = pending.indexOf(open);
+      final start = pending.indexOf(open), stray = pending.indexOf(close);
+      if (stray >= 0 && (start < 0 || stray < start)) {
+        if (take(pending.substring(0, stray).trimRight()) case final out?) yield out;
+        final rest = pending.substring(stray + close.length).trimLeft();
+        pending = atStart || rest.isEmpty ? rest : '\n\n$rest';
+        continue;
+      }
       if (start >= 0) {
         if (take(pending.substring(0, start)) case final out?) yield out;
         pending = pending.substring(start + open.length);
         thinking = true;
         continue;
       }
-      final keep = _partialTagAtEnd(pending, open);
+      final keep = math.max(_partialTagAtEnd(pending, open), _partialTagAtEnd(pending, close));
       if (take(pending.substring(0, pending.length - keep)) case final out?)
         yield out;
       pending = pending.substring(pending.length - keep);

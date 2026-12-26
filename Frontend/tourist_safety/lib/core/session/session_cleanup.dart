@@ -21,6 +21,7 @@ import '../../features/me/me_store.dart';
 import '../../features/mesh/mesh_keys_sync.dart';
 import '../../features/people/group_photos.dart';
 import '../../features/people/person_photos.dart';
+import '../../features/trips/trip_import_screen.dart';
 import '../../main_screen.dart';
 import '../../services/database_service.dart';
 import '../../services/pending_ops_service.dart';
@@ -76,6 +77,7 @@ abstract final class SessionCleanup {
     ChatSections.unread.value = 0;
     ChatSections.current.value = ChatSection.messages;
     ChatScreen.forgetDrafts();
+    TripImportScreen.forget();
     MainShell.currentTab.value = ShellTabs.home;
     MainShell.isNavBarVisible.value = true;
   }

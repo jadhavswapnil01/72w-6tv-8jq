@@ -16,6 +16,11 @@ void main() {
     expect(await run(['<think>still deciding']), '');
   });
 
+  test('a closing tag that was never opened becomes a new paragraph', () async {
+    expect(await run(['It is 30 INR.</th', 'ink>Autos cost', ' 30.']), 'It is 30 INR.\n\nAutos cost 30.');
+    expect(await run(['</think>', '\n\nTake the metro.']), 'Take the metro.');
+  });
+
   test('a less-than sign that is not a tag stays', () async {
     expect(await run(['Costs < 50', ' rupees <b>.']), 'Costs < 50 rupees <b>.');
   });

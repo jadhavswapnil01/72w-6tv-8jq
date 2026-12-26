@@ -35,7 +35,8 @@ class BookDay {
 
 DateTime _dayOf(DateTime t) => DateTime(t.year, t.month, t.day);
 
-List<BookDay> bookDays(Telling t) {
+/// [taken]: the days of their photos. One of the trip without a sight or a journey still has its page when they took photos that day.
+List<BookDay> bookDays(Telling t, {Iterable<DateTime> taken = const []}) {
   final halts = <DateTime?, List<Halt>>{}, rides = <DateTime?, List<Ride>>{};
   for (final h in t.halts) {
     halts.putIfAbsent(h.at == null ? null : _dayOf(h.at!), () => []).add(h);
@@ -43,14 +44,25 @@ List<BookDay> bookDays(Telling t) {
   for (final r in t.rides) {
     if (r.start case final s?) rides.putIfAbsent(_dayOf(s), () => []).add(r);
   }
-  final days = {...halts.keys, ...rides.keys}.nonNulls.toList()..sort(), first = days.firstOrNull;
+  final told = {...halts.keys, ...rides.keys}.nonNulls.toList()..sort();
+  final from = t.from == null ? told.firstOrNull : _dayOf(t.from!), until = t.until == null ? told.lastOrNull : _dayOf(t.until!);
+  final days = {
+    ...told,
+    if (from != null && until != null)
+      for (final d in taken)
+        if (!d.isBefore(from) && !d.isAfter(until)) d,
+  }.toList()..sort();
+  final first = days.firstOrNull;
   return [
     for (final d in [...days, if (halts.containsKey(null)) null])
       BookDay(
         d,
         d == null ? 0 : daysBetween(first!, d) + 1,
         Telling(
-          title: _nameOf(halts[d] ?? const [], rides[d] ?? const []) ?? (d == null ? 'Also seen' : t.title),
+          title:
+              _nameOf(halts[d] ?? const [], rides[d] ?? const []) ??
+              _nameOf([for (final h in t.passing) if (d != null && h.at != null && _dayOf(h.at!) == d) h], const []) ??
+              (d == null ? 'Also seen' : (told.contains(d) ? t.title : 'Along the way')),
           trip: t.trip,
           from: d,
           until: d,
@@ -72,14 +84,15 @@ String? _nameOf(List<Halt> halts, List<Ride> rides) {
   };
 }
 
-/// Whether a photo was taken on a day; the hours after midnight belong to the evening before.
-bool _on(PhotoFacts p, DateTime day) => _dayOf(p.at.subtract(const Duration(hours: 4))) == day;
+/// The day a photo was taken on; the hours after midnight belong to the evening before.
+DateTime _takenOn(PhotoFacts p) => _dayOf(p.at.subtract(const Duration(hours: 4)));
+bool _on(PhotoFacts p, DateTime day) => _takenOn(p) == day;
 
 /// All pages, by what is known of the photos so far.
 List<Template> bookPages(Maker m) {
-  final t = m.telling, days = bookDays(t);
+  final t = m.telling, taken = {for (final p in mayUse([...m.photos.where(m.may)])) _takenOn(p)}, days = bookDays(t, taken: taken);
   return [
-    Template(id: 'cover', name: 'Cover', icon: Iconsax.book_1, looks: _looks, slots: (_, _) => const [Slot(Role.wide, 0.95)], build: _cover),
+    Template(id: 'cover', name: 'Cover', icon: Iconsax.book_1, looks: _looks, slots: (_, _) => const [Slot(Role.wide, 0.95, sight: true)], build: _cover),
     if (MapWay.of(t).drawn)
       Template(
         id: 'way',

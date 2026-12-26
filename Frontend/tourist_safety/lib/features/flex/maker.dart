@@ -707,6 +707,7 @@ class Maker extends ChangeNotifier {
                 focus: p.photo.focus,
                 caption: captionOf(p.photo, _telling),
                 item: p.photo.item ?? slots[k].item,
+                town: p.photo.town,
                 shape: p.photo.shape,
               ),
         ],

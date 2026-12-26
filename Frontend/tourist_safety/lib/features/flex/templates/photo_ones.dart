@@ -399,7 +399,8 @@ Scene _postcard(Sheet s) {
       s.picture(0, Rect.fromLTWH(26, 26, front.width - 52, front.height - 52), motions: const [Motion.drop(0)]),
       s.text('Greetings from', hand(74, Colors.white), Rect.fromLTWH(64, front.height - 268, 700, 80), motions: const [Motion.appear(0.7)]),
       s.text(
-        (t.towns.length == 1 ? t.towns.first : t.title).toUpperCase(),
+        // From one place, as on a real one: where the picture was taken.
+        (t.towns.length == 1 ? t.towns.first : (t.plain ? s.photo(0)?.town : null) ?? t.title).toUpperCase(),
         poster(170, Colors.white, spacing: 2),
         Rect.fromLTWH(62, front.height - 200, front.width - 130, 160),
         motions: const [Motion.rise(0.9)],
@@ -571,7 +572,7 @@ final photoOnes = <Template>[
         wash: greys,
       ),
     ],
-    slots: (t, s) => [Slot(Role.person, s.size.aspectRatio)],
+    slots: (t, s) => [Slot(Role.person, s.size.aspectRatio, or: Role.wide)],
     build: _cover,
   ),
   Template(

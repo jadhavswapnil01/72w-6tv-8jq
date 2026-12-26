@@ -45,7 +45,8 @@ internal class MediaChannel(private val context: Context, messenger: BinaryMesse
         fun long(name: String) = call.argument<Number>(name)!!.toLong()
         fun int(name: String) = call.argument<Number>(name)!!.toInt()
         fun text(name: String) = call.argument<String>(name)!!
-        val film = call.argument<Boolean>("film") == true
+        // Not call.argument: that throws where a call carries one bare value, as the frames of a film do.
+        val film = (call.arguments as? Map<*, *>)?.get("film") == true
         return when (call.method) {
             "access" -> PhotoShelf.access(context)
             "there" -> MediaOut.there(context, call.argument<List<String>>("apps")!!)

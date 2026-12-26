@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..common import cache
 from ..flex import wish
 from ..llm import LLMError
-from ..kb import prefetch
+from ..kb import everywhere, prefetch
 from ..llm.run import generate, image_part, quota_hit, run_text
 from ..me import keep as me_keep
 from ..me import likes
@@ -761,6 +761,7 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
         if window or not begun else ""
     said = [("assistant" if c["role"] == "model" else "user", p["text"]) for c in contents for p in c["parts"] if "text" in p]
     moment = prompt.moment_text(ctx, plan, city_hint)
+    checked = asyncio.create_task(everywhere.told("" if talk else message))        # beside the first look, so it costs no time
     kept = None if sure or ctx.can_locate else await _kept_look(user_id, conv, message)
     look = sure or kept or await route.look(message, moment=moment, before=said, reply=reply)
     asks = take_up(ctx, message, look, reply, said)
@@ -784,7 +785,9 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
         look.depth = route.step(depth or look.depth, "more")
         look.lane = route.lane_of(look)
     trace.step("look", look.model_dump())
-    facts = prompt.facts(ctx, look, mem=mem, city_hint=city_hint, plan=plan, earlier=earlier)
+    basics = [] if look.talk else await checked or await everywhere.told(ctx.in_english)
+    trace.step("basics", basics)
+    facts = prompt.facts(ctx, look, mem=mem, city_hint=city_hint, plan=plan, earlier=earlier, everywhere=basics)
     drawn = day_plan.is_drawn(ctx, look, asks)
     if drawn and look.lane == "best" and not look.hard:
         look.lane = "smart"                          # the plan is worked out already: what is left are a few sentences

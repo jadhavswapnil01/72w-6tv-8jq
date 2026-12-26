@@ -1231,7 +1231,13 @@ a word of the question the statements never mention. "The guide does not say thi
 **What holds everywhere.** About a hundred statements for travelling in India (health, first aid, water, money, manners, trains,
 rules, helplines), each checked by hand against its source, come as a guide of their own (`kb/basics.py`, city number 0). They are
 filed under the questions people ask, may answer beside any town, and only when they fit well. What changes by the hour (scores,
-running trains) says that it needs internet. First aid also stands under the answer that shows 112.
+running trains) says that it needs internet. First aid also stands under the answer that shows 112. With internet the chat gets the same
+statements (`kb/everywhere.py`): found beside the first look at a message, at most three, only sure ones. Before, the phone knew that
+nothing comes back for a missed train and the server's model guessed.
+
+**Help in a town ahead.** "ATM near the railway station of Jaipur" is answered from the guide of that town: its services, counted from
+the place they name (a sight, the station, the bus stand) or from its middle. The guides hold no places to stay: then the phone says
+so in one line, with what is booked there.
 
 **When it is sure.** Asked through the phone's own code, standing in one of the towns and with no trip: 119 questions in English,
 Hinglish, Hindi and Marathi the rules were made with, then 40 new ones read by hand. A statement can be about the right place and
@@ -1305,5 +1311,11 @@ the app chooses by what was measured and not by what a name promises.
 - **Languages.** Asked in Hindi, Hinglish or Marathi with the right statements before them, the models below two billion wrote wrong
   prices and hours when they answered in that language, and right ones in English (9 to 11 of 12). So they answer in English there. The
   smallest does not understand such questions and is not asked. The phone's own words, dangers and phrases stay in the language asked.
+  Gemma 4 E2B got 12 of 12 in either way, so it answers in the language of the question.
+- **Photos.** Eighteen questions about free pictures and drawn signs: nine to read (a sign, a ticket board, a menu, a timetable, temple
+  rules, a milestone), nine to see. SmolVLM2 500M (363 MB) read 6 and saw 7, and said "Yes, you can take photos inside" to a board that
+  forbids it: left out. **Qwen3.5 0.8B with eyes** (1.3 GB) got 9 and 9, **MiniCPM 1B with eyes** (1.7 GB) 8 and 9, Gemma 4 E2B 9 and 8.
+  So there is a model that looks at photos for phones on which Gemma 4 does not fit. A small one is told less: with the long instructions
+  it added lists nobody asked for.
 - **Licences.** Apache 2.0, and the LFM Open License (free below ten million dollars of yearly revenue). The app points to the makers'
   files and hands out none itself.
