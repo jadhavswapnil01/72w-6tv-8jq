@@ -79,7 +79,7 @@ bool numbersFrom(String sentence, String notes) {
 final _stuck = RegExp(r'(\S{2,24}?[\s\-,/]*)\1{4,}$');
 
 /// Words of a question that ask and do not name what it is about.
-const _asking = {
+const asking = {
   'about', 'after', 'again', 'all', 'allowed', 'also', 'always', 'and', 'any', 'are', 'around', 'away', 'back', 'before', 'best', 'big', 'bring', 'but', //
   'can', 'carry', 'charge', 'charges', 'cheap', 'cheapest', 'check', 'close', 'closed', 'come', 'comes', 'coming', 'cost', 'costs', 'could', 'day', 'days',
   'did', 'distance', 'does', 'doing', 'done', 'down', 'during', 'each', 'easily', 'enough', 'entry', 'every', 'exist', 'famous', 'far', 'fee', 'fees', 'find',
@@ -99,7 +99,7 @@ Set<String> notInNotes(String question, String notes) {
   final have = {for (final m in _latin.allMatches(notes.toLowerCase().replaceAll('-', ''))) m[0]!};
   return {
     for (final m in _latin.allMatches(question.toLowerCase().replaceAll('-', '')))
-      if (m[0] case final w? when w.length > 2 && !_asking.contains(w) && !have.any((h) => h.startsWith(w.substring(0, w.length.clamp(0, 4))))) w,
+      if (m[0] case final w? when w.length > 2 && !asking.contains(w) && !have.any((h) => h.startsWith(w.substring(0, w.length.clamp(0, 4))))) w,
   };
 }
 
@@ -128,6 +128,9 @@ String namesFrom(String sentence, String known) {
   return '';
 }
 
+/// "Udaipur?", "These two fit your budget:": says something only together with what follows.
+final _leadsOn = RegExp(r'[:?][*_\s]*$');
+
 /// The answer sentence by sentence, without those that hold a number the [notes] do not or claim something about what they never mention
 /// ([strange], from [notInNotes]). What was shown never changes, so a sentence waits until it is whole; at the speed this is used for that is
 /// the blink of an eye.
@@ -142,7 +145,14 @@ Stream<String> onlyFromNotes(Stream<String> pieces, String notes, {Set<String> s
     return said.isEmpty ? null : said;
   }
 
-  var held = '';
+  var held = '', waiting = '';
+  // One that only leads on waits for the next; when all behind it is left out, it is too.
+  String? whole(String s) {
+    final all = '$waiting$s';
+    waiting = _leadsOn.hasMatch(s) ? all : '';
+    return waiting.isEmpty ? all : null;
+  }
+
   final end = RegExp(r'(?<=[.!?।])\s+(?=\S)|\n+');
   await for (final p in pieces) {
     held += p;
@@ -153,10 +163,14 @@ Stream<String> onlyFromNotes(Stream<String> pieces, String notes, {Set<String> s
       if (m == null) break;
       final sentence = held.substring(0, m.end);
       held = held.substring(m.end);
-      if (kept(sentence) case final s?) yield s;
+      if (kept(sentence) case final s?) {
+        if (whole(s) case final all?) yield all;
+      }
     }
   }
   if (held.trim().isNotEmpty) {
-    if (kept(held) case final s?) yield s;
+    if (kept(held) case final s?) {
+      if (whole(s) case final all?) yield all;
+    }
   }
 }

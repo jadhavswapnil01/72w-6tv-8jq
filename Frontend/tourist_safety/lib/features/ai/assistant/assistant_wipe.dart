@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../reminders/did_reminders.dart';
 import 'assistant_store.dart';
+import 'chat_memory.dart';
 import 'forgotten_chats.dart';
 
 /// Preference keys that describe where the traveller has been or what the assistant knows of them.
@@ -15,6 +16,7 @@ const _personalKeys = [
 /// the remembered city (reminders at a place are the native core's, which clears them itself). Called from `DatabaseService.clearAllData`, i.e. at every sign-out. Their
 /// sharing choices (AssistantPrivacy) stay; they describe the phone's settings, not the person.
 Future<void> wipeAssistantData() async {
+  ChatMemory.instance.forget();
   try {
     await AssistantStore.instance.clearAll();
   } catch (e) {

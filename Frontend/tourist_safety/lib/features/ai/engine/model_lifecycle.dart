@@ -35,6 +35,9 @@ class ModelLifecycle with WidgetsBindingObserver {
   /// Ends the answer that is being written.
   Future<void> Function()? stop;
 
+  /// An answer is being written.
+  bool get busy => _busy > 0;
+
   /// Somebody is in the chat, and the phone has to answer.
   bool get wanted => _wanted;
   set wanted(bool now) {
@@ -89,6 +92,19 @@ class ModelLifecycle with WidgetsBindingObserver {
     _timer?.cancel();
     if (_open.isEmpty || _busy > 0) return;
     _timer = Timer(_inBackground ? gone : _wanted ? rest : keep ?? away, () => unawaited(_free()));
+  }
+
+  /// Lets go of everything but the model that is about to be opened (it is not among them yet).
+  Future<void> freeOthers() async {
+    final all = _open.values.toList();
+    _open.clear();
+    for (final free in all) {
+      try {
+        await free();
+      } catch (e) {
+        debugPrint('[ai] a model was not let go: $e');
+      }
+    }
   }
 
   Future<void> _free() async {

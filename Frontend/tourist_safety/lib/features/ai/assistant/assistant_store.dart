@@ -28,14 +28,15 @@ class AssistantStore {
     final path = p.join(await getDatabasesPath(), 'saarthi_assistant.db');
     return openDatabase(
       path,
-      version: 2,
+      version: 3,
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
-      // 2: cards and buttons of online answers (JSON).
+      // 2: cards and buttons of online answers (JSON). 3: what each exchange means ([marks]).
       onUpgrade: (db, from, _) async {
         if (from < 2)
           await db.execute(
             "ALTER TABLE messages ADD COLUMN extras TEXT NOT NULL DEFAULT ''",
           );
+        if (from < 3) await db.execute(marksTable);
       },
       onCreate: (db, _) async {
         await db.execute('''
@@ -61,9 +62,19 @@ class AssistantStore {
         await db.execute(
           'CREATE INDEX messages_by_conversation ON messages (conversation_id, created_at)',
         );
+        await db.execute(marksTable);
       },
     );
   }
+
+  /// An exchange as numbers that say what it means (chat_memory.dart), filed under its answer. They go with the message.
+  static const marksTable = '''
+    CREATE TABLE marks (
+      message_id TEXT PRIMARY KEY,
+      letters INTEGER NOT NULL,
+      numbers BLOB NOT NULL,
+      FOREIGN KEY (message_id) REFERENCES messages (id) ON DELETE CASCADE
+    )''';
 
   Future<Database> get _database async => _db ??= await _open();
 
@@ -122,11 +133,12 @@ class AssistantStore {
       whereArgs: [conversationId],
       orderBy: 'created_at ASC',
     );
-    return [
-      for (final r in rows)
-        AssistantMessage(
+    return [for (final r in rows) _message(r)];
+  }
+
+  static AssistantMessage _message(Map<String, Object?> r) => AssistantMessage(
           id: r['id']! as String,
-          conversationId: conversationId,
+          conversationId: r['conversation_id']! as String,
           role: r['role'] == 'user'
               ? AssistantRole.user
               : AssistantRole.assistant,
@@ -151,9 +163,7 @@ class AssistantStore {
           depth: _extra(r['extras'], 'depth') as String?,
           flow: _extra(r['extras'], 'flow') as String?,
           createdAt: r['created_at']! as int,
-        ),
-    ];
-  }
+        );
 
   static Object? _extra(Object? raw, String key) {
     if (raw is! String || raw.isEmpty) return null;
@@ -174,7 +184,7 @@ class AssistantStore {
   Future<void> save(AssistantMessage m) async {
     final db = await _database;
     await db.transaction((txn) async {
-      await txn.insert('messages', {
+      final row = {
         'id': m.id,
         'conversation_id': m.conversationId,
         'role': m.fromUser ? 'user' : 'assistant',
@@ -191,7 +201,9 @@ class AssistantStore {
                 'flow': ?m.flow,
               }),
         'created_at': m.createdAt,
-      }, conflictAlgorithm: ConflictAlgorithm.replace);
+      };
+      // Not replaced: that would delete the row and, with it, its marks.
+      if (await txn.update('messages', row, where: 'id = ?', whereArgs: [m.id]) == 0) await txn.insert('messages', row);
       await txn.update(
         'conversations',
         {'updated_at': DateTime.now().millisecondsSinceEpoch},
@@ -208,6 +220,33 @@ class AssistantStore {
         );
       }
     });
+  }
+
+  /// The marks of [conversationId]: answer id -> (letters of the exchange they were made from, the numbers).
+  Future<Map<String, (int, Uint8List)>> marks(String conversationId) async {
+    final rows = await (await _database).rawQuery(
+      'SELECT k.message_id, k.letters, k.numbers FROM marks k JOIN messages m ON m.id = k.message_id WHERE m.conversation_id = ?',
+      [conversationId],
+    );
+    return {for (final r in rows) r['message_id']! as String: (r['letters']! as int, r['numbers']! as Uint8List)};
+  }
+
+  Future<void> mark(String messageId, int letters, Uint8List numbers) async => (await _database).insert(
+    'marks',
+    {'message_id': messageId, 'letters': letters, 'numbers': numbers},
+    conflictAlgorithm: ConflictAlgorithm.replace,
+  );
+
+  /// The newest messages of all other conversations, oldest first.
+  Future<List<AssistantMessage>> elsewhere(String conversationId, {int most = 600}) async {
+    final rows = await (await _database).query(
+      'messages',
+      where: 'conversation_id <> ?',
+      whereArgs: [conversationId],
+      orderBy: 'created_at DESC',
+      limit: most,
+    );
+    return [for (final r in rows.reversed) _message(r)];
   }
 
   /// Removes [fromCreatedAt] and everything after it in [conversationId] (edit and regenerate).

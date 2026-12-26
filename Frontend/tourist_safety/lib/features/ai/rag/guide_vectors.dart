@@ -11,7 +11,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter_edge_ai/flutter_edge_ai.dart' show EmbeddingInput, EmbeddingModel, FlutterEdgeAi, TaskType;
+import 'package:flutter_edge_ai/flutter_edge_ai.dart' show EmbeddingInput, EmbeddingInputTooLongException, EmbeddingModel, FlutterEdgeAi, TaskType;
 
 import '../engine/edge_ai_runtime.dart';
 import '../engine/model_lifecycle.dart';
@@ -317,6 +317,25 @@ class QuestionNumbers {
     }
   }
 
+  /// The first [dims] numbers of a [text] that questions are to find later; null like [of]. A text too long for the model is cut.
+  Future<Float32List?> ofText(String text, int dims) async {
+    var filed = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (filed.isEmpty || !await ready()) return null;
+    final m = await _open();
+    if (m == null) return null;
+    for (var i = 0; i < 3; i++) {
+      try {
+        return unit(await m.embed(EmbeddingInput.text(filed), taskType: TaskType.retrievalDocument), dims);
+      } on EmbeddingInputTooLongException {
+        filed = filed.substring(0, filed.length ~/ 2);
+      } catch (e) {
+        debugPrint('[guides] text not filed: $e');
+        return null;
+      }
+    }
+    return null;
+  }
+
   /// The first [dims] numbers of [question], of length 1; null when the model is not on the phone or failed.
   Future<Float32List?> of(String question, int dims) async {
     final asked = question.replaceAll(RegExp(r'\s+'), ' ').trim();
@@ -327,7 +346,9 @@ class QuestionNumbers {
     if (m == null) return null;
     final watch = Stopwatch()..start();
     try {
-      final all = await m.embed(EmbeddingInput.text(asked.length > 600 ? asked.substring(0, 600) : asked), taskType: TaskType.retrievalQuery);
+      // Of a long pasted text the beginning and the end: that is where the question stands.
+      final short = asked.length > 600 ? '${asked.substring(0, 300)} ${asked.substring(asked.length - 300)}' : asked;
+      final all = await m.embed(EmbeddingInput.text(short), taskType: TaskType.retrievalQuery);
       final v = unit(all, dims);
       debugPrint('[guides] question filed in ${watch.elapsedMilliseconds} ms');
       if (v != null) _last = (asked, v);

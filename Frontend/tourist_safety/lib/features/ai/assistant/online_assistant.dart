@@ -12,12 +12,14 @@ import '../../me/me_store.dart';
 import '../../reminders/did_reminders.dart';
 import '../engine/active_model.dart';
 import 'assistant_language.dart';
+import 'assistant_models.dart' show AssistantMessage;
 import 'assistant_prefs.dart';
 import 'assistant_privacy.dart';
 import 'assistant_router.dart';
 import 'assistant_tools.dart';
 import 'chat_v2.dart';
 import 'city_context.dart';
+import 'hand_over.dart';
 import 'think_filter.dart' show takeBack;
 import 'user_context.dart';
 
@@ -188,6 +190,9 @@ class OnlineAssistant implements OnlineBackend {
   /// or the answer to say shorter or go deeper into (`want`). The older assistants do not read them.
   Map<String, Object?> extra = const {};
 
+  /// What the phone answered by itself in this chat since the server's last answer. Set by the screen per question.
+  List<(AssistantMessage, AssistantMessage)> aside = const [];
+
   /// Asks whether this answer may also carry where they are. The server finds out that it takes that where no word of the
   /// question shows it ("I prefer veg", after "dinner near me"). Null as the answer: no. Set by the screen per question;
   /// not set, there is nobody to ask.
@@ -255,7 +260,9 @@ class OnlineAssistant implements OnlineBackend {
     Duration firstByte = const Duration(seconds: 45),
     AssistantLanguage? replyLanguage,
   }) async* {
-    final rich = turn, locate = this.locate;
+    final rich = turn, locate = this.locate, answered = aside;
+    final handed = answered.isEmpty && !history.any((h) => h.onPhone) ? const HandOver() : await HandOver.load();
+    history = handed.history(history);
     final profile = await _db.getUserProfile();
     final userId = profile?.id;
     final nearest = asksForNearest(question);
@@ -317,6 +324,7 @@ class OnlineAssistant implements OnlineBackend {
             live: live,
             canLocate: canLocate,
           ),
+          if (handed.aside(answered) case final aside when aside.isNotEmpty) 'aside': aside,
           ...extra,
         });
         final res = await _send(

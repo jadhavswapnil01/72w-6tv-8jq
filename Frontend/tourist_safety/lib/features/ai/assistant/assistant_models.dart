@@ -139,7 +139,7 @@ List<HistoryTurn> historyFor(
     if (!m.fromUser && m.source == AnswerSource.none)
       continue; // "no model" notes are not answers
     if (m.fromUser && turns.isNotEmpty && turns.last.user) turns.removeLast();
-    turns.add(HistoryTurn(user: m.fromUser, text: m.text.trim()));
+    turns.add(HistoryTurn(user: m.fromUser, text: m.text.trim(), onPhone: !m.fromUser && m.source == AnswerSource.local));
   }
   if (turns.isNotEmpty && turns.last.user) turns.removeLast();
   return turns.length <= maxTurns
