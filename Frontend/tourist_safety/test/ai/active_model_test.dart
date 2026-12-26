@@ -1,7 +1,10 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:saarthi_core/src/messages.g.dart' show DeviceStats, SaarthiCoreHostApi;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tourist_safety/core/push/fcm_token_sync.dart';
 import 'package:tourist_safety/features/ai/engine/active_model.dart';
 import 'package:tourist_safety/features/ai/models/model_entry.dart';
@@ -66,6 +69,34 @@ ModelEntry entry(String variantId, {ModelFileType fileType = ModelFileType.liter
     );
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    // A phone with 6 GB of memory.
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockDecodedMessageHandler<Object?>(
+      const BasicMessageChannel('dev.flutter.pigeon.saarthi_core.SaarthiCoreHostApi.getDeviceStats', SaarthiCoreHostApi.pigeonChannelCodec),
+      (_) async => [
+        DeviceStats(
+          totalRamBytes: 6 << 30,
+          availRamBytes: 2 << 30,
+          totalStorageBytes: 64 << 30,
+          freeStorageBytes: 16 << 30,
+          batteryPercent: 80,
+          charging: false,
+          powerSave: false,
+          dataSaver: false,
+          sdkInt: 31,
+          manufacturer: 'Any',
+          model: 'Phone',
+          bleSupported: true,
+          bleExtendedAdvertising: false,
+          bleCodedPhy: false,
+          bleMaxAdvertisingDataLength: 31,
+        ),
+      ],
+    );
+  });
+
   late MemoryStore store;
   late FakeRuntime runtime;
   late ActiveModel active;

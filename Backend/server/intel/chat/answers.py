@@ -50,9 +50,16 @@ def _norm(text: str) -> str:
     return re.sub(r"\s+", " ", (text or "").strip().lower())[:500]
 
 
+_STOP = set("""a an the and or but if then than to of in on at for from by with about into over after before is are
+was were be been being am do does did have has had i you he she it we they me my your our their this that these
+those there here what which who whom whose when where why how can could would should will shall may might must
+not no yes ok okay please tell show give get go going want need like just also so very much more some any all
+one two near me us them its let lets saarthi hi hello hey thanks thank""".split())
+
+
 def words(text: str) -> list[str]:
-    from .agent import _keywords
-    return _keywords(text)
+    out = [w.strip("'") for w in re.findall(r"[\w']{3,}", (text or "").lower()) if w not in _STOP and not w.isdigit()]
+    return list(dict.fromkeys(out))[:12]
 
 
 def askable(message: str) -> bool:

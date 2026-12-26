@@ -216,7 +216,7 @@ class SaarthiSettingsBody extends StatelessWidget {
               ),
               const _SettingsHeading('What Saarthi may share'),
               Text(
-                'Only when you are online. Answers written on this phone use your details without sending them anywhere. '
+                'Only when you are online. An answer written on this phone stays here when it holds something you do not share. '
                 'Emergency contacts never leave the phone through the assistant.',
                 style: TextStyle(
                   fontSize: 13,

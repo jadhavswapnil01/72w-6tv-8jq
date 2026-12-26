@@ -15,7 +15,7 @@ from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field, field_validator
+from pydantic import AwareDatetime, BaseModel, Field, field_validator
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -457,6 +457,12 @@ class ChatGuide(BaseModel):
     stop: Optional[int] = Field(None, ge=0, le=20, description="the tour stop they are at, counted from 0")
 
 
+class ChatAside(BaseModel):
+    role: Literal["user", "assistant"]
+    text: str = Field(..., max_length=8000)
+    at: AwareDatetime
+
+
 class ChatIn(BaseModel):
     message: str = Field(..., min_length=1, max_length=2000)
     conversation_id: Optional[str] = Field(None, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
@@ -468,6 +474,8 @@ class ChatIn(BaseModel):
                                      "that does not say is taken at its word by the stops it shared")
     health: list[str] = Field(default_factory=list, max_length=10)
     history: list[dict] = Field(default_factory=list, max_length=12, description="used when the server has none")
+    aside: list[ChatAside] = Field(default_factory=list, max_length=60, description="messages of this chat since the server's last answer "
+                                   "that the phone answered by itself; they are kept with the chat")
     language: Optional[str] = Field(None, max_length=10)
     image: Optional[ChatImage] = Field(None, description="one photo, from the guide sheet and app versions before 3.2")
     images: list[ChatImage] = Field(default_factory=list, max_length=3)
@@ -580,7 +588,8 @@ async def chat_stream(body: ChatIn, user: Tourist = Depends(get_current_user), a
                             s, uid, message=body.message, conversation_id=body.conversation_id, ctx=ctx,
                             city_hint=body.city, language=body.language or "en", client_history=body.history,
                             images=images, can_render=set(body.can_render) if body.can_render is not None else None,
-                            want=body.want, previous=body.previous, depth=body.depth, length=body.length):
+                            want=body.want, previous=body.previous, depth=body.depth, length=body.length,
+                            aside=[a.model_dump() for a in body.aside]):
                         if "done" in ev:
                             ev["done"]["flow_id"] = f.id
                         f.keep = "where" not in ev

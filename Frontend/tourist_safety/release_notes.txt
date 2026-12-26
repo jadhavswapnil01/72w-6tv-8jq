@@ -1,11 +1,10 @@
 # Notes shown in the app's "Update available" for the release that changes this file.
 # One per line: title :: detail :: icon (icons: chat sos map bluetooth shield speed battery location
 # notification assistant group health offline update). At most eight lines are used.
-Films of your trip :: Making a film works again, with your own song: the pictures change on its beat :: update
-Your trip as a book :: Every day with photos gets its page, a sight stands on the cover, and it saves as a PDF :: map
-Answers without internet :: The city guide is searched by meaning and answers at once, or writes an answer from it :: offline
-Better offline models :: Sixteen were tried with travellers' questions; only the good ones are left, from 250 MB on :: assistant
-Photos offline too :: Smaller phones can get a model that reads signs and menus :: chat
-Danger is understood :: Snake bite, fire, being followed: 112 first, where you are, and what to do until help comes :: sos
-Trips you were on :: Add a journey that is over, and the running trip stays as it is :: map
-When a trip slips :: Move the whole trip, or the rest of it, by days in one step; tickets keep their date :: update
+Your chat is remembered :: Ask "which hotel did you suggest" days later: Saarthi still knows it, also without internet :: chat
+Short questions work :: "How much was it?" or "and in Shimla?" is read with what you asked before :: assistant
+One chat, on and offline :: What the phone answered without internet is known when you are online again :: offline
+You see what it does :: Waking the model, reading the guide, writing: a quiet line says it, with the time it takes :: assistant
+The model stays ready :: It opens while you type and stays while you chat, then leaves the memory :: speed
+Careful with memory :: On a full phone it takes less room, or answers from your guides and plan :: shield
+Long chats open fast :: However much you have talked :: speed

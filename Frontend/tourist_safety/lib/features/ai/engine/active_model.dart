@@ -1,9 +1,7 @@
-import 'dart:async' show Timer, unawaited;
+import 'dart:async' show unawaited;
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart'
-    show WidgetsBinding, WidgetsBindingObserver;
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:saarthi_core/saarthi_core.dart' show DeviceStats, SaarthiCore;
 
@@ -15,6 +13,8 @@ import '../models/model_entry.dart';
 import '../models/remote_catalog.dart';
 import 'backend_policy.dart';
 import 'edge_ai_runtime.dart';
+import 'memory_room.dart';
+import 'model_lifecycle.dart';
 
 enum ActiveStatus { none, notLoaded, loading, ready, error }
 
@@ -75,10 +75,12 @@ class NoActiveModel implements Exception {
 /// The context window a model is opened with: prompt, history and answer together.
 /// MediaPipe files are compiled for a fixed cache (`ekv1280`). Others get 2048 on small
 /// phones, 3072 from 8 GB and 4096 from 12 GB of RAM (the LiteRT-LM bundles of Qwen3 0.6B and
-/// Gemma 4 E2B support 4096), never above the model's own limit (`meta['ctx']`).
-int contextFor(ModelEntry entry, {DeviceStats? device}) {
+/// Gemma 4 E2B support 4096), never above the model's own limit (`meta['ctx']`). With little free memory ([tight]) it is [tightWindow].
+int contextFor(ModelEntry entry, {DeviceStats? device, bool tight = false}) {
   var cap = 2048;
-  if (device != null) {
+  if (tight) {
+    cap = tightWindow;
+  } else if (device != null) {
     final gb = nominalRamGb(device.totalRamBytes);
     cap = gb >= 12 ? 4096 : (gb >= 8 ? 3072 : 2048);
   }
@@ -95,7 +97,7 @@ int contextFor(ModelEntry entry, {DeviceStats? device}) {
 }
 
 /// The one active on-device model: chosen in the model hub, loaded on first use by
-/// the assistant, closed when another is chosen.
+/// the assistant or shortly before ([warm]), closed when another is chosen and when [ModelLifecycle] says so.
 class ActiveModel {
   ActiveModel({required this._runtime, required this._store});
 
@@ -112,20 +114,7 @@ class ActiveModel {
   LoadedModel? _loaded;
   Future<LoadedModel>? _loading;
   Future<void>? _restored;
-  late final _guard = _MemoryGuard(this);
-  int _busy = 0;
-
-  /// True while an answer is being written: the model is never unloaded then.
-  bool get busy => _busy > 0;
-  void beginUse() {
-    _busy++;
-    _guard.clear();
-  }
-
-  void endUse() {
-    if (_busy > 0) _busy--;
-    if (_busy == 0) _guard.touch();
-  }
+  Future<void>? _closing;
 
   /// Reads the saved choice once.
   Future<void> restore() => _restored ??= () async {
@@ -158,12 +147,31 @@ class ActiveModel {
     debugPrint('[ai] active model: ${entry.variantId}');
   }
 
-  /// The active model in memory, loading it first if needed (single-flight).
-  Future<LoadedModel> load() async {
+  /// The active model in memory, loading it first if needed (single-flight). [keep]: how long it stays although nobody is in the chat.
+  Future<LoadedModel> load({Duration? keep}) async {
     await restore();
-    final loaded = _loaded;
-    if (loaded != null) return loaded;
-    return _loading ??= _open().whenComplete(() => _loading = null);
+    await _closing;
+    final model = _loaded ?? await (_loading ??= _open().whenComplete(() => _loading = null));
+    ModelLifecycle.instance.opened(this, unload, keep: keep);
+    return model;
+  }
+
+  /// A question is on its way: it is loaded by the time that is written. Not when loading just failed, nor to save the battery, nor where
+  /// memory is short: most answers come without it.
+  Future<void> warm() async {
+    await restore();
+    if (state.value.status != ActiveStatus.notLoaded) return;
+    try {
+      final device = await SaarthiCore.getDeviceStats(), entry = state.value.entry;
+      if (device.powerSave || entry == null) return;
+      if (memoryRoom(entry, device, ranOut: await MemoryWatch.instance.ranOut(entry)) != MemoryRoom.enough) {
+        debugPrint('[ai] not loaded ahead: ${device.availRamBytes >> 20} MB free, it needs about ${needsMb(entry)}');
+        return;
+      }
+      if (state.value.status == ActiveStatus.notLoaded) await load();
+    } catch (e) {
+      debugPrint('[ai] not loaded ahead: $e');
+    }
   }
 
   Future<LoadedModel> _open() async {
@@ -173,7 +181,9 @@ class ActiveModel {
     final started = DateTime.now();
     var backend = PreferredBackend.cpu;
     try {
-      final device = await SaarthiCore.getDeviceStats();
+      final (room, device) = await MemoryWatch.instance.make(entry, also: ModelLifecycle.instance.freeOthers);
+      if (room == MemoryRoom.none) throw const NotEnoughMemory();
+      await MemoryWatch.instance.opened(entry);
       backend = await BackendPolicy.instance.choose(
         entry,
         device,
@@ -185,7 +195,7 @@ class ActiveModel {
       ); // cleared after the first token
       final model = await _runtime.open(
         entry,
-        maxTokens: contextFor(entry, device: device),
+        maxTokens: contextFor(entry, device: device, tight: room == MemoryRoom.tight),
         backend: backend,
       );
       _loaded = model;
@@ -195,10 +205,8 @@ class ActiveModel {
         backend: model.backend,
         contextTokens: model.maxTokens,
       );
-      _guard.attach();
-      _guard.touch();
       debugPrint(
-        '[ai] loaded ${entry.variantId} on ${model.backend?.name} in ${DateTime.now().difference(started).inMilliseconds} ms',
+        '[ai] loaded ${entry.variantId} on ${model.backend?.name} in ${DateTime.now().difference(started).inMilliseconds} ms, window ${model.maxTokens}, ${device.availRamBytes >> 20} MB were free',
       );
       return model;
     } catch (e) {
@@ -207,6 +215,12 @@ class ActiveModel {
       );
       await BackendPolicy.instance
           .abandonTrial(); // an exception is not a native crash
+      await MemoryWatch.instance.closed();
+      // It is only a matter of now: the next question tries again.
+      if (e is NotEnoughMemory) {
+        state.value = ActiveModelState(entry: entry, status: ActiveStatus.notLoaded, error: notEnoughMemoryText);
+        rethrow;
+      }
       state.value = ActiveModelState(
         entry: entry,
         status: ActiveStatus.error,
@@ -236,7 +250,13 @@ class ActiveModel {
     state.value = const ActiveModelState();
   }
 
+  /// Never while it writes: the running answer is ended first, and a question that comes meanwhile waits for the closing.
   Future<void> _unload() async {
+    await ModelLifecycle.instance.quiet();
+    await (_closing ??= _close().whenComplete(() => _closing = null));
+  }
+
+  Future<void> _close() async {
     final loading = _loading;
     if (loading != null) {
       try {
@@ -245,7 +265,9 @@ class ActiveModel {
     }
     final loaded = _loaded;
     _loaded = null;
+    ModelLifecycle.instance.closed(this);
     await loaded?.close();
+    if (loaded != null) await MemoryWatch.instance.closed();
     // A model that was opened and closed cleanly did not crash the process.
     if (loaded != null) await BackendPolicy.instance.confirmed();
   }
@@ -299,41 +321,4 @@ class _EdgeLoaded implements LoadedModel {
 
   @override
   Future<void> close() => model.close();
-}
-
-/// Frees the model after 4 idle minutes and when Android reports memory pressure.
-class _MemoryGuard with WidgetsBindingObserver {
-  _MemoryGuard(this._owner);
-
-  static const idleAfter = Duration(minutes: 4);
-
-  final ActiveModel _owner;
-  Timer? _idle;
-  bool _attached = false;
-
-  void attach() {
-    if (_attached) return;
-    _attached = true;
-    WidgetsBinding.instance.addObserver(this);
-  }
-
-  void touch() {
-    _idle?.cancel();
-    _idle = Timer(idleAfter, () {
-      if (!_owner.busy) unawaited(_owner.unload());
-    });
-  }
-
-  void clear() {
-    _idle?.cancel();
-    _idle = null;
-  }
-
-  @override
-  void didHaveMemoryPressure() {
-    if (!_owner.busy) {
-      debugPrint('[ai] memory pressure: freeing the model');
-      unawaited(_owner.unload());
-    }
-  }
 }

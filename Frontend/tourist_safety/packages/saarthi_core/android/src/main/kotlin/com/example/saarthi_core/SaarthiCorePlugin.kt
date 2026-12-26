@@ -49,6 +49,7 @@ class SaarthiCorePlugin : FlutterPlugin, ActivityAware, SaarthiCoreHostApi {
     private lateinit var context: Context
     private lateinit var store: CoreStore
     private var locationChannel: MethodChannel? = null
+    private var memoryChannel: MethodChannel? = null
     private var remindersChannel: MethodChannel? = null
     private val remindersChanged: () -> Unit = { meScope.launch { remindersChannel?.invokeMethod("changed", null) } }
     private var meChannel: MethodChannel? = null
@@ -186,6 +187,14 @@ class SaarthiCorePlugin : FlutterPlugin, ActivityAware, SaarthiCoreHostApi {
                 }
             }
         }
+        memoryChannel = MethodChannel(binding.binaryMessenger, "saarthi_core/memory").also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "ranOut" -> result.success(runCatching { LastEnding.ranOut(context) }.getOrDefault(false))
+                    else -> result.notImplemented()
+                }
+            }
+        }
         locationChannel = MethodChannel(binding.binaryMessenger, "saarthi_core/location").also { channel ->
             channel.setMethodCallHandler { call, result ->
                 val runtime = GuardianRuntime.get(context)
@@ -229,6 +238,8 @@ class SaarthiCorePlugin : FlutterPlugin, ActivityAware, SaarthiCoreHostApi {
         remindersChannel = null
         locationChannel?.setMethodCallHandler(null)
         locationChannel = null
+        memoryChannel?.setMethodCallHandler(null)
+        memoryChannel = null
         meChannel?.setMethodCallHandler(null)
         meChannel = null
         mediaChannel?.close()

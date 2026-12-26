@@ -1215,6 +1215,15 @@ The same rules on both sides (`trips/plan.py shift`, `shift_sheet.dart shifted`)
 they are in get longer or shorter instead of moving; tickets and other bookings keep their date until they say it was changed, and the
 chat names them; nothing moves into the past.
 
+### 30.2 Where the phone is, and when a score is an alarm (26 December 2026)
+
+- **A radio tower out of reach is refused.** A tower at least 20 km from an exact position (100 m or better), and farther than anybody could
+  have come since then (250 m a second), says nothing about where they are: its entry is wrong or old. It neither moves them nor makes the old
+  position look fresh. This is asked first, before the size of the circles is compared.
+- **An estimate is no alarm.** Without internet the phone goes on with its own estimate, starting from the server's last score (at most 3
+  hours old, at most 10 km away; it survives a restart). When the number falls because it is now an estimate, nothing rings. It rings when a
+  danger zone is the reason.
+
 ## 31. Asking the guide without internet: found by meaning (26 December 2026)
 
 Word search over long passages gave wrong answers ("is it cold there in December" brought a passage about another town). The guide
@@ -1304,6 +1313,50 @@ basics. "What to do" is a wish for ideas by itself or for a place or time; behin
 zones that are different where they are now. Losing the signal makes no place more dangerous, and neither does the night alone. The
 server's last score is kept on the phone, so this also holds after Android has started the guardian anew.
 
+### 31.0 What is seen while the phone answers (26 December 2026)
+
+A model on a slow phone needs ten to forty seconds: it is loaded, reads the statements, then writes. Three dots do not say whether that is
+still going on. So one quiet line says it, with a small breathing icon and a few words that change softly:
+
+| What happens | The line |
+|---|---|
+| The plan and the guides are searched | Looking on your phone |
+| The model is taken into memory (first question only) | Waking the model on your phone |
+| It reads what it was given | Reading the guide, about 15 s |
+| It writes | Writing |
+
+- The seconds are those measured on this phone with this model, rounded up to five; below five seconds none are named.
+- What is found within half a second shows no line at all. Under the guide's statements the line stands where the model's words will come,
+  below the same thin rule, so nothing jumps when they arrive.
+- Where words come from ("From the ... guide on your phone") is a small caption with an icon, not a sentence of the answer. The model's part
+  is set off by the rule and its own caption: "By the model on your phone, may be wrong".
+- Without animations the icon stands still; a screen reader is told each step.
+- "This temple" and "this place" are replaced by the name of the sight somebody stands at, once for all: for the statements shown, for
+  "More from the guide" and for what the model reads. A model is given no statement about another sight.
+
+### 31.0.1 How long a model stays in memory (26 December 2026)
+
+Opening a model takes a slow phone five to ten seconds; a new conversation with an open one takes next to nothing. The library and LiteRT-LM
+both say: open it once, start a session per question, close it when the feature is no longer used, never while it writes. One place decides
+that for the model that writes and the one that searches the guides (`engine/model_lifecycle.dart`):
+
+| Where somebody is | What happens |
+|---|---|
+| Enters the chat without internet | The search model opens (165 MB, about a second): nearly every question needs it |
+| Types or speaks the first letters | The writing model opens, so it is ready when the question is sent. Not in battery saver, nor after it failed |
+| Stays in the chat | Both stay. After ten minutes without a question they go |
+| Goes to another page, or the internet is back | They go after one minute: looking at the map and coming back costs nothing |
+| Goes to another app, or the screen goes dark | They go after thirty seconds, an answer being written is finished first |
+| Android says memory is low | Outside the chat they go at once. In the chat they stay: opening the model causes that note itself |
+| Chooses, removes or frees a model by hand | The running answer is ended, then the model is closed |
+
+- Only entering the chat does not load the writing model. The plan, the fixed phrases and sure statements answer most questions without it,
+  and it takes up to 2 GB beside the guardian and the SOS mesh, which run in the same process.
+- Android no longer sends the running memory notes since version 14 and calls them ineffective. While a foreground service runs in the
+  process it does not say either that the app left the screen, so the app goes by its own clock.
+- Before, any such note freed the model, on phones up to Android 13 after nearly every answer; and a second watcher did not know when an
+  answer was being written.
+
 ### 31.1 The models the phone may choose from (26 December 2026)
 
 The engine's catalogue offered some thirty builds, many of them a year old. Sixteen models were tried on a laptop with the engine's own
@@ -1345,3 +1398,83 @@ the app chooses by what was measured and not by what a name promises.
   it added lists nobody asked for.
 - **Licences.** Apache 2.0, and the LFM Open License (free below ten million dollars of yearly revenue). The app points to the makers'
   files and hands out none itself.
+
+### 31.2 A chat that has grown long (26 December 2026)
+
+One chat can hold answers of the server and of the phone. A model on the phone reads 1,000 to 4,000 tokens at a time, takes seconds for each
+thousand, and is put off by what does not matter. So nothing is summed up and nothing is simply cut: what was said is **found again by its
+meaning**, and as little as possible of it is read.
+
+**What others found.** Models given only the exchange that matters answered 70 % right, given the whole history 54 %; unrelated history alone
+cost 16 points (https://arxiv.org/html/2610.14952v1). A question together with its answer is the best unit to file
+(https://arxiv.org/html/2604.11628v1, https://arxiv.org/html/2410.10813v2). None of them tested models as small as ours, so it was measured
+here: an invented chat of 40 exchanges, 42 questions that look back (English, Hinglish), 30 new ones, 10 about things never said.
+
+| Finding the exchange | right first | among three |
+|---|---|---|
+| Words only | 29 | 33 |
+| Meaning, one filing per exchange | 35 | 41 |
+| Meaning plus a tenth for rare words in common (built) | 39 | 42 |
+
+| Answering from it | right of 42 | says "not talked about" when so, of 10 |
+|---|---|---|
+| Saying it again, word for word (built) | 38 | |
+| Gemma 4 E2B | 34 to 36 | 6 to 10 |
+| LFM2.5 1.2B: one exchange, two, three | 27, 21, 20 | 10 |
+| Qwen3.5 0.8B | 16 to 19 | 6 to 9 |
+| Gemma 3 1B | 7 to 12 | 9 to 10 |
+
+**On the phone** (`chat_memory.dart`, `known.dart`, `follow_up.dart`):
+
+- When a chat is opened and after each answer, while nobody types and no model writes, each exchange is filed by the model that already
+  searches the guides: 256 bytes in the chat's own database, deleted with the message. Until then its words find it. On a slow phone of 2020
+  one exchange is filed in half a second, a question in 0.6 s, and the search itself takes under a millisecond (0.1 s for 300 exchanges the
+  first time).
+- What is no answer ("with internet I can look it up", "nothing in the guides") is not filed, not quoted and not handed to the server.
+- "Which hotel did you suggest?" gets what was said about it, in the same words, as a plain answer. Which part of the chat it was taken from is
+  not shown: no quote, no time, no "from this chat" (the owner, 26 December: the traveller does not need to see it). Only when it is not in this
+  chat are the other chats of the phone looked through. Not found is said plainly, also when they name a place the chat never spoke of ("which
+  museum in Delhi" after a talk about Udaipur). Under 0.80 the answer begins with "I think you mean this:".
+- Below such an answer a small model writes only when it is asked to ("Write an answer"): from the same lines it was right less often.
+- A short question that leans on what came before ("ticket price?", "and in Shimla?") is made whole from the last question that stood by
+  itself, before anything is searched. One that has its own subject ("nearest ATM") stays as it is: glued together, two of eight still found
+  their place, alone six did. The same short question asked earlier about another place is not taken for an answer to it.
+- Of a text of more than 60 words only its question is compared with anything (the last sentence with a question mark, else the last one);
+  the whole text goes to the model. A page of a diary that mentioned "a small shop" had been answered with the nearest chemist.
+- A new question is answered by the guide, not by the chat, unless the chat surely has it (0.80) and the guide does not.
+- What a small model writes is shown sentence by sentence, without prices, hours and names no note holds. A sentence that only leads on to one
+  that was taken out ("Two fit your budget:", "Udaipur?") is taken out with it; if nothing is left, the app says that the model has nothing to
+  add.
+- A small model reads one old exchange at most. A larger one gets the last six messages and what was found further up.
+
+**How much a model reads** (`local_llm.dart`). The model's own tokenizer counts it. There are several prompts from full to lean; the first
+one is taken that leaves room for the answer and can be read within 25 seconds at the speed measured on this phone. The question itself is
+shortened last, in its middle, and the answer says so. If the model still refuses, the next leaner prompt is tried, not the error shown.
+
+**The page itself.** A list that opens at its end built every message above it first: 11 seconds for 80 messages in a debug build, growing
+with each one. The chat is now two lists that meet above the last screenful, so only what is seen is built, however long the chat. It ends
+where its last answer ends; no room is kept below for the next one (the owner, 26 December). While an answer is written the chat follows it
+line by line until its question reaches the top, then it stands still and the arrow leads on. Only an answer that begins with buttons for an
+emergency gets free room below: its words must not push "Open SOS" away under a finger.
+
+**Going between phone and server** (`hand_over.dart`). What the phone answered goes along with the next question asked online, but not when
+the answer holds something they keep to the phone (contacts never; trip, position and the like only when they always share it). The server
+then knows only that something was answered there.
+
+**Memory** (`memory_room.dart`). Before a model is opened, the free memory is compared with what it needs (measured: a 0.8B model 750 to
+960 MB, a 1.2B 850 to 1,320; what is read costs more than the size of the window):
+
+| Free memory | What happens |
+|---|---|
+| Enough | Full window, loaded while the question is typed |
+| Tight | Window of 1,024 tokens, loaded only when it is needed |
+| Too little | Pictures and the search model are let go and it is looked at again; if that does not help, the phone says that it is short of memory and answers from guides, plan and phrases |
+
+If Android had to end the app for want of memory while a model was open, it says so at the next start (`ApplicationExitInfo`,
+https://developer.android.com/reference/android/app/ApplicationExitInfo ); that model then keeps to the small window. The guardian and the SOS
+mesh live in the same process, so a model must never be what ends it.
+
+**On the server** (`chat/recall.py`): the last 10 messages word for word, a running summary, and up to three old exchanges found by meaning
+(before: by words only). The same exam through it and a real database: 37 first, 42 of 42 among three, 0.05 s each. The phone hands in what
+it answered without internet with the next message, once; from then on it is part of the chat there too. For "which hotel did you tell me
+about last week" the other chats are searched as well.

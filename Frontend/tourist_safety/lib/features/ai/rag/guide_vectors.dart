@@ -11,10 +11,10 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart';
-import 'package:flutter_edge_ai/flutter_edge_ai.dart' show EmbeddingInput, EmbeddingModel, FlutterEdgeAi, TaskType;
+import 'package:flutter_edge_ai/flutter_edge_ai.dart' show EmbeddingInput, EmbeddingInputTooLongException, EmbeddingModel, FlutterEdgeAi, TaskType;
 
 import '../engine/edge_ai_runtime.dart';
+import '../engine/model_lifecycle.dart';
 import '../models/model_download_manager.dart';
 import 'city_guides_service.dart';
 
@@ -173,13 +173,14 @@ class GuideFound {
     if (notes.isEmpty) return const [];
     final first = notes.first;
     if (first.list) return const [];
-    // Who built this temple is not answered by who made the statue in the next town.
-    bool another(GuideNote n) => named.contains(first.place) && n.place != null && !named.contains(n.place);
     return [
       for (final n in notes)
-        if (!n.list && n.cityId == first.cityId && n.score >= first.score - 0.035 && !another(n)) n,
+        if (!n.list && n.cityId == first.cityId && n.score >= first.score - 0.035 && !_another(n)) n,
     ].take(3).toList();
   }
+
+  /// Who built this temple is not answered by who made the statue in the next town.
+  bool _another(GuideNote n) => named.contains(notes.first.place) && n.place != null && !named.contains(n.place);
 
   /// Places of a kind that fit about as well as the closest statement.
   GuideNote? get places => notes
@@ -201,6 +202,7 @@ class GuideFound {
   String forModel(int letters) {
     final out = StringBuffer();
     for (final n in notes) {
+      if (_another(n)) continue;
       final line = '- ${n.head == n.town ? n.town : '${n.town}, ${n.head}'}: ${n.text}${n.vary ? ' (sources differ)' : ''}\n';
       if (out.length + line.length > letters && out.isNotEmpty) break;
       out.write(line);
@@ -275,15 +277,12 @@ GuideFound closest(
 }
 
 /// A question as numbers, on this phone. The model (165 MB) is opened when it is needed and put away after a while.
-class QuestionNumbers with WidgetsBindingObserver {
+class QuestionNumbers {
   QuestionNumbers._();
 
   static final instance = QuestionNumbers._();
 
-  static const _idle = Duration(minutes: 3);
   Future<EmbeddingModel>? _model;
-  Timer? _timer;
-  bool _watching = false;
   (String, Float32List)? _last;
 
   Future<bool> ready() async {
@@ -302,12 +301,6 @@ class QuestionNumbers with WidgetsBindingObserver {
   }
 
   Future<EmbeddingModel?> _open() async {
-    if (!_watching) {
-      WidgetsBinding.instance.addObserver(this);
-      _watching = true;
-    }
-    _timer?.cancel();
-    _timer = Timer(_idle, () => unawaited(close()));
     final watch = Stopwatch()..start(), fresh = _model == null;
     try {
       final m = await (_model ??= () async {
@@ -315,12 +308,32 @@ class QuestionNumbers with WidgetsBindingObserver {
         return FlutterEdgeAi.getActiveEmbedder();
       }());
       if (fresh) debugPrint('[guides] meaning model open in ${watch.elapsedMilliseconds} ms');
+      ModelLifecycle.instance.opened(this, close);
       return m;
     } catch (e) {
       debugPrint('[guides] meaning model did not open: $e');
       _model = null;
       return null;
     }
+  }
+
+  /// The first [dims] numbers of a [text] that questions are to find later; null like [of]. A text too long for the model is cut.
+  Future<Float32List?> ofText(String text, int dims) async {
+    var filed = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (filed.isEmpty || !await ready()) return null;
+    final m = await _open();
+    if (m == null) return null;
+    for (var i = 0; i < 3; i++) {
+      try {
+        return unit(await m.embed(EmbeddingInput.text(filed), taskType: TaskType.retrievalDocument), dims);
+      } on EmbeddingInputTooLongException {
+        filed = filed.substring(0, filed.length ~/ 2);
+      } catch (e) {
+        debugPrint('[guides] text not filed: $e');
+        return null;
+      }
+    }
+    return null;
   }
 
   /// The first [dims] numbers of [question], of length 1; null when the model is not on the phone or failed.
@@ -333,7 +346,9 @@ class QuestionNumbers with WidgetsBindingObserver {
     if (m == null) return null;
     final watch = Stopwatch()..start();
     try {
-      final all = await m.embed(EmbeddingInput.text(asked.length > 600 ? asked.substring(0, 600) : asked), taskType: TaskType.retrievalQuery);
+      // Of a long pasted text the beginning and the end: that is where the question stands.
+      final short = asked.length > 600 ? '${asked.substring(0, 300)} ${asked.substring(asked.length - 300)}' : asked;
+      final all = await m.embed(EmbeddingInput.text(short), taskType: TaskType.retrievalQuery);
       final v = unit(all, dims);
       debugPrint('[guides] question filed in ${watch.elapsedMilliseconds} ms');
       if (v != null) _last = (asked, v);
@@ -358,22 +373,14 @@ class QuestionNumbers with WidgetsBindingObserver {
   }
 
   Future<void> close() async {
-    _timer?.cancel();
     final m = _model;
     _model = null;
+    ModelLifecycle.instance.closed(this);
     try {
       await (await m)?.close();
     } catch (e) {
       debugPrint('[guides] meaning model not closed: $e');
     }
-  }
-
-  @override
-  void didHaveMemoryPressure() => unawaited(close());
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused) unawaited(close());
   }
 }
 

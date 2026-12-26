@@ -32,6 +32,7 @@ import '../../../core/ui/keyboard_intent.dart';
 import '../../../main_screen.dart';
 import '../../../utils/app_colors.dart';
 import '../engine/active_model.dart';
+import '../engine/model_lifecycle.dart';
 import '../models/model_download_manager.dart';
 import '../rag/city_guides_service.dart';
 import '../rag/guide_vectors.dart' show GuideNotes;
@@ -49,10 +50,14 @@ import 'assistant_suggestions.dart';
 import 'assistant_tools.dart';
 import 'build_in.dart';
 import 'chat_deck.dart';
+import 'chat_memory.dart';
 import 'chat_cards.dart';
 import 'chat_v2.dart';
 import 'chat_v2_api.dart';
 import 'city_context.dart';
+import 'follow_up.dart' show questionIn;
+import 'hand_over.dart' show answeredHere;
+import 'known.dart' show ChatSoFar;
 import 'local_llm.dart';
 import 'offline_strip.dart';
 import 'forgotten_chats.dart';
@@ -130,33 +135,63 @@ class _AssistantScreenState extends State<AssistantScreen>
     local: _local,
     isOnline: () => !ConnectivityService.instance.current.offline,
     onPhone: (question, language) async {
-      final code = language?.code ?? 'en';
-      // The connection broke after the server had already set it: once is enough.
-      if (_turn?.cards.where((c) => c['type'] == 'did').firstOrNull case final sent?) {
-        sent[madeHere] = true;
-        return reminderSet(code);
+      _local.doing.value = lookingOnPhone;
+      try {
+        return await _alone(question, language);
+      } finally {
+        _local.doing.value = null;
       }
-      if (await remindOnPhone(question, language: code) case final done?) {
-        if (done.card case final card?) _turn?.addCard(card);
-        return done.text;
-      }
-      final hasModel = await _local.available() && _local.reads(language ?? AssistantLanguage.english);
-      final alone = await answerAlone(question, language: code, before: _before(), hasModel: hasModel, small: _local.small, quick: hasModel && !_local.small && await _local.quick());
-      if (alone == null) {
-        _ofGuide = hasModel ? byModel : null;
-        return null;
-      }
-      _ofGuide = alone.nothing
-          ? guideKnowsNot
-          : alone.more
-          ? ofGuide(model: hasModel, further: alone.further)
-          : null;
-      _judge = alone.more && !alone.sure && hasModel;
-      alone.actions.forEach(_turn?.addAction ?? (_) {});
-      alone.cards.forEach(_turn?.addCard ?? (_) {});
-      return alone.text;
     },
   );
+
+  /// What the phone knows without a model: null when a model has to be asked.
+  Future<String?> _alone(String question, AssistantLanguage? language) async {
+    final code = language?.code ?? 'en';
+    // The connection broke after the server had already set it: once is enough.
+    if (_turn?.cards.where((c) => c['type'] == 'did').firstOrNull case final sent?) {
+      sent[madeHere] = true;
+      return reminderSet(code);
+    }
+    if (await remindOnPhone(questionIn(question), language: code) case final done?) {
+      if (done.card case final card?) _turn?.addCard(card);
+      return done.text;
+    }
+    final hasModel = await _local.available() && _local.reads(language ?? AssistantLanguage.english);
+    final alone = await answerAlone(question, language: code, before: _before(), chat: _soFar(), hasModel: hasModel, small: _local.small, quick: hasModel && !_local.small && await _local.quick());
+    if (alone == null) {
+      _ofGuide = hasModel ? byModel : null;
+      return null;
+    }
+    _ofGuide = alone.nothing
+        ? (alone.more ? guideKnowsNot : noAnswer)
+        : alone.more
+        ? ofGuide(model: hasModel, further: alone.further)
+        : null;
+    _judge = alone.more && !alone.sure && hasModel;
+    alone.actions.forEach(_turn?.addAction ?? (_) {});
+    alone.cards.forEach(_turn?.addCard ?? (_) {});
+    return alone.text;
+  }
+
+  /// The chat up to the question that is being answered.
+  ChatSoFar _soFar() {
+    final at = _running == null ? _messages.length : _messages.indexOf(_running!) - 1;
+    return ChatSoFar(id: _conversationId, exchanges: exchangesOf(_messages, upTo: at < 0 ? null : at));
+  }
+
+  /// While the phone answers, what was said is filed by its meaning, so that it can be found again however long the chat has grown. Quietly:
+  /// not while an answer is written, a question typed or the battery saved. Nothing depends on it: until then words find it.
+  void _fileChat() {
+    final id = _conversationId;
+    if (id == null || !ModelLifecycle.instance.wanted || _messages.length < 4) return;
+    unawaited(
+      ChatMemory.instance.file(
+        id,
+        () => exchangesOf(_messages),
+        go: () => mounted && _conversationId == id && ModelLifecycle.instance.wanted && !_busy && _input.text.isEmpty,
+      ),
+    );
+  }
 
   /// The last question and its answer, before the one that is being answered.
   (String, String)? _before() {
@@ -218,9 +253,14 @@ class _AssistantScreenState extends State<AssistantScreen>
   bool _hold = false;
   double? _held;
 
-  /// The newest question was asked just now: it stands at the top, and its answer is written into free room below, so that
-  /// nothing moves while it is read.
-  bool _roomy = false;
+  /// The answer to what was asked just now. When it began with buttons for an emergency, its words are written into free room below them, so
+  /// that nothing moves under a finger. All others grow at the end of the chat.
+  AssistantMessage? _fresh;
+
+  /// In a chat that was opened, what came before this message stands in a list of its own that grows upwards and is only built where they
+  /// scroll to. One list would build every message on the way to the last: an old phone stood still for seconds.
+  int _from = 0;
+  static const _middle = ValueKey('from here on');
 
   /// There is more below what the screen shows.
   final _below = ValueNotifier<bool>(false);
@@ -247,7 +287,9 @@ class _AssistantScreenState extends State<AssistantScreen>
     _netSub = ConnectivityService.instance.states.listen((_) {
       _refreshSuggestions();
       _warmGuides();
+      _tellModels();
     });
+    _input.addListener(_warmModel);
     CityGuidesService.instance.states.addListener(_refreshSuggestions);
     ActiveModel.instance.state.addListener(_refreshSuggestions);
     unawaited(AssistantPrivacy.instance.load());
@@ -289,6 +331,7 @@ class _AssistantScreenState extends State<AssistantScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    ModelLifecycle.instance.wanted = false;
     AssistantScreen.pending.removeListener(_askPending);
     MainShell.currentTab.removeListener(_onTab);
     ChatSections.current.removeListener(_onTab);
@@ -328,11 +371,12 @@ class _AssistantScreenState extends State<AssistantScreen>
       setState(() {
         _conversationId = id;
         _messages.addAll(saved);
-        _roomy = false;
+        _from = _fromHere();
       });
       _hold = false;
       _follow = true;
       _toBottom();
+      _fileChat();
     } catch (e) {
       debugPrint('[assistant] could not restore the chat: $e');
     } finally {
@@ -354,11 +398,12 @@ class _AssistantScreenState extends State<AssistantScreen>
       _messages
         ..clear()
         ..addAll(saved);
-      _roomy = false;
+      _from = _fromHere();
     });
     _hold = false;
     _follow = true;
     _toBottom();
+    _fileChat();
   }
 
   Future<void> _history() async {
@@ -416,6 +461,7 @@ class _AssistantScreenState extends State<AssistantScreen>
     _headerBack();
     setState(() {
       _messages.clear();
+      _from = 0;
       _conversationId = null;
       _placeKept = false;
     });
@@ -474,6 +520,7 @@ class _AssistantScreenState extends State<AssistantScreen>
   /// keyboard back by itself; only an unfinished message does (see [RouteCover]).
   void _covered() {
     _focusTimer?.cancel();
+    ModelLifecycle.instance.wanted = false;
     _intent.left(keyboardOpen: false);
   }
 
@@ -546,6 +593,7 @@ class _AssistantScreenState extends State<AssistantScreen>
   /// likely to type; otherwise make sure nothing brings it up.
   void _arrive() {
     if (!mounted || !_inFront) return;
+    _tellModels();
     AssistantSession.instance.markSeen(); // the answer is on screen: no dot, no notification
     final want =
         // Offline with nothing to answer: the keyboard would hide the note that says so.
@@ -576,9 +624,24 @@ class _AssistantScreenState extends State<AssistantScreen>
       _focusTimer = Timer(AppMotion.medium, _arrive);
       _warmGuides();
     } else {
+      ModelLifecycle.instance.wanted = false;
       _intent.left(keyboardOpen: _keyboardOpen && _focus.hasFocus);
       _focus.unfocus();
     }
+  }
+
+  /// While somebody is here without internet the phone's models stay in memory ([ModelLifecycle]).
+  void _tellModels() {
+    if (!mounted) return;
+    ModelLifecycle.instance.wanted = _inFront && ConnectivityService.instance.current.offline;
+    _warmModel();
+    _fileChat();
+  }
+
+  /// The first letters of a question (typed or spoken): the model that may have to write the answer is loaded meanwhile. Only looking
+  /// into the chat does not load it, and most answers come from the plan and the guides without it.
+  void _warmModel() {
+    if (ModelLifecycle.instance.wanted && _input.text.trim().isNotEmpty) unawaited(ActiveModel.instance.warm());
   }
 
   /// Without internet the guides on the phone answer: what searches them takes a slow phone some seconds to open, so it opens while they type.
@@ -704,6 +767,7 @@ class _AssistantScreenState extends State<AssistantScreen>
     // This answer's settings, photos and tool steps.
     _local
       ..images = photos
+      ..chat = ChatSoFar(id: cid, exchanges: exchangesOf(_messages, upTo: userIndex))
       ..style = AssistantPrefs.instance.style.value
       ..tools = AssistantPrefs.instance.tools.value
           ? const AssistantTools()
@@ -732,6 +796,7 @@ class _AssistantScreenState extends State<AssistantScreen>
               return more;
             }
           : null
+      ..aside = answeredHere(_messages, upTo: userIndex)
       ..extra = {
         if (photos.isNotEmpty)
           'images': [
@@ -759,15 +824,13 @@ class _AssistantScreenState extends State<AssistantScreen>
         answer
           ..urgent = turn.actions.length
           ..update(actions: List.of(turn.actions));
+        if (mounted) setState(() {}); // the list makes room below them
         _toBottom();
       }
     };
     turn.addListener(_turnListener!);
     if (again == null) unawaited(_alarm(question, turn));
-    setState(() {
-      _messages.add(answer);
-      _roomy = true;
-    });
+    setState(() => _messages.add(_fresh = answer));
     _headerBack();
     _hold = true;
     _toBottom(force: true);
@@ -907,6 +970,7 @@ class _AssistantScreenState extends State<AssistantScreen>
         return;
       }
     }
+    _fileChat();
     // Asked, then went elsewhere: the answer was written all the same; say so, with a tap back.
     if (!mounted || !_inFront) _announce(answer);
     if (again?.want == AnswerWant.shorter) return; // the follow-ups still fit
@@ -1097,7 +1161,16 @@ class _AssistantScreenState extends State<AssistantScreen>
     if (i < 0) return;
     final cid = _conversationId;
     if (cid != null) await _store.truncate(cid, m.createdAt);
-    setState(() => _messages.removeRange(i, _messages.length));
+    setState(() {
+      _messages.removeRange(i, _messages.length);
+      // What stood above is the end of the chat now.
+      if (i <= _from) {
+        _from = _fromHere();
+        _follow = true;
+        _hold = false;
+        _toBottom();
+      }
+    });
     _input.text = m.text;
     _input.selection = TextSelection.collapsed(offset: _input.text.length);
     _focus.requestFocus();
@@ -1289,8 +1362,10 @@ class _AssistantScreenState extends State<AssistantScreen>
       _held = _hold ? _newest : null;
       final to = math.min(p.maxScrollExtent, math.max(p.pixels, _held ?? double.infinity));
       if ((to - p.pixels).abs() < 0.5) return;
-      if (!force || MediaQuery.disableAnimationsOf(context)) return _scroll.jumpTo(to);
-      await _scroll.animateTo(to, duration: AppMotion.long, curve: AppMotion.enter);
+      // What is opened stands at its end at once; while an answer is written, each new line comes up gently.
+      final last = _messages.lastOrNull, written = last != null && last.streaming && last.text.isNotEmpty;
+      if (!force && !written || MediaQuery.disableAnimationsOf(context)) return _scroll.jumpTo(to);
+      await _scroll.animateTo(to, duration: force ? AppMotion.long : AppMotion.short, curve: force ? AppMotion.enter : Curves.linear);
       _toBottom();
     });
   }
@@ -1317,24 +1392,48 @@ class _AssistantScreenState extends State<AssistantScreen>
 
   // --- Build --------------------------------------------------------------------------------
 
-  /// The chat, [height] high and [top] of it under the header. The newest question and its answer are one item, which takes
-  /// at least the whole room when it was asked just now.
+  /// The first of the messages that surely fill the screen, however short their lines turn out to be.
+  int _fromHere() {
+    final enough = 1.2 * MediaQuery.sizeOf(context).height;
+    var at = _messages.length, high = 0.0;
+    while (at > 0 && (high < enough || !_messages[at].fromUser)) {
+      final m = _messages[--at];
+      high += (m.fromUser ? 44 : 72) + 18 * (m.text.length ~/ 60);
+    }
+    return at;
+  }
+
+  /// The chat, [top] of it under the header. It ends where the last answer ends and grows with it; the newest question and its answer are
+  /// one item.
   Widget _list(double top, double height) {
-    final turn = math.max(0, _messages.lastIndexWhere((m) => m.fromUser));
-    return ListView.builder(
+    final turn = math.max(0, _messages.lastIndexWhere((m) => m.fromUser)), from = math.min(_from, turn);
+    return CustomScrollView(
       controller: _scroll,
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      padding: EdgeInsets.fromLTRB(AppSpacing.lg, top, AppSpacing.lg, AppSpacing.md),
-      itemCount: turn + 1,
-      itemBuilder: (context, i) => i < turn
-          ? _bubble(i)
-          : ConstrainedBox(
-              constraints: BoxConstraints(minHeight: _roomy ? math.max(0, height - top - AppSpacing.md) : 0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [for (var j = turn; j < _messages.length; j++) _bubble(j)],
-              ),
-            ),
+      center: _middle,
+      slivers: [
+        if (from > 0)
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(AppSpacing.lg, top, AppSpacing.lg, 0),
+            sliver: SliverList.builder(itemCount: from, itemBuilder: (context, i) => _bubble(from - 1 - i)),
+          ),
+        SliverPadding(
+          key: _middle,
+          padding: EdgeInsets.fromLTRB(AppSpacing.lg, from > 0 ? 0 : top, AppSpacing.lg, AppSpacing.md),
+          sliver: SliverList.builder(
+            itemCount: turn - from + 1,
+            itemBuilder: (context, i) => from + i < turn
+                ? _bubble(from + i)
+                : ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: _messages.last == _fresh && _fresh!.urgent > 0 ? math.max(0, height - top - AppSpacing.md) : 0),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [for (var j = turn; j < _messages.length; j++) _bubble(j)],
+                    ),
+                  ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -1345,6 +1444,7 @@ class _AssistantScreenState extends State<AssistantScreen>
       message: m,
       asked: _messages.take(i).where((x) => x.fromUser).lastOrNull?.text,
       isLast: i == _messages.length - 1,
+      doing: m == _running ? _local.doing : null,
       lastAsked: m.fromUser && !_messages.skip(i + 1).any((x) => x.fromUser),
       busy: _busy,
       onCopy: () => _copy(m.text),
@@ -1558,6 +1658,7 @@ class _Bubble extends StatelessWidget {
     required this.isLast,
     required this.lastAsked,
     required this.busy,
+    this.doing,
     required this.onCopy,
     required this.onRegenerate,
     required this.onAgain,
@@ -1568,6 +1669,8 @@ class _Bubble extends StatelessWidget {
 
   final AssistantMessage message;
 
+  /// To the answer with this id, further up or in another chat.
+
   /// The question before it.
   final String? asked;
   final bool isLast;
@@ -1575,6 +1678,9 @@ class _Bubble extends StatelessWidget {
   /// The traveller's newest question.
   final bool lastAsked;
   final bool busy;
+
+  /// What the phone is doing for this answer while it is written.
+  final ValueListenable<String?>? doing;
   final VoidCallback onCopy;
   final VoidCallback onRegenerate;
   final ValueChanged<AnswerWant> onAgain;
@@ -1625,7 +1731,7 @@ class _Bubble extends StatelessWidget {
               ),
       ),
       child: waiting
-          ? const _Typing()
+          ? _Working(doing: doing)
           : user
           ? Text(
               message.text,
@@ -1639,13 +1745,16 @@ class _Bubble extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                StreamingMarkdown(text: message.text, streaming: message.streaming),
+                StreamingMarkdown(
+                  text: message.text,
+                  streaming: message.streaming,
+                ),
                 AnimatedSize(
                   duration: AppLayout.motion(context, AppMotion.medium),
                   curve: AppMotion.standard,
                   alignment: Alignment.topLeft,
                   child: message.streaming
-                      ? const Padding(padding: EdgeInsets.only(top: 6), child: _Typing(dot: 5))
+                      ? _Working(doing: doing, below: true, apart: message.text.endsWith('\n\n'))
                       : const SizedBox.shrink(),
                 ),
               ],
@@ -1705,9 +1814,9 @@ class _Bubble extends StatelessWidget {
               since: message.builtAt,
               child: Padding(padding: const EdgeInsets.only(top: AppSpacing.xs), child: deck()),
             ),
-          if (!user && (message.cards.isNotEmpty || message.actions.length > message.urgent))
+          if (!user && (message.cards.any((c) => c['type'] != 'earlier') || message.actions.length > message.urgent))
             ChatCards(
-              cards: message.cards,
+              cards: [for (final c in message.cards) if (c['type'] != 'earlier') c],
               actions: message.actions.skip(message.urgent).toList(),
               onChanged: onCardChanged,
               onReply: onReply,
@@ -1920,7 +2029,9 @@ class _Footer extends StatelessWidget {
         children: [
           Icon(Iconsax.cpu, size: 12, color: AppColors.textSecondary),
           const SizedBox(width: AppSpacing.xxs),
-          Text(message.depth == byModel ? 'Written by the model on this phone, it can be wrong' : 'Answered on this phone', style: style),
+          Flexible(
+            child: Text(message.depth == byModel ? 'Written by the model on this phone, it can be wrong' : 'Answered on this phone', style: style),
+          ),
         ],
       ),
       AnswerSource.none => TextButton.icon(
@@ -1996,10 +2107,10 @@ class _Footer extends StatelessWidget {
         ],
       ],
     ];
-    // Under the newest answer the buttons have their own line; under older ones everything fits on one.
+    // Under the newest answer the buttons have their own line; under older ones a short note stands beside them.
     return Padding(
       padding: const EdgeInsets.only(left: AppSpacing.xs),
-      child: last && note != null
+      child: note != null && (last || message.source == AnswerSource.local && message.depth == byModel)
           ? Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -2009,6 +2120,7 @@ class _Footer extends StatelessWidget {
                     child: Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: actions),
                   ),
                 note,
+                if (!last) const SizedBox(height: AppSpacing.sm),
               ],
             )
           : Row(
@@ -2093,6 +2205,105 @@ class _JumpDown extends StatelessWidget {
         ),
       ),
     ),
+  );
+}
+
+/// The answer is on its way. When the phone itself answers, a quiet line says what it is doing: loading a model and reading the
+/// guide take a slow phone half a minute, and three dots tell nobody whether that is still going on.
+class _Working extends StatefulWidget {
+  const _Working({this.doing, this.below = false, this.apart = false});
+
+  final ValueListenable<String?>? doing;
+
+  /// Under words that stand there already.
+  final bool below;
+
+  /// What comes is the model's, set off from the guide's words above it as it will be once it is written ([StreamingMarkdown]).
+  final bool apart;
+
+  @override
+  State<_Working> createState() => _WorkingState();
+}
+
+class _WorkingState extends State<_Working> with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100), value: 1);
+
+  /// What is found at once needs no explaining.
+  bool _late = false;
+  late final Timer _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer(const Duration(milliseconds: 450), () => setState(() => _late = true));
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _c.value = 1;
+    } else {
+      _c.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    _c.dispose();
+    super.dispose();
+  }
+
+  /// The last words are still on their way when the model has ended.
+  String? _last;
+
+  Widget _line(BuildContext context, String? now) {
+    final doing = _last = now ?? _last;
+    if (doing == null || !_late && !widget.below) {
+      return Padding(padding: EdgeInsets.only(top: widget.below ? 6 : 0), child: _Typing(dot: widget.below ? 5 : 7));
+    }
+    final line = Semantics(
+      key: const ValueKey('line'),
+      liveRegion: true,
+      label: doing,
+      excludeSemantics: true,
+      child: Padding(
+        padding: EdgeInsets.only(top: widget.below && !widget.apart ? 8 : 1, bottom: 1),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            FadeTransition(
+              opacity: Tween(begin: 0.35, end: 1.0).animate(CurvedAnimation(parent: _c, curve: Curves.easeInOut)),
+              child: Icon(Iconsax.cpu, size: 14, color: AppColors.primary),
+            ),
+            const SizedBox(width: 7),
+            Flexible(
+              child: AnimatedSwitcher(
+                duration: AppLayout.motion(context, AppMotion.medium),
+                layoutBuilder: (current, previous) => Stack(alignment: Alignment.centerLeft, children: [...previous, ?current]),
+                child: Text(
+                  doing,
+                  key: ValueKey(doing),
+                  style: TextStyle(fontSize: 12.5, height: 1.4, color: AppColors.textSecondary),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    return widget.apart ? SetApart(child: line) : line;
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedSize(
+    duration: AppLayout.motion(context, AppMotion.medium),
+    curve: AppMotion.standard,
+    alignment: Alignment.topLeft,
+    child: widget.doing == null
+        ? _line(context, null)
+        : ValueListenableBuilder(valueListenable: widget.doing!, builder: (context, doing, _) => _line(context, doing)),
   );
 }
 

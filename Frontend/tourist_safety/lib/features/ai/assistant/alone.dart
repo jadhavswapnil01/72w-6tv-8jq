@@ -17,15 +17,18 @@ import '../reader/phone_reader.dart';
 import 'alone_day.dart';
 import 'assistant_tool_data.dart';
 import 'assistant_tools.dart';
+import 'chat_memory.dart' show Recalled, recallsSurely;
 import 'chat_v2.dart' show ChatAction, urgentButtons;
 import 'danger.dart';
+import 'follow_up.dart' show inFull, looksBack, questionIn;
 import 'guide_answer.dart';
 import 'guide_topics.dart';
+import 'known.dart';
 import 'phrases.dart';
 import 'static_answers.dart';
 
 /// [more]: the guide's own words, from which a model on the phone can write an answer; [sure]: they fit so well that they are one already;
-/// [further]: the guide has more to say about it ([guideGoesOnWith]); [nothing]: no guide on the phone speaks of it, a model could only guess.
+/// [further]: the guide has more to say about it ([guideGoesOnWith]); [nothing]: that is no answer, the phone has none; with [more] a model could guess.
 typedef Alone = ({String text, List<Map<String, Object?>> cards, List<ChatAction> actions, bool more, bool sure, bool further, bool nothing});
 
 final _around = RegExp(
@@ -134,7 +137,7 @@ const _fieldNames = {
 };
 final _thisPlace = RegExp(
   r'\b(?:about|special|history|story|famous|built|old|open|close[sd]?|tickets?)\b.*\b(?:this|here)\b|\b(?:this|yeh|ye|is) (?:place|temple|fort|museum|palace|monument|church|mosque|'
-  r'mandir|jagah|[kq]il[ae]|mahal|masjid|bagh|udyan|jheel|talab)\b|(?:यह|इस) (?:जगह|मंदिर|किल|महल|मस्जिद|बाग|झील)',
+  r'mandir|jagah|[kq]il[ae]|mahal|masjid|bagh|udyan|jheel|talab)\b|(?:यह|इस|हे|हा|ह्या|या) (?:जगह|जागा|मंदिर|किल|महल|मस्जिद|बाग|झील)',
   caseSensitive: false,
 );
 
@@ -146,7 +149,7 @@ final _wants = RegExp(
 );
 final _pointing = RegExp(
   r'\b(?:this|yeh|ye|is|hya|ha|he) (?:place|temple|fort|museum|palace|monument|church|mosque|mandir|jagah|[kq]il[ae]|mahal|masjid|bagh|udyan|jheel|talab)\b|'
-  r'(?:यह|इस|हे|हा|ह्या) (?:जगह|मंदिर|किल[ाे]|महल|मस्जिद|बाग|झील)|\b(?:this|here|it)\b',
+  r'(?:यह|इस|हे|हा|ह्या|या) (?:जगह|जागा|मंदिर|किल[ाे]|महल|मस्जिद|बाग|झील)|\b(?:this|here|it)\b',
   caseSensitive: false,
 );
 
@@ -215,6 +218,7 @@ Future<bool> soundsLikeDanger(String said, {(String, String)? before}) async =>
 /// must not wait or must not be guessed is said here then. [small]: that model is a small one. It makes places, prices and plans up, and
 /// needs half a minute for it, so all the phone knows by itself comes first. [quick]: a good model that writes fast enough here to be waited
 /// for, so what the guides say goes to it (guide_answer.dart) instead of being shown as it stands there. [before]: their last question and the answer to it.
+/// [chat]: all that was said, for questions that lean on it or ask for it.
 Future<Alone?> answerAlone(
   String said, {
   String language = 'en',
@@ -222,22 +226,34 @@ Future<Alone?> answerAlone(
   bool small = false,
   bool quick = false,
   (String, String)? before,
+  ChatSoFar chat = const ChatSoFar(),
   AssistantTools tools = const AssistantTools(),
   PhoneReader? reader,
 }) async {
-  final r = await (reader ?? PhoneReader.instance).read(said, before: before);
-  if (inDanger(said) || (r?.inDanger ?? false)) return _urgent(said, language, tools);
-  if (phraseSaid(said, packs: await tools.host.packs(), at: await tools.host.position()) case final phrase?) return _only(phrase);
+  final whole = said;
+  said = questionIn(whole);
+  final long = said.length < whole.length, r = await (reader ?? PhoneReader.instance).read(said, before: before);
+  if (inDanger(whole) || (r?.inDanger ?? false)) return _urgent(whole, language, tools);
+  final packs = await tools.host.packs();
+  if (phraseSaid(said, packs: packs, at: await tools.host.position()) case final phrase?) return _only(phrase);
+  // "Which hotel did you suggest": it stands in the chat, word for word.
+  if (looksBack(said)) {
+    if (await chat.find(inFull(said, chat.asked, packs).full) case [final first, ...]) return _fromChat(first, said, language, more: hasModel, small: small);
+  }
+  // "And a hospital?" is read with the question before it.
+  final typed = said, meant = inFull(said, chat.asked, packs);
   // Where the Reader is not sure, or not here, the words decide.
   final what = r?.what;
-  if (what == 'near' || what == null && (_around.hasMatch(said) || _inSomeTown.hasMatch(said))) {
+  if (what == 'near' || what == null && (_around.hasMatch(meant.full) || _inSomeTown.hasMatch(meant.full))) {
     // It knows the kind in every language, but was taught before these two were added.
-    final told = kindSaid(said), kind = told == NearKind.view || told == NearKind.market ? told : NearKind.of(r?.kind) ?? told;
+    said = meant.full;
+    final told = kindSaid(typed) ?? kindSaid(said), kind = told == NearKind.view || told == NearKind.market ? told : NearKind.of(r?.kind) ?? told;
     // Around a town they are not in, its guide knows; what is near them says nothing about it.
     if (kind != null) {
       if (!await _elsewhere(said, tools)) return _near(kind, language, hasModel && !small, tools);
       if (await _inTown(kind, said, language, tools) case final there?) return there;
     }
+    said = typed;
   }
   if (what == null || const {'trip', 'fact', 'way', 'plan', 'idea'}.contains(what)) {
     if (await tools.host.trip() case final view?) {
@@ -254,7 +270,10 @@ Future<Alone?> answerAlone(
     }
   }
   // Their own trip and how safe it is here are told as they are kept, also when a model could write them: a small one makes up a seat.
-  if (what == 'trip' || what == null && tripWords.hasMatch(said)) return _tripNow(said, language, tools);
+  if (what == 'trip' || what == null && tripWords.hasMatch(said)) {
+    if (await _tripNow(said, language, tools) case final told?) return told;
+    if (chat.exchanges.isEmpty) return null;
+  }
   if (what == 'safety' || what == null && _safe.hasMatch(said)) return _safeHere(language, tools);
   if (hasModel && _numbers.hasMatch(said)) return _only(StaticAnswers.emergencyNumbers);
   if (hasModel && quick && !small) return null;
@@ -276,7 +295,50 @@ Future<Alone?> answerAlone(
     if (await _whatIsHere(language, tools) case final here?) return here;
   }
   if (hasModel && quick && !small) return null;
-  return what == null || const {'fact', 'idea', 'plan', 'near', 'way'}.contains(what) ? _guide(said, language, tools, hasModel: hasModel, small: small) : null;
+  if (what != null && !const {'fact', 'idea', 'plan', 'near', 'way', 'trip'}.contains(what)) return null;
+  // What to do with a long text, only a model can.
+  if (long && hasModel) return null;
+  final known = await whatIsKnown(said, tools.host, chat: chat);
+  if (known.fromChat) {
+    // About the answer right above, a model can say more than that answer again.
+    if (hasModel && known.meant.leans && known.said.first.exchange.id == chat.exchanges.lastOrNull?.id) return null;
+    return _fromChat(known.said.first, said, language, more: hasModel, small: small);
+  }
+  // It leans on what was said before, and the guide does not know it either: that is for the model, which gets to read it.
+  if (hasModel && known.meant.leans && !known.meant.whole && !(known.guide?.sure ?? false)) return null;
+  if (looksBack(said) && !(known.guide?.sure ?? false)) return _only(_notInChat(language), nothing: true);
+  return _guide(known.meant.full, language, tools, hasModel: hasModel, small: small);
+}
+
+String _notInChat(String language) => _by(
+  language,
+  'I find nothing about this in the chats kept on this phone.',
+  'इस फ़ोन पर रखी बातचीत में इसके बारे में कुछ नहीं मिला।',
+  'Is phone par rakhi chats mein iske baare mein kuch nahi mila.',
+);
+
+/// Of what was answered before, what has to do with [said], in the same words. Where it stands is not said: they asked for the hotel, not for
+/// the place in the chat. The card is not drawn; it keeps track of what the talk went back to.
+Alone _fromChat(Recalled found, String said, String language, {required bool more, required bool small}) {
+  final e = found.exchange, lines = e.about(said);
+  // Of ten questions about what was never said six came over the lower bound, none over this one.
+  final sure = found.score >= recallsSurely;
+  final text = [
+    if (!sure) _by(language, 'I think you mean this:', 'शायद आप यह पूछ रहे हैं:', 'Shayad aap yeh pooch rahe hain:'),
+    if (lines.length == 1) _ended(lines.first) else [for (final l in lines) '- ${_ended(l)}'].join('\n'),
+  ].join('\n\n');
+  return (
+    text: text,
+    cards: [
+      {'type': 'earlier', 'v': 1, 'id': 'earlier-${e.id}', 'message': e.id, 'fallback': '', madeHere: true},
+    ],
+    actions: const [],
+    more: more,
+    // Out of the same lines a small model had 9 to 27 of 42 right, these lines themselves 37: it writes below them only when asked to.
+    sure: sure || small,
+    further: false,
+    nothing: false,
+  );
 }
 
 /// The first thing to do, in their own script; Hindi has all of it.
@@ -589,6 +651,9 @@ String _fromPlan(String language) => _by(
   '_Aapke phone mein rakhe plan se. Deri ka pata bina internet ke nahi chalta._',
 );
 
+/// Written from their plan: it may only leave the phone when they share that.
+bool isOfPlan(String answer) => ['en', 'hi', 'hi-Latn'].any((l) => answer.contains(_fromPlan(l).split('.').first.split('।').first));
+
 Future<Alone?> _tripNow(String said, String language, AssistantTools tools, [List<TripItem>? those]) async {
   final view = await tools.host.trip(), now = tools.host.now();
   if (view == null || view.plan.items.isEmpty) return null;
@@ -745,9 +810,9 @@ Future<Alone?> _guide(String said, String language, AssistantTools tools, {requi
   // Asked 17 general questions, small models had 7 to 13 right and told the rest with the same certainty: they are not asked unless the
   // traveller wants that.
   Alone? nothing() => !hasModel
-      ? _only(_notInGuides(language))
+      ? _only(notInGuides(language), nothing: true)
       : small && !_chat.hasMatch(said)
-      ? _only(_notInGuides(language), nothing: true)
+      ? _only(notInGuides(language), nothing: true, more: true)
       : null;
   final packs = await tools.host.packs();
   var place = placeSaid(packs, said)?.place;
@@ -757,13 +822,12 @@ Future<Alone?> _guide(String said, String language, AssistantTools tools, {requi
   final asked = place != null && _fields.any((f) => f.$1.hasMatch(said) && (place!.field(f.$2) ?? (f.$2 == 'hours' ? place.hours : null)) != null);
   // Who built "this temple" is looked for with the name of the temple.
   final here = place != null && _thisPlace.hasMatch(said), wants = !asked && here && _wants.hasMatch(said);
-  final question = wants ? said.replaceFirst(_pointing, place.name) : said;
   // What the card of the sight says of it is all there is to say; everything else is looked for in the whole guide.
   if (place != null && !wants && (asked || here || _aboutIt.hasMatch(said))) {
     if (await _ofPlace(place, said, language, tools) case final told?) return told;
     place = null; // only a dot with a name
   }
-  if (await askGuides(question, tools.host) case final found?) {
+  if (await askGuides(said, tools.host) case final found?) {
     // Not close enough to stand there as the answer, it is said that way; more of it, or a model's own answer, is a tap away under it.
     if (found.notes.isNotEmpty) return _said(found, packs, language, tools);
     if (place != null) return _ofPlace(place, said, language, tools);
@@ -800,7 +864,7 @@ final _chat = RegExp(
 
 final _aboutIt = RegExp(r'\b(?:about|tell me|describe|what is|kya hai|bata(?:o|iye)|ke baare)\b|क्या है|बताओ|बताइए|के बारे|माहिती|सांगा', caseSensitive: false);
 
-String _notInGuides(String language) => _by(
+String notInGuides(String language) => _by(
   language,
   'I found nothing about this in the guides on your phone. With internet I can look it up.',
   'आपके फ़ोन की गाइड में इसके बारे में कुछ नहीं है। इंटरनेट मिलने पर मैं ढूँढ सकता हूँ।',
@@ -813,7 +877,7 @@ const _monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Se
 Future<Alone> _said(GuideFound found, List<CityPack> packs, String language, AssistantTools tools) async {
   final said = found.said, list = found.places, first = found.notes.first;
   // Scores, tomorrow's rain, a train's delay: nothing a guide holds or a model could write.
-  if (first.part == 'online') return _only('${first.text}.');
+  if (first.part == 'online') return _only('${first.text}.', nothing: true);
   final seen = [for (final n in said) ?n.seen]..sort();
   final when_ = switch (seen.lastOrNull?.split('-')) {
     [final y, final m] when int.tryParse(m) != null => ', ${_monthNames[(int.parse(m) - 1).clamp(0, 11)]} $y',
@@ -898,6 +962,15 @@ final _nounsHindi = {
 };
 
 /// The sight they stand at: the kind they name, then the one the guide tells most about. The nearest dot is often only a statue in its yard.
+/// "Who built this temple" with the name of the temple they stand at; anything else as it was said.
+Future<String> byName(String said, ToolHost host) async {
+  if (!_thisPlace.hasMatch(said) || !_wants.hasMatch(said)) return said;
+  final packs = await host.packs(), at = await host.position();
+  if (at == null || placeSaid(packs, said) != null) return said;
+  final place = _standingAt(packs, at, said);
+  return place == null ? said : said.replaceFirst(_pointing, place.name);
+}
+
 PackPlace? _standingAt(List<CityPack> packs, LatLng at, String said) {
   final noun = _nouns.firstMatch(said)?[0]?.toLowerCase() ?? _nounsHindi.entries.where((e) => e.value.hasMatch(said)).firstOrNull?.key;
   final near = [

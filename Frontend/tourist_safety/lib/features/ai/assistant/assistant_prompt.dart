@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import '../rag/kb_chunker.dart';
 import 'assistant_prefs.dart';
 import 'assistant_router.dart';
+import 'chat_memory.dart' show Exchange;
 
 /// Rough characters per token for English prose; Indian-language text costs more, so it is
 /// budgeted with [charsPerTokenIndic].
@@ -117,18 +118,26 @@ String localSystemPrompt({
   ?languageInstruction,
 ].join(' ');
 
-/// What to search the city guide for. A short follow-up ("what about at night?") says nothing on its
-/// own, so the previous question is searched with it.
-String retrievalQuery(String question, List<HistoryTurn> history) {
-  final words = question.trim().split(RegExp(r'\s+')).length;
-  if (words > 5) return question;
-  final lastUser = history
-      .lastWhere(
-        (t) => t.user,
-        orElse: () => const HistoryTurn(user: true, text: ''),
-      )
-      .text;
-  return lastUser.isEmpty ? question : '$lastUser $question';
+/// What was said before, as far as it has to do with [question]: whole exchanges, the best one first, within [letters]. Of a long answer the
+/// [most] statements that share most with the question; 0 takes all of it.
+String talkBlock(List<Exchange> said, String question, int letters, {int most = 3}) {
+  final out = StringBuffer();
+  for (final e in said) {
+    final asked = e.asked.length > 240 ? '${e.asked.substring(0, 239)}…' : e.asked;
+    var part = 'Traveller: $asked\nSaarthi: ${(most == 0 ? e.answered : e.about(question, most: most)).join(' ')}\n';
+    if (out.isNotEmpty && out.length + part.length > letters) break;
+    if (part.length > letters) part = '${part.substring(0, letters - 1).trimRight()}…\n';
+    out.write(part);
+  }
+  return out.toString();
+}
+
+/// The beginning and the end of a [text] that is too long: people paste a page and write their question above or below it.
+String cutMiddle(String text, int letters) {
+  if (text.length <= letters) return text;
+  int space(int from) => text.indexOf(' ', from).clamp(from, math.min(from + 30, text.length));
+  final head = text.substring(0, text.lastIndexOf(' ', letters ~/ 2).clamp(letters ~/ 3, letters ~/ 2)), tail = text.substring(space(text.length - letters ~/ 2));
+  return '${head.trimRight()} … ${tail.trimLeft()}';
 }
 
 /// The conversation so far, newest turns first kept, oldest dropped until it fits [maxChars]. A long
@@ -160,9 +169,9 @@ String localPrompt(
   PromptBudget budget = PromptBudget.standard,
   bool small = false,
   bool sure = true,
+  String talk = '',
 }) {
-  var q = question.trim();
-  if (q.length > budget.questionChars) q = q.substring(0, budget.questionChars);
+  final q = question.trim();
   final notes = StringBuffer();
   var n = 0;
   for (final p in passages) {
@@ -172,9 +181,15 @@ String localPrompt(
     notes.write(line);
     n++;
   }
-  final past = historyBlock(history, budget.historyChars);
+  final past = '${talk.isEmpty ? '' : 'Earlier in this chat:\n$talk\n'}${historyBlock(history, budget.historyChars)}';
   final guide = n == 0 ? '' : 'Notes from the city guide:\n$notes\n';
   if (past.isEmpty && guide.isEmpty) return q;
+  // Four models with 42 questions about a long chat and 10 about what was never said in it: the first wording had 29 to 36 right, the second
+  // 9 to 34, but only the second one kept them from making up what is not there.
+  if (small && guide.isEmpty && talk.isNotEmpty) {
+    if (sure) return '${past}Answer this question in one or two short sentences, only with facts from the chat above: $q';
+    return '${past}The traveller asks now: $q\nAnswer in one or two short sentences, only with facts from the chat above. If it is not in there, answer: We have not talked about this.';
+  }
   // Six small models with 36 questions each: told so at the end, after few notes, every one of them kept to the notes best.
   // Where the notes may not answer it, the way out has to be offered: it takes two more right answers of 26 along, and nearly all wrong ones.
   if (small && guide.isNotEmpty) {

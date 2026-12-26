@@ -15,10 +15,13 @@ enum AnswerSource { online, local, none }
 /// One earlier turn of the conversation, handed to whichever backend answers.
 @immutable
 class HistoryTurn {
-  const HistoryTurn({required this.user, required this.text});
+  const HistoryTurn({required this.user, required this.text, this.onPhone = false});
 
   final bool user;
   final String text;
+
+  /// An answer the phone wrote by itself.
+  final bool onPhone;
 }
 
 /// A piece of an answer: a streamed delta from the backend, or a token from the phone's model.

@@ -56,6 +56,10 @@ const fromGuide = 'guide', guideGoesOn = 'guide-more', guideBoth = 'guide-both',
 bool isOfGuide(String? depth) => depth == fromGuide || depth == guideGoesOn || depth == guideBoth || depth == guideKnowsNot;
 String? ofGuide({required bool model, required bool further}) => model ? (further ? guideBoth : fromGuide) : (further ? guideGoesOn : null);
 
+/// The phone could only say that it has no answer here. Nothing to come back to, and nothing a model could add.
+const noAnswer = 'none';
+bool isNoAnswer(String? depth) => depth == noAnswer || depth == guideKnowsNot;
+
 /// The phone's model wrote it from what it was taught, with nothing of a guide under it.
 const byModel = 'model';
 bool canSayMore(String? depth) => isOfGuide(depth) || depth == 'line' || depth == 'short' || depth == 'normal';
