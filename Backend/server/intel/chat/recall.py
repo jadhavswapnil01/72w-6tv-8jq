@@ -67,7 +67,10 @@ def plain(answer: str, between: str = " ") -> str:
 
 
 def filed(asked: str, answered: str) -> str:
-    return f"{' '.join((asked or '').split())} {plain(answered)[:_FILED]}"
+    asked = " ".join((asked or "").split())
+    if len(asked) > 600:            # of a page they pasted its beginning and its end say what it is about
+        asked = f"{asked[:400]} {asked[-200:]}"
+    return f"{asked} {plain(answered)[:_FILED]}"
 
 
 def looks_back(message: str) -> bool:
