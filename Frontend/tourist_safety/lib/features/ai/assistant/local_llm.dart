@@ -17,6 +17,7 @@ import '../models/model_profile.dart' show profileOf;
 import '../rag/city_guides_service.dart';
 import '../rag/kb_chunker.dart';
 import '../reader/phone_reader.dart';
+import 'alone.dart' show byName;
 import 'assistant_language.dart';
 import 'assistant_prompt.dart';
 import 'assistant_router.dart';
@@ -137,6 +138,9 @@ Stream<String> answerOf(Stream<ModelResponse> responses) async* {
 /// The assistant tab and the `@saarthi` chat responder share this instance. Turns run strictly one
 /// after another (a second question waits for the first), and [stop] stops the running turn and
 /// drops the ones still waiting that were started before it.
+/// What the model is at: it is taken into memory, reads what it was given, writes.
+enum ModelStep { waking, reading, writing }
+
 class LocalLlm {
   LocalLlm({ActiveModel? active}) : _active = active ?? ActiveModel.instance;
 
@@ -169,6 +173,7 @@ class LocalLlm {
     List<Uint8List> images = const [],
     AnswerStyle style = AnswerStyle.balanced,
     bool exact = false,
+    void Function(ModelStep step)? onStep,
   }) async* {
     final epoch = _epoch;
     final release = await _acquire();
@@ -176,6 +181,7 @@ class LocalLlm {
     ModelLifecycle.instance.begin();
     try {
       if (epoch != _epoch) return; // stopped while waiting
+      if (_active.state.value.status != ActiveStatus.ready) onStep?.call(ModelStep.waking);
       final loaded = await _active.load();
       if (epoch != _epoch) return;
       final entry = _active.state.value.entry!;
@@ -202,6 +208,7 @@ class LocalLlm {
         topP: preset.topP,
       );
       _chat = chat;
+      onStep?.call(ModelStep.reading);
       debugPrint(
         '[ai] turn with ${entry.variantId}: ${useImages ? images.length : 0} photo(s), tools $useTools, style ${style.name}',
       );
@@ -228,6 +235,7 @@ class LocalLlm {
         await for (final t in answerOf(responses)) {
           if (firstMs == null) {
             firstMs = watch.elapsedMilliseconds;
+            onStep?.call(ModelStep.writing);
             // A GPU/NPU attempt that got this far has not crashed the process.
             unawaited(BackendPolicy.instance.confirmed());
           }
@@ -265,19 +273,23 @@ class LocalLlm {
   }
 }
 
+const lookingOnPhone = 'Looking on your phone';
+
 String byTheModel(String language, {required bool small}) => switch (language) {
-  'hi' => small ? 'गाइड से, फ़ोन के छोटे मॉडल ने लिखा (ग़लती हो सकती है):' : 'गाइड से, फ़ोन के मॉडल ने लिखा:',
-  'hi-Latn' => small ? 'Guide se, phone ke chhote model ne likha (galti ho sakti hai):' : 'Guide se, phone ke model ne likha:',
-  _ => small ? 'Written from the guide by the small model on your phone, it can be wrong:' : 'Written from the guide by the model on your phone:',
+  'hi' => small ? 'फ़ोन के मॉडल ने लिखा, ग़लती हो सकती है' : 'फ़ोन के मॉडल ने गाइड से लिखा',
+  'hi-Latn' => small ? 'Phone ke model ne likha, galti ho sakti hai' : 'Phone ke model ne guide se likha',
+  _ => small ? 'By the model on your phone, may be wrong' : 'From the guide, by the model on your phone',
 };
 
 /// "The guide does not say this", as a small model words it.
 final _saysNo = RegExp(r"\b(?:guide|notes?) (?:does not|doesn['’]t|do not|don['’]t) (?:say|mention|provide|contain|tell|answer)", caseSensitive: false);
 
-String notInTheGuide(String language) => switch (language) {
-  'hi' => 'गाइड में इसका सीधा जवाब नहीं है।',
-  'hi-Latn' => 'Guide mein iska seedha jawab nahi hai.',
-  _ => 'The guide does not say this.',
+/// The small model said no, or nothing that the notes bear out. That tells something about the model and not about the guide: its
+/// statements above may well hold the answer.
+String nothingToAdd(String language) => switch (language) {
+  'hi' => '_फ़ोन के मॉडल के पास इससे ज़्यादा कुछ नहीं है_',
+  'hi-Latn' => '_Phone ke model ke paas isse zyada kuch nahi hai_',
+  _ => '_The model on your phone has nothing to add_',
 };
 
 /// Offline answers: the city guide passages that fit the question, the conversation so far and what
@@ -291,6 +303,18 @@ class LocalAssistant implements LocalBackend {
   /// Set for the assistant tab only: a reply written into a chat never dials or opens maps.
   AssistantTools? tools;
   AnswerStyle style;
+
+  /// What the phone is doing for the answer that is being written, in a few words; null when it is not at work.
+  final doing = ValueNotifier<String?>(null);
+
+  Stream<String> _told(Stream<String> words) async* {
+    doing.value = lookingOnPhone;
+    try {
+      yield* words;
+    } finally {
+      doing.value = null;
+    }
+  }
 
   /// Photos for the next answer (a model that can see reads them).
   List<Uint8List> images = const [];
@@ -355,10 +379,10 @@ class LocalAssistant implements LocalBackend {
     List<HistoryTurn> history = const [],
     bool personal = true,
     AssistantLanguage? replyLanguage,
-  }) => _answer(question, history: history, personal: personal, replyLanguage: replyLanguage);
+  }) => _told(_answer(question, history: history, personal: personal, replyLanguage: replyLanguage));
 
   /// What the guide says to [question] already stands there in its own words; this is the model's answer from it, said to be that.
-  Stream<String> fuller(String question, {AssistantLanguage? replyLanguage}) => _answer(question, replyLanguage: replyLanguage, fuller: true);
+  Stream<String> fuller(String question, {AssistantLanguage? replyLanguage}) => _told(_answer(question, replyLanguage: replyLanguage, fuller: true));
 
   Stream<String> _answer(
     String question, {
@@ -383,6 +407,8 @@ class LocalAssistant implements LocalBackend {
     final small = entry != null && isSmall(entry);
     // By meaning; null while the phone cannot do that yet. Words alone find too much that does not belong for a small model to sort out.
     final found = withPhotos ? null : await askGuides(retrievalQuery(question, history), tools?.host ?? const ToolHost());
+    // "This temple" by its name for the model as well.
+    final meant = found == null ? question : await byName(question, tools?.host ?? const ToolHost());
     final said = found?.forModel(math.min(budget.guideChars, small ? 650 : 2400)) ?? '';
     final passages = said.isNotEmpty
         ? [KbChunk(id: 'found', city: where.city ?? '', section: '', text: said)]
@@ -418,11 +444,14 @@ class LocalAssistant implements LocalBackend {
         '[assistant] tools offered: ${offered.map((t) => t.name).join(', ')}',
       );
     }
+    // A slow phone reads for some time before the first word: it says how long that usually takes.
+    final firstMs = entry == null ? 0 : (await ModelStats.instance.of(entry.variantId))?.ttftMs ?? 0;
+    final wait = firstMs < 5000 ? '' : ', about ${(firstMs / 5000).ceil() * 5} s';
     final written = _llm.generate(
       // Earlier turns stay out of a photo question: a small model copies an earlier "please send the
       // photo" instead of looking at the one it was given.
       localPrompt(
-        question,
+        meant,
         passages,
         history: withPhotos
             ? const []
@@ -457,6 +486,11 @@ class LocalAssistant implements LocalBackend {
       images: withPhotos ? images : const [],
       style: fuller ? AnswerStyle.detailed : style,
       exact: said.isNotEmpty,
+      onStep: (step) => doing.value = switch (step) {
+        ModelStep.waking => 'Waking the model on your phone',
+        ModelStep.reading => '${withPhotos ? 'Looking at the photo' : said.isNotEmpty ? 'Reading the guide' : 'Thinking'}$wait',
+        ModelStep.writing => 'Writing',
+      },
     );
     if (!small || said.isEmpty) {
       // Where no guide speaks of it the line below the answer says whose words these are.
@@ -468,8 +502,8 @@ class LocalAssistant implements LocalBackend {
     var any = false;
     await for (final s in onlyFromNotes(
       written,
-      '$said $question ${where.sentence() ?? ''} ${notes ?? ''} ${DateTime.now().year}',
-      strange: language.code == 'en' ? notInNotes(question, said) : const {},
+      '$said $meant ${where.sentence() ?? ''} ${notes ?? ''} ${DateTime.now().year}',
+      strange: language.code == 'en' ? notInNotes(meant, said) : const {},
     )) {
       if (_saysNo.hasMatch(s)) {
         if (any) continue;
@@ -479,7 +513,7 @@ class LocalAssistant implements LocalBackend {
       any = true;
       yield s;
     }
-    if (!any) yield fuller ? notInTheGuide(language.code) : found!.notes.first.text;
+    if (!any) yield fuller ? nothingToAdd(language.code) : found!.notes.first.text;
   }
 
   Future<void> stop() => _llm.stop();

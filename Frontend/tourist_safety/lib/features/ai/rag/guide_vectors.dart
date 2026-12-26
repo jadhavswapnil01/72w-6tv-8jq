@@ -173,13 +173,14 @@ class GuideFound {
     if (notes.isEmpty) return const [];
     final first = notes.first;
     if (first.list) return const [];
-    // Who built this temple is not answered by who made the statue in the next town.
-    bool another(GuideNote n) => named.contains(first.place) && n.place != null && !named.contains(n.place);
     return [
       for (final n in notes)
-        if (!n.list && n.cityId == first.cityId && n.score >= first.score - 0.035 && !another(n)) n,
+        if (!n.list && n.cityId == first.cityId && n.score >= first.score - 0.035 && !_another(n)) n,
     ].take(3).toList();
   }
+
+  /// Who built this temple is not answered by who made the statue in the next town.
+  bool _another(GuideNote n) => named.contains(notes.first.place) && n.place != null && !named.contains(n.place);
 
   /// Places of a kind that fit about as well as the closest statement.
   GuideNote? get places => notes
@@ -201,6 +202,7 @@ class GuideFound {
   String forModel(int letters) {
     final out = StringBuffer();
     for (final n in notes) {
+      if (_another(n)) continue;
       final line = '- ${n.head == n.town ? n.town : '${n.town}, ${n.head}'}: ${n.text}${n.vary ? ' (sources differ)' : ''}\n';
       if (out.length + line.length > letters && out.isNotEmpty) break;
       out.write(line);

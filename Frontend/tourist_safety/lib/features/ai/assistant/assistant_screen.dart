@@ -130,33 +130,43 @@ class _AssistantScreenState extends State<AssistantScreen>
     local: _local,
     isOnline: () => !ConnectivityService.instance.current.offline,
     onPhone: (question, language) async {
-      final code = language?.code ?? 'en';
-      // The connection broke after the server had already set it: once is enough.
-      if (_turn?.cards.where((c) => c['type'] == 'did').firstOrNull case final sent?) {
-        sent[madeHere] = true;
-        return reminderSet(code);
+      _local.doing.value = lookingOnPhone;
+      try {
+        return await _alone(question, language);
+      } finally {
+        _local.doing.value = null;
       }
-      if (await remindOnPhone(question, language: code) case final done?) {
-        if (done.card case final card?) _turn?.addCard(card);
-        return done.text;
-      }
-      final hasModel = await _local.available() && _local.reads(language ?? AssistantLanguage.english);
-      final alone = await answerAlone(question, language: code, before: _before(), hasModel: hasModel, small: _local.small, quick: hasModel && !_local.small && await _local.quick());
-      if (alone == null) {
-        _ofGuide = hasModel ? byModel : null;
-        return null;
-      }
-      _ofGuide = alone.nothing
-          ? guideKnowsNot
-          : alone.more
-          ? ofGuide(model: hasModel, further: alone.further)
-          : null;
-      _judge = alone.more && !alone.sure && hasModel;
-      alone.actions.forEach(_turn?.addAction ?? (_) {});
-      alone.cards.forEach(_turn?.addCard ?? (_) {});
-      return alone.text;
     },
   );
+
+  /// What the phone knows without a model: null when a model has to be asked.
+  Future<String?> _alone(String question, AssistantLanguage? language) async {
+    final code = language?.code ?? 'en';
+    // The connection broke after the server had already set it: once is enough.
+    if (_turn?.cards.where((c) => c['type'] == 'did').firstOrNull case final sent?) {
+      sent[madeHere] = true;
+      return reminderSet(code);
+    }
+    if (await remindOnPhone(question, language: code) case final done?) {
+      if (done.card case final card?) _turn?.addCard(card);
+      return done.text;
+    }
+    final hasModel = await _local.available() && _local.reads(language ?? AssistantLanguage.english);
+    final alone = await answerAlone(question, language: code, before: _before(), hasModel: hasModel, small: _local.small, quick: hasModel && !_local.small && await _local.quick());
+    if (alone == null) {
+      _ofGuide = hasModel ? byModel : null;
+      return null;
+    }
+    _ofGuide = alone.nothing
+        ? guideKnowsNot
+        : alone.more
+        ? ofGuide(model: hasModel, further: alone.further)
+        : null;
+    _judge = alone.more && !alone.sure && hasModel;
+    alone.actions.forEach(_turn?.addAction ?? (_) {});
+    alone.cards.forEach(_turn?.addCard ?? (_) {});
+    return alone.text;
+  }
 
   /// The last question and its answer, before the one that is being answered.
   (String, String)? _before() {
@@ -1345,6 +1355,7 @@ class _AssistantScreenState extends State<AssistantScreen>
       message: m,
       asked: _messages.take(i).where((x) => x.fromUser).lastOrNull?.text,
       isLast: i == _messages.length - 1,
+      doing: m == _running ? _local.doing : null,
       lastAsked: m.fromUser && !_messages.skip(i + 1).any((x) => x.fromUser),
       busy: _busy,
       onCopy: () => _copy(m.text),
@@ -1558,6 +1569,7 @@ class _Bubble extends StatelessWidget {
     required this.isLast,
     required this.lastAsked,
     required this.busy,
+    this.doing,
     required this.onCopy,
     required this.onRegenerate,
     required this.onAgain,
@@ -1575,6 +1587,9 @@ class _Bubble extends StatelessWidget {
   /// The traveller's newest question.
   final bool lastAsked;
   final bool busy;
+
+  /// What the phone is doing for this answer while it is written.
+  final ValueListenable<String?>? doing;
   final VoidCallback onCopy;
   final VoidCallback onRegenerate;
   final ValueChanged<AnswerWant> onAgain;
@@ -1625,7 +1640,7 @@ class _Bubble extends StatelessWidget {
               ),
       ),
       child: waiting
-          ? const _Typing()
+          ? _Working(doing: doing)
           : user
           ? Text(
               message.text,
@@ -1645,7 +1660,7 @@ class _Bubble extends StatelessWidget {
                   curve: AppMotion.standard,
                   alignment: Alignment.topLeft,
                   child: message.streaming
-                      ? const Padding(padding: EdgeInsets.only(top: 6), child: _Typing(dot: 5))
+                      ? _Working(doing: doing, below: true, apart: message.text.endsWith('\n\n'))
                       : const SizedBox.shrink(),
                 ),
               ],
@@ -2093,6 +2108,105 @@ class _JumpDown extends StatelessWidget {
         ),
       ),
     ),
+  );
+}
+
+/// The answer is on its way. When the phone itself answers, a quiet line says what it is doing: loading a model and reading the
+/// guide take a slow phone half a minute, and three dots tell nobody whether that is still going on.
+class _Working extends StatefulWidget {
+  const _Working({this.doing, this.below = false, this.apart = false});
+
+  final ValueListenable<String?>? doing;
+
+  /// Under words that stand there already.
+  final bool below;
+
+  /// What comes is the model's, set off from the guide's words above it as it will be once it is written ([StreamingMarkdown]).
+  final bool apart;
+
+  @override
+  State<_Working> createState() => _WorkingState();
+}
+
+class _WorkingState extends State<_Working> with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100), value: 1);
+
+  /// What is found at once needs no explaining.
+  bool _late = false;
+  late final Timer _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer(const Duration(milliseconds: 450), () => setState(() => _late = true));
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _c.value = 1;
+    } else {
+      _c.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    _c.dispose();
+    super.dispose();
+  }
+
+  /// The last words are still on their way when the model has ended.
+  String? _last;
+
+  Widget _line(BuildContext context, String? now) {
+    final doing = _last = now ?? _last;
+    if (doing == null || !_late && !widget.below) {
+      return Padding(padding: EdgeInsets.only(top: widget.below ? 6 : 0), child: _Typing(dot: widget.below ? 5 : 7));
+    }
+    final line = Semantics(
+      key: const ValueKey('line'),
+      liveRegion: true,
+      label: doing,
+      excludeSemantics: true,
+      child: Padding(
+        padding: EdgeInsets.only(top: widget.below && !widget.apart ? 8 : 1, bottom: 1),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            FadeTransition(
+              opacity: Tween(begin: 0.35, end: 1.0).animate(CurvedAnimation(parent: _c, curve: Curves.easeInOut)),
+              child: Icon(Iconsax.cpu, size: 14, color: AppColors.primary),
+            ),
+            const SizedBox(width: 7),
+            Flexible(
+              child: AnimatedSwitcher(
+                duration: AppLayout.motion(context, AppMotion.medium),
+                layoutBuilder: (current, previous) => Stack(alignment: Alignment.centerLeft, children: [...previous, ?current]),
+                child: Text(
+                  doing,
+                  key: ValueKey(doing),
+                  style: TextStyle(fontSize: 12.5, height: 1.4, color: AppColors.textSecondary),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    return widget.apart ? SetApart(child: line) : line;
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedSize(
+    duration: AppLayout.motion(context, AppMotion.medium),
+    curve: AppMotion.standard,
+    alignment: Alignment.topLeft,
+    child: widget.doing == null
+        ? _line(context, null)
+        : ValueListenableBuilder(valueListenable: widget.doing!, builder: (context, doing, _) => _line(context, doing)),
   );
 }
 

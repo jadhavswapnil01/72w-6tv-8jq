@@ -1215,6 +1215,15 @@ The same rules on both sides (`trips/plan.py shift`, `shift_sheet.dart shifted`)
 they are in get longer or shorter instead of moving; tickets and other bookings keep their date until they say it was changed, and the
 chat names them; nothing moves into the past.
 
+### 30.2 Where the phone is, and when a score is an alarm (26 December 2026)
+
+- **A radio tower out of reach is refused.** A tower at least 20 km from an exact position (100 m or better), and farther than anybody could
+  have come since then (250 m a second), says nothing about where they are: its entry is wrong or old. It neither moves them nor makes the old
+  position look fresh. This is asked first, before the size of the circles is compared.
+- **An estimate is no alarm.** Without internet the phone goes on with its own estimate, starting from the server's last score (at most 3
+  hours old, at most 10 km away; it survives a restart). When the number falls because it is now an estimate, nothing rings. It rings when a
+  danger zone is the reason.
+
 ## 31. Asking the guide without internet: found by meaning (26 December 2026)
 
 Word search over long passages gave wrong answers ("is it cold there in December" brought a passage about another town). The guide
@@ -1303,6 +1312,27 @@ basics. "What to do" is a wish for ideas by itself or for a place or time; behin
 **The safety score without internet** goes on from what the server said last (three hours, ten kilometres) and counts only the
 zones that are different where they are now. Losing the signal makes no place more dangerous, and neither does the night alone. The
 server's last score is kept on the phone, so this also holds after Android has started the guardian anew.
+
+### 31.0 What is seen while the phone answers (26 December 2026)
+
+A model on a slow phone needs ten to forty seconds: it is loaded, reads the statements, then writes. Three dots do not say whether that is
+still going on. So one quiet line says it, with a small breathing icon and a few words that change softly:
+
+| What happens | The line |
+|---|---|
+| The plan and the guides are searched | Looking on your phone |
+| The model is taken into memory (first question only) | Waking the model on your phone |
+| It reads what it was given | Reading the guide, about 15 s |
+| It writes | Writing |
+
+- The seconds are those measured on this phone with this model, rounded up to five; below five seconds none are named.
+- What is found within half a second shows no line at all. Under the guide's statements the line stands where the model's words will come,
+  below the same thin rule, so nothing jumps when they arrive.
+- Where words come from ("From the ... guide on your phone") is a small caption with an icon, not a sentence of the answer. The model's part
+  is set off by the rule and its own caption: "By the model on your phone, may be wrong".
+- Without animations the icon stands still; a screen reader is told each step.
+- "This temple" and "this place" are replaced by the name of the sight somebody stands at, once for all: for the statements shown, for
+  "More from the guide" and for what the model reads. A model is given no statement about another sight.
 
 ### 31.1 The models the phone may choose from (26 December 2026)
 

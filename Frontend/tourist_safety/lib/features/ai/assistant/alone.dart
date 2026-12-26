@@ -134,7 +134,7 @@ const _fieldNames = {
 };
 final _thisPlace = RegExp(
   r'\b(?:about|special|history|story|famous|built|old|open|close[sd]?|tickets?)\b.*\b(?:this|here)\b|\b(?:this|yeh|ye|is) (?:place|temple|fort|museum|palace|monument|church|mosque|'
-  r'mandir|jagah|[kq]il[ae]|mahal|masjid|bagh|udyan|jheel|talab)\b|(?:यह|इस) (?:जगह|मंदिर|किल|महल|मस्जिद|बाग|झील)',
+  r'mandir|jagah|[kq]il[ae]|mahal|masjid|bagh|udyan|jheel|talab)\b|(?:यह|इस|हे|हा|ह्या|या) (?:जगह|जागा|मंदिर|किल|महल|मस्जिद|बाग|झील)',
   caseSensitive: false,
 );
 
@@ -146,7 +146,7 @@ final _wants = RegExp(
 );
 final _pointing = RegExp(
   r'\b(?:this|yeh|ye|is|hya|ha|he) (?:place|temple|fort|museum|palace|monument|church|mosque|mandir|jagah|[kq]il[ae]|mahal|masjid|bagh|udyan|jheel|talab)\b|'
-  r'(?:यह|इस|हे|हा|ह्या) (?:जगह|मंदिर|किल[ाे]|महल|मस्जिद|बाग|झील)|\b(?:this|here|it)\b',
+  r'(?:यह|इस|हे|हा|ह्या|या) (?:जगह|जागा|मंदिर|किल[ाे]|महल|मस्जिद|बाग|झील)|\b(?:this|here|it)\b',
   caseSensitive: false,
 );
 
@@ -757,13 +757,12 @@ Future<Alone?> _guide(String said, String language, AssistantTools tools, {requi
   final asked = place != null && _fields.any((f) => f.$1.hasMatch(said) && (place!.field(f.$2) ?? (f.$2 == 'hours' ? place.hours : null)) != null);
   // Who built "this temple" is looked for with the name of the temple.
   final here = place != null && _thisPlace.hasMatch(said), wants = !asked && here && _wants.hasMatch(said);
-  final question = wants ? said.replaceFirst(_pointing, place.name) : said;
   // What the card of the sight says of it is all there is to say; everything else is looked for in the whole guide.
   if (place != null && !wants && (asked || here || _aboutIt.hasMatch(said))) {
     if (await _ofPlace(place, said, language, tools) case final told?) return told;
     place = null; // only a dot with a name
   }
-  if (await askGuides(question, tools.host) case final found?) {
+  if (await askGuides(said, tools.host) case final found?) {
     // Not close enough to stand there as the answer, it is said that way; more of it, or a model's own answer, is a tap away under it.
     if (found.notes.isNotEmpty) return _said(found, packs, language, tools);
     if (place != null) return _ofPlace(place, said, language, tools);
@@ -898,6 +897,15 @@ final _nounsHindi = {
 };
 
 /// The sight they stand at: the kind they name, then the one the guide tells most about. The nearest dot is often only a statue in its yard.
+/// "Who built this temple" with the name of the temple they stand at; anything else as it was said.
+Future<String> byName(String said, ToolHost host) async {
+  if (!_thisPlace.hasMatch(said) || !_wants.hasMatch(said)) return said;
+  final packs = await host.packs(), at = await host.position();
+  if (at == null || placeSaid(packs, said) != null) return said;
+  final place = _standingAt(packs, at, said);
+  return place == null ? said : said.replaceFirst(_pointing, place.name);
+}
+
 PackPlace? _standingAt(List<CityPack> packs, LatLng at, String said) {
   final noun = _nouns.firstMatch(said)?[0]?.toLowerCase() ?? _nounsHindi.entries.where((e) => e.value.hasMatch(said)).firstOrNull?.key;
   final near = [

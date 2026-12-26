@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:iconsax/iconsax.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../utils/app_colors.dart';
 import '../../../widgets/chat/markdown_message.dart';
 
 /// Lets an answer flow onto the screen as if it were written in one go. The server sends whole sentences, now two at once,
@@ -119,6 +121,54 @@ class StreamingMarkdown extends StatefulWidget {
   State<StreamingMarkdown> createState() => _StreamingMarkdownState();
 }
 
+/// A paragraph all in italics says where the words come from: small and quiet, so the answer itself stands out.
+final _note = RegExp(r'^_[^_\n]+_$');
+final _noteBegun = RegExp(r'^_[^_\n]*$');
+final _ofModel = RegExp('model|मॉडल|मॉडेल', caseSensitive: false);
+final _ofPhone = RegExp('phone|फ़ोन|फोन', caseSensitive: false);
+
+class _Note extends StatelessWidget {
+  const _Note(this.text, {required this.under});
+
+  final String text;
+
+  /// Something stands above it.
+  final bool under;
+
+  @override
+  Widget build(BuildContext context) {
+    final model = _ofModel.hasMatch(text), icon = model ? Iconsax.cpu : _ofPhone.hasMatch(text) ? Iconsax.book_1 : null;
+    final line = Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (icon != null) Padding(padding: const EdgeInsets.only(top: 2, right: 7), child: Icon(icon, size: 13, color: AppColors.textSecondary)),
+        Flexible(
+          child: Text(text.replaceAll('_', ''), style: TextStyle(fontSize: 12.5, height: 1.4, color: AppColors.textSecondary)),
+        ),
+      ],
+    );
+    // What the model wrote is set off from the guide's own words above it.
+    return model && under ? SetApart(child: line) : line;
+  }
+}
+
+/// A thin line above what somebody else says.
+class SetApart extends StatelessWidget {
+  const SetApart({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: double.infinity,
+    margin: const EdgeInsets.only(top: 4),
+    padding: const EdgeInsets.only(top: 10),
+    decoration: BoxDecoration(border: Border(top: BorderSide(color: AppColors.border))),
+    child: child,
+  );
+}
+
 /// Space between two blocks (each block is its own Markdown body, so the body's own paragraph
 /// spacing does not apply between them).
 const _blockGap = 8.0;
@@ -170,11 +220,13 @@ class _StreamingMarkdownState extends State<StreamingMarkdown> {
           key: ValueKey('b$i'),
           padding: EdgeInsets.only(top: i == 0 ? 0 : _blockGap),
           child: RepaintBoundary(
-            child: MarkdownMessageWidget(
-              text: blocks[i],
-              isUser: false,
-              selectable: _selectable,
-            ),
+            child: _note.hasMatch(blocks[i])
+                ? _Note(blocks[i], under: i > 0)
+                : MarkdownMessageWidget(
+                    text: blocks[i],
+                    isUser: false,
+                    selectable: _selectable,
+                  ),
           ),
         ),
       );
@@ -188,11 +240,15 @@ class _StreamingMarkdownState extends State<StreamingMarkdown> {
           Padding(
             key: const ValueKey('tail'),
             padding: EdgeInsets.only(top: finalCount == 0 ? 0 : _blockGap),
-            child: MarkdownMessageWidget(
-              text: withBoldClosed(blocks.last),
-              isUser: false,
-              selectable: false,
-            ),
+            child: _note.hasMatch(blocks.last)
+                ? _Note(blocks.last, under: finalCount > 0)
+                : _noteBegun.hasMatch(blocks.last)
+                ? const SizedBox.shrink() // it comes whole
+                : MarkdownMessageWidget(
+                    text: withBoldClosed(blocks.last),
+                    isUser: false,
+                    selectable: false,
+                  ),
           ),
       ],
     );

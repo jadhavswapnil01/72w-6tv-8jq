@@ -4,7 +4,7 @@
 // and where their trip goes decide which guides may answer.
 import '../../trips/trip_plan.dart' show TripSpot;
 import '../rag/guide_vectors.dart';
-import 'alone.dart' show tripAsked;
+import 'alone.dart' show byName, tripAsked;
 import 'assistant_tool_data.dart';
 import 'assistant_tools.dart';
 import 'guide_topics.dart' show namesElsewhere, townsSaid;
@@ -12,6 +12,7 @@ import 'guide_topics.dart' show namesElsewhere, townsSaid;
 /// Null when the guides cannot be searched by meaning on this phone yet.
 Future<GuideFound?> askGuides(String said, ToolHost host, {GuideNotes? notes, int most = 12}) async {
   final packs = await host.packs();
+  said = await byName(said, host);
   final towns = townsSaid(packs, said), named = {for (final p in towns) p.id};
   final general = notes ?? GuideNotes.instance;
   // "Is alcohol allowed in Gujarat": no guide of it here, but what holds all over India may say it.
