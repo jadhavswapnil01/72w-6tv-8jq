@@ -1,9 +1,7 @@
-import 'dart:async' show Timer, unawaited;
+import 'dart:async' show unawaited;
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart'
-    show WidgetsBinding, WidgetsBindingObserver;
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:saarthi_core/saarthi_core.dart' show DeviceStats, SaarthiCore;
 
@@ -15,6 +13,7 @@ import '../models/model_entry.dart';
 import '../models/remote_catalog.dart';
 import 'backend_policy.dart';
 import 'edge_ai_runtime.dart';
+import 'model_lifecycle.dart';
 
 enum ActiveStatus { none, notLoaded, loading, ready, error }
 
@@ -95,7 +94,7 @@ int contextFor(ModelEntry entry, {DeviceStats? device}) {
 }
 
 /// The one active on-device model: chosen in the model hub, loaded on first use by
-/// the assistant, closed when another is chosen.
+/// the assistant or shortly before ([warm]), closed when another is chosen and when [ModelLifecycle] says so.
 class ActiveModel {
   ActiveModel({required this._runtime, required this._store});
 
@@ -112,20 +111,7 @@ class ActiveModel {
   LoadedModel? _loaded;
   Future<LoadedModel>? _loading;
   Future<void>? _restored;
-  late final _guard = _MemoryGuard(this);
-  int _busy = 0;
-
-  /// True while an answer is being written: the model is never unloaded then.
-  bool get busy => _busy > 0;
-  void beginUse() {
-    _busy++;
-    _guard.clear();
-  }
-
-  void endUse() {
-    if (_busy > 0) _busy--;
-    if (_busy == 0) _guard.touch();
-  }
+  Future<void>? _closing;
 
   /// Reads the saved choice once.
   Future<void> restore() => _restored ??= () async {
@@ -158,12 +144,25 @@ class ActiveModel {
     debugPrint('[ai] active model: ${entry.variantId}');
   }
 
-  /// The active model in memory, loading it first if needed (single-flight).
-  Future<LoadedModel> load() async {
+  /// The active model in memory, loading it first if needed (single-flight). [keep]: how long it stays although nobody is in the chat.
+  Future<LoadedModel> load({Duration? keep}) async {
     await restore();
-    final loaded = _loaded;
-    if (loaded != null) return loaded;
-    return _loading ??= _open().whenComplete(() => _loading = null);
+    await _closing;
+    final model = _loaded ?? await (_loading ??= _open().whenComplete(() => _loading = null));
+    ModelLifecycle.instance.opened(this, unload, keep: keep);
+    return model;
+  }
+
+  /// A question is on its way: it is loaded by the time that is written. Not when loading just failed, nor to save the battery.
+  Future<void> warm() async {
+    await restore();
+    if (state.value.status != ActiveStatus.notLoaded) return;
+    try {
+      if ((await SaarthiCore.getDeviceStats()).powerSave) return;
+      if (state.value.status == ActiveStatus.notLoaded) await load();
+    } catch (e) {
+      debugPrint('[ai] not loaded ahead: $e');
+    }
   }
 
   Future<LoadedModel> _open() async {
@@ -195,8 +194,6 @@ class ActiveModel {
         backend: model.backend,
         contextTokens: model.maxTokens,
       );
-      _guard.attach();
-      _guard.touch();
       debugPrint(
         '[ai] loaded ${entry.variantId} on ${model.backend?.name} in ${DateTime.now().difference(started).inMilliseconds} ms',
       );
@@ -236,7 +233,13 @@ class ActiveModel {
     state.value = const ActiveModelState();
   }
 
+  /// Never while it writes: the running answer is ended first, and a question that comes meanwhile waits for the closing.
   Future<void> _unload() async {
+    await ModelLifecycle.instance.quiet();
+    await (_closing ??= _close().whenComplete(() => _closing = null));
+  }
+
+  Future<void> _close() async {
     final loading = _loading;
     if (loading != null) {
       try {
@@ -245,6 +248,7 @@ class ActiveModel {
     }
     final loaded = _loaded;
     _loaded = null;
+    ModelLifecycle.instance.closed(this);
     await loaded?.close();
     // A model that was opened and closed cleanly did not crash the process.
     if (loaded != null) await BackendPolicy.instance.confirmed();
@@ -299,41 +303,4 @@ class _EdgeLoaded implements LoadedModel {
 
   @override
   Future<void> close() => model.close();
-}
-
-/// Frees the model after 4 idle minutes and when Android reports memory pressure.
-class _MemoryGuard with WidgetsBindingObserver {
-  _MemoryGuard(this._owner);
-
-  static const idleAfter = Duration(minutes: 4);
-
-  final ActiveModel _owner;
-  Timer? _idle;
-  bool _attached = false;
-
-  void attach() {
-    if (_attached) return;
-    _attached = true;
-    WidgetsBinding.instance.addObserver(this);
-  }
-
-  void touch() {
-    _idle?.cancel();
-    _idle = Timer(idleAfter, () {
-      if (!_owner.busy) unawaited(_owner.unload());
-    });
-  }
-
-  void clear() {
-    _idle?.cancel();
-    _idle = null;
-  }
-
-  @override
-  void didHaveMemoryPressure() {
-    if (!_owner.busy) {
-      debugPrint('[ai] memory pressure: freeing the model');
-      unawaited(_owner.unload());
-    }
-  }
 }

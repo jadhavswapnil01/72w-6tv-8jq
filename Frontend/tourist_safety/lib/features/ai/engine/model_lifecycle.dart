@@ -3,37 +3,60 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
-/// Frees the model's memory when it is not needed, so a 1-2 GB model does not sit in the same
-/// process as the guardian and the SOS mesh (which Android may kill under memory pressure).
+/// Decides how long the phone's own models stay in memory: the one that writes answers and the one that searches the guides.
 ///
-/// * unloads after [idleAfter] with no question running;
-/// * unloads sooner ([backgroundAfter]) once the app is in the background;
-/// * unloads at once on a memory-pressure warning, or right after the running answer when one is
-///   being written.
+/// Opening one takes a slow phone five to ten seconds, a new conversation with an open one next to nothing. So it stays while somebody
+/// is in the chat and the phone has to answer ([wanted]), and goes soon after that: it takes up to 2 GB in the same process as the
+/// guardian and the SOS mesh, which Android must not have a reason to end.
 ///
-/// It loads again on the next question (a few seconds). Attach once from [ActiveModel].
+/// | Where they are                                 | It goes after            |
+/// |------------------------------------------------|--------------------------|
+/// | In the chat, without internet                  | [rest] without a question |
+/// | On another page, or the internet is back       | [away]                   |
+/// | In another app, or the screen is off           | [gone]                   |
+///
+/// An answer that is being written is always finished first. Android's notes that memory is getting low count only outside the chat:
+/// opening the model causes them itself, so it would be opened again for every question. (Android calls them ineffective and has not sent
+/// them since version 14. With a foreground service running it does not tell either that the app left the screen: hence the clocks.)
 class ModelLifecycle with WidgetsBindingObserver {
   ModelLifecycle._();
 
   static final instance = ModelLifecycle._();
 
-  Duration idleAfter = const Duration(minutes: 4);
-  Duration backgroundAfter = const Duration(seconds: 60);
+  static const rest = Duration(minutes: 10), away = Duration(minutes: 1), gone = Duration(seconds: 30);
 
-  Future<void> Function()? _unload;
-  var _attached = false;
-  var _busy = 0;
-  var _unloadWhenDone = false;
+  /// What is in memory, and how it is let go.
+  final _open = <Object, Future<void> Function()>{};
   Timer? _timer;
+  var _attached = false, _inBackground = false, _wanted = false, _freeWhenDone = false;
+  var _busy = 0;
+  Completer<void>? _quiet;
 
-  /// Registers [unload] and starts watching the app. Safe to call again.
-  void attach(Future<void> Function() unload) {
-    _unload = unload;
+  /// Ends the answer that is being written.
+  Future<void> Function()? stop;
+
+  /// Somebody is in the chat, and the phone has to answer.
+  bool get wanted => _wanted;
+  set wanted(bool now) {
+    if (now == _wanted) return;
+    _wanted = now;
+    if (now) _freeWhenDone = false;
+    _arm();
+  }
+
+  /// [model] is in memory now, or was used again; [free] lets it go. [keep]: somebody opened it by hand, to use it in a moment.
+  void opened(Object model, Future<void> Function() free, {Duration? keep}) {
     if (!_attached) {
       WidgetsBinding.instance.addObserver(this);
       _attached = true;
     }
-    _arm(idleAfter);
+    _open[model] = free;
+    _arm(keep);
+  }
+
+  void closed(Object model) {
+    _open.remove(model);
+    if (_open.isEmpty) _timer?.cancel();
   }
 
   /// An answer starts.
@@ -46,53 +69,64 @@ class ModelLifecycle with WidgetsBindingObserver {
   void end() {
     if (_busy > 0) _busy--;
     if (_busy > 0) return;
-    if (_unloadWhenDone) {
-      _unloadWhenDone = false;
-      unawaited(_fire());
+    _quiet?.complete();
+    _quiet = null;
+    if (_freeWhenDone) {
+      unawaited(_free());
     } else {
-      _arm(_inBackground ? backgroundAfter : idleAfter);
+      _arm();
     }
   }
 
-  var _inBackground = false;
-
-  void _arm(Duration after) {
-    _timer?.cancel();
-    if (_unload == null) return;
-    _timer = Timer(after, () => unawaited(_fire()));
+  /// Ends the running answer and waits for it: a model must not be closed while it writes.
+  Future<void> quiet() async {
+    if (_busy == 0) return;
+    unawaited(stop?.call());
+    await (_quiet ??= Completer<void>()).future.timeout(const Duration(seconds: 8), onTimeout: () {});
   }
 
-  Future<void> _fire() async {
+  void _arm([Duration? keep]) {
+    _timer?.cancel();
+    if (_open.isEmpty || _busy > 0) return;
+    _timer = Timer(_inBackground ? gone : _wanted ? rest : keep ?? away, () => unawaited(_free()));
+  }
+
+  Future<void> _free() async {
     if (_busy > 0) {
-      _unloadWhenDone = true;
+      _freeWhenDone = true;
       return;
     }
-    final unload = _unload;
-    if (unload == null) return;
-    debugPrint('[ai] unloading the model (idle or memory pressure)');
-    try {
-      await unload();
-    } catch (e) {
-      debugPrint('[ai] unload failed: $e');
+    _freeWhenDone = false;
+    _timer?.cancel();
+    final all = _open.values.toList();
+    _open.clear();
+    if (all.isNotEmpty) debugPrint('[ai] models let go: ${_inBackground ? 'the app was left' : _wanted ? 'nothing asked for a while' : 'the chat was left'}');
+    for (final free in all) {
+      try {
+        await free();
+      } catch (e) {
+        debugPrint('[ai] a model was not let go: $e');
+      }
     }
   }
 
   @override
-  void didHaveMemoryPressure() => unawaited(_fire());
+  void didHaveMemoryPressure() {
+    if (_inBackground || !_wanted) unawaited(_free());
+  }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    final before = _inBackground;
     switch (state) {
-      case AppLifecycleState.paused:
-      case AppLifecycleState.hidden:
+      case AppLifecycleState.paused || AppLifecycleState.hidden:
         _inBackground = true;
-        if (_busy == 0) _arm(backgroundAfter);
       case AppLifecycleState.resumed:
         _inBackground = false;
-        if (_busy == 0) _arm(idleAfter);
-      case AppLifecycleState.inactive:
-      case AppLifecycleState.detached:
-        break;
+        _freeWhenDone = false;
+      case AppLifecycleState.inactive || AppLifecycleState.detached:
+        return;
     }
+    if (_inBackground != before) _arm();
   }
 }

@@ -177,8 +177,9 @@ class LocalLlm {
   }) async* {
     final epoch = _epoch;
     final release = await _acquire();
-    ModelLifecycle.instance.attach(_active.unload);
-    ModelLifecycle.instance.begin();
+    ModelLifecycle.instance
+      ..stop = stop
+      ..begin();
     try {
       if (epoch != _epoch) return; // stopped while waiting
       if (_active.state.value.status != ActiveStatus.ready) onStep?.call(ModelStep.waking);

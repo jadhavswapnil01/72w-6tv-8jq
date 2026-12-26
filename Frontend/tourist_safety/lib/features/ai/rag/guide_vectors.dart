@@ -11,10 +11,10 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart' show EmbeddingInput, EmbeddingModel, FlutterEdgeAi, TaskType;
 
 import '../engine/edge_ai_runtime.dart';
+import '../engine/model_lifecycle.dart';
 import '../models/model_download_manager.dart';
 import 'city_guides_service.dart';
 
@@ -277,15 +277,12 @@ GuideFound closest(
 }
 
 /// A question as numbers, on this phone. The model (165 MB) is opened when it is needed and put away after a while.
-class QuestionNumbers with WidgetsBindingObserver {
+class QuestionNumbers {
   QuestionNumbers._();
 
   static final instance = QuestionNumbers._();
 
-  static const _idle = Duration(minutes: 3);
   Future<EmbeddingModel>? _model;
-  Timer? _timer;
-  bool _watching = false;
   (String, Float32List)? _last;
 
   Future<bool> ready() async {
@@ -304,12 +301,6 @@ class QuestionNumbers with WidgetsBindingObserver {
   }
 
   Future<EmbeddingModel?> _open() async {
-    if (!_watching) {
-      WidgetsBinding.instance.addObserver(this);
-      _watching = true;
-    }
-    _timer?.cancel();
-    _timer = Timer(_idle, () => unawaited(close()));
     final watch = Stopwatch()..start(), fresh = _model == null;
     try {
       final m = await (_model ??= () async {
@@ -317,6 +308,7 @@ class QuestionNumbers with WidgetsBindingObserver {
         return FlutterEdgeAi.getActiveEmbedder();
       }());
       if (fresh) debugPrint('[guides] meaning model open in ${watch.elapsedMilliseconds} ms');
+      ModelLifecycle.instance.opened(this, close);
       return m;
     } catch (e) {
       debugPrint('[guides] meaning model did not open: $e');
@@ -360,22 +352,14 @@ class QuestionNumbers with WidgetsBindingObserver {
   }
 
   Future<void> close() async {
-    _timer?.cancel();
     final m = _model;
     _model = null;
+    ModelLifecycle.instance.closed(this);
     try {
       await (await m)?.close();
     } catch (e) {
       debugPrint('[guides] meaning model not closed: $e');
     }
-  }
-
-  @override
-  void didHaveMemoryPressure() => unawaited(close());
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused) unawaited(close());
   }
 }
 

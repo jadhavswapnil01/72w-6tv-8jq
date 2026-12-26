@@ -238,7 +238,7 @@ class _Chosen extends StatelessWidget {
               child: Text(
                 state.status == ActiveStatus.ready
                     ? 'In memory, ready to answer.'
-                    : 'Loads by itself the first time Saarthi answers offline.',
+                    : 'Loads by itself while you type offline, and leaves the memory soon after the chat.',
                 style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
               ),
             ),
@@ -257,7 +257,7 @@ class _Chosen extends StatelessWidget {
 
   Future<void> _load(BuildContext context) async {
     try {
-      await ActiveModel.instance.load();
+      await ActiveModel.instance.load(keep: const Duration(minutes: 5)); // time to go to the chat
     } catch (_) {
       // The card shows the error from the state.
     }

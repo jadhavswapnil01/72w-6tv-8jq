@@ -1,10 +1,3 @@
-test/ai/active_model_test.dart: a failed load shows an error and the next load tries again
-test/ai/active_model_test.dart: choosing another model closes the loaded one
-test/ai/active_model_test.dart: clear forgets the model
-test/ai/active_model_test.dart: load opens the model once for concurrent callers and reports where it runs
-test/ai/active_model_test.dart: load without a chosen model fails plainly
-test/ai/active_model_test.dart: nothing chosen yet
-test/ai/active_model_test.dart: select activates and remembers the model; restore brings it back unloaded
 test/ai/assistant/assistant_screen_test.dart: the assistant never asks for GPS (it reuses the guardian estimate)
 test/ai/hf_model_type_test.dart: HfSearchService ggufFiles lists single-file models with their hash, pinned to the commit
 test/ai/model_recommender_test.dart: a 6 GB API 31 SM7150 phone gets the models that fit, smallest first

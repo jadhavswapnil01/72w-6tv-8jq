@@ -32,6 +32,7 @@ import '../../../core/ui/keyboard_intent.dart';
 import '../../../main_screen.dart';
 import '../../../utils/app_colors.dart';
 import '../engine/active_model.dart';
+import '../engine/model_lifecycle.dart';
 import '../models/model_download_manager.dart';
 import '../rag/city_guides_service.dart';
 import '../rag/guide_vectors.dart' show GuideNotes;
@@ -257,7 +258,9 @@ class _AssistantScreenState extends State<AssistantScreen>
     _netSub = ConnectivityService.instance.states.listen((_) {
       _refreshSuggestions();
       _warmGuides();
+      _tellModels();
     });
+    _input.addListener(_warmModel);
     CityGuidesService.instance.states.addListener(_refreshSuggestions);
     ActiveModel.instance.state.addListener(_refreshSuggestions);
     unawaited(AssistantPrivacy.instance.load());
@@ -299,6 +302,7 @@ class _AssistantScreenState extends State<AssistantScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    ModelLifecycle.instance.wanted = false;
     AssistantScreen.pending.removeListener(_askPending);
     MainShell.currentTab.removeListener(_onTab);
     ChatSections.current.removeListener(_onTab);
@@ -484,6 +488,7 @@ class _AssistantScreenState extends State<AssistantScreen>
   /// keyboard back by itself; only an unfinished message does (see [RouteCover]).
   void _covered() {
     _focusTimer?.cancel();
+    ModelLifecycle.instance.wanted = false;
     _intent.left(keyboardOpen: false);
   }
 
@@ -556,6 +561,7 @@ class _AssistantScreenState extends State<AssistantScreen>
   /// likely to type; otherwise make sure nothing brings it up.
   void _arrive() {
     if (!mounted || !_inFront) return;
+    _tellModels();
     AssistantSession.instance.markSeen(); // the answer is on screen: no dot, no notification
     final want =
         // Offline with nothing to answer: the keyboard would hide the note that says so.
@@ -586,9 +592,23 @@ class _AssistantScreenState extends State<AssistantScreen>
       _focusTimer = Timer(AppMotion.medium, _arrive);
       _warmGuides();
     } else {
+      ModelLifecycle.instance.wanted = false;
       _intent.left(keyboardOpen: _keyboardOpen && _focus.hasFocus);
       _focus.unfocus();
     }
+  }
+
+  /// While somebody is here without internet the phone's models stay in memory ([ModelLifecycle]).
+  void _tellModels() {
+    if (!mounted) return;
+    ModelLifecycle.instance.wanted = _inFront && ConnectivityService.instance.current.offline;
+    _warmModel();
+  }
+
+  /// The first letters of a question (typed or spoken): the model that may have to write the answer is loaded meanwhile. Only looking
+  /// into the chat does not load it, and most answers come from the plan and the guides without it.
+  void _warmModel() {
+    if (ModelLifecycle.instance.wanted && _input.text.trim().isNotEmpty) unawaited(ActiveModel.instance.warm());
   }
 
   /// Without internet the guides on the phone answer: what searches them takes a slow phone some seconds to open, so it opens while they type.

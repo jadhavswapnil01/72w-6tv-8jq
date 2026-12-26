@@ -1334,6 +1334,29 @@ still going on. So one quiet line says it, with a small breathing icon and a few
 - "This temple" and "this place" are replaced by the name of the sight somebody stands at, once for all: for the statements shown, for
   "More from the guide" and for what the model reads. A model is given no statement about another sight.
 
+### 31.0.1 How long a model stays in memory (26 December 2026)
+
+Opening a model takes a slow phone five to ten seconds; a new conversation with an open one takes next to nothing. The library and LiteRT-LM
+both say: open it once, start a session per question, close it when the feature is no longer used, never while it writes. One place decides
+that for the model that writes and the one that searches the guides (`engine/model_lifecycle.dart`):
+
+| Where somebody is | What happens |
+|---|---|
+| Enters the chat without internet | The search model opens (165 MB, about a second): nearly every question needs it |
+| Types or speaks the first letters | The writing model opens, so it is ready when the question is sent. Not in battery saver, nor after it failed |
+| Stays in the chat | Both stay. After ten minutes without a question they go |
+| Goes to another page, or the internet is back | They go after one minute: looking at the map and coming back costs nothing |
+| Goes to another app, or the screen goes dark | They go after thirty seconds, an answer being written is finished first |
+| Android says memory is low | Outside the chat they go at once. In the chat they stay: opening the model causes that note itself |
+| Chooses, removes or frees a model by hand | The running answer is ended, then the model is closed |
+
+- Only entering the chat does not load the writing model. The plan, the fixed phrases and sure statements answer most questions without it,
+  and it takes up to 2 GB beside the guardian and the SOS mesh, which run in the same process.
+- Android no longer sends the running memory notes since version 14 and calls them ineffective. While a foreground service runs in the
+  process it does not say either that the app left the screen, so the app goes by its own clock.
+- Before, any such note freed the model, on phones up to Android 13 after nearly every answer; and a second watcher did not know when an
+  answer was being written.
+
 ### 31.1 The models the phone may choose from (26 December 2026)
 
 The engine's catalogue offered some thirty builds, many of them a year old. Sixteen models were tried on a laptop with the engine's own
