@@ -3,6 +3,7 @@ package com.example.saarthi_core.guardian
 import com.example.saarthi_core.EstimateSource
 import com.example.saarthi_core.LocationEstimate
 import com.example.saarthi_core.SafetyScoreSnapshot
+import com.example.saarthi_core.ScoreSource
 import com.example.saarthi_core.TripLine
 import com.example.saarthi_core.mesh.MeshEngine
 import com.example.saarthi_core.mesh.SessionState
@@ -84,6 +85,8 @@ object RiskAlerts {
                 ?: "You are inside an area flagged ${severityWord(severity).lowercase()} risk"
             return RiskAlert(title, detail, until)
         }
+        // Without internet the phone estimates: a lower number is then a change of who counts, unless a danger zone is the reason.
+        if (next.source == ScoreSource.OFFLINE && prev?.source != ScoreSource.OFFLINE && next.reasons.none { "danger zone" in it }) return null
         val now = next.score.toInt()
         val before = prev?.score?.toInt()
         val dropped = before != null && before - now >= 15

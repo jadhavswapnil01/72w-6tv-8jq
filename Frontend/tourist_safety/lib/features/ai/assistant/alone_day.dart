@@ -73,7 +73,7 @@ final wantsIdea = RegExp(r"\b(?:should|could|can|suggest\w*|recommend\w*|chahiye
     1 => _by(language, 'Tomorrow, ${dayText(day)}', 'कल, ${dayText(day)}', 'Kal, ${dayText(day)}'),
     _ => dayText(day),
   };
-  final timed = <TripItem>[], loose = <TripItem>[];
+  final under = <TripItem>[], timed = <TripItem>[], loose = <TripItem>[];
   TripItem? bed;
   for (final i in plan.items) {
     final from = tripDay(i.start);
@@ -81,15 +81,23 @@ final wantsIdea = RegExp(r"\b(?:should|could|can|suggest\w*|recommend\w*|chahiye
     if (i.kind == ItemKind.stay) {
       final to = tripDay(i.end) ?? from;
       if (!from.isAfter(day) && (to.isAfter(day) || from == day)) bed = i;
-    } else if (from == day) {
-      if (off == 0 && (i.mark == TripMark.done || hasClock(i.start) && (tripTime(i.end) ?? tripTime(i.start)!).isBefore(now))) continue;
-      (hasClock(i.start) ? timed : loose).add(i);
+      continue;
+    }
+    final clock = hasClock(i.start), to = tripDay(i.end) ?? from;
+    if (from.isAfter(day) || to.isBefore(day)) continue;
+    if (off == 0 && (i.mark == TripMark.done || clock && (tripTime(i.end) ?? tripTime(i.start)!).isBefore(now))) continue;
+    if (from == day) {
+      (clock ? timed : loose).add(i);
+    } else if (!clock) {
+      loose.add(i); // a sight for any of these days
+    } else if (i.kind == ItemKind.travel) {
+      under.add(i); // the night train that arrives in the morning
     }
   }
   timed.sort((a, b) => a.start!.compareTo(b.start!));
   var towns = townsWords(townsOn(plan, day));
   if (towns == bed?.label) towns = null;
-  if (timed.isEmpty && loose.isEmpty) {
+  if (under.isEmpty && timed.isEmpty && loose.isEmpty) {
     final free = _by(language, 'Nothing more is planned.', 'और कुछ तय नहीं है।', 'Aur kuch tay nahi hai.');
     final text = [
       '**$date**${towns == null ? '' : ': $towns'}',
@@ -103,6 +111,11 @@ final wantsIdea = RegExp(r"\b(?:should|could|can|suggest\w*|recommend\w*|chahiye
   final text = [
     '**$date**${towns == null ? '' : ': $towns'}',
     '',
+    for (final i in under)
+      if (hasClock(i.end) && tripDay(i.end) == day)
+        '- ${_by(language, 'Until ${clockText(i.end)}', '${clockText(i.end)} तक', '${clockText(i.end)} tak')}: ${i.label}'
+      else
+        '- ${_by(language, 'All day', 'पूरा दिन', 'Poora din')}: ${i.label}',
     for (final i in timed.take(9)) '- ${clockText(i.start)}: ${i.label}',
     if (more > 0) '- ${_by(language, 'and $more more', 'और $more', 'aur $more')}',
     if (loose.isNotEmpty)

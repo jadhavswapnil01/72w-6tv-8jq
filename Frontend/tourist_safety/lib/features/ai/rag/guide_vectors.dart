@@ -154,13 +154,16 @@ class GuideVectors {
 /// What the guides say to a question.
 @immutable
 class GuideFound {
-  const GuideFound(this.notes, {required this.sure});
+  const GuideFound(this.notes, {required this.sure, this.named = const {}});
 
   /// Closest first; empty when no guide here knows.
   final List<GuideNote> notes;
 
   /// The first ones answer it, and are not only about the same place.
   final bool sure;
+
+  /// The sight they named.
+  final Set<int> named;
 
   static const nothing = GuideFound([], sure: false);
 
@@ -170,9 +173,11 @@ class GuideFound {
     if (notes.isEmpty) return const [];
     final first = notes.first;
     if (first.list) return const [];
+    // Who built this temple is not answered by who made the statue in the next town.
+    bool another(GuideNote n) => named.contains(first.place) && n.place != null && !named.contains(n.place);
     return [
       for (final n in notes)
-        if (!n.list && n.cityId == first.cityId && n.score >= first.score - 0.035) n,
+        if (!n.list && n.cityId == first.cityId && n.score >= first.score - 0.035 && !another(n)) n,
     ].take(3).toList();
   }
 
@@ -266,7 +271,7 @@ GuideFound closest(
     kept.add(h);
     if (!h.list) said.add(words);
   }
-  return GuideFound(kept, sure: fits.contains(hits.first.text)); // how well it fits, not where they are
+  return GuideFound(kept, sure: fits.contains(hits.first.text), named: places); // how well it fits, not where they are
 }
 
 /// A question as numbers, on this phone. The model (165 MB) is opened when it is needed and put away after a while.
