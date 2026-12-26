@@ -225,6 +225,8 @@ const _generic = {
   'sri',
   'shri',
   'st',
+  // The same in the guides' other words: a place that is only called "Mandir" is not the one they mean by it.
+  'mandir', 'temples', 'devalaya', 'masjid', 'mosque', 'dargah', 'gurudwara', 'gurdwara', 'math', 'matha', 'qila', 'kila', 'killa', 'mahal', 'rajwada', 'wada', 'bagh', 'baug', 'bag', 'udyan', 'jheel', 'talab', 'talao', 'kere', 'tank', 'market', 'bazaar', 'bazar', 'statue', 'ground', 'grounds', 'landmark', 'trees', 'lagoon', 'aquarium', 'amphitheater', 'amphitheatre', 'gazebo', 'library', 'entrance', 'gate', 'square', 'circle', 'road', 'stage', 'hall', 'quadrangle', //
 };
 
 /// How well [name] names [place]: 1 for the same name, less for the share of its words the place has,

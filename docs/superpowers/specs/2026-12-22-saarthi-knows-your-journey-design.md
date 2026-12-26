@@ -1202,6 +1202,19 @@ tested on large data on the owner's laptop (23.3).
 
 ---
 
+### 30.1 When a trip slips (26 December 2026)
+
+A missed train, a closed road, a day more somewhere: the whole plan moves by days, in one step.
+
+| Where | How |
+|---|---|
+| Trip page, menu, "Move the dates" | How many days later or earlier, everything ahead or from a day on, with Undo |
+| Chat | "Postpone the trip by two days", "we stay one day more here": one proposal with every change, kept with one tap |
+
+The same rules on both sides (`trips/plan.py shift`, `shift_sheet.dart shifted`): times stay; what is over stays; the stay and the town
+they are in get longer or shorter instead of moving; tickets and other bookings keep their date until they say it was changed, and the
+chat names them; nothing moves into the past.
+
 ## 31. Asking the guide without internet: found by meaning (26 December 2026)
 
 Word search over long passages gave wrong answers ("is it cold there in December" brought a passage about another town). The guide
@@ -1263,10 +1276,22 @@ statements or over the bare name of the place.
 | **The same with manners, what to look for, time needed and the rest of the tours and arrivals (4,200 statements)** | **92** | **103** |
 | That, with questions written ahead and filed as well | 92 to 95 | 102 to 103 |
 
+A sentence of a section that speaks of exactly one sight is filed under that sight as well ("Adult admission: 100" said under
+"Tickets" of the town is the price of its palace, about 120 sentences in twelve guides). The 105 questions stay where they were (90 / 102);
+questions that name a sight now find its price, its hours or that it is closed first, and as sure ones (16 tried).
+
 So there is no word search, no reranker and no second model: what was missing was not a better search but the rest of the guide. Read for it: headings added to each piece help most
 (arXiv 2504.19754); questions written ahead help long dry passages and not short ones (2607.29402); told to say "I do not know",
 a model of 1B does it 2 % of the time (2606.00683) and answers from wrong notes in most cases (2608.22228), which is why the
 search decides what is unknown and weak matches never reach the model.
+
+**"This temple" and "the toy train".** What they stand at gets its name put into the question ("yeh mandir kisne banaya" is asked as
+"<the temple> kisne banaya"); only "tell me about it" shows its card. When a train, bus or flight goes is answered from the plan when it
+holds such a ride: a named town means the ride there, "from" the one from there, the toy train is the one between two towns of a mountain
+railway. "Where do we go tomorrow", "Sunday ka plan" or "29 Dec" tell that day: by the clock, what can be done at any time, the bed.
+
+**Names a small model adds.** A name that stands neither in the statements nor in the question ends the sentence before it, at the last
+part that is whole ("sacked by the Portuguese"). In about 900 kept answers of fifteen models this touched three.
 
 **Danger comes before all of it.** "A snake bit my friend what to do" once brought a day plan: the emergency words knew neither
 bites nor fainting, breath, drowning, fire or a missing child, and every "what to do" was a wish for ideas. The words now stand in
@@ -1276,7 +1301,8 @@ shows 112, where they are to say it on the phone (place, town and coordinates wh
 basics. "What to do" is a wish for ideas by itself or for a place or time; behind something that has happened it asks for advice.
 
 **The safety score without internet** goes on from what the server said last (three hours, ten kilometres) and counts only the
-zones that are different where they are now. Losing the signal makes no place more dangerous, and neither does the night alone.
+zones that are different where they are now. Losing the signal makes no place more dangerous, and neither does the night alone. The
+server's last score is kept on the phone, so this also holds after Android has started the guardian anew.
 
 ### 31.1 The models the phone may choose from (26 December 2026)
 

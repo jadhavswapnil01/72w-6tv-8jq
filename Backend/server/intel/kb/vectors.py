@@ -11,7 +11,8 @@ numbers in here. They are cut to 256 and kept as whole numbers from -127 to 127:
 
 Measured on 105 questions in four languages about twelve guides (design document, section 31), right words first / among the first three:
 90 / 101 this way; by words 62 / 70; words and meaning mixed 82 / 92; BGE-M3, a model of 2.2 GB, 77 / 89; the best twenty read again by a
-reranker of 2.3 GB 86 / 98. With all fields of the tours and the arrival read as well: 92 / 103. Questions written ahead for each unit and filed with it (HyPE, arXiv 2607.29402) changed nothing: they help
+reranker of 2.3 GB 86 / 98. With all fields of the tours and the arrival read as well: 92 / 103; what a section says of one sight is filed under that sight, which
+changes nothing there and finds prices and hours by the name of the sight. Questions written ahead for each unit and filed with it (HyPE, arXiv 2607.29402) changed nothing: they help
 where passages are long, and these are one statement each.
 """
 from __future__ import annotations
@@ -31,7 +32,7 @@ from typing import Callable, Optional
 logger = logging.getLogger(__name__)
 
 FORMAT = 1
-CUT = 1                                # one more whenever units are cut, cleaned or filed differently: every file is made again
+CUT = 2                                # one more whenever units are cut, cleaned or filed differently: every file is made again
 MODEL = "embeddinggemma-2-text-270m"
 DIMS = 256
 SHORTEST, LONGEST = 18, 320            # letters of a unit
@@ -75,6 +76,10 @@ _TALK = re.compile(r"\b(?:walk with me|let us|let's|take a moment|imagine|pictur
 _DAYS = {"Mo": "Mon", "Tu": "Tue", "We": "Wed", "Th": "Thu", "Fr": "Fri", "Sa": "Sat", "Su": "Sun"}
 _MAP_HOURS = re.compile(r"\b(?:(?:Mo|Tu|We|Th|Fr|Sa|Su)(?:-(?:Mo|Tu|We|Th|Fr|Sa|Su))?,? ?)*\b\d\d:\d\d-\d\d:\d\d")
 _NUMBERS = re.compile(r"\d+(?:[.,:]\d+)?")
+# A capital letter before a sight's name makes it a part of a longer one ("Raja Rose Garden"), unless the sentence only begins there.
+_LONGER = re.compile(r"(?<!\w)(?!(?:The|At|In|Near|Inside|Around|Visit|See|Try|Enjoy|Explore|Entry|From)\b)[A-Z][\w.'\u2019]* $")
+_ONLY_NAMED_AFTER = re.compile(r"^(?: [A-Z][\w.]*)* (?:Station|Airport|Road|Street|Stand|Hospital|Hotel|Metro|Circle|Nagar|Layout)\b")
+_BESIDE = re.compile(r"\b(?:near|by|beside|behind|opposite|outside|next to|close to|from|towards?) (?:the )?$", re.I)
 
 
 @dataclass
@@ -164,6 +169,12 @@ def units(pack: dict) -> list[Unit]:
     for f in arrival.get("fares") or []:
         add(f"{f.get('label')}: {f.get('value')}", "Fares on arrival", "getting_around", trust=CHECKED)
 
+    # "Rose Garden adult entry 50 INR" stands in a section and is still about the garden: who asks for its price finds it there.
+    sight = _sights(pack)
+    for u in out:
+        if u.part not in ("getting_there", "getting_around") and (p := sight(u.text)):
+            u.place, u.head = p["id"], p["name"]
+
     names = {}
     for p in pack.get("places") or []:
         names[p["id"]] = p["name"]
@@ -221,6 +232,27 @@ def units(pack: dict) -> list[Unit]:
         _fact(add, f, names, town, vary=True)
     out.sort(key=lambda u: -u.trust)
     return out
+
+
+def _sights(pack: dict) -> Callable[[str], Optional[dict]]:
+    """The one place a sentence is about: its whole name stands there, and no other's."""
+    known = sorted((p for p in pack.get("places") or [] if len(re.findall(r"\w{3,}", p["name"])) > 1 or len(p["name"]) > 6 and (p.get("popularity") or 0) >= 0.3),
+                   key=lambda p: (-len(p["name"]), -(p.get("popularity") or 0)))
+
+    def find(text: str) -> Optional[dict]:
+        low, left, about = text.lower(), text.lower(), []
+        for p in known:
+            name = p["name"].lower()
+            if name not in left or not (m := re.search(rf"(?<!\w){re.escape(name)}(?!\w)", left)):
+                continue
+            left = left.replace(name, "\0" * len(name))   # "Lake View Point" is not the lake as well
+            about.append((p, m.start(), m.end()))
+        if len({p["name"].lower() for p, _, _ in about}) != 1 or len(low) != len(text):
+            return None
+        p, at, end = about[0]
+        return None if _LONGER.search(text[:at]) or _BESIDE.search(text[:at]) or _ONLY_NAMED_AFTER.search(text[end:]) else p
+
+    return find
 
 
 def _far(km: float) -> str:

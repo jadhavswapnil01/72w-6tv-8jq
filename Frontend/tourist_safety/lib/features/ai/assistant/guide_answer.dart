@@ -107,6 +107,26 @@ final _denies = RegExp(r"\b(?:no|not|never|none|cannot|nothing)\b|n['’]t\b", c
 /// The head a note stands under ("Shimla, Tickets:"), which a small model copies along.
 final _head = RegExp(r'^\s*(?:[-*•]\s*)?([^:\n]{3,80}):\s+');
 
+final _name = RegExp(r"(?<=[a-z0-9,;'’)] )([A-Z][a-z'’]{3,})");
+final _joints = [
+  RegExp('(?:[,;]| before| after| and| but| while| where| which| who| because| so) '),
+  RegExp('(?: with| by| including| such as| like| from| in| at) '),
+];
+const _anyName = {'india', 'indian', 'indians', 'rupee', 'rupees', 'hindi', 'english', 'marathi', 'please', 'check', 'none'};
+
+/// [sentence] up to the first name [known] (lower case) does not hold: "built in 1160 and sacked by the Portuguese" ends with 1160. Empty
+/// when nothing worth saying is left.
+String namesFrom(String sentence, String known) {
+  final own = _name.allMatches(sentence).where((m) => !_anyName.contains(m[1]!.toLowerCase()) && !known.contains(m[1]!.toLowerCase().substring(0, m[1]!.length.clamp(0, 5)))).firstOrNull;
+  if (own == null) return sentence;
+  final head = sentence.substring(0, own.start);
+  for (final joint in _joints) {
+    final at = joint.allMatches(head).lastOrNull?.start;
+    if (at != null && head.substring(0, at).trim().split(' ').length > 5) return '${head.substring(0, at).trimRight()}. ';
+  }
+  return '';
+}
+
 /// The answer sentence by sentence, without those that hold a number the [notes] do not or claim something about what they never mention
 /// ([strange], from [notInNotes]). What was shown never changes, so a sentence waits until it is whole; at the speed this is used for that is
 /// the blink of an eye.
@@ -117,7 +137,8 @@ Stream<String> onlyFromNotes(Stream<String> pieces, String notes, {Set<String> s
     if (!numbersFrom(sentence, notes)) return null;
     if (claims != null && claims.hasMatch(sentence.toLowerCase().replaceAll('-', '')) && !_denies.hasMatch(sentence)) return null;
     final head = _head.firstMatch(sentence);
-    return head != null && under.contains('- ${head[1]!.toLowerCase()}:') ? sentence.substring(head.end) : sentence;
+    final said = namesFrom(head != null && under.contains('- ${head[1]!.toLowerCase()}:') ? sentence.substring(head.end) : sentence, under);
+    return said.isEmpty ? null : said;
   }
 
   var held = '';

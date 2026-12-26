@@ -11,8 +11,10 @@ import '../../near/near.dart';
 import '../../reminders/remind_on_phone.dart' show madeHere, remindHint;
 import '../../trips/trip_next_up.dart' show isOver;
 import '../../trips/trip_plan.dart';
+import '../rag/guide_matcher.dart' show GuideMatcher;
 import '../rag/guide_vectors.dart' show GuideFound, GuideNote, everywhere;
 import '../reader/phone_reader.dart';
+import 'alone_day.dart';
 import 'assistant_tool_data.dart';
 import 'assistant_tools.dart';
 import 'chat_v2.dart' show ChatAction, urgentButtons;
@@ -40,6 +42,8 @@ final _inSomeTown = RegExp(
   caseSensitive: false,
 );
 final tripWords = RegExp(
+  r"\bwhere (?:are we (?:going|heading|off to)|do we go|to)(?: now| next)?\W*$|^\W*(?:(?:ab|aage|abhi|next|hum\w*) )*(?:kahan?|kidhar) jaa?na hai\W*$|"
+  r"^\W*(?:aage|next|[iu]ske baad) (?:kahan?|kya)\b.{0,12}\bhai\W*$|^\W*(?:(?:अब|आगे|हमें|इसके बाद) )*(?:कहाँ|कहां) जाना है\W*$|^\W*(?:आगे|इसके बाद) क्या.{0,8}है\W*$|"
   r"\b(?:my|our|next) (?:next )?(?:trip|train|bus|flight|ticket|plan|hotel|booking|seat|berth|coach|pnr|journey|ride|stay)\b|\bwhat'?s next\b|"
   r"\bwhich (?:seats?|berths?|coach|train|bus|flight|hotel|room) (?:do|did|are|is|am|have) (?:i|we|my|our|mine|ours)\b|"
   r"\bwhat is next\b|\bplan for (?:today|tomorrow)\b|\b(?:when|what time) (?:do|does|is|are|should|must|will) (?:i|we|my|our)\b.*\b(?:leave|reach|arrive|go|"
@@ -57,6 +61,26 @@ final _rides = <(RegExp, TravelMode)>[
   (RegExp(r'\bbus(?:es)?\b|(?:^|\s)बस(?:\s|$)', caseSensitive: false), TravelMode.bus),
   (RegExp(r'\b(?:flight|plane)\b|फ़्लाइट|फ्लाइट', caseSensitive: false), TravelMode.flight),
 ];
+
+/// "When is the toy train", "train kab hai": theirs, also without "my". The first, the last and every train are the guide's matter.
+final _when = RegExp(r"\b(?:when(?:'?s)?|what time|which time|ka time|time kya|kab|kitne baje|kiti vajta|kadhi)\b|कब|कितने बजे|का समय|कधी|किती वाजता", caseSensitive: false);
+final _anyRide = RegExp(
+  r'\b(?:first|last|every|each|often|frequen\w*|usually|daily|timings?|time ?table|schedule|pehl[ai]|aa?khri|shevtch[ai]|har|best|book|buy|was|were|built|opened|started|history|tha|thi|bani)\b|पहली|आख़िरी|आखिरी|आखरी|शेवटची|पहिली|रोज़|रोज ',
+  caseSensitive: false,
+);
+final _toyTrain = RegExp(r'\btoy ?train\b|\b(?:mountain|hill|heritage|nilgiri|himalayan) (?:railway|train)\b|टॉय ट्रेन|टॉयट्रेन', caseSensitive: false);
+
+/// The towns of India's mountain railways: a train between two of them is the toy train.
+final _hillStops = RegExp(
+  r'mettupal|coonoor|wellington|aruvankadu|ketti|lovedale|\booty\b|udh?aga|darjeeling|ghu?m\b|kurseong|new jalpaiguri|kalka|barog|solan|shimla|neral|matheran|pathankot|kangra|joginder',
+  caseSensitive: false,
+);
+final _from = RegExp(r'\bfrom \w|\w (?:se|hun|hoon)\b| से |हून ', caseSensitive: false);
+final _fromOrTo = RegExp(
+  r'\b(?:to|from|for|between|via) \w|\w (?:se|ke liye|jane wali|jaane wali|la|hun|hoon)\b| से | के लिए|जाने वाली|'
+  r'(?<!\b(?:aaj|kal|udya|parso|subah|sham|shaam|dopahar|raat|trip|safar|train|bus|flight)) (?:ki|ka|ke|wali|waali|chi|cha) (?:toy ?)?(?:train|bus|flight|gaa?di)\b',
+  caseSensitive: false,
+);
 final _bed = RegExp(r'\b(?:hotel|room|stay|check ?in|check ?out|hostel|homestay)\b|होटल|कमरा', caseSensitive: false);
 final _going = RegExp(r'\b(?:journey|safar|yatra|pravas|travel|ride)\b|सफ़र|सफर|यात्रा|प्रवास', caseSensitive: false);
 final _tomorrow = RegExp(r'\b(?:tomorrow|kal|udya)\b|कल|उद्या', caseSensitive: false);
@@ -111,6 +135,18 @@ const _fieldNames = {
 final _thisPlace = RegExp(
   r'\b(?:about|special|history|story|famous|built|old|open|close[sd]?|tickets?)\b.*\b(?:this|here)\b|\b(?:this|yeh|ye|is) (?:place|temple|fort|museum|palace|monument|church|mosque|'
   r'mandir|jagah|[kq]il[ae]|mahal|masjid|bagh|udyan|jheel|talab)\b|(?:यह|इस) (?:जगह|मंदिर|किल|महल|मस्जिद|बाग|झील)',
+  caseSensitive: false,
+);
+
+/// More than "what is this".
+final _wants = RegExp(
+  r'\b(?:who|whose|whom|when|why|how|which|built|old|age|history|story|legend|king|dynasty|style|heritage|rules?|allowed|kisne|kisn[ei]|kisk[aie]|kab|ky[uo]n?|kitn[aei]|itihas|kahani|raja|koni|kadhi|kon)\b|'
+  r'किसने|किसका|कब|क्यों|कितन|इतिहास|कहानी|कोणी|कधी|किती',
+  caseSensitive: false,
+);
+final _pointing = RegExp(
+  r'\b(?:this|yeh|ye|is|hya|ha|he) (?:place|temple|fort|museum|palace|monument|church|mosque|mandir|jagah|[kq]il[ae]|mahal|masjid|bagh|udyan|jheel|talab)\b|'
+  r'(?:यह|इस|हे|हा|ह्या) (?:जगह|मंदिर|किल[ाे]|महल|मस्जिद|बाग|झील)|\b(?:this|here|it)\b',
   caseSensitive: false,
 );
 
@@ -201,6 +237,20 @@ Future<Alone?> answerAlone(
     if (kind != null) {
       if (!await _elsewhere(said, tools)) return _near(kind, language, hasModel && !small, tools);
       if (await _inTown(kind, said, language, tools) case final there?) return there;
+    }
+  }
+  if (what == null || const {'trip', 'fact', 'way', 'plan', 'idea'}.contains(what)) {
+    if (await tools.host.trip() case final view?) {
+      final rides = rideAsked(said, view.plan, tools.host.now());
+      if (rides.isNotEmpty) return _tripNow(said, language, tools, rides);
+      final now = tools.host.now();
+      if (dayAsked(said, now) case final day? when view.plan.items.isNotEmpty) {
+        final told = dayTold(view.plan, day, now, language);
+        if (!told.free || !wantsIdea.hasMatch(said)) {
+          await tools.runShown(const FunctionCallResponse(name: 'get_my_trip', args: {}));
+          return _only('${told.text}\n\n${_fromPlan(language)}');
+        }
+      }
     }
   }
   // Their own trip and how safe it is here are told as they are kept, also when a model could write them: a small one makes up a seat.
@@ -492,8 +542,8 @@ List<TripItem> tripAsked(String said, TripPlan plan, DateTime now) {
       if (i.mark == null && i.status != 'cancelled' && !i.isTown && i.start != null)
         if (hasClock(i.start) ? tripTime(i.start)!.isAfter(now) : i.kind == ItemKind.stay && !isOver(i, now)) i,
   ];
-  final modes = {for (final (words, mode) in _rides) if (words.hasMatch(said)) mode}, low = said.toLowerCase();
-  bool named(TripSpot? s) => [s?.city, s?.name].nonNulls.any((n) => n.length > 2 && low.contains(n.toLowerCase()));
+  final modes = {for (final (words, mode) in _rides) if (words.hasMatch(said)) mode};
+  bool named(TripSpot? s) => [s?.city, s?.name].nonNulls.any((n) => GuideMatcher.says(said, n));
   final tomorrow = DateTime(now.year, now.month, now.day + 1);
   final wishes = <bool Function(TripItem)>[
     if (_tomorrow.hasMatch(said)) (i) => tripDay(i.start) == tomorrow,
@@ -507,16 +557,44 @@ List<TripItem> tripAsked(String said, TripPlan plan, DateTime now) {
   return ahead;
 }
 
+/// The rides ahead that "when is the train" means; none where it is no such question, or one about a ride they have not planned.
+List<TripItem> rideAsked(String said, TripPlan plan, DateTime now) {
+  final toy = _toyTrain.hasMatch(said), modes = {for (final (words, mode) in _rides) if (words.hasMatch(said)) mode};
+  if (modes.isEmpty && !toy || !_when.hasMatch(said) || _anyRide.hasMatch(said)) return const [];
+  bool hill(TripSpot? s) => [s?.city, s?.name].nonNulls.any(_hillStops.hasMatch);
+  final rides = [
+    for (final i in tripAhead(plan, now))
+      if (i.kind == ItemKind.travel && i.mark == null && i.status != 'cancelled' && hasClock(i.start) && tripTime(i.start)!.isAfter(now))
+        if (toy ? i.mode == TravelMode.train && hill(i.from) && hill(i.to) : modes.contains(i.mode)) i,
+  ];
+  bool named(TripSpot? s) => [s?.city, s?.name].nonNulls.any((n) => GuideMatcher.says(said, n));
+  // "The Shimla bus" goes there, unless they say from.
+  final way = _from.hasMatch(said) ? (TripItem i) => i.from : (TripItem i) => i.to;
+  final right = [for (final i in rides) if (named(way(i))) i];
+  final there = right.isNotEmpty ? right : [for (final i in rides) if (named(i.from) || named(i.to)) i];
+  if (there.isEmpty && _fromOrTo.hasMatch(said)) return const [];
+  final some = there.isEmpty ? rides : there, tomorrow = DateTime(now.year, now.month, now.day + 1);
+  final then = [for (final i in some) if (tripDay(i.start) == tomorrow) i];
+  return _tomorrow.hasMatch(said) && then.isNotEmpty ? then : some;
+}
+
 /// A place to sleep reads like a place to see without its word.
 String _called(TripItem i, String language) =>
     i.kind == ItemKind.stay ? _by(language, 'Stay: ${i.label}', 'ठहरना: ${i.label}', 'Rukna: ${i.label}') : i.label;
 
-Future<Alone?> _tripNow(String said, String language, AssistantTools tools) async {
+String _fromPlan(String language) => _by(
+  language,
+  '_From the plan kept on your phone. Delays are not known without internet._',
+  '_आपके फ़ोन में रखी योजना से। देरी का पता बिना इंटरनेट के नहीं चलता।_',
+  '_Aapke phone mein rakhe plan se. Deri ka pata bina internet ke nahi chalta._',
+);
+
+Future<Alone?> _tripNow(String said, String language, AssistantTools tools, [List<TripItem>? those]) async {
   final view = await tools.host.trip(), now = tools.host.now();
   if (view == null || view.plan.items.isEmpty) return null;
   // The step with "Open trip" under it, as the offline model shows it.
   await tools.runShown(const FunctionCallResponse(name: 'get_my_trip', args: {}));
-  final hits = tripAsked(said, view.plan, now), next = hits.firstOrNull;
+  final hits = those ?? tripAsked(said, view.plan, now), next = hits.firstOrNull;
   if (next == null) return null;
   final later = hits.skip(1).take(4);
   return _only(
@@ -533,12 +611,7 @@ Future<Alone?> _tripNow(String said, String language, AssistantTools tools) asyn
         for (final i in later) '- ${whenText(i.start)}: ${_called(i, language)}',
       ],
       '',
-      _by(
-        language,
-        '_From the plan kept on your phone. Delays are not known without internet._',
-        '_आपके फ़ोन में रखी योजना से। देरी का पता बिना इंटरनेट के नहीं चलता।_',
-        '_Aapke phone mein rakhe plan se. Deri ka pata bina internet ke nahi chalta._',
-      ),
+      _fromPlan(language),
     ].join('\n').trim(),
   );
 }
@@ -682,9 +755,15 @@ Future<Alone?> _guide(String said, String language, AssistantTools tools, {requi
     if (await tools.host.position() case final at?) place = _standingAt(packs, at, said);
   }
   final asked = place != null && _fields.any((f) => f.$1.hasMatch(said) && (place!.field(f.$2) ?? (f.$2 == 'hours' ? place.hours : null)) != null);
+  // Who built "this temple" is looked for with the name of the temple.
+  final here = place != null && _thisPlace.hasMatch(said), wants = !asked && here && _wants.hasMatch(said);
+  final question = wants ? said.replaceFirst(_pointing, place.name) : said;
   // What the card of the sight says of it is all there is to say; everything else is looked for in the whole guide.
-  if (place != null && (asked || _aboutIt.hasMatch(said) || _thisPlace.hasMatch(said))) return _ofPlace(place, said, language, tools);
-  if (await askGuides(said, tools.host) case final found?) {
+  if (place != null && !wants && (asked || here || _aboutIt.hasMatch(said))) {
+    if (await _ofPlace(place, said, language, tools) case final told?) return told;
+    place = null; // only a dot with a name
+  }
+  if (await askGuides(question, tools.host) case final found?) {
     // Not close enough to stand there as the answer, it is said that way; more of it, or a model's own answer, is a tap away under it.
     if (found.notes.isNotEmpty) return _said(found, packs, language, tools);
     if (place != null) return _ofPlace(place, said, language, tools);
