@@ -62,7 +62,7 @@ class TripHead extends StatelessWidget {
 }
 
 /// What can be done with the whole trip.
-enum TripDo { add, import, name, change, all, end }
+enum TripDo { add, import, change, dates, name, all, end }
 
 class TripMenu extends StatelessWidget {
   const TripMenu({super.key, required this.title, required this.can});
@@ -74,6 +74,7 @@ class TripMenu extends StatelessWidget {
     TripDo.add => (Iconsax.add_circle, 'Add something', 'A journey, a stay or a place'),
     TripDo.import => (Iconsax.document_upload, 'Import tickets', 'A photo, a PDF, a message'),
     TripDo.change => (Iconsax.magic_star, 'Change it with Saarthi', 'Say what should be different'),
+    TripDo.dates => (Iconsax.calendar_edit, 'Move the dates', 'Some days later or earlier'),
     TripDo.name => (Iconsax.edit_2, 'Name this trip', 'Else it is named after its towns'),
     TripDo.all => (Iconsax.routing_2, 'Your trips', 'What comes, and those that are over'),
     TripDo.end => (Iconsax.flag, 'End this trip', 'It stays under your trips'),

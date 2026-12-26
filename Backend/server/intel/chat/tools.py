@@ -225,7 +225,8 @@ DECLARATIONS = [
      "about or changing their trip.", "parameters": _s("")},
     {"name": "trip_change", "description": "Propose changes to the trip plan: add, change or remove legs, stays and "
      "visits. The traveller sees a preview of every change and keeps it with one tap; nothing changes before. Use "
-     "ids from trip_read to change or remove. Dates YYYY-MM-DD, times YYYY-MM-DDTHH:MM local.",
+     "ids from trip_read to change or remove. Dates YYYY-MM-DD, times YYYY-MM-DDTHH:MM local. The whole trip or the rest of it moves "
+     "by some days (postponed, a day early, leaving later): move, not one change for each.",
      "parameters": _s("", summary_={**STR, "description": "what the change does, as something to do: 'Add the morning train to Agra', never 'Added'"},
                       changes={"type": "array", "items": {"type": "object", "properties": {
                           "op": {**STR, "enum": ["add", "update", "remove"]},
@@ -242,6 +243,12 @@ DECLARATIONS = [
                           "seat": {**STR, "description": "class, coach and berths, or who has what: '2 confirmed, 1 WL 4'"},
                           "price": {**NUM, "description": "rupees they pay in all: per head times the travellers"}},
                           "required": ["op"]}},
+                      move={"type": "object", "properties": {
+                          "days": {"type": "integer", "description": "whole days: 2 later, -1 earlier"},
+                          "from_day": {**STR, "description": "the first day that moves, as it stands in the plan now; leave out for everything ahead"},
+                          "to_day": {**STR, "description": "the last day that moves, when the days after it stay"},
+                          "booked_too": {"type": "boolean", "description": "true only when they say that tickets and bookings were changed as well"}},
+                          "required": ["days"]},
                       day_plan={"type": "boolean", "description": "true: put the whole day plan on their screen into the trip"})},
     {"name": "app_action", "description": "Offer a button the traveller can tap: call a number, open the map, add a "
      "place to their trip, set a reminder at a time (reminder: date, time or minutes, note) or on reaching a place "
@@ -1144,7 +1151,7 @@ _DO = {"added": "Add", "moved": "Move", "changed": "Change", "updated": "Update"
 _DONE = re.compile(rf"^({'|'.join(_DO)})\s+", re.I)
 
 
-async def t_trip_change(ctx: Ctx, summary: str, changes: Optional[list] = None, day_plan: bool = False) -> dict:
+async def t_trip_change(ctx: Ctx, summary: str, changes: Optional[list] = None, day_plan: bool = False, move: Optional[dict] = None) -> dict:
     from ..trips import advice, places, towns
     from ..trips import plan as plan_mod
     from ..trips.plan import Item
@@ -1159,7 +1166,15 @@ async def t_trip_change(ctx: Ctx, summary: str, changes: Optional[list] = None, 
     errors = []
     if day_plan and ctx.last_day:                      # all of the plan they see, in place of an earlier one for that day
         new.items = plans_of_a_day.into_trip(new.items, ctx.last_day, ctx.now.replace(tzinfo=None))
-    for c in (changes or [])[:20]:
+    stayed = []
+    if isinstance(move, dict) and isinstance(move.get("days"), (int, float)) and 0 < abs(move["days"]) <= 400:
+        clock = ctx.now.replace(tzinfo=None)
+        first = plan_mod.day_of(plan_mod.norm_when(move.get("from_day"))) or clock.date()
+        n, stayed = plan_mod.shift(new, int(move["days"]), first, plan_mod.day_of(plan_mod.norm_when(move.get("to_day"))),
+                                   bool(move.get("booked_too")), clock)
+        if not n:
+            errors.append("nothing in the plan from that day on can move")
+    for c in (changes or [])[:60]:
         if not isinstance(c, dict):
             continue
         op, cid = c.get("op"), str(c.get("id") or "")
@@ -1227,7 +1242,9 @@ async def t_trip_change(ctx: Ctx, summary: str, changes: Optional[list] = None, 
             d = (p.details or {}) if p else {}
             if hours := (d.get("card") or {}).get("hours") or d.get("opening_hours"):
                 opening[p.name] = str(hours)[:200]
-    out = {"preview_shown": True, "changes": [f"{c['op']} {c['title']}" for c in diff],
+    out = {"preview_shown": True, "changes": [f"{c['op']} {c['title']}" for c in diff[:20]], "how_many": len(diff),
+           "booked_and_not_moved": [f"{it.label()}, {plan_mod.when_text(it.start)}: its ticket is for that day; to be changed or cancelled first"
+                                    for it in stayed],
            "not_found_on_map": missing, "problems": errors, "clashes": [f"{x['title']}. {x['line']}" for x in found if x["item"] in changed][:4],
            "opening_times": opening, "note": "Nothing is changed until the traveller taps Keep on the preview: say that it waits for "
                                              "their Keep, not that it is added. If a clash or the opening times do not fit the hour, "

@@ -406,6 +406,43 @@ def absorb(plan: Optional[Plan], stops: list[dict]) -> Plan:
     return tidy(plan)
 
 
+def shift(plan: Plan, days: int, first: date, last: Optional[date] = None, booked: bool = False,
+          now: Optional[datetime] = None) -> tuple[int, list[Item]]:
+    """Moves what begins from [first] on (up to [last]) by whole days, times stay; what was before [now] is over. The town or the stay they
+    are in then gets longer or shorter by as much. What is booked keeps its date, because its ticket does, unless [booked] says those were
+    changed as well. Returns how many moved and the booked ones that stayed."""
+    def moved(v: Optional[str]) -> Optional[str]:
+        t = at(v)
+        return v if t is None else (t + timedelta(days=days)).isoformat(timespec="minutes")[:16 if has_time(v) else 10]
+
+    today, open_ = now.date() if now else first, [it for it in plan.items if not it.state and it.status != "cancelled"]
+    # On the way already, and no ride today that still takes them on: what begins today is where they are.
+    there = any((day_of(it.start) or today) < today for it in plan.items) and not any(
+        it.kind == "travel" and day_of(it.start) == today and not it.actual_start and (now is None or at(it.start, 23) > now) for it in open_)
+    n, stayed, around = 0, [], []
+    for it in plan.items:
+        day = day_of(it.start)
+        if day is None or (last and day > last) or it.state or it.status == "cancelled":
+            continue
+        if day < first or (there and first <= day == today and (it.kind == "stay" or it.town)):
+            if last is None and (it.kind == "stay" or it.town) and (day_of(it.end) or day) >= first:
+                around.append(it)
+            continue
+        if it.actual_start or (now and has_time(it.start) and at(it.start) < now):
+            continue
+        if (it.locked or it.ref) and not booked:
+            stayed.append(it)
+            continue
+        it.start, it.end = moved(it.start), moved(it.end)
+        n += 1
+    for it in around if n else ():
+        end = moved(it.end)
+        if (booked or not (it.locked or it.ref)) and day_of(end) >= day_of(it.start):
+            it.end = end
+            n += 1
+    return n, stayed
+
+
 def shareable(plan: Plan) -> Plan:
     """The plan as group members may copy it: no booking references, seats, prices or notes, and not when they were where."""
     p = plan.model_copy(deep=True)

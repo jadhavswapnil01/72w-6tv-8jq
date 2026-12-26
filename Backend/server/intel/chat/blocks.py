@@ -148,7 +148,7 @@ def trip_change(title: str, base_rev: int, changes: list[dict], plan: dict, note
     """A proposed change to the trip plan: one row per item added, changed or removed (with before and after), and
     the whole plan as it would become, which the phone keeps with one tap (PUT /v2/trip with base_rev)."""
     fb = f"{title}: " + "; ".join(f"{c['op']} {c['title']}" for c in changes[:6])
-    return _block("trip_change", fb, title=title, base_rev=base_rev, changes=changes[:20], plan=plan,
+    return _block("trip_change", fb, title=title, base_rev=base_rev, changes=changes[:120], plan=plan,       # only what is listed is kept
                   notes=(notes or [])[:4])
 
 

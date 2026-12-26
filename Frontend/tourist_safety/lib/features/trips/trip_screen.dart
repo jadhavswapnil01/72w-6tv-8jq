@@ -43,6 +43,7 @@ import 'plan_day_page.dart';
 import 'plan_row.dart';
 import 'rail_card.dart';
 import 'replan_sheet.dart';
+import 'shift_sheet.dart';
 import 'tickets_tab.dart';
 import 'today_list.dart';
 import 'trip_api.dart';
@@ -310,6 +311,7 @@ class _TripScreenState extends State<TripScreen> {
           TripDo.import,
           TripDo.change,
           TripDo.all,
+          if (s.stage == TripStage.on || s.stage == TripStage.before) TripDo.dates,
           if (trip != null) TripDo.name,
           if (trip != null && (s.stage == TripStage.on || s.stage == TripStage.over)) TripDo.end,
         },
@@ -323,6 +325,9 @@ class _TripScreenState extends State<TripScreen> {
         await context.push(Routes.tripImport);
       case TripDo.change:
         AssistantScreen.ask(context, 'Look at my trip${trip == null ? '' : ' to ${trip.title}'} and tell me what you would change');
+      case TripDo.dates:
+        final v = _shown;
+        if (v != null) await _busy(() => shiftTrip(context, v.plan, DateTime.now(), only: {for (final i in v.itemsOf(trip)) i.id}));
       case TripDo.name:
         await _busy(() => nameTrip(context, trip!));
       case TripDo.all:
