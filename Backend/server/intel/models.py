@@ -355,6 +355,14 @@ class ChatTurn(IntelBase):
     created_at = Column(DateTime(timezone=True), server_default=_now())
 
 
+class ChatMark(IntelBase):
+    """What a question and its answer are about, as numbers (intel/chat/recall.py). It goes with the answer it belongs to."""
+    __tablename__ = "chat_marks"
+
+    turn_id = Column(BigInteger, ForeignKey("chat_turns.id", ondelete="CASCADE"), primary_key=True)
+    embedding = Column(Vector(EMBED_DIM), nullable=False)
+
+
 class UserMemory(IntelBase):
     """Something a traveller told Saarthi to keep (diet, pace, budget...). They see, edit and delete each item."""
     __tablename__ = "user_memory"

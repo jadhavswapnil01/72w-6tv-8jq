@@ -18,7 +18,7 @@ from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from typing import Any, AsyncIterator, Callable, Iterable, Optional
 
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..common import cache
@@ -40,7 +40,7 @@ from ..trips import plan as plan_mod
 from .. import db as intel_db
 from .. import trace
 from ... import switches
-from . import answers, cards, claims, day_plan, gate, memory, prompt, route, thread, tools, whereabouts
+from . import answers, cards, claims, day_plan, gate, memory, prompt, recall, route, thread, tools, whereabouts
 
 logger = logging.getLogger(__name__)
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -57,58 +57,8 @@ MOST_TURNS = HISTORY_TURNS + 2 * GIST_EVERY - 2          # word for word at most
 SHOWN_TURNS = 10                # a card is not shown again within this many messages
 LONG, SHORT, NEWEST = 1500, 500, 4                       # letters of the newest messages, and of the ones before
 LAST_CHAT_H = 36                # a new chat still knows how one ended that is not older than this
+MOST_ASIDE = 60                 # messages the phone may hand in that it answered without the server
 TASK_OF = {"quick": "chat_quick", "smart": "chat_smart", "best": "chat_best"}
-
-RECALL_PAIRS = 3               # older exchanges brought back because they bear on this message
-_STOP = set("""a an the and or but if then than to of in on at for from by with about into over after before is are
-was were be been being am do does did have has had i you he she it we they me my your our their this that these
-those there here what which who whom whose when where why how can could would should will shall may might must
-not no yes ok okay please tell show give get go going want need like just also so very much more some any all
-one two near me us them its let lets saarthi hi hello hey thanks thank""".split())
-
-
-def _keywords(message: str) -> list[str]:
-    words = re.findall(r"[\w']{3,}", (message or "").lower())
-    out = [w.strip("'") for w in words if w not in _STOP and not w.isdigit()]
-    return list(dict.fromkeys(out))[:12]
-
-
-async def recall(s: AsyncSession, user_id: str, conversation_id: str, message: str, before_id: int) -> list[str]:
-    """Earlier exchanges of this chat (older than the verbatim window) that share words with this message,
-    strongest first, each as a short "They asked / You said" pair. Postgres text search: no model, no quota."""
-    words = _keywords(message)
-    if not words or before_id <= 0:
-        return []
-    query = " | ".join(re.sub(r"[^\w]", "", w) for w in words if re.sub(r"[^\w]", "", w))
-    if not query:
-        return []
-    try:
-        rows = (await s.execute(text(
-            "SELECT id, role, text FROM chat_turns WHERE conversation_id = :c AND user_id = :u AND id < :b "
-            "AND role IN ('user', 'assistant') AND to_tsvector('simple', text) @@ to_tsquery('simple', :q) "
-            "ORDER BY ts_rank(to_tsvector('simple', text), to_tsquery('simple', :q)) DESC, id DESC LIMIT :n"),
-            {"c": conversation_id, "u": user_id, "b": before_id, "q": query, "n": RECALL_PAIRS * 2})).all()
-    except Exception as exc:  # noqa: BLE001 - recall is a bonus, never a failure
-        logger.info("chat recall skipped: %s", exc)
-        await s.rollback()
-        return []
-    out, used = [], set()
-    for rid, role, body in rows:
-        if rid in used or len(out) >= RECALL_PAIRS:
-            continue
-        # The other half of the exchange: the answer after a question, the question before an answer.
-        other = (await s.execute(select(ChatTurn.id, ChatTurn.text).where(
-            ChatTurn.conversation_id == conversation_id, ChatTurn.user_id == user_id,
-            ChatTurn.role == ("assistant" if role == "user" else "user"),
-            (ChatTurn.id > rid) if role == "user" else (ChatTurn.id < rid))
-            .order_by(ChatTurn.id.asc() if role == "user" else ChatTurn.id.desc()).limit(1))).first()
-        q, a = (body, other[1] if other else "") if role == "user" else (other[1] if other else "", body)
-        used.update({rid, other[0] if other else -1})
-        piece = (f'They asked: "{_clip(q, 160)}"' if q else "") + (f' You said: "{_clip(a, 240)}"' if a else "")
-        if piece:
-            out.append(piece.strip())
-    return out
-
 
 def _clip(t: str, n: int) -> str:
     t = re.sub(r"\s+", " ", t or "").strip()
@@ -627,12 +577,15 @@ def _replaced(rows: list[ChatTurn], message: str) -> list[ChatTurn]:
 
 async def _earlier(s: AsyncSession, user_id: str, conv: str, message: str, talk: bool, summary: str, first: Optional[int]) -> str:
     """Older than the messages sent word for word (they begin with number [first]): the running summary, and exchanges that bear on this
-    message. In a chat that only begins: how the last one ended."""
-    if first is None:
-        return "" if talk else await _last_chat(s, user_id, conv)
+    message. In a chat that only begins: how the last one ended. When they ask for what was said and it was not here: their other chats."""
     out = [f"Earlier in this chat: {summary}"] if summary else []
-    if not talk and (found := await recall(s, user_id, conv, message, first)):
-        out.append("Earlier messages that bear on this one:\n" + "\n".join(f"- {e}" for e in found))
+    if first is None and not talk and (last := await _last_chat(s, user_id, conv)):
+        out.append(last)
+    found = [] if talk or first is None else await recall.of(s, user_id, conv, message, first)
+    if found:
+        out.append("Earlier messages that bear on this one:\n" + "\n".join(f"- {e}" for e in recall.told(found, _clip)))
+    elif not talk and (found := await recall.elsewhere(s, user_id, conv, message)):
+        out.append("Out of other chats with them, in case they mean that:\n" + "\n".join(f"- {e}" for e in recall.told(found, _clip)))
     return "\n".join(out)
 
 
@@ -678,12 +631,12 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
                   ctx: tools.Ctx, city_hint: Optional[str] = None, language: str = "en",
                   client_history: Optional[list[dict]] = None, images: Iterable[tuple[bytes, str]] = (),
                   can_render: Optional[set[str]] = None, want: Optional[str] = None, previous: Optional[str] = None,
-                  depth: Optional[str] = None, length: float = 0.0) -> AsyncIterator[dict]:
+                  depth: Optional[str] = None, length: float = 0.0, aside: Iterable[dict] = ()) -> AsyncIterator[dict]:
     """Events: {"meta"}, {"tool"}, {"delta"}, {"block"}, {"action"}, {"suggestions"}, {"error"}, {"done"}; or only {"where"}, when
     the phone has to say where it is first. [want]: they
     tapped "shorter" or "more" under [previous], an answer of length [depth]. [length]: how long this person likes answers,
     -1 to 1. [can_render]: the cards this app draws; "around" in it: also a list of places all over a town. Older apps call the
-    first of every list close, so they get that one as text only."""
+    first of every list close, so they get that one as text only. [aside]: what the phone answered by itself since the server's last answer."""
     started = time.monotonic()
     conv = conversation_id or uuid.uuid4().hex
     yield {"meta": {"conversation_id": conv}}
@@ -696,6 +649,8 @@ async def respond(s: AsyncSession, user_id: str, *, message: str, conversation_i
     for a in await _sos(ctx) if emergency else []:
         yield {"action": a}
     sent_actions = len(ctx.actions)
+    if conversation_id and aside:
+        await _keep_aside(s, user_id, conv, list(aside)[-MOST_ASIDE:])
     rows = await _rows(s, user_id, conv) if conversation_id else []
     again = _replaced(rows, message)
     # The talk so far, as the phone has it, with the cards that belong to it.
@@ -898,6 +853,24 @@ async def _sos(ctx: tools.Ctx) -> list[dict]:
     return ctx.actions[-2:]
 
 
+async def _keep_aside(s: AsyncSession, user_id: str, conv: str, aside: list[dict]) -> None:
+    """What was asked and answered without internet belongs to the chat: else "the hotel you told me about" is unknown here. Handed in
+    again, when the answer after it did not come through, it is not kept twice."""
+    now = datetime.now(timezone.utc)
+    try:
+        async with s.begin_nested():
+            had = set((await s.execute(select(ChatTurn.role, ChatTurn.created_at).where(
+                ChatTurn.conversation_id == conv, ChatTurn.user_id == user_id).order_by(ChatTurn.id.desc()).limit(2 * MOST_ASIDE))).tuples())
+            for t in aside:
+                who, at = "user" if t["role"] == "user" else "assistant", min(t["at"], now)
+                if (t.get("text") or "").strip() and (who, at) not in had:
+                    s.add(ChatTurn(conversation_id=conv, user_id=user_id, role=who, text=t["text"].strip()[:4000], created_at=at,
+                                   model=None if who == "user" else recall.PHONE))
+        await s.commit()
+    except Exception as exc:  # noqa: BLE001 - the phone's last messages come along anyway
+        logger.warning("chat: the phone's own answers were not kept: %s", str(exc)[:200])
+
+
 async def _save(s: AsyncSession, user_id: str, conv: str, question: str, answer: str, shown: list[dict], used: list[str],
                 model: Optional[str], instead_of: list[ChatTurn]) -> None:
     try:
@@ -908,6 +881,7 @@ async def _save(s: AsyncSession, user_id: str, conv: str, question: str, answer:
                        tools=used, model=model))
         await s.commit()
         _behind(refresh_gist(user_id, conv))
+        _behind(recall.file(user_id, conv))
     except Exception as exc:  # noqa: BLE001 - the answer is already out
         logger.warning("chat: turn not saved: %s", exc)
         await s.rollback()
