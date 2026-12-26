@@ -8,4 +8,4 @@ Better offline models :: Sixteen were tried with travellers' questions; only the
 Photos offline too :: Smaller phones can get a model that reads signs and menus :: chat
 Danger is understood :: Snake bite, fire, being followed: 112 first, where you are, and what to do until help comes :: sos
 Trips you were on :: Add a journey that is over, and the running trip stays as it is :: map
-Quicker answers :: Saarthi no longer waits for a model that says nothing :: speed
+When a trip slips :: Move the whole trip, or the rest of it, by days in one step; tickets keep their date :: update

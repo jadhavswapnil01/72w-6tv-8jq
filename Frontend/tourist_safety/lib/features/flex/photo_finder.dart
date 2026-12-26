@@ -30,7 +30,7 @@ bool twins(PhotoFacts a, PhotoFacts b, [double? near]) {
 List<PhotoFacts> mayUse(List<PhotoFacts> all) {
   final own = [
     for (final p in all)
-      if (p.origin != Origin.screenshot && p.origin != Origin.made && !paper(p)) p,
+      if (p.origin != Origin.screenshot && p.origin != Origin.made && !paper(p) && !goods(p)) p,
   ];
   final taken = [
     for (final p in own)
@@ -136,8 +136,10 @@ List<Role> missing(List<Slot> slots, List<Pick?> picks) => [
     if (picks[i] == null && !s.optional) s.role,
 ];
 
-/// What stands below a photo. A meal is not the sight they were at by the clock: it gets the town, unless the camera wrote down the place.
+final _eats = RegExp(r'food|restaurant|caf|eat|bakery|mess|dhaba', caseSensitive: false);
+
+/// What stands below a photo. A meal beside a station or a garden is no picture of it: it gets the town, unless the stop is a place to eat.
 String captionOf(PhotoFacts p, Telling t) {
-  final sight = t.halts.where((h) => h.item == p.item).firstOrNull?.name;
-  return (p.placeBy != PlaceBy.measured && atTable(p) > 0.5 ? p.town ?? sight : sight ?? p.town) ?? '';
+  final halt = t.halts.where((h) => h.item == p.item).firstOrNull;
+  return (atTable(p) > 0.5 && !_eats.hasMatch(halt?.kind ?? '') ? p.town ?? halt?.name : halt?.name ?? p.town) ?? '';
 }

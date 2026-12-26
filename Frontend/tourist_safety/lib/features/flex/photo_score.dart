@@ -45,6 +45,9 @@ const _papers = {
   'Menu',
 };
 
+/// Things to wear, as a shop has them.
+const _wear = {'Shoe', 'Sneakers', 'Jeans', 'Denim', 'Jacket', 'Outerwear', 'Shorts', 'Pocket', 'Swimwear', 'Handbag', 'Product'};
+
 /// What each kind is worth where something is asked for.
 const _worth = <Role, Map<Kind, double>>{
   Role.wide: {
@@ -74,7 +77,19 @@ double _ramp(double v, double from, double to) => ((v - from) / (to - from)).cla
 /// Two models look for them. One is enough, unless the other is sure that it is something else.
 bool paper(PhotoFacts p) {
   final k = p.seen?.kinds, sure = k == null ? null : (k[Kind.paper] ?? 0) + (k[Kind.screen] ?? 0);
-  return (sure ?? 0) > 0.5 || (_most(p.seen?.labels, _papers) > 0.62 && (sure ?? 1) > 0.04);
+  // A poster is one also where the picture on it is a view: the phone number of who printed it stands beside.
+  return (sure ?? 0) > 0.5 || (_most(p.seen?.labels, _papers) > 0.62 && (sure ?? 1) > 0.04) || (p.seen?.labels?['Poster'] ?? 0) > 0.7;
+}
+
+/// A jacket on a rack, a pair of shoes: photographed to compare or to ask at home, no memory of the trip. Woven cloth and patterns are
+/// not meant, they are what a place makes.
+bool goods(PhotoFacts p) {
+  final s = p.seen, k = s?.kinds, l = s?.labels;
+  if (k == null || l == null || (s?.faces ?? const []).isNotEmpty) return false;
+  final craft = k[Kind.craft] ?? 0;
+  if (craft > 0.6) return _most(l, _wear) > 0.6;
+  final scene = [Kind.view, Kind.water, Kind.monument, Kind.temple, Kind.street, Kind.road, Kind.market, Kind.sign].fold(0.0, (a, b) => a + (k[b] ?? 0));
+  return scene < 0.3 && math.max(l['Shoe'] ?? 0, l['Sneakers'] ?? 0) > 0.8;
 }
 
 /// From 0 to 1, whatever it shows. [why] gathers what speaks for it, in words for the traveller.
@@ -148,7 +163,11 @@ double shows(PhotoFacts p, Role role) {
       if (big == 0) return k != null ? _of(k, role) * 0.5 : math.max(l['Person'] ?? 0, l['Crowd'] ?? 0) * 0.45;
       // Someone in a place, not only a face; best where there is something to see, least at a table.
       final sight = k != null ? _of(k, Role.wide).clamp(0.0, 1.0) : math.max(_most(l, _views), _most(l, _built)), table = atTable(p);
-      return (0.62 + 0.24 * (1 - _ramp((face - 0.24).abs(), 0.05, 0.45)) + 0.14 * sight - 0.4 * _ramp(table, 0.25, 0.7)).clamp(0.0, 1.0);
+      final inside = _ramp(k?[Kind.room] ?? 0, 0.1, 0.6) * (1 - sight);
+      return (0.54 + 0.22 * (1 - _ramp((face - 0.24).abs(), 0.05, 0.45)) + 0.24 * sight - 0.4 * math.max(_ramp(table, 0.15, 0.6), inside * 0.6)).clamp(
+        0.0,
+        1.0,
+      );
     case Role.food:
       return ((k != null ? _of(k, role) : _most(l, _dishes) * 1.05) - _ramp(face, 0.1, 0.3) * 0.6).clamp(0.0, 1.0);
     case Role.road:

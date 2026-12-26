@@ -17,6 +17,7 @@ import '../../../core/notifications/app_event.dart';
 import '../../../core/notifications/app_events.dart';
 import '../../../core/push/push_channels.dart';
 import 'assistant_session.dart' show AssistantSession;
+import '../../../app/router.dart' show closeOnTop;
 import '../../../app/routes.dart';
 import '../../../app/shell/header_room.dart';
 import '../../../app/shell/shell_tabs.dart';
@@ -82,7 +83,9 @@ class AssistantScreen extends StatefulWidget {
   /// Opens the Saarthi chat and asks [question] there.
   static void ask(BuildContext context, String question) {
     pending.value = question;
-    GoRouter.of(context).go(Routes.assistant);
+    final router = GoRouter.of(context);
+    closeOnTop(router); // the chat would open behind a page opened by hand
+    router.go(Routes.assistant);
   }
 
   /// True while [pending] is only a start for the traveller to finish ("Safest way to "), not sent.

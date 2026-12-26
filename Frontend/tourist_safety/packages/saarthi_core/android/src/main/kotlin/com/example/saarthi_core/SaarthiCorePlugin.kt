@@ -245,6 +245,7 @@ class SaarthiCorePlugin : FlutterPlugin, ActivityAware, SaarthiCoreHostApi {
         if (change.newUser) {
             Outbox.get(context).switch(false)
             store.lastScore = null
+            store.serverScore = null
             store.lastEstimate = null
             store.nearbyZones = emptyList()
             store.zonesMark = null
